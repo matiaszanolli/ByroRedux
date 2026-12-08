@@ -10,8 +10,9 @@ use byroredux_core::ecs::resources::menu_registry::MenuGame;
 use byroredux_core::ecs::World;
 use byroredux_menuxml::MenuRenderer;
 use byroredux_native_ui::{CraftingAction, CraftingRecipeView, CraftingSnapshot};
-use byroredux_ui::{UiInputEvent, UiLogicalKey, UiMouseWheelDelta, UiNamedKey};
+use byroredux_ui::{UiInputEvent, UiLogicalKey, UiNamedKey};
 
+use crate::menu_xml_input::{ListCursor, wheel_step};
 use crate::menuxml_document::MenuDocument;
 use crate::menuxml_inventory::{button, flag};
 
@@ -42,8 +43,7 @@ pub(crate) enum Step {
 #[derive(Default)]
 pub(crate) struct RecipeInput {
     view: CraftingSnapshot,
-    selected: usize,
-    offset: usize,
+    cursor: ListCursor,
     /// The first right-hand line shown, for a recipe with more lines than rows.
     detail_offset: usize,
     pending: Option<Input>,
@@ -52,13 +52,11 @@ pub(crate) struct RecipeInput {
 
 impl RecipeInput {
     fn recipe(&self) -> Option<&CraftingRecipeView> {
-        self.view.recipes.get(self.selected)
+        self.view.recipes.get(self.cursor.selected)
     }
 
     fn select(&mut self, index: usize) {
-        let index = index.min(self.view.recipes.len().saturating_sub(1));
-        if index != self.selected {
-            self.selected = index;
+        if self.cursor.select(index, self.view.recipes.len()) {
             self.detail_offset = 0;
         }
     }
@@ -66,7 +64,7 @@ impl RecipeInput {
     fn step_selection(&mut self, amount: isize) {
         // A preview is of one recipe: the list holds still until it is confirmed or left.
         if self.view.preview.is_none() {
-            self.select(self.selected.saturating_add_signed(amount));
+            self.select(self.cursor.selected.saturating_add_signed(amount));
         }
     }
 
@@ -106,9 +104,8 @@ impl RecipeInput {
                 _ => return false,
             },
             UiInputEvent::MouseWheel { delta } => {
-                let (UiMouseWheelDelta::Lines(y) | UiMouseWheelDelta::Pixels(y)) = *delta;
-                if y != 0.0 {
-                    self.step_selection(if y > 0.0 { -1 } else { 1 });
+                if let Some(step) = wheel_step(*delta) {
+                    self.step_selection(step.into());
                 }
             }
             UiInputEvent::MouseMove { .. } => return false,
@@ -129,7 +126,7 @@ impl RecipeInput {
                                 .and_then(|slot| slot.parse::<usize>().ok())
                                 .filter(|&slot| slot < RECIPE_ROWS && self.view.preview.is_none())
                             {
-                                self.select(self.offset + slot);
+                                self.select(self.cursor.offset + slot);
                             }
                         }
                     }
@@ -256,17 +253,10 @@ fn feed(document: &mut MenuDocument, view: CraftingSnapshot, requirement: impl F
     let count = state.view.recipes.len();
     let at = held.and_then(|form| state.view.recipes.iter().position(|recipe| recipe.form_id == form));
     match at {
-        Some(index) => state.selected = index,
-        None => {
-            state.selected = state.selected.min(count.saturating_sub(1));
-            state.detail_offset = 0;
-        }
+        Some(index) => state.cursor.selected = index,
+        None => state.detail_offset = 0,
     }
-    state.offset = state
-        .offset
-        .min(state.selected)
-        .min(count.saturating_sub(RECIPE_ROWS))
-        .max(state.selected.saturating_sub(RECIPE_ROWS - 1));
+    state.cursor.clamp(count, RECIPE_ROWS);
 
     let renderer = &mut document.renderer;
     let row = |renderer: &mut MenuRenderer, name: &str, slot: usize, text: Option<String>| {
@@ -278,9 +268,9 @@ fn feed(document: &mut MenuDocument, view: CraftingSnapshot, requirement: impl F
         }
     };
     for slot in 0..RECIPE_ROWS {
-        let index = state.offset + slot;
+        let index = state.cursor.offset + slot;
         let text = state.view.recipes.get(index).map(|recipe| {
-            let selected = if index == state.selected { "> " } else { "  " };
+            let selected = if index == state.cursor.selected { "> " } else { "  " };
             let blocked = if recipe.craftable { "" } else { " (blocked)" };
             format!("{selected}{}{blocked}", titled(recipe))
         });
@@ -404,9 +394,9 @@ mod tests {
         state.view.preview = Some(CraftingPreviewView { token: 7, name: "Cooked Steak".to_owned(), ..Default::default() });
         assert_eq!(step(&mut state, Input::Accept), Some(Step::Craft(CraftingAction::Confirm { token: 7 })));
         assert_eq!(step(&mut state, Input::Back), Some(Step::Craft(CraftingAction::Cancel)));
-        let held = state.selected;
+        let held = state.cursor.selected;
         state.step_selection(-1);
-        assert_eq!(state.selected, held, "the list holds still under a preview");
+        assert_eq!(state.cursor.selected, held, "the list holds still under a preview");
     }
 
     /// CRFT-UI-001: the blocking reason, materials against what is held, and the result.
@@ -447,7 +437,7 @@ mod tests {
             }
         };
         click(&mut document, "RecipeRow1");
-        assert_eq!(document.fallout_recipe.as_ref().unwrap().selected, 1);
+        assert_eq!(document.fallout_recipe.as_ref().unwrap().cursor.selected, 1);
         click(&mut document, "RecipeRow0");
         feed(&mut document, view(), |_| None);
         click(&mut document, ACCEPT);

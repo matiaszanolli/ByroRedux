@@ -6,8 +6,9 @@ use byroredux_core::ecs::{
 };
 use byroredux_menuxml::MenuRenderer;
 use byroredux_native_ui::{InventoryItemView, InventorySnapshot};
-use byroredux_ui::{UiInputEvent, UiLogicalKey, UiMouseWheelDelta, UiNamedKey};
+use byroredux_ui::{UiInputEvent, UiLogicalKey, UiNamedKey};
 
+use crate::menu_xml_input::{ListCursor, wheel_step};
 use crate::inventory::{self, LootSelection};
 use crate::menuxml_document::MenuDocument;
 use crate::menuxml_inventory::{button, flag};
@@ -81,36 +82,26 @@ impl PendingTransfer {
 #[derive(Default)]
 struct Pane {
     items: Vec<InventoryItemView>,
-    selected: usize,
-    offset: usize,
+    cursor: ListCursor,
 }
 
 impl Pane {
     fn replace(&mut self, items: Vec<InventoryItemView>) {
-        if let Some(item) = self.items.get(self.selected)
+        if let Some(item) = self.items.get(self.cursor.selected)
             && let Some(index) = items
                 .iter()
                 .position(|entry| entry.index == item.index && entry.form_id == item.form_id)
         {
-            self.selected = index;
+            self.cursor.selected = index;
         }
         self.items = items;
-        self.ensure_visible();
-    }
-
-    fn ensure_visible(&mut self) {
-        self.selected = self.selected.min(self.items.len().saturating_sub(1));
-        self.offset = self.offset.min(self.items.len().saturating_sub(ROWS));
-        self.offset = self
-            .offset
-            .min(self.selected)
-            .max(self.selected.saturating_sub(ROWS - 1));
+        self.cursor.clamp(self.items.len(), ROWS);
     }
 
     fn feed(&self, renderer: &mut MenuRenderer, side: Side, active: bool) {
         for slot in 0..ROWS {
             let row = side.row(slot);
-            let absolute = self.offset + slot;
+            let absolute = self.cursor.offset + slot;
             let item = self.items.get(absolute);
             renderer.set_override(&row, "visible", flag(item.is_some()));
             renderer.set_override(
@@ -119,7 +110,7 @@ impl Pane {
                 if item.is_some() { slot as f32 } else { -1.0 },
             );
             if let Some(item) = item {
-                let selected = if active && absolute == self.selected {
+                let selected = if active && absolute == self.cursor.selected {
                     "> "
                 } else {
                     "  "
@@ -250,7 +241,7 @@ fn feed(document: &mut MenuDocument, player: InventorySnapshot, source: Inventor
         !state.source.items.is_empty(),
     );
     let pane = state.active_pane();
-    let item = pane.items.get(pane.selected);
+    let item = pane.items.get(pane.cursor.selected);
     renderer.set_override("CM_ItemData", "visible", flag(item.is_some()));
     if let Some(item) = item {
         for (tile, value) in [
@@ -274,19 +265,15 @@ impl ContainerInput {
 
     fn step(&mut self, delta: isize) {
         let pane = self.active_pane();
-        let before = pane.selected;
         // The visible row bindings remain stable until the next feed.
-        pane.selected = pane
-            .selected
-            .saturating_add_signed(delta)
-            .min(pane.items.len().saturating_sub(1));
-        self.dirty |= pane.selected != before;
+        let moved = pane.cursor.step(delta, pane.items.len());
+        self.dirty |= moved;
     }
 
     fn transfer_selected(&mut self) {
         let side = self.active;
         let pane = self.active_pane();
-        let Some(item) = pane.items.get(pane.selected) else {
+        let Some(item) = pane.items.get(pane.cursor.selected) else {
             return;
         };
         let action = Action::Transfer {
@@ -321,9 +308,8 @@ impl ContainerInput {
                 _ => return false,
             },
             UiInputEvent::MouseWheel { delta } => {
-                let (UiMouseWheelDelta::Lines(y) | UiMouseWheelDelta::Pixels(y)) = *delta;
-                if y != 0.0 {
-                    self.step(if y > 0.0 { -1 } else { 1 });
+                if let Some(step) = wheel_step(*delta) {
+                    self.step(step.into());
                 }
             }
             UiInputEvent::MouseMove { .. } => return false,
@@ -349,7 +335,7 @@ impl ContainerInput {
                                 {
                                     self.active = side;
                                     let pane = self.active_pane();
-                                    pane.selected = pane.offset + slot;
+                                    pane.cursor.selected = pane.cursor.offset + slot;
                                     self.dirty = true;
                                     self.transfer_selected();
                                 }
@@ -665,7 +651,7 @@ mod tests {
         input.route(
             &mut quantity.renderer,
             &UiInputEvent::MouseWheel {
-                delta: UiMouseWheelDelta::Lines(-1.0),
+                delta: byroredux_ui::UiMouseWheelDelta::Lines(-1.0),
             },
         );
         assert_eq!(

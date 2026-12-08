@@ -14,7 +14,7 @@
 
 use byroredux_core::ecs::resources::MenuRegistry;
 use byroredux_menuxml::{MenuKey, MenuRenderer};
-use byroredux_ui::{UiInputEvent, UiLogicalKey, UiMouseButton, UiNamedKey};
+use byroredux_ui::{UiInputEvent, UiLogicalKey, UiMouseButton, UiMouseWheelDelta, UiNamedKey};
 
 /// Whether the MenuXml menu `menu` owns input: it is the registry's input owner (GUI-REG-009).
 pub(crate) fn owns_input(registry: &MenuRegistry, menu: &str) -> bool {
@@ -47,9 +47,82 @@ pub(crate) fn route(renderer: &mut MenuRenderer, event: &UiInputEvent) -> bool {
     }
 }
 
+/// A wheel movement as one list step: -1 for wheel up, 1 for down, `None` for no movement.
+pub(crate) fn wheel_step(delta: UiMouseWheelDelta) -> Option<i8> {
+    let (UiMouseWheelDelta::Lines(y) | UiMouseWheelDelta::Pixels(y)) = delta;
+    (y != 0.0).then_some(if y > 0.0 { -1 } else { 1 })
+}
+
+/// A paged list's highlighted row and the first row on screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ListCursor {
+    pub(crate) selected: usize,
+    pub(crate) offset: usize,
+}
+
+impl ListCursor {
+    /// Highlight `index`, held inside a list of `count`; `true` when the highlight moved.
+    pub(crate) fn select(&mut self, index: usize, count: usize) -> bool {
+        let next = index.min(count.saturating_sub(1));
+        std::mem::replace(&mut self.selected, next) != next
+    }
+
+    /// Move the highlight by `amount` rows; `true` when it moved.
+    pub(crate) fn step(&mut self, amount: isize, count: usize) -> bool {
+        self.select(self.selected.saturating_add_signed(amount), count)
+    }
+
+    /// After the list or the highlight changed: keep the highlight in the list and on one of the
+    /// `rows` on screen, and scroll back rather than leave rows blank under the last item.
+    pub(crate) fn clamp(&mut self, count: usize, rows: usize) {
+        self.selected = self.selected.min(count.saturating_sub(1));
+        self.offset = self
+            .offset
+            .min(count.saturating_sub(rows))
+            .min(self.selected)
+            .max(self.selected.saturating_sub(rows - 1));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #7920 — 20 items on a six-row list scrolled to the end: removing the highlighted last item
+    /// scrolls back a row instead of leaving the sixth row blank, as the Oblivion item menu did.
+    #[test]
+    fn a_shrunken_list_scrolls_back_to_a_full_page() {
+        let mut cursor = ListCursor { selected: 19, offset: 14 };
+        cursor.clamp(19, 6);
+        assert_eq!(cursor, ListCursor { selected: 18, offset: 13 });
+        cursor.clamp(4, 6);
+        assert_eq!(cursor, ListCursor { selected: 3, offset: 0 });
+        cursor.clamp(0, 6);
+        assert_eq!(cursor, ListCursor::default());
+    }
+
+    /// #7920 — the highlight stays in the list, and the page follows it only when it leaves.
+    #[test]
+    fn the_page_follows_the_highlight() {
+        let mut cursor = ListCursor::default();
+        assert!(!cursor.step(-1, 10), "already at the top");
+        assert!(cursor.step(5, 10));
+        cursor.clamp(10, 6);
+        assert_eq!(cursor.offset, 0, "row 5 is still on screen");
+        assert!(cursor.step(1, 10));
+        cursor.clamp(10, 6);
+        assert_eq!(cursor.offset, 1);
+        assert!(cursor.step(100, 10));
+        cursor.clamp(10, 6);
+        assert_eq!(cursor, ListCursor { selected: 9, offset: 4 });
+    }
+
+    #[test]
+    fn wheel_up_steps_back_and_no_movement_steps_nowhere() {
+        assert_eq!(wheel_step(UiMouseWheelDelta::Lines(2.0)), Some(-1));
+        assert_eq!(wheel_step(UiMouseWheelDelta::Pixels(-40.0)), Some(1));
+        assert_eq!(wheel_step(UiMouseWheelDelta::Lines(0.0)), None);
+    }
     use crate::hud::{HudAssets, HudGameProfile};
     use byroredux_menuxml::ScreenTraits;
     use byroredux_ui::{UiKeyDescriptor, UiKeyLocation, UiPhysicalKey};

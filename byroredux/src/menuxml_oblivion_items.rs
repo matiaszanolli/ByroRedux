@@ -7,8 +7,9 @@ use byroredux_core::ecs::{
 };
 use byroredux_menuxml::MenuRenderer;
 use byroredux_native_ui::{InventoryItemView, InventorySnapshot};
-use byroredux_ui::{UiInputEvent, UiLogicalKey, UiMouseWheelDelta, UiNamedKey};
+use byroredux_ui::{UiInputEvent, UiLogicalKey, UiNamedKey};
 
+use crate::menu_xml_input::{ListCursor, wheel_step};
 use crate::inventory::{self, LootSelection};
 use crate::menuxml_container::{CONTAINER_CODE, PendingTransfer, can_browse, source_title};
 use crate::menuxml_document::MenuDocument;
@@ -76,8 +77,7 @@ pub(crate) struct ItemsInput {
     title: String,
     show_player: bool,
     tab: usize,
-    selected: usize,
-    offset: usize,
+    cursor: ListCursor,
     items: Vec<InventoryItemView>,
     header: Header,
     dirty: bool,
@@ -141,16 +141,17 @@ fn prepare(document: &mut MenuDocument) -> Result<(), String> {
 
 impl ItemsInput {
     fn reset_selection(&mut self) {
-        self.selected = 0;
-        self.offset = 0;
+        self.cursor = ListCursor::default();
         self.items.clear();
         self.dirty = true;
     }
 
     fn select(&mut self, index: usize) {
-        let next = index.min(self.items.len().saturating_sub(1));
-        self.dirty |= next != self.selected;
-        self.selected = next;
+        self.dirty |= self.cursor.select(index, self.items.len());
+    }
+
+    fn step(&mut self, delta: isize) {
+        self.dirty |= self.cursor.step(delta, self.items.len());
     }
 
     fn switch_side(&mut self, player: bool) {
@@ -168,7 +169,7 @@ impl ItemsInput {
     }
 
     fn queue_item(&mut self, drop: bool) {
-        if let Some(item) = self.items.get(self.selected) {
+        if let Some(item) = self.items.get(self.cursor.selected) {
             self.pending.get_or_insert(Action::Item {
                 index: item.index,
                 form: item.form_id,
@@ -191,7 +192,7 @@ impl ItemsInput {
                     .and_then(|slot| slot.parse::<usize>().ok())
                     && slot < ROWS
                 {
-                    self.select(self.offset + slot);
+                    self.select(self.cursor.offset + slot);
                     self.queue_item(false);
                 } else if let Some(tab) = name
                     .strip_prefix("inv_tabs_p")
@@ -213,10 +214,10 @@ impl ItemsInput {
         match event {
             UiInputEvent::KeyDown { key } => match key.logical_key {
                 Named(Escape | Tab) => self.pending = Some(Action::Close),
-                Named(ArrowUp) => self.select(self.selected.saturating_sub(1)),
-                Named(ArrowDown) => self.select(self.selected + 1),
-                Named(PageUp) => self.select(self.selected.saturating_sub(ROWS)),
-                Named(PageDown) => self.select(self.selected + ROWS),
+                Named(ArrowUp) => self.step(-1),
+                Named(ArrowDown) => self.step(1),
+                Named(PageUp) => self.step(-(ROWS as isize)),
+                Named(PageDown) => self.step(ROWS as isize),
                 Named(ArrowLeft) => self.switch_tab(self.tab.saturating_sub(1)),
                 Named(ArrowRight) => self.switch_tab(self.tab + 1),
                 Named(Enter) | Character('e' | 'E' | ' ') => self.queue_item(false),
@@ -228,12 +229,8 @@ impl ItemsInput {
                 _ => return false,
             },
             UiInputEvent::MouseWheel { delta } => {
-                let (UiMouseWheelDelta::Lines(y) | UiMouseWheelDelta::Pixels(y)) = *delta;
-                if y != 0.0 {
-                    self.select(
-                        self.selected
-                            .saturating_add_signed(if y > 0.0 { -1 } else { 1 }),
-                    );
+                if let Some(step) = wheel_step(*delta) {
+                    self.step(step.into());
                 }
             }
             UiInputEvent::FocusLost => renderer.cancel_pointer(),
@@ -267,15 +264,11 @@ fn feed(document: &mut MenuDocument, snapshot: InventorySnapshot, header: Header
     }
     if state.items != items {
         document.renderer.cancel_pointer();
-        state.selected = state.selected.min(items.len().saturating_sub(1));
         state.items = items;
     }
     state.header = header;
     state.dirty = false;
-    state.offset = state
-        .offset
-        .min(state.selected)
-        .max(state.selected.saturating_sub(ROWS - 1));
+    state.cursor.clamp(state.items.len(), ROWS);
     let renderer = &mut document.renderer;
     let tab = (state.tab + 1) as f32;
     let len = state.items.len() as f32;
@@ -324,13 +317,13 @@ fn feed(document: &mut MenuDocument, snapshot: InventorySnapshot, header: Header
 
     let records = world.try_resource::<crate::components::LoadedCellIndex>();
     for slot in 0..ROWS {
-        let index = state.offset + slot;
+        let index = state.cursor.offset + slot;
         let row = row(slot);
         let item = state.items.get(index);
         renderer.set_override(&row, "visible", flag(item.is_some()));
         renderer.set_override(&row, "listindex", slot as f32);
         let Some(item) = item else { continue };
-        let cursor = if index == state.selected { "> " } else { "" };
+        let cursor = if index == state.cursor.selected { "> " } else { "" };
         renderer.set_override_str(&row, "user1", &format!("{cursor}{}", item.name));
         renderer.set_override_str(&row, "user2", &item.value.to_string());
         renderer.set_override_str(&row, "user3", &format!("{:.1}", item.weight));

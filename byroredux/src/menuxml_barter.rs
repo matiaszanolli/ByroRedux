@@ -3,8 +3,9 @@
 use byroredux_core::ecs::resources::menu_registry::MenuGame;
 use byroredux_menuxml::MenuRenderer;
 use byroredux_native_ui::BarterSnapshot;
-use byroredux_ui::{UiInputEvent, UiLogicalKey, UiMouseWheelDelta, UiNamedKey};
+use byroredux_ui::{UiInputEvent, UiLogicalKey, UiNamedKey};
 
+use crate::menu_xml_input::{ListCursor, wheel_step};
 use crate::barter::{self, BarterCart, TradeSide};
 use crate::menuxml_document::MenuDocument;
 use crate::menuxml_inventory::{button, flag};
@@ -19,23 +20,6 @@ const PANES: [(TradeSide, &str, &str); 2] = [
     (TradeSide::Buy, "BM_Container_InventoryList", "BarterBuyRow"),
 ];
 
-#[derive(Default)]
-struct Pane {
-    selected: usize,
-    offset: usize,
-}
-
-impl Pane {
-    fn scroll_to_selection(&mut self, count: usize) {
-        self.selected = self.selected.min(count.saturating_sub(1));
-        self.offset = self
-            .offset
-            .min(self.selected)
-            .min(count.saturating_sub(ROWS))
-            .max(self.selected.saturating_sub(ROWS - 1));
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Action {
     Accept(i128),
@@ -46,22 +30,22 @@ enum Action {
 pub(crate) struct BarterInput {
     view: BarterSnapshot,
     side: TradeSide,
-    buy: Pane,
-    sell: Pane,
+    buy: ListCursor,
+    sell: ListCursor,
     cart: BarterCart,
     action: Option<Action>,
     dirty: bool,
 }
 
 impl BarterInput {
-    fn pane(&self, side: TradeSide) -> &Pane {
+    fn pane(&self, side: TradeSide) -> &ListCursor {
         match side {
             TradeSide::Buy => &self.buy,
             TradeSide::Sell => &self.sell,
         }
     }
 
-    fn active_pane_mut(&mut self) -> &mut Pane {
+    fn active_pane_mut(&mut self) -> &mut ListCursor {
         match self.side {
             TradeSide::Buy => &mut self.buy,
             TradeSide::Sell => &mut self.sell,
@@ -70,11 +54,7 @@ impl BarterInput {
 
     fn step(&mut self, amount: isize) {
         let len = self.side.items(&self.view).len();
-        let pane = self.active_pane_mut();
-        pane.selected = pane
-            .selected
-            .saturating_add_signed(amount)
-            .min(len.saturating_sub(1));
+        self.active_pane_mut().step(amount, len);
     }
 
     fn change_selected(&mut self, add: bool) {
@@ -110,9 +90,8 @@ impl BarterInput {
                 _ => return false,
             },
             UiInputEvent::MouseWheel { delta } => {
-                let (UiMouseWheelDelta::Lines(y) | UiMouseWheelDelta::Pixels(y)) = *delta;
-                if y != 0.0 {
-                    self.step(if y > 0.0 { -1 } else { 1 });
+                if let Some(step) = wheel_step(*delta) {
+                    self.step(step.into());
                 }
             }
             UiInputEvent::MouseMove { .. } => return false,
@@ -226,8 +205,8 @@ fn feed(document: &mut MenuDocument, view: BarterSnapshot) {
     }
     state.view = view;
     state.dirty = false;
-    state.buy.scroll_to_selection(state.view.buy.len());
-    state.sell.scroll_to_selection(state.view.sell.len());
+    state.buy.clamp(state.view.buy.len(), ROWS);
+    state.sell.clamp(state.view.sell.len(), ROWS);
     let renderer = &mut document.renderer;
     for (side, _, prefix) in PANES {
         let pane = state.pane(side);

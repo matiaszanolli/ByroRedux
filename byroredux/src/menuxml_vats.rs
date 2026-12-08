@@ -6,8 +6,9 @@ use byroredux_core::ecs::resources::menu_registry::{MenuGame, MenuRegistry};
 use byroredux_core::ecs::{EntityId, World};
 use byroredux_core::math::{Mat4, Vec2, Vec3};
 use byroredux_menuxml::MenuRenderer;
-use byroredux_ui::{UiInputEvent, UiLogicalKey, UiMouseButton, UiMouseWheelDelta, UiNamedKey};
+use byroredux_ui::{UiInputEvent, UiLogicalKey, UiMouseButton, UiNamedKey};
 
+use crate::menu_xml_input::wheel_step;
 use crate::components::{VatsMenuFeed, VatsMode, VatsState, VatsTargetPart};
 use crate::menuxml_document::MenuDocument;
 use crate::menuxml_inventory::{button, flag};
@@ -105,11 +106,10 @@ impl VatsMenu {
                 return false;
             }
             UiInputEvent::MouseWheel { delta } => {
-                let (UiMouseWheelDelta::Lines(y) | UiMouseWheelDelta::Pixels(y)) = *delta;
-                if y == 0.0 {
+                let Some(step) = wheel_step(*delta) else {
                     return false;
-                }
-                Action::Part(if y > 0.0 { -1 } else { 1 })
+                };
+                Action::Part(step.into())
             }
             _ => {
                 if !crate::menu_xml_input::route(renderer, event) {

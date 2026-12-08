@@ -6,8 +6,9 @@ use byroredux_core::ecs::{EntityId, World};
 use byroredux_core::ui_labels::UiLabels;
 use byroredux_menuxml::{MenuRenderer, TileHit};
 use byroredux_scripting::perk_entry_points::plan_take_perk_with_skill_increases;
-use byroredux_ui::{UiInputEvent, UiLogicalKey, UiMouseWheelDelta, UiNamedKey};
+use byroredux_ui::{UiInputEvent, UiLogicalKey, UiNamedKey};
 
+use crate::menu_xml_input::wheel_step;
 use crate::level_up::{confirm_fallout, skill_room, skill_value};
 use crate::menuxml_document::MenuDocument;
 use crate::menuxml_inventory::{button, flag};
@@ -338,9 +339,8 @@ impl LevelUpMenu {
                 _ => return false,
             },
             UiInputEvent::MouseWheel { delta } => {
-                let (UiMouseWheelDelta::Lines(y) | UiMouseWheelDelta::Pixels(y)) = *delta;
-                if y != 0.0 {
-                    self.select(if y > 0.0 { -1 } else { 1 });
+                if let Some(step) = wheel_step(*delta) {
+                    self.select(step.into());
                 }
             }
             _ => {

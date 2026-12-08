@@ -2,8 +2,9 @@
 
 use byroredux_core::ecs::resources::menu_registry::MenuGame;
 use byroredux_menuxml::{MenuRenderer, TileHit};
-use byroredux_ui::{UiInputEvent, UiLogicalKey, UiMouseButton, UiMouseWheelDelta, UiNamedKey};
+use byroredux_ui::{UiInputEvent, UiLogicalKey, UiMouseButton, UiNamedKey};
 
+use crate::menu_xml_input::wheel_step;
 use crate::menuxml_container::PendingTransfer;
 use crate::menuxml_document::MenuDocument;
 
@@ -140,9 +141,9 @@ impl QuantityInput {
                 _ => return false,
             },
             UiInputEvent::MouseWheel { delta } => {
-                let (UiMouseWheelDelta::Lines(y) | UiMouseWheelDelta::Pixels(y)) = *delta;
-                if y != 0.0 {
-                    self.step(i64::from(y.signum() as i32));
+                // Wheel up raises the count, the reverse of a list step.
+                if let Some(step) = wheel_step(*delta) {
+                    self.step((-step).into());
                 }
             }
             _ => {

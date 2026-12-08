@@ -2,8 +2,9 @@
 
 use byroredux_menuxml::{MenuRenderer, TileHit};
 use byroredux_native_ui::{InventoryAction, InventoryItemView, InventorySnapshot};
-use byroredux_ui::{UiInputEvent, UiLogicalKey, UiMouseWheelDelta, UiNamedKey};
+use byroredux_ui::{UiInputEvent, UiLogicalKey, UiNamedKey};
 
+use crate::menu_xml_input::{ListCursor, wheel_step};
 use crate::menuxml_document::MenuDocument;
 
 pub(crate) const INVENTORY_CODE: u32 = 1002;
@@ -34,8 +35,7 @@ pub(crate) struct InventoryInput {
     snapshot: InventorySnapshot,
     category: usize,
     pending_category: Option<usize>,
-    selected: usize,
-    offset: usize,
+    cursor: ListCursor,
     dirty: bool,
     pending: Option<Action>,
 }
@@ -150,8 +150,7 @@ pub(crate) fn feed(document: &mut MenuDocument, mut snapshot: InventorySnapshot)
         && category != state.category
     {
         state.category = category;
-        state.selected = 0;
-        state.offset = 0;
+        state.cursor = ListCursor::default();
         state.snapshot.items.clear();
         state.dirty = true;
         document.renderer.cancel_pointer();
@@ -166,32 +165,23 @@ pub(crate) fn feed(document: &mut MenuDocument, mut snapshot: InventorySnapshot)
     renderer.set_override(TABLINE, "_CurrentTab", state.category as f32);
     // Re-find the selected stack after another system changes or sorts the inventory.
     if state.snapshot != snapshot {
-        if let Some(selected) = state.snapshot.items.get(state.selected)
+        if let Some(selected) = state.snapshot.items.get(state.cursor.selected)
             && let Some(index) = snapshot
                 .items
                 .iter()
                 .position(|item| item.index == selected.index && item.form_id == selected.form_id)
         {
-            state.selected = index;
+            state.cursor.selected = index;
         }
         state.snapshot = snapshot;
         renderer.cancel_pointer();
     }
     state.dirty = false;
-    state.selected = state
-        .selected
-        .min(state.snapshot.items.len().saturating_sub(1));
-    state.offset = state
-        .offset
-        .min(state.snapshot.items.len().saturating_sub(ROWS));
-    state.offset = state
-        .offset
-        .min(state.selected)
-        .max(state.selected.saturating_sub(ROWS - 1));
+    state.cursor.clamp(state.snapshot.items.len(), ROWS);
 
     for index in 0..ROWS {
         let name = row(index);
-        let item = state.snapshot.items.get(state.offset + index);
+        let item = state.snapshot.items.get(state.cursor.offset + index);
         renderer.set_override(&name, "visible", flag(item.is_some()));
         renderer.set_override(
             &name,
@@ -203,7 +193,7 @@ pub(crate) fn feed(document: &mut MenuDocument, mut snapshot: InventorySnapshot)
         renderer.set_override(&name, "width", 360.0);
         renderer.set_override(&name, "height", ROW_HEIGHT);
         if let Some(item) = item {
-            let cursor = if state.offset + index == state.selected {
+            let cursor = if state.cursor.offset + index == state.cursor.selected {
                 "> "
             } else {
                 "  "
@@ -229,14 +219,14 @@ pub(crate) fn feed(document: &mut MenuDocument, mut snapshot: InventorySnapshot)
     renderer.set_override(
         LIST,
         "_highlight_y",
-        (state.selected - state.offset) as f32 * ROW_HEIGHT,
+        (state.cursor.selected - state.cursor.offset) as f32 * ROW_HEIGHT,
     );
     renderer.set_override_str(
         "IM_Headline_PlayerWGInfo",
         "_Value",
         &format!("{:.1}", state.snapshot.total_weight),
     );
-    let selected = state.snapshot.items.get(state.selected);
+    let selected = state.snapshot.items.get(state.cursor.selected);
     renderer.set_override("IM_ItemInfoRect", "visible", flag(selected.is_some()));
     if let Some(item) = selected {
         for (tile, value) in [
@@ -290,18 +280,15 @@ pub(crate) fn item_action(item: &InventoryItemView, drop: bool) -> Option<Invent
 
 impl InventoryInput {
     fn select(&mut self, index: usize) {
-        if index < self.snapshot.items.len() && index != self.selected {
-            self.selected = index;
-            self.dirty = true;
+        let count = self.snapshot.items.len();
+        // A click on a row below the last item selects nothing.
+        if index < count {
+            self.dirty |= self.cursor.select(index, count);
         }
     }
 
     fn step(&mut self, delta: isize) {
-        self.select(
-            self.selected
-                .saturating_add_signed(delta)
-                .min(self.snapshot.items.len().saturating_sub(1)),
-        );
+        self.dirty |= self.cursor.step(delta, self.snapshot.items.len());
     }
 
     fn step_category(&mut self, delta: isize) {
@@ -317,7 +304,7 @@ impl InventoryInput {
         if self
             .pending_category
             .is_none_or(|category| category == self.category)
-            && let Some(item) = self.snapshot.items.get(self.selected)
+            && let Some(item) = self.snapshot.items.get(self.cursor.selected)
             && item_action(item, drop).is_some()
             && self.pending.is_none()
         {
@@ -347,9 +334,8 @@ impl InventoryInput {
                 _ => return false,
             },
             UiInputEvent::MouseWheel { delta } => {
-                let (UiMouseWheelDelta::Lines(y) | UiMouseWheelDelta::Pixels(y)) = *delta;
-                if y != 0.0 {
-                    self.step(if y > 0.0 { -1 } else { 1 });
+                if let Some(step) = wheel_step(*delta) {
+                    self.step(step.into());
                 }
             }
             UiInputEvent::FocusLost => renderer.cancel_pointer(),
@@ -365,7 +351,7 @@ impl InventoryInput {
                         Some(DROP) => self.queue_item(true),
                         _ => {
                             if let Some(index) = slot(&hit).filter(|index| *index < ROWS) {
-                                self.select(self.offset + index);
+                                self.select(self.cursor.offset + index);
                             } else if let Some(category) = hit
                                 .name
                                 .as_deref()

@@ -6,8 +6,9 @@ use std::hash::{Hash, Hasher};
 use byroredux_core::ecs::resources::menu_registry::MenuGame;
 use byroredux_menuxml::{MenuRenderer, TileHit};
 use byroredux_native_ui::{GameMenuPage, RestAction, RestView};
-use byroredux_ui::{UiInputEvent, UiLogicalKey, UiMouseButton, UiMouseWheelDelta, UiNamedKey};
+use byroredux_ui::{UiInputEvent, UiLogicalKey, UiMouseButton, UiNamedKey};
 
+use crate::menu_xml_input::wheel_step;
 use crate::components::GameTimeRes;
 use crate::menuxml_document::MenuDocument;
 
@@ -285,8 +286,8 @@ pub(crate) fn direct_input(
             duration_at(&document.renderer, *x as f32)
         }
         UiInputEvent::MouseWheel { delta } if fallout => {
-            let (UiMouseWheelDelta::Lines(y) | UiMouseWheelDelta::Pixels(y)) = *delta;
-            (y != 0.0).then_some(RestAction::AdjustHours(if y > 0.0 { 1 } else { -1 }))
+            // Wheel up lengthens the rest, the reverse of a list step.
+            wheel_step(*delta).map(|step| RestAction::AdjustHours(-step))
         }
         // Fallout's thumb is wider than one step. Releasing it without dragging
         // should leave the selected hour alone regardless of where it was grabbed.

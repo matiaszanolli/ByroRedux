@@ -2,8 +2,9 @@
 
 use byroredux_menuxml::{MenuRenderer, TileHit};
 use byroredux_native_ui::DialogueTopicSnapshot;
-use byroredux_ui::{UiInputEvent, UiLogicalKey, UiMouseWheelDelta, UiNamedKey};
+use byroredux_ui::{UiInputEvent, UiLogicalKey, UiNamedKey};
 
+use crate::menu_xml_input::wheel_step;
 use crate::menuxml_document::MenuDocument;
 
 const TOPIC_PANE: &str = "dialog_topics_scroll_pane";
@@ -166,9 +167,8 @@ impl DialogueInput {
                 true
             }
             UiInputEvent::MouseWheel { delta } => {
-                let (UiMouseWheelDelta::Lines(y) | UiMouseWheelDelta::Pixels(y)) = delta;
-                if *y != 0.0 {
-                    self.queue(Action::Scroll(if *y > 0.0 { -1 } else { 1 }));
+                if let Some(step) = wheel_step(*delta) {
+                    self.queue(Action::Scroll(step.into()));
                 }
                 true
             }
