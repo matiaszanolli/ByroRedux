@@ -126,7 +126,7 @@ fn placed(form_id: u32, base_form_id: u32) -> PlacedRef {
         portals: Vec::new(),
         radius_override: None,
         alt_texture_ref: None,
-        land_texture_ref: None,
+        teleport_message_ref: None,
         texture_slot_swaps: Vec::new(),
         emissive_light_ref: None,
         material_swap_ref: None,

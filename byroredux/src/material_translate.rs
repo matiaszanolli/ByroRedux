@@ -156,7 +156,7 @@ fn material_optical_scalar(material_kind: u32, refraction_strength: f32) -> f32 
 }
 
 /// Spawn-resolved texture-slot paths the caller computes before
-/// translation: the REFR XATO/XTNM/XTXR overlay (cell loader) has
+/// translation: the REFR XATO/XTXR overlay (cell loader) has
 /// already been applied and each populated [`byroredux_core::string::
 /// FixedString`] handle resolved to an owned `String`.
 ///
@@ -174,7 +174,7 @@ pub(crate) struct ResolvedPaths {
     /// there and this field is redundant — see call sites).
     ///
     /// Lets [`translate_material`] detect when a REFR texture-slot overlay
-    /// (XATO/XTNM/XTXR) actually swapped the base-color texture, without
+    /// (XATO/XTXR) actually swapped the base-color texture, without
     /// needing a `StringPool` reference itself: `source.metalness_override`/
     /// `roughness_override` were pre-computed at NIF-import time from this
     /// same un-overlaid path (`classify_legacy_pbr`), so an overlay swap

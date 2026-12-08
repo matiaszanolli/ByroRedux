@@ -1376,7 +1376,7 @@ mod script_kill_tests {
             portals: Vec::new(),
             radius_override: None,
             alt_texture_ref: None,
-            land_texture_ref: None,
+            teleport_message_ref: None,
             texture_slot_swaps: Vec::new(),
             emissive_light_ref: None,
             material_swap_ref: None,

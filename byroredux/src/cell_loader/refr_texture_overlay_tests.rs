@@ -3,7 +3,7 @@
 //! Same qualified path preserved (`refr_texture_overlay_tests::FOO`).
 
 //! Regression tests for #584 — REFR override sub-records (XATO,
-//! XTNM, XTXR) must resolve against `EsmCellIndex.texture_sets`
+//! XTXR) must resolve against `EsmCellIndex.texture_sets`
 //! and build a `RefrTextureOverlay` the spawn path consumes.
 //! The MNAM-only TXST path preserves the material_path so the
 //! cell_loader can chain-resolve via `MaterialProvider` (the BGSM
@@ -43,7 +43,7 @@ pub(crate) fn empty_placed_ref(base_form_id: u32) -> PlacedRef {
         portals: Vec::new(),
         radius_override: None,
         alt_texture_ref: None,
-        land_texture_ref: None,
+        teleport_message_ref: None,
         texture_slot_swaps: Vec::new(),
         emissive_light_ref: None,
         material_swap_ref: None,
@@ -68,6 +68,25 @@ pub(crate) fn empty_placed_ref(base_form_id: u32) -> PlacedRef {
 fn build_overlay_returns_none_when_refr_has_no_overrides() {
     let index = EsmCellIndex::default();
     let placed = empty_placed_ref(0x0100_0001);
+    let mut pool = StringPool::new();
+    assert!(build_refr_texture_overlay(&placed, &index, None, &mut pool).is_none());
+}
+
+/// #7876 — `XTNM` names a load door's teleport message, so it overrides no
+/// texture, even where a texture set happens to hold the same FormID.
+#[test]
+fn the_teleport_message_is_not_a_texture_override() {
+    let mut index = EsmCellIndex::default();
+    index.texture_sets.insert(
+        0x0020_0001,
+        TextureSet {
+            diffuse: Some(r"textures\a\diff.dds".to_string()),
+            ..TextureSet::default()
+        },
+    );
+    let mut placed = empty_placed_ref(0x0100_0001);
+    placed.teleport_message_ref = Some(0x0020_0001);
+
     let mut pool = StringPool::new();
     assert!(build_refr_texture_overlay(&placed, &index, None, &mut pool).is_none());
 }

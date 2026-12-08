@@ -92,7 +92,7 @@ pub(super) fn resolve_mesh_paths_with_pre_merge(
             // #973 / FO4-D4-NEW-08-followup — apply the REFR's XMSP
             // material-swap table per shape. `build_refr_texture_overlay`
             // only substitutes ONE shape's `material_path` (whichever the
-            // overlay's own XATO/XTNM already carries); every other shape
+            // overlay's own XATO already carries); every other shape
             // in a multi-shape mesh (e.g. a Raider armour's separate body /
             // arm / leg pieces) was silently left on its NIF-authored BGSM.
             //
@@ -101,7 +101,7 @@ pub(super) fn resolve_mesh_paths_with_pre_merge(
             // substitution actually changes the path — walks
             // the swapped target's BGSM/BGEM chain via a shape-scoped clone
             // of the overlay. Cloning first means any slot the REFR-level
-            // XATO/XTNM/XTXR already set stays put (`fill_from_bgsm`'s
+            // XATO/XTXR already set stays put (`fill_from_bgsm`'s
             // first-empty-wins policy never overwrites it); only slots the
             // per-shape swap actually contributes get filled. When no swap
             // fires, `shape_ov` stays `None` and behaviour is identical to
@@ -262,7 +262,7 @@ pub(super) fn resolve_mesh_paths_with_pre_merge(
                     }
                 };
             // Effective texture slot paths. REFR overlay
-            // (XATO/XTNM/XTXR) wins over the NIF-authored paths
+            // (XATO/XTXR) wins over the NIF-authored paths
             // when present; for slots the overlay left empty the
             // cached NIF's texture rides through. `None` on both
             // sides means the slot has no texture. See #584.
@@ -2190,7 +2190,7 @@ mod tests {
     }
 
     /// #973 / FO4-D4-NEW-08-followup — a multi-shape mesh (e.g. Raider
-    /// armour body + arm shapes) where NO XATO/XTNM overrides
+    /// armour body + arm shapes) where NO XATO override
     /// `overlay.material_path` (the common vanilla shape for a plain XMSP
     /// swap). Pre-fix only the overlay's own single `material_path` could
     /// ever swap, and it was `None` here — every shape's swap was silently

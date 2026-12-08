@@ -337,7 +337,7 @@ impl DestructionStage {
 
 /// Full Skyrim+ Texture Set — eight named slots from a single TXST
 /// record. Pre-#357 the parser kept only `diffuse` (TX00); REFR
-/// XTNM/XATO/XTXR overrides referencing a TXST silently degraded normal /
+/// XATO/XTXR overrides referencing a TXST silently degraded normal /
 /// glow / parallax / env / specular back to the host mesh's textures.
 ///
 /// This is a canonical, named-role view of an ESM `TXST` record.  The

@@ -268,7 +268,7 @@ fn refr_embedded_form_ids_remap_to_global_space() {
     assert_eq!(placed.portals[0].origin, global(0x108));
     assert_eq!(placed.portals[0].destination, global(0x109));
     assert_eq!(placed.alt_texture_ref, Some(global(0x10A)));
-    assert_eq!(placed.land_texture_ref, Some(global(0x10B)));
+    assert_eq!(placed.teleport_message_ref, Some(global(0x10B)));
     assert_eq!(placed.texture_slot_swaps[0].texture_set, global(0x10C));
     assert_eq!(placed.emissive_light_ref, Some(global(0x10D)));
     assert_eq!(placed.material_swap_ref, Some(global(0x10E)));
@@ -965,13 +965,14 @@ fn parse_refr_without_extra_subrecords_leaves_new_fields_empty() {
     assert!(r.portals.is_empty());
     assert!(r.radius_override.is_none());
     assert!(r.alt_texture_ref.is_none());
-    assert!(r.land_texture_ref.is_none());
+    assert!(r.teleport_message_ref.is_none());
     assert!(r.texture_slot_swaps.is_empty());
     assert!(r.emissive_light_ref.is_none());
 }
 
-/// Regression for #584 — FO4 REFR texture override sub-records
-/// (XATO / XTNM / XTXR / XEMI) must populate `PlacedRef` so the
+/// Regression for #584 — FO4 REFR override sub-records (XATO / XTXR /
+/// XEMI, plus the XTNM teleport message, which is no texture override,
+/// #7876) must populate `PlacedRef` so the
 /// cell loader's Stage-2 overlay can resolve against
 /// `EsmCellIndex.texture_sets`. Pre-fix 37 % of vanilla FO4 TXSTs
 /// (MNAM-only) were parsed but silently dropped on REFR spawn
@@ -1000,7 +1001,7 @@ fn parse_refr_extracts_fo4_texture_override_subrecords() {
     );
     let r = parse_one_refr(&record);
     assert_eq!(r.alt_texture_ref, Some(0x0010_1234));
-    assert_eq!(r.land_texture_ref, Some(0x0020_5678));
+    assert_eq!(r.teleport_message_ref, Some(0x0020_5678));
     assert_eq!(r.texture_slot_swaps.len(), 2);
     assert_eq!(
         r.texture_slot_swaps[0],

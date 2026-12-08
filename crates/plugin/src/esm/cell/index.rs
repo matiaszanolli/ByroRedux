@@ -154,7 +154,7 @@ pub struct EsmCellIndex {
     /// (diffuse/normal/glow/parallax/env/env_mask/inner/specular).
     /// Pre-#357 only the diffuse slot was retained (via the
     /// `landscape_textures` LTEX→TXST.TX00 path), so any future REFR
-    /// XTNM/XATO/XTXR override that points to a TXST can now apply the
+    /// XATO/XTXR override that points to a TXST can now apply the
     /// full set instead of silently dropping 7 of 8 channels. See
     /// audit S6-11.
     pub texture_sets: HashMap<u32, TextureSet>,

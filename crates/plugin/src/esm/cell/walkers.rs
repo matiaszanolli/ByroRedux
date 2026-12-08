@@ -637,7 +637,7 @@ fn parse_refr_group_inner(
             let mut portals: Vec<PortalLink> = Vec::new();
             let mut radius_override: Option<f32> = None;
             let mut alt_texture_ref: Option<u32> = None;
-            let mut land_texture_ref: Option<u32> = None;
+            let mut teleport_message_ref: Option<u32> = None;
             let mut texture_slot_swaps: Vec<TextureSlotSwap> = Vec::new();
             let mut emissive_light_ref: Option<u32> = None;
             let mut material_swap_ref: Option<u32> = None;
@@ -816,14 +816,14 @@ fn parse_refr_group_inner(
                     b"XRDS" => {
                         radius_override = r.f32().ok();
                     }
-                    // XATO — alternate TXST form ID (FO4 alt-texture
-                    // overlay). 4 bytes. When present, the cell loader
-                    // resolves it against `EsmCellIndex.texture_sets` and
-                    // overlays the 8 slot paths + MNAM onto the spawned
-                    // mesh. See audit FO4-DIM6-02 / #584.
+                    // XATO — alternate TXST form ID. 4 bytes. When
+                    // present, the cell loader resolves it against
+                    // `EsmCellIndex.texture_sets` and overlays the 8 slot
+                    // paths + MNAM onto the spawned mesh. See audit FO4-DIM6-02 / #584.
                     //
-                    // The reading is from #584's captured FO4 data. On
-                    // FONV, XATO is the Activation Prompt, a string
+                    // No installed plugin carries that form, and xEdit
+                    // defines no such field (#7944). On FONV, XATO is the
+                    // Activation Prompt, a string
                     // (xEdit `wbStringKC`; openmw tags it `// FONV` and
                     // skips it), so it is not read there: a string's
                     // first word is no FormID and the remap would
@@ -831,20 +831,19 @@ fn parse_refr_group_inner(
                     b"XATO" if game != GameKind::Fallout3NV => {
                         alt_texture_ref = r.u32().ok().map(|fid| reader.remap_form_id(fid));
                     }
-                    // XTNM — landscape TXST override form ID. Same
-                    // 4-byte layout as XATO but scopes the override to
-                    // LAND references (LTEX default swap). Kept for
-                    // completeness; the LAND-side consumer path is
-                    // separate from the mesh path wired for XATO. #584.
+                    // XTNM — the teleport message box, a MESG FormID
+                    // (xEdit; every vanilla Skyrim, FO4 and Starfield
+                    // target is a MESG). Not a texture override (#7876).
                     b"XTNM" => {
-                        land_texture_ref = r.u32().ok().map(|fid| reader.remap_form_id(fid));
+                        teleport_message_ref = r.u32().ok().map(|fid| reader.remap_form_id(fid));
                     }
                     // XTXR — per-slot texture swap. 8 bytes: TXST
                     // FormID(u32) + slot_index(u32). Lets a REFR
                     // override a single slot of the host mesh's texture
                     // set without replacing the whole TXST. Multiple
                     // XTXR sub-records allowed per REFR; we collect
-                    // them in authoring order. #584.
+                    // them in authoring order. #584. No installed plugin
+                    // carries one, and xEdit defines none (#7944).
                     b"XTXR" if sub.data.len() >= 8 => {
                         let texture_set = reader.remap_form_id(r.u32_or_default());
                         let slot_index = r.u32_or_default();
@@ -1000,7 +999,7 @@ fn parse_refr_group_inner(
                     portals,
                     radius_override,
                     alt_texture_ref,
-                    land_texture_ref,
+                    teleport_message_ref,
                     texture_slot_swaps,
                     emissive_light_ref,
                     material_swap_ref,

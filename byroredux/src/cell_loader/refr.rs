@@ -10,8 +10,9 @@
 //!   return one entry per content reference. See #585 (SCOL) and #589
 //!   (PKIN / FO4-DIM4-03).
 //!
-//! * **Texture overrides** — XATO, XTNM, and XTXR sub-records on a REFR
-//!   shadow specific texture slots of its base mesh.
+//! * **Texture overrides** — XATO and XTXR sub-records on a REFR, and the
+//!   XMSP / XLMS material swaps, shadow specific texture slots of its base
+//!   mesh. No installed game writes the first two as overrides (#7944).
 //!   `RefrTextureOverlay` carries the resolved per-slot paths through to
 //!   spawn time, where they take precedence over the cached `ImportedMesh`
 //!   reads without mutating the cache. See #584 (FO4-DIM6-02).
@@ -30,12 +31,12 @@ use crate::asset_provider::MaterialProvider;
 
 use crate::zup_yup::euler_zup_to_quat_yup_refr;
 
-/// Per-REFR texture overlay computed from XATO / XTNM / XTXR sub-records
-/// (#584). A populated overlay overrides specific texture slots of the
-/// REFR's base mesh; precedence is:
+/// Per-REFR texture overlay computed from XATO / XTXR sub-records (#584)
+/// and the XMSP / XLMS material swaps. A populated overlay overrides specific
+/// texture slots of the REFR's base mesh; precedence is:
 ///
-/// 1. XATO full-TXST overlay (and XTNM for LAND-scoped refs) fills any
-///    slots the referenced `TextureSet` carries.
+/// 1. XATO full-TXST overlay fills any slots the referenced `TextureSet`
+///    carries.
 /// 2. XTXR per-slot swaps override individual slots — later XTXR entries
 ///    win for the same slot.
 /// 3. If the overlay picked up a `material_path` (MNAM-only TXSTs), the
@@ -173,10 +174,9 @@ impl RefrTextureOverlay {
         Self::fill(&mut self.material_path, ts.material_path.as_deref(), pool);
         // #972 / FO4-D4-NEW-09 — propagate `HasModelSpaceNormals` (bit 2
         // of `TextureSet.flags`) only when this TXST actually contributed
-        // the normal slot. Two TXSTs layered on the same REFR (XATO →
-        // XTNM) could disagree on the flag — the one that wrote the
-        // normal owns the interpretation. Skip when the normal slot was
-        // already populated by an earlier source.
+        // the normal slot: the source that wrote the normal owns its
+        // interpretation. Skip when the normal slot was already populated
+        // by an earlier source.
         const TXST_FLAG_MODEL_SPACE_NORMALS: u16 = 0x04;
         if normal_was_empty
             && self.normal.is_some()
@@ -513,8 +513,8 @@ fn placed_material_swaps(placed: &esm::cell::PlacedRef) -> Vec<MaterialSwapRef> 
 }
 
 /// Build a texture overlay for a REFR when its parser-side override
-/// sub-records (XATO, XTNM, XTXR) carry actionable TXST FormIDs. Returns
-/// `None` when the REFR has no overrides — the hot path for interior
+/// sub-records (XATO, XTXR) or material swaps give it something to do.
+/// Returns `None` when the REFR has no overrides — the hot path for interior
 /// cells where > 99 % of REFRs use their base mesh's textures verbatim.
 pub(crate) fn build_refr_texture_overlay(
     placed: &esm::cell::PlacedRef,
@@ -536,7 +536,6 @@ pub(crate) fn build_refr_texture_overlay_over(
     pool: &mut StringPool,
 ) -> Option<RefrTextureOverlay> {
     if placed.alt_texture_ref.is_none()
-        && placed.land_texture_ref.is_none()
         && placed.texture_slot_swaps.is_empty()
         && placed.material_swap_ref.is_none()
         && placed.layered_material_swap_refs.is_empty()
@@ -552,15 +551,9 @@ pub(crate) fn build_refr_texture_overlay_over(
         && let Some(ts) = index.texture_sets.get(&txst_ref) {
             ov.merge_from_texture_set(ts, pool);
         }
-    // XTNM — LAND-scoped override; same wire layout as XATO. Fills slots
-    // XATO didn't cover. Typical REFRs carry only one of the two.
-    if let Some(txst_ref) = placed.land_texture_ref
-        && let Some(ts) = index.texture_sets.get(&txst_ref) {
-            ov.merge_from_texture_set(ts, pool);
-        }
 
     // XTXR — per-slot swaps applied after the full-TXST overlay so
-    // individual slot swaps can override what XATO/XTNM set. Later XTXR
+    // individual slot swaps can override what XATO set. Later XTXR
     // for the same slot wins (authoring-order semantics).
     for swap in &placed.texture_slot_swaps {
         if let Some(ts) = index.texture_sets.get(&swap.texture_set) {

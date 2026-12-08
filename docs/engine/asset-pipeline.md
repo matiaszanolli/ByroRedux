@@ -412,7 +412,7 @@ two sites — the cell-loader spawn path and the loose-NIF
 near-identical lines each, a translation leak waiting to diverge. Both
 sites now call `translate_material`. The caller passes a
 `ResolvedPaths` struct holding the per-slot texture/material paths it
-already resolved (REFR XATO/XTNM/XTXR overlays applied).
+already resolved (REFR XATO/XTXR overlays applied).
 
 ### 14. Compose the final transform
 

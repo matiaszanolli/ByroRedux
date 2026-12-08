@@ -384,7 +384,7 @@ pub(crate) enum MaterialTextureSource {
     /// lied by absence; the arm returns with the Phase-2 code that fills
     /// roles, at the site that fills them, exactly as #3906 prescribed.
     Mat,
-    /// A placement-level XATO/XTNM/XTXR texture-set override won.
+    /// A placement-level XATO/XTXR texture-set override won.
     TxstOverride,
     /// The legacy `<base>_n.dds` convention synthesized a normal path.
     DerivedNormal,

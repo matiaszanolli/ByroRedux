@@ -144,7 +144,7 @@ Two differences:
   empty-string-collapses-to-`None` invariant. The NIF import entry points
   (`import_nif_scene`, `import_nif`, `import_nif_with_collision`) and the
   walkers thread `&mut StringPool` through to every slot. The cell
-  loader's per-REFR `RefrTextureOverlay` (XATO/XTNM/XTXR shadow in
+  loader's per-REFR `RefrTextureOverlay` (XATO/XTXR shadow in
   `byroredux/src/cell_loader/refr.rs`) also stores `Option<FixedString>`,
   so REFR overlays share the dedup table with `ImportedMesh`; the
   BGSM/BGEM merge path in `byroredux/src/asset_provider/mod.rs` interns into

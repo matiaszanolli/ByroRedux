@@ -107,7 +107,7 @@ fn optional_data(r: &PlacedRef) -> Vec<&'static str> {
         portals,
         radius_override,
         alt_texture_ref,
-        land_texture_ref,
+        teleport_message_ref,
         texture_slot_swaps,
         emissive_light_ref,
         material_swap_ref,
@@ -131,7 +131,7 @@ fn optional_data(r: &PlacedRef) -> Vec<&'static str> {
         };
     }
     note!(is_some: merchant_container, enable_parent, reputation_ref, teleport, primitive,
-        radius_override, alt_texture_ref, land_texture_ref, emissive_light_ref,
+        radius_override, alt_texture_ref, teleport_message_ref, emissive_light_ref,
         material_swap_ref, ownership, script_instance, lock, water_velocity, item_count,
         map_marker, audio_marker, encounter_zone_form);
     macro_rules! note_filled {

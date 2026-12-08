@@ -137,21 +137,16 @@ pub struct PlacedRef {
     pub radius_override: Option<f32>,
     /// Alternate texture set from the REFR's `XATO` sub-record — a
     /// TXST FormID that overrides the base mesh's NIF-authored textures
-    /// at this placement. Common on FO4 weapons / armor / signage that
-    /// share one model but ship multiple TXST variants. The cell loader
-    /// resolves this against `EsmCellIndex.texture_sets` and overlays
-    /// the 8 TX00–TX07 slots (plus MNAM → BGSM chain) onto the spawned
-    /// mesh. Pre-#584 37 % of vanilla FO4 TXSTs (140 / 382) were parsed
-    /// but never consumed because the REFR parser dropped this field.
-    /// See audit FO4-DIM6-02.
+    /// at this placement. The cell loader resolves it against
+    /// `EsmCellIndex.texture_sets`. No installed game writes `XATO` this
+    /// way (New Vegas uses it for a prompt string), see #7944.
     pub alt_texture_ref: Option<u32>,
-    /// Land-scoped TXST override from the REFR's `XTNM` sub-record —
-    /// a TXST FormID that overrides an LTEX default on landscape
-    /// references. Wire layout is identical to XATO (single u32 FormID)
-    /// but targets LAND records, not models. Parsed for completeness;
-    /// the LAND-override consumer path is separate from the mesh path
-    /// wired for XATO in this issue. See audit FO4-DIM6-02.
-    pub land_texture_ref: Option<u32>,
+    /// The REFR's `XTNM` sub-record: the `MESG` record a load door uses
+    /// to name its teleport (xEdit "Teleport Message Box" on Skyrim,
+    /// "Teleport Loc Name" on Fallout 4, "Teleport Name" on Starfield).
+    /// Parsed and remapped; nothing reads it yet. Before #7876 it was
+    /// taken for a land texture-set override.
+    pub teleport_message_ref: Option<u32>,
     /// Per-slot texture swaps from the REFR's `XTXR` sub-records. Each
     /// pair is `(txst_form_id, slot_index)` where `slot_index` picks
     /// one of TX00..TX07 — letting a REFR override a single slot of
@@ -322,7 +317,7 @@ impl PlacedRef {
             portals: Vec::new(),
             radius_override: None,
             alt_texture_ref: None,
-            land_texture_ref: None,
+            teleport_message_ref: None,
             texture_slot_swaps: Vec::new(),
             emissive_light_ref: None,
             material_swap_ref: None,
