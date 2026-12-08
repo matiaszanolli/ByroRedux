@@ -1418,6 +1418,91 @@ pub(crate) fn fnv_nellis_hangar_beam_volumes_from_mesh(
     Some(volumes)
 }
 
+/// Create SkyAperture volumes from Nellis hangar architecture window panes.
+/// The hangar architecture meshes (Center, Left, Right, and extensions) contain
+/// separate thin submeshes for window glass with NiAlphaProperty. These are
+/// the actual glass panes that should authorize sunlight — not the light beam
+/// effect top edges. This function identifies those window submeshes and
+/// creates SkyAperture volumes from them.
+pub(crate) fn fnv_nellis_hangar_window_volumes_from_mesh(
+    model_path: Option<&str>,
+    mesh: &byroredux_nif::import::ImportedMesh,
+) -> Option<FogVolume> {
+    let path = model_path?.replace('/', "\\").to_ascii_lowercase();
+    // Match Nellis hangar architecture meshes: Center, Left, Right, and extensions.
+    let is_hangar_arch = path.contains("architecture\\nellis afb\\nvnellishangarinterior")
+        && (path.contains("center")
+            || path.contains("left")
+            || path.contains("right"))
+        && path.ends_with(".nif");
+    if !is_hangar_arch {
+        return None;
+    }
+
+    // Window submeshes are thin vertical panels with alpha test transparency.
+    // Criteria: has alpha_test (cutout transparency), thin in X or Z (glass thickness), tall in Y (window height).
+    if !mesh.material.alpha_test || mesh.positions.is_empty() {
+        return None;
+    }
+
+    let mut min = Vec3::new(f32::INFINITY, f32::INFINITY, f32::INFINITY);
+    let mut max = Vec3::new(f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
+    for pos in &mesh.positions {
+        let p = Vec3::from_array(*pos);
+        if !p.is_finite() {
+            return None;
+        }
+        min = min.min(p);
+        max = max.max(p);
+    }
+    let size = max - min;
+    let thickness = size.x.min(size.z);
+    let height = size.y;
+    let width = size.x.max(size.z);
+
+    // Window glass: thin (≤ 20 units), tall (≥ 200 units), wide (≥ 100 units)
+    if thickness > 20.0 || height < 200.0 || width < 100.0 {
+        return None;
+    }
+
+    // Verify this looks like a vertical window pane (not a horizontal trim).
+    // The thin axis should be X or Z (wall plane normal), not Y.
+    if size.y <= size.x && size.y <= size.z {
+        return None; // horizontal slab, not a window
+    }
+
+    // Use vertex alpha to estimate glass opacity.
+    let peak_alpha = mesh
+        .colors
+        .iter()
+        .map(|c| c[3])
+        .fold(0.0f32, f32::max);
+    let effective_alpha = (peak_alpha * mesh.material.mat_alpha).clamp(0.0, 0.95);
+    if effective_alpha <= 0.01 {
+        return None; // not transparent enough to be glass
+    }
+
+    let center = (min + max) * 0.5;
+    let half_extents = size * 0.5;
+
+    Some(FogVolume {
+        bounds: Some(FogBounds {
+            center,
+            rotation: Quat::IDENTITY,
+            half_extents,
+            shape: FogShape::Box,
+        }),
+        // Low extinction: just marks the aperture for the portal sweep.
+        extinction_per_meter: 0.005,
+        single_scatter_albedo: [0.9; 3],
+        edge_softness: 0.1,
+        profile: FogProfile::SkyAperture,
+        emissive_radiance: [0.0; 3],
+        emission_temperature_k: 0.0,
+        source: FogSource::AuthoredMesh,
+    })
+}
+
 /// FNV's SuperWide effect is a broad, faded mesh placed chiefly beside LIGH
 /// records in sealed interiors. Its upper ring is not evidence of outdoor sky,
 /// so keep it a passive cone instead of marking it as a solar aperture.

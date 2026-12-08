@@ -566,23 +566,50 @@ impl CachedNifImport {
         }
     }
 
+    /// Try multiple fog volume generators and concatenate all results.
+    fn try_all_generators(
+        model_path: Option<&str>,
+        mesh: &byroredux_nif::import::ImportedMesh,
+    ) -> Option<Vec<byroredux_core::ecs::FogVolume>> {
+        let mut volumes = Vec::new();
+
+        // Nellis hangar light beams (returns multiple volumes per panel).
+        if let Some(v) = crate::fog::fnv_nellis_hangar_beam_volumes_from_mesh(model_path, mesh) {
+            volumes.extend(v);
+        }
+
+        // Nellis hangar architecture window panes (SkyAperture from glass).
+        if let Some(v) = crate::fog::fnv_nellis_hangar_window_volumes_from_mesh(model_path, mesh) {
+            volumes.push(v);
+        }
+
+        // Other generators (each returns at most one volume).
+        if volumes.is_empty() {
+            if let Some(v) = crate::fog::window_beam_volume_from_mesh(model_path, mesh) {
+                volumes.push(v);
+            } else if let Some(v) = crate::fog::oblivion_dungeon_beam_volume_from_mesh(model_path, mesh) {
+                volumes.push(v);
+            } else if let Some(v) = crate::fog::authored_cone_beam_volume_from_mesh(model_path, mesh) {
+                volumes.push(v);
+            } else if let Some(v) = crate::fog::fnv_superwide_beam_volume_from_mesh(model_path, mesh) {
+                volumes.push(v);
+            } else if let Some(v) = crate::fog::vault_window_beam_volume_from_mesh(model_path, mesh) {
+                volumes.push(v);
+            } else if let Some(v) = crate::fog::fo4_ambient_lamp_beam_volume_from_mesh(model_path, mesh) {
+                volumes.push(v);
+            }
+        }
+
+        if volumes.is_empty() { None } else { Some(volumes) }
+    }
+
     pub(super) fn beam_volumes(
         &self,
         model_path: Option<&str>,
     ) -> &[Option<Arc<[byroredux_core::ecs::FogVolume]>>] {
         self.beam_volumes.get_or_init(|| {
             self.meshes.iter().map(|mesh| {
-                crate::fog::fnv_nellis_hangar_beam_volumes_from_mesh(model_path, mesh)
-                    .or_else(|| {
-                        crate::fog::window_beam_volume_from_mesh(model_path, mesh)
-                            .or_else(|| crate::fog::oblivion_dungeon_beam_volume_from_mesh(model_path, mesh))
-                            .or_else(|| crate::fog::authored_cone_beam_volume_from_mesh(model_path, mesh))
-                            .or_else(|| crate::fog::fnv_superwide_beam_volume_from_mesh(model_path, mesh))
-                            .or_else(|| crate::fog::vault_window_beam_volume_from_mesh(model_path, mesh))
-                            .or_else(|| crate::fog::fo4_ambient_lamp_beam_volume_from_mesh(model_path, mesh))
-                            .map(|volume| vec![volume])
-                    })
-                    .map(Arc::from)
+                Self::try_all_generators(model_path, mesh).map(Arc::from)
             }).collect()
         })
     }

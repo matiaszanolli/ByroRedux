@@ -50,6 +50,59 @@ fn main() {
         return;
     }
 
+    // Check for one-shot command mode: arguments after the port (or --) are the command
+    let args: Vec<String> = std::env::args().skip(1).collect(); // skip binary name
+    let mut one_shot_command = None;
+    let mut arg_iter = args.iter().peekable();
+
+    // Skip port argument if it's a number
+    if let Some(first) = arg_iter.peek() {
+        if first.parse::<u16>().is_ok() {
+            arg_iter.next(); // consume port
+        }
+    }
+    // Skip -- separator if present
+    if arg_iter.peek().map(|s| s.as_str()) == Some("--") {
+        arg_iter.next();
+    }
+    // Remaining args form the command
+    if let Some(cmd) = arg_iter.next() {
+        let mut command = cmd.clone();
+        for rest in arg_iter {
+            command.push(' ');
+            command.push_str(rest);
+        }
+        one_shot_command = Some(command);
+    }
+
+    let mut stream = stream;
+
+    // One-shot command mode: send command, print response, exit
+    if let Some(command) = one_shot_command {
+        let request = match prepare_request(&command) {
+            Ok(request) => request,
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
+        };
+
+        if let Err(e) = wire::send(&mut stream, &request) {
+            eprintln!("Send error: {}", e);
+            std::process::exit(1);
+        }
+
+        match wire::decode::<DebugResponse>(&mut stream) {
+            Ok(response) => display::print_response(&response),
+            Err(e) => {
+                eprintln!("Receive error: {}", e);
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+
+    // Interactive REPL mode
     let mut stream = stream;
     let stdin = io::stdin();
     let mut stdout = io::stdout();
@@ -190,6 +243,19 @@ fn parse_shorthand(input: &str) -> Option<DebugRequest> {
                     arg.parse::<u32>().ok().map(|entity| DebugRequest::Inspect {
                         entity: Some(entity),
                     })
+                }
+            } else if lower.starts_with("getcomponent ") || lower.starts_with("getcomponent(") {
+                // `getcomponent <entity> <component>` — get a specific component on an entity.
+                let arg = input["getcomponent".len()..].trim();
+                let arg = arg.trim_start_matches('(').trim_end_matches(')').trim();
+                let parts: Vec<&str> = arg.split_whitespace().collect();
+                if parts.len() == 2 {
+                    parts[0].parse::<u32>().ok().map(|entity| DebugRequest::GetComponent {
+                        entity,
+                        component: parts[1].to_string(),
+                    })
+                } else {
+                    None
                 }
             } else {
                 None

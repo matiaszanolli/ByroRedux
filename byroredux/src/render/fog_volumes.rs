@@ -203,7 +203,17 @@ fn gpu_volume_from_ecs_with_explosion_age(
             half_extents.x,
             half_extents.y,
             half_extents.z,
-            volume.extinction_per_meter / WORLD_UNITS_PER_METER,
+            // SkyAperture volumes are ceiling aperture markers for the
+            // portal sweep / sun-ray test (localSkyAperture). They must not
+            // contribute participating-media density to the froxel grid, or
+            // they create "rectangular holes" in the ceiling fog. Zero the
+            // extinction here; the profile_params.w == 1.0 flag below still
+            // identifies them for the portal sweep.
+            if volume.profile == FogProfile::SkyAperture {
+                0.0
+            } else {
+                volume.extinction_per_meter / WORLD_UNITS_PER_METER
+            },
         ],
         inverse_rotation: inverse_rotation.to_array(),
         albedo_edge: [
