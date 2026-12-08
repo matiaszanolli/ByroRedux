@@ -281,6 +281,31 @@ pub(crate) fn bind_legacy_mask_maps(
     Some(PendingLegacyMask { keys, clamp })
 }
 
+/// Where derived pairs are held: the texture registry, or a stand-in under test. The registry
+/// keys each clamp mode as its own entry.
+trait PairStore {
+    fn acquire(&mut self, keys: &[String; 2], clamp: u8) -> Option<(u32, u32)>;
+    fn upload(&mut self, keys: &[String; 2], clamp: u8, maps: &DerivedMaps) -> Option<(u32, u32)>;
+}
+
+impl PairStore for VulkanContext {
+    fn acquire(&mut self, keys: &[String; 2], clamp: u8) -> Option<(u32, u32)> {
+        acquire_pair(self, keys, clamp)
+    }
+
+    fn upload(&mut self, keys: &[String; 2], clamp: u8, maps: &DerivedMaps) -> Option<(u32, u32)> {
+        let mut queue = |key: &str, dds: &[u8]| {
+            self.texture_registry
+                .enqueue_dds_with_clamp_and_color_space(&self.device, key, dds.to_vec(), clamp, TextureColorSpace::Linear)
+                .ok()
+        };
+        match (queue(&keys[0], &maps.roughness), queue(&keys[1], &maps.metalness)) {
+            (Some(roughness), Some(metalness)) => Some((roughness, metalness)),
+            _ => None,
+        }
+    }
+}
+
 /// Per frame: bind every finished pair into the live materials still waiting on it, and release
 /// the ones whose source carries no mask. Cheap when nothing finished (one lock, one empty swap).
 pub(crate) fn poll_legacy_mask(world: &mut World, ctx: &mut VulkanContext) {
@@ -290,40 +315,36 @@ pub(crate) fn poll_legacy_mask(world: &mut World, ctx: &mut VulkanContext) {
     for Finished { key, maps } in finished {
         // Queued and flushed below, or nothing: either way it is no longer on the way.
         ctx.texture_registry.settle_expected_whole(&key);
-        let waiting = waiting_entities(world, &key);
-        let derived = maps.is_some();
-        let mut maps = maps;
-        for entity in waiting {
-            let Some(pending) = world.get::<PendingLegacyMask>(entity).map(|p| (*p).clone()) else {
-                continue;
-            };
-            if derived {
-                let pair = acquire_pair(ctx, &pending.keys, pending.clamp).or_else(|| {
-                    // The first waiter queues the pair; every later one finds it held.
-                    let maps = maps.take()?;
-                    let linear = TextureColorSpace::Linear;
-                    let mut queue = |key: &str, dds: Vec<u8>| {
-                        ctx.texture_registry
-                            .enqueue_dds_with_clamp_and_color_space(&ctx.device, key, dds, pending.clamp, linear)
-                            .ok()
-                    };
-                    match (queue(&pending.keys[0], maps.roughness), queue(&pending.keys[1], maps.metalness)) {
-                        (Some(roughness), Some(metalness)) => Some((roughness, metalness)),
-                        _ => None,
-                    }
-                });
-                if let Some((roughness, metalness)) = pair {
-                    bind_entity(world, entity, roughness, metalness);
-                    bound += 1;
-                }
-            }
-            world.remove::<PendingLegacyMask>(entity);
-        }
+        bound += bind_waiting(world, ctx, &key, maps);
     }
     if bound > 0 {
         crate::scene::flush_pending_loose_textures(ctx);
         log::debug!(target: "engine::legacy_mask", "bound derived specular-mask maps on {bound} materials");
     }
+}
+
+/// Bind one finished source into every material waiting on it and end their wait. Returns how many
+/// were bound.
+fn bind_waiting(world: &mut World, store: &mut impl PairStore, key: &str, maps: Option<DerivedMaps>) -> usize {
+    let mut bound = 0usize;
+    for entity in waiting_entities(world, key) {
+        let Some(pending) = world.get::<PendingLegacyMask>(entity).map(|p| (*p).clone()) else {
+            continue;
+        };
+        if let Some(maps) = &maps {
+            // The registry holds a pair per clamp mode: the first waiter of each mode queues it,
+            // and later ones find it held.
+            let pair = store
+                .acquire(&pending.keys, pending.clamp)
+                .or_else(|| store.upload(&pending.keys, pending.clamp, maps));
+            if let Some((roughness, metalness)) = pair {
+                bind_entity(world, entity, roughness, metalness);
+                bound += 1;
+            }
+        }
+        world.remove::<PendingLegacyMask>(entity);
+    }
+    bound
 }
 
 /// The entities waiting on the derivation of the source whose first key is `key`.
@@ -634,40 +655,91 @@ mod tests {
         assert_eq!(crate::worker_pool::pending_jobs(&world), 0);
     }
 
+    /// A spawned material with empty roughness and metalness roles, waiting if `pending` is given.
+    fn spawn(world: &mut World, pending: Option<PendingLegacyMask>) -> EntityId {
+        use byroredux_nif::import::MaterialTextureSet;
+        let entity = world.spawn();
+        world.insert(
+            entity,
+            MaterialTextureHandles {
+                textures: MaterialTextureSet::default(),
+                normal_has_alpha: true,
+                tint_has_alpha: false,
+                parallax_height_scale: 0.04,
+                parallax_max_passes: 4.0,
+            },
+        );
+        world.insert(
+            entity,
+            MaterialTextureDebugInfo {
+                paths: MaterialTextureSet::default(),
+                sources: MaterialTextureSet::default(),
+                clamp_mode: 0,
+                opacity_held: None,
+                pbr_sources: [None, None],
+            },
+        );
+        if let Some(pending) = pending {
+            world.insert(entity, pending);
+        }
+        entity
+    }
+
+    fn bound_pair(world: &World, entity: EntityId) -> (u32, u32) {
+        let handles = world.get::<MaterialTextureHandles>(entity).unwrap();
+        (handles.textures.roughness, handles.textures.metalness)
+    }
+
+    /// Holds one pair per clamp mode, as the registry does.
+    #[derive(Default)]
+    struct ByClamp {
+        held: std::collections::HashMap<u8, (u32, u32)>,
+        uploads: Vec<u8>,
+    }
+    impl PairStore for ByClamp {
+        fn acquire(&mut self, _: &[String; 2], clamp: u8) -> Option<(u32, u32)> {
+            self.held.get(&clamp).copied()
+        }
+        fn upload(&mut self, _: &[String; 2], clamp: u8, _: &DerivedMaps) -> Option<(u32, u32)> {
+            self.uploads.push(clamp);
+            let first = 100 + 2 * u32::from(clamp);
+            self.held.insert(clamp, (first, first + 1));
+            Some((first, first + 1))
+        }
+    }
+
+    /// Materials can wait on one source with different clamp modes. Each mode is its own registry
+    /// entry, so each needs the derived bytes, not only the first material's.
+    #[test]
+    fn every_clamp_mode_waiting_on_a_source_is_bound() {
+        let normal = r"textures\vehicles\motorcycle01_n.dds";
+        let waiting = |clamp| Some(PendingLegacyMask { keys: derived_keys(normal), clamp });
+        let mut world = World::new();
+        let wrapped = spawn(&mut world, waiting(3));
+        let clamped = spawn(&mut world, waiting(0));
+        let wrapped_too = spawn(&mut world, waiting(3));
+
+        let mut store = ByClamp::default();
+        let maps = DerivedMaps { roughness: vec![1], metalness: vec![2] };
+        let bound = bind_waiting(&mut world, &mut store, &derived_keys(normal)[0], Some(maps));
+
+        assert_eq!(bound, 3);
+        assert_eq!(bound_pair(&world, wrapped), (106, 107));
+        assert_eq!(bound_pair(&world, wrapped_too), (106, 107));
+        assert_eq!(bound_pair(&world, clamped), (100, 101));
+        store.uploads.sort_unstable();
+        assert_eq!(store.uploads, [0, 3], "one upload per clamp mode");
+        for entity in [wrapped, clamped, wrapped_too] {
+            assert!(world.get::<PendingLegacyMask>(entity).is_none());
+        }
+    }
+
     /// Rev 71: the late bind finds the materials waiting for one source and no others, and puts the
     /// pair in the roles and the provenance the dump reads as `legacy_mask_map`.
     #[test]
     fn a_waiting_material_is_found_by_its_source_and_bound_late() {
-        use byroredux_nif::import::MaterialTextureSet;
         let mut world = World::new();
         let waiting = |normal: &str| PendingLegacyMask { keys: derived_keys(normal), clamp: 3 };
-        let spawn = |world: &mut World, pending: Option<PendingLegacyMask>| {
-            let entity = world.spawn();
-            world.insert(
-                entity,
-                MaterialTextureHandles {
-                    textures: MaterialTextureSet::default(),
-                    normal_has_alpha: true,
-                    tint_has_alpha: false,
-                    parallax_height_scale: 0.04,
-                    parallax_max_passes: 4.0,
-                },
-            );
-            world.insert(
-                entity,
-                MaterialTextureDebugInfo {
-                    paths: MaterialTextureSet::default(),
-                    sources: MaterialTextureSet::default(),
-                    clamp_mode: 0,
-                    opacity_held: None,
-                    pbr_sources: [None, None],
-                },
-            );
-            if let Some(pending) = pending {
-                world.insert(entity, pending);
-            }
-            entity
-        };
         let bike = spawn(&mut world, Some(waiting(r"textures\vehicles\motorcycle01_n.dds")));
         let same = spawn(&mut world, Some(waiting("textures/Vehicles/Motorcycle01_n.dds")));
         let other = spawn(&mut world, Some(waiting(r"textures\vehicles\motorcycle02_n.dds")));
@@ -682,14 +754,10 @@ mod tests {
             bind_entity(&mut world, entity, 41, 42);
             world.remove::<PendingLegacyMask>(entity);
         }
-        let handles = |world: &World, e| {
-            let h = world.get::<MaterialTextureHandles>(e).unwrap();
-            (h.textures.roughness, h.textures.metalness)
-        };
-        assert_eq!(handles(&world, bike), (41, 42));
-        assert_eq!(handles(&world, same), (41, 42));
-        assert_eq!(handles(&world, other), (0, 0), "a different source is not bound");
-        assert_eq!(handles(&world, none), (0, 0));
+        assert_eq!(bound_pair(&world, bike), (41, 42));
+        assert_eq!(bound_pair(&world, same), (41, 42));
+        assert_eq!(bound_pair(&world, other), (0, 0), "a different source is not bound");
+        assert_eq!(bound_pair(&world, none), (0, 0));
         let info = world.get::<MaterialTextureDebugInfo>(bike).unwrap();
         assert_eq!(info.sources.roughness, MaterialTextureSource::DerivedSpecularMask);
         assert_eq!(info.sources.metalness, MaterialTextureSource::DerivedSpecularMask);
