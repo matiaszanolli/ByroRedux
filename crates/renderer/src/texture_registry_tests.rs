@@ -759,14 +759,11 @@ fn update_rgba_refuses_released_slots_rather_than_reviving() {
 /// level.
 #[test]
 fn recreate_descriptor_sets_allocates_the_replacement_before_the_old_pool_dies() {
-    let src = registry_production_text(include_str!("texture_registry/mod.rs"));
-    let body = src
-        .split("pub fn recreate_descriptor_sets(")
-        .nth(1)
-        .expect("recreate_descriptor_sets present")
-        .split("pub fn destroy(")
-        .next()
-        .expect("destroy must still follow recreate_descriptor_sets");
+    let src = registry_production_text(include_str!("texture_registry/descriptors.rs"));
+    let from = src
+        .find("pub fn recreate_descriptor_sets(")
+        .expect("recreate_descriptor_sets present");
+    let body = &src[from..from + src[from..].find("\n    }\n").expect("fn end")];
 
     let create_pool = body
         .find("create_descriptor_pool(")

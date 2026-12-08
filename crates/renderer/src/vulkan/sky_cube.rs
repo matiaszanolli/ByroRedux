@@ -976,7 +976,7 @@ mod tests {
              pipeline layout above is now wrong",
         );
 
-        let registry = include_str!("../texture_registry/mod.rs");
+        let registry = include_str!("../texture_registry/descriptors.rs");
         assert!(
             registry.contains("ShaderStageFlags::FRAGMENT | vk::ShaderStageFlags::COMPUTE"),
             "the bindless descriptor layout must expose the texture array to COMPUTE — \

@@ -1213,7 +1213,7 @@ mod hand_rolled_descriptor_code_tests {
             // The bindless texture-array layout is the one non-uniform
             // binding (descriptor count + binding flags), and `reflect.rs`'s
             // single hit is a test fixture; both sit outside the builders.
-            let layout_exempt = is_descriptors || path.ends_with("texture_registry/mod.rs");
+            let layout_exempt = is_descriptors || path.ends_with("texture_registry/descriptors.rs");
             if !layout_exempt {
                 assert!(
                     !production.contains(&layout),
