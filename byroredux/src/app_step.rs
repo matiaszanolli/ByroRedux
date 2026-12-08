@@ -1260,33 +1260,25 @@ impl App {
 
     /// VATS playback's frame work, after the scheduler: load what the attack being played needs from the mesh
     /// archives (its animation clip, VATS-PLAY-010; its shots' camera meshes, VATS-PLAY-003), then place the
-    /// shot's camera. The archive provider is the one kept for actor clips (built on first need, as
-    /// [`Self::step_actor_graphs`] does), and only built when something is actually waiting.
+    /// shot's camera. The archives come from [`with_actor_clip_provider`], called only when something
+    /// is actually waiting.
     pub(crate) fn step_vats_playback(&mut self) {
         let clip = crate::systems::vats_anim::pending_attack_clip(&self.world);
         let camera = crate::systems::vats_view::pending_camera_model(&self.world);
         if clip.is_some() || camera.is_some() {
-            let provider = self
-                .world
-                .remove_resource::<crate::asset_provider::ActorClipProvider>()
-                .unwrap_or_else(|| {
-                    let args: Vec<String> = crate::cli_args::effective_args();
-                    crate::asset_provider::ActorClipProvider(
-                        crate::asset_provider::build_texture_provider(&args),
-                    )
-                });
-            if let Some(key) = clip {
-                crate::systems::vats_anim::load_attack_clip(&mut self.world, key, |world, path| {
-                    crate::npc_spawn::load_kf_clip_by_path(world, &provider.0, path)
-                });
-            }
-            // Each lookup is remembered, a miss included, so this runs out.
-            while let Some(path) = crate::systems::vats_view::pending_camera_model(&self.world) {
-                crate::systems::vats_view::load_camera_model(&self.world, path, |path| {
-                    provider.0.extract_mesh(path)
-                });
-            }
-            self.world.insert_resource(provider);
+            with_actor_clip_provider(&mut self.world, |world, provider| {
+                if let Some(key) = clip {
+                    crate::systems::vats_anim::load_attack_clip(world, key, |world, path| {
+                        crate::npc_spawn::load_kf_clip_by_path(world, provider, path)
+                    });
+                }
+                // Each lookup is remembered, a miss included, so this runs out.
+                while let Some(path) = crate::systems::vats_view::pending_camera_model(world) {
+                    crate::systems::vats_view::load_camera_model(world, path, |path| {
+                        provider.extract_mesh(path)
+                    });
+                }
+            });
         }
         if crate::systems::vats_view::update_vats_camera(&self.world)
             && let Some(ctx) = self.renderer.as_mut()
@@ -1305,8 +1297,8 @@ impl App {
     /// ObScript `ForceWeather` / `SetWeather` / `ReleaseWeatherOverride` issued while the player is
     /// in an interior (#6309). [`Self::step_streaming`] re-installs the sky for a forced-weather
     /// change in an exterior session and returns at once without one, so an interior needs its own
-    /// look. The archive provider is the one kept for actor clips (built on first need, as
-    /// [`Self::step_actor_graphs`] does), and only built when a change is actually waiting.
+    /// look. The archives come from [`with_actor_clip_provider`], called only when a change is
+    /// actually waiting.
     pub(crate) fn step_interior_forced_weather(&mut self) {
         if self.streaming.is_some()
             || self.interior_transition.is_some()
@@ -1318,15 +1310,9 @@ impl App {
         let Some(ctx) = self.renderer.as_mut() else {
             return;
         };
-        let provider = self
-            .world
-            .remove_resource::<crate::asset_provider::ActorClipProvider>()
-            .unwrap_or_else(|| {
-                let args: Vec<String> = crate::cli_args::effective_args();
-                crate::asset_provider::ActorClipProvider(crate::asset_provider::build_texture_provider(&args))
-            });
-        crate::scene::apply_forced_weather_in_interior(&mut self.world, ctx, &provider.0);
-        self.world.insert_resource(provider);
+        with_actor_clip_provider(&mut self.world, |world, provider| {
+            crate::scene::apply_forced_weather_in_interior(world, ctx, provider);
+        });
     }
 
     /// Fallout 4 actors' behavior graphs: attach the ones actors are waiting for and
@@ -1340,17 +1326,9 @@ impl App {
             crate::asset_provider::populate_actor_graphs(&mut self.world, &state.tex_provider);
             return;
         }
-        if self.world.try_resource::<crate::asset_provider::ActorClipProvider>().is_none() {
-            let args: Vec<String> = crate::cli_args::effective_args();
-            let provider = crate::asset_provider::build_texture_provider(&args);
-            self.world.insert_resource(crate::asset_provider::ActorClipProvider(provider));
-        }
-        // The provider is taken out of the world for the pass (it reads the world too).
-        let Some(provider) = self.world.remove_resource::<crate::asset_provider::ActorClipProvider>() else {
-            return;
-        };
-        crate::asset_provider::populate_actor_graphs(&mut self.world, &provider.0);
-        self.world.insert_resource(provider);
+        with_actor_clip_provider(&mut self.world, |world, provider| {
+            crate::asset_provider::populate_actor_graphs(world, provider);
+        });
     }
 
     /// ObScript `SwapTexture <ref> "<slot>" "<texture>"`: the meshes under the reference whose texture is
@@ -1398,16 +1376,9 @@ impl App {
             crate::asset_provider::populate_kf_idle_clips(&mut self.world, &index, &state.tex_provider);
             return;
         }
-        if self.world.try_resource::<crate::asset_provider::ActorClipProvider>().is_none() {
-            let args: Vec<String> = crate::cli_args::effective_args();
-            let provider = crate::asset_provider::build_texture_provider(&args);
-            self.world.insert_resource(crate::asset_provider::ActorClipProvider(provider));
-        }
-        let Some(provider) = self.world.remove_resource::<crate::asset_provider::ActorClipProvider>() else {
-            return;
-        };
-        crate::asset_provider::populate_kf_idle_clips(&mut self.world, &index, &provider.0);
-        self.world.insert_resource(provider);
+        with_actor_clip_provider(&mut self.world, |world, provider| {
+            crate::asset_provider::populate_kf_idle_clips(world, &index, provider);
+        });
     }
 
     /// Apply a scheduled arrival before the next replay tick.
@@ -1813,6 +1784,23 @@ impl App {
 
 /// Use the same full-detail radius as cold exterior startup. An explicit
 /// boot-time override still wins for traversal smokes and constrained hosts.
+/// Run `f` with the archives kept for work outside a streaming session
+/// ([`ActorClipProvider`](crate::asset_provider::ActorClipProvider)), opening them from the command
+/// line on first need. The provider is out of the world while `f` runs, because `f` uses the world too.
+fn with_actor_clip_provider(
+    world: &mut byroredux_core::ecs::World,
+    f: impl FnOnce(&mut byroredux_core::ecs::World, &crate::asset_provider::TextureProvider),
+) {
+    let provider = world
+        .remove_resource::<crate::asset_provider::ActorClipProvider>()
+        .unwrap_or_else(|| {
+            let args = crate::cli_args::effective_args();
+            crate::asset_provider::ActorClipProvider(crate::asset_provider::build_texture_provider(&args))
+        });
+    f(world, &provider.0);
+    world.insert_resource(provider);
+}
+
 fn exterior_transition_radius(args: &[String]) -> i32 {
     crate::cli_args::parse_string_arg(args, "--radius")
         .map(|value| crate::scene::parse_exterior_radius(&value))
@@ -1945,6 +1933,27 @@ fn begin_interior_transition(
 
 #[cfg(test)]
 mod tests {
+    /// #7922 — the provider is opened on first need, out of the world while it is used, and kept.
+    #[test]
+    fn the_actor_clip_provider_is_lent_out_and_kept() {
+        use crate::asset_provider::ActorClipProvider;
+        let mut world = byroredux_core::ecs::World::new();
+        let mut runs = 0;
+        // Once with nothing kept, once with the provider the first run left behind.
+        for _ in 0..2 {
+            super::with_actor_clip_provider(&mut world, |world, _| {
+                assert!(world.try_resource::<ActorClipProvider>().is_none());
+                runs += 1;
+            });
+            assert!(world.try_resource::<ActorClipProvider>().is_some());
+        }
+        assert_eq!(runs, 2);
+        // One body takes and returns it; a step that opens its own copy has to go through there.
+        let production = byroredux_core::source_scan::strip_test_modules(include_str!("app_step.rs"));
+        assert_eq!(production.matches("remove_resource::<crate::asset_provider::ActorClipProvider>").count(), 1);
+        assert_eq!(production.matches("ActorClipProvider(crate::asset_provider::build_texture_provider").count(), 1);
+    }
+
     use super::exterior_transition_radius;
 
     #[test]
