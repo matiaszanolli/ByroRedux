@@ -2,10 +2,12 @@
 
 **Status**: ACTIVE (2026-12-07). The owner approved revision 21, a review
 round that includes Q6, recorded as revision 22; revision 23, a change to
-the ground check, recorded as revision 24; and revision 25, which moves
+the ground check, recorded as revision 24; revision 25, which moves
 held-out work to Phase 3 and changes where two placeholder reasons are
-reported, recorded as revision 26. A statement about current engine
-behaviour names the commit or date it was checked at. Captures on 2026-11-28
+reported, recorded as revision 26; and revision 27, a status note, recorded
+as revision 28. The owner recorded go at the Phase 2 exit (revision 29). A
+statement about current engine behaviour names the commit or date it was
+checked at. Captures on 2026-11-28
 showed whole trees in Oblivion and whole shrubs in Fallout 3; the New Vegas
 close-up was inconclusive. Statements about how an original engine, format or
 tool behaves cite external sources; a claim that could not be verified names
@@ -985,3 +987,5 @@ pass, and frame cost with wind is within budget.
 | 25 | 2026-12-07 | Proposed, not approved. Drafted at the owner's request after the Phase 2 checklist (#7448) was read against the code. TREE-VER-010 moves from Phase 2 to Phase 3, and TREE-VER-002 and 012 cover only the tuning set until then: nothing built so far records a held-out score. #7460 can still close in Phase 2 by recording a reading as Provisional with the rivals tried. TREE-GEN-018, TREE-GEN-033 and §3 take the engine's geometry census as the report for want of pool room and for the resident cap, because the coverage report is made without running the engine and cannot know either. The census gives totals, not which tree, and prints only when switched on | — |
 | 26 | 2026-12-07 | Owner approved revision 25 as drafted. No content change | owner: approved |
 | 27 | 2026-12-07 | Proposed, not approved. Status note only, no requirement change: TREE-GEN-014 now records that the loose `--tree` route and a variant no worker staged grow on the worker pool, as the other load routes do | — |
+| 28 | 2026-12-07 | Owner approved revision 27 as drafted. No content change | owner: approved |
+| 29 | 2026-12-07 | Record only, no content change. The owner recorded **go** at the Phase 2 exit, with the [comparison report](../../crates/spt/docs/comparison.md) re-run unchanged at `cb7775da3`. Known gaps carried forward: `WhiteOak01` passes the height check (TREE-GEN-008) for 1 of its 5 seeds in Fallout 3 and in New Vegas, and generated crowns are thinner than their reference billboards. Longer branches and larger leaf cards were tried over the tuning set and neither was adopted. #7459 and #7460, filed to close in Phase 2, stay open | — |
