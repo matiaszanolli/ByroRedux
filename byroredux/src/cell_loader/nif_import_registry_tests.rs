@@ -1179,3 +1179,44 @@ fn settling_a_fallout_4_sized_batch_is_not_quadratic() {
         "trimming 10,000 entries to 2,048 took {elapsed:?} - the victim choice is no longer a single pass"
     );
 }
+
+/// #7947 — the Nellis hangar's architecture meshes are the building itself. A converted submesh gets no
+/// raster entity and no BLAS, so a converter that claims one removes a wall. A window-pane converter matched
+/// by size did exactly that to four of them.
+///
+/// `cargo test -p byroredux --bin byroredux -- --ignored fnv_nellis_hangar_architecture_is_never_replaced`
+#[test]
+#[ignore = "needs installed Fallout: New Vegas meshes (BYROREDUX_FNV_DATA)"]
+fn fnv_nellis_hangar_architecture_is_never_replaced() {
+    use byroredux_plugin::esm::test_paths;
+    let meshes = test_paths::fnv_data_dir().join("Fallout - Meshes.bsa");
+    if !meshes.is_file() {
+        test_paths::require_or_skip(&meshes.display().to_string());
+        return;
+    }
+    let extract = open_mesh_archives(&meshes.to_string_lossy());
+    let mut pool = byroredux_core::string::StringPool::new();
+    let mut replaced = Vec::new();
+    for piece in [
+        "center",
+        "centerexl01",
+        "centerexl02",
+        "left",
+        "leftexl01",
+        "light",
+        "right",
+        "rightexr01",
+    ] {
+        let model = format!("architecture\\nellis afb\\nvnellishangarinterior{piece}.nif");
+        let volumes = beam_volumes_of_model(&extract, &mut pool, &model)
+            .unwrap_or_else(|| panic!("{model} must load from the shipped meshes"));
+        replaced.extend(
+            volumes
+                .iter()
+                .enumerate()
+                .filter(|(_, claimed)| claimed.is_some())
+                .map(|(submesh, _)| format!("{model} submesh {submesh}")),
+        );
+    }
+    assert!(replaced.is_empty(), "hangar architecture replaced: {replaced:#?}");
+}
