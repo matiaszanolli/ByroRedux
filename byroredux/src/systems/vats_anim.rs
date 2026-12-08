@@ -376,7 +376,7 @@ mod tests {
     }
 
     fn clip(duration: f32) -> byroredux_core::animation::AnimationClip {
-        byroredux_core::animation::AnimationClip { derived_motion: None,
+        byroredux_core::animation::AnimationClip {
             name: String::new(),
             duration,
             cycle_type: byroredux_core::animation::CycleType::Clamp,

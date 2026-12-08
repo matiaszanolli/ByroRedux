@@ -1696,7 +1696,7 @@ mod tests {
         world.register::<crate::components::IdleResume>();
         world.register::<PlayingScriptedIdle>();
         let mut clips = AnimationClipRegistry::new();
-        let handle = clips.add(AnimationClip { derived_motion: None,
+        let handle = clips.add(AnimationClip {
             name: "one_shot".into(),
             duration: 1.0,
             cycle_type: CycleType::Clamp,
@@ -1790,7 +1790,7 @@ mod tests {
             scale_type: KeyType::Linear,
             priority,
         };
-        let clip = |name: &str, cycle_type, channels| AnimationClip { derived_motion: None,
+        let clip = |name: &str, cycle_type, channels| AnimationClip {
             name: name.into(), duration: 2.0, cycle_type, frequency: 1.0, phase: 0.0, weight: 1.0,
             accum_root_name: Some(root_name), channels, float_channels: Vec::new(),
             color_channels: Vec::new(), bool_channels: Vec::new(), texture_flip_channels: Vec::new(),

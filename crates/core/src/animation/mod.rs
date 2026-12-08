@@ -4,7 +4,6 @@
 //! (Kochanek-Bartels) interpolation for position, rotation, and scale channels.
 
 pub mod interpolation;
-pub mod motion;
 pub mod named_sequences;
 pub mod player;
 pub mod registry;
@@ -26,7 +25,6 @@ pub use interpolation::{
     sample_bool_channel, sample_color_channel, sample_float_channel, sample_float_keys, sample_rotation, sample_scale,
     sample_texture_flip_index, sample_translation,
 };
-pub use motion::build_derived_motion_record;
 pub use named_sequences::NamedSequences;
 pub use player::{advance_time, AnimationPlayer};
 pub use registry::AnimationClipRegistry;
@@ -37,9 +35,8 @@ pub use stack::{
 };
 pub use text_events::{collect_text_key_events, visit_text_key_events};
 pub use types::{
-    AnimBoolKey, AnimColorKey, AnimFloatKey, AnimationClip, BoolChannel, CapsuleDrivingSource,
-    CapsuleDrivingSpan, ColorChannel, ColorTarget, CycleType, DerivedMotionRecord,
-    DisplacementSource, FloatChannel, FloatTarget, KeyType, RotationKey, ScaleKey, TextureFlipChannel,
+    AnimBoolKey, AnimColorKey, AnimFloatKey, AnimationClip, BoolChannel, ColorChannel, ColorTarget,
+    CycleType, FloatChannel, FloatTarget, KeyType, RotationKey, ScaleKey, TextureFlipChannel,
     TransformChannel, TranslationKey,
 };
 

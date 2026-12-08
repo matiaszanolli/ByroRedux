@@ -117,7 +117,7 @@ fn cancel_releases_the_reference_jobs_staged_clip_handles() {
 
     let handle = {
         let mut reg = world.resource_mut::<AnimationClipRegistry>();
-        reg.add(AnimationClip { derived_motion: None,
+        reg.add(AnimationClip {
             name: "staged".into(),
             duration: 1.0,
             cycle_type: CycleType::Clamp,

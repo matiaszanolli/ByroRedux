@@ -358,7 +358,6 @@ mod tests {
             texture_flip_channels: Vec::new(),
             text_keys: labels.iter().map(|(time, label)| (*time, pool.intern(label))).collect(),
             root_yaw: Vec::new(),
-            derived_motion: None,
         }
     }
 

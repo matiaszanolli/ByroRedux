@@ -31,14 +31,10 @@ pub enum Stage {
     Update = 1,
     /// Transform propagation — sees results of Update.
     PostUpdate = 2,
-    /// Pre-physics movement: blocking collider push + character/NPC movement.
-    /// Runs after animation sampling (Update) and transform propagation (PostUpdate)
-    /// so bone colliders are at layer-2 pose for movement (MOT-SIM-007).
-    PrePhysics = 3,
-    /// Physics sync — sees propagated transforms and movement results.
-    Physics = 4,
+    /// Physics sync — sees propagated transforms.
+    Physics = 3,
     /// Stats, cleanup — runs last.
-    Late = 5,
+    Late = 4,
 }
 
 /// One scheduled system plus its declared access (R7).

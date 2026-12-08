@@ -748,7 +748,7 @@ pub(super) fn convert_hkx_clip(
     }
     text_keys.sort_by(|left, right| left.0.total_cmp(&right.0));
 
-    AnimationClip { derived_motion: None,
+    AnimationClip {
         name: path.to_owned(),
         duration: animation.duration,
         cycle_type: if one_shot || !completion_events.is_empty() {

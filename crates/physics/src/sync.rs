@@ -1222,14 +1222,7 @@ fn register_newcomers(world: &World, newcomers: Vec<Newcomer>) {
 
 // ── Phase 2 ─────────────────────────────────────────────────────────────
 
-/// Push all keyframed bodies to their current `GlobalTransform`.
-///
-/// This is Phase 2 of [`physics_sync_system`], exposed separately so it can
-/// run before movement systems (for blocking colliders at layer-2 pose) and
-/// again after feedback layers (for hit colliders at final pose).
-///
-/// See [`physics_sync_system`] for the full 4-phase sequence.
-pub fn push_kinematic(world: &World) {
+fn push_kinematic(world: &World) {
     let Some(handles_q) = world.query::<RapierHandles>() else {
         return;
     };

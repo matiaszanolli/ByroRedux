@@ -1139,7 +1139,7 @@ mod tests {
     fn stub_clip(
         name: &str,
     ) -> byroredux_core::animation::AnimationClip {
-        byroredux_core::animation::AnimationClip { derived_motion: None,
+        byroredux_core::animation::AnimationClip {
             name: name.into(),
             duration: 1.0,
             cycle_type: byroredux_core::animation::CycleType::Loop,

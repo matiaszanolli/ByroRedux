@@ -761,13 +761,13 @@ Locked = reference's `XLOC` lock data present.
 ### 12.3 Door Runtime Contract (Dependency)
 
 The [Door Runtime design](../engine/door-runtime.md) delivers:
-- **DRT-STATE-001**: `TwoStateActivator` component on every in-cell door at spawn (`is_open`, `is_animating`)
-- **DRT-ACT-001**: `door_activation_verdicts` system consumes `ActivateEvent` for in-cell doors, flips `is_open`, starts motion, queues sound
-- **DRT-ACT-003**: Lock verdict — activation refused when door is `Locked` and activator has no key (player's key/pick settled at press; actor's key admits without unlocking for others)
-- **DRT-MOVE-001**: `door_motion_system` plays `Open`/`Close` clips from `DoorData`, sets `is_animating` for clip length
-- **DRT-MOVE-002**: Snap fallback for unanimated doors (labelled `Snap` pose about hinge) — *open in #7059*
-- **DRT-MOVE-004**: Keyframed collision follows moving node via existing `push_kinematic` path
-- **DRT-MOVE-005**: Obstructed close — capsule overlap test while `closing` — *open in #7059*
+- DRT-STATE-001: `TwoStateActivator` component on every in-cell door at spawn (`is_open`, `is_animating`)
+- DRT-ACT-001: `door_activation_verdicts` system consumes `ActivateEvent` for in-cell doors, flips `is_open`, starts motion, queues sound
+- DRT-ACT-003: Lock verdict — activation refused when door is `Locked` and activator has no key (player's key/pick settled at press; actor's key admits without unlocking for others)
+- DRT-MOVE-001: `door_motion_system` plays `Open`/`Close` clips from `DoorData`, sets `is_animating` for clip length
+- DRT-MOVE-002: Snap fallback for unanimated doors (labelled `Snap` pose about hinge) — *open in #7059*
+- DRT-MOVE-004: Keyframed collision follows moving node via existing `push_kinematic` path
+- DRT-MOVE-005: Obstructed close — capsule overlap test while `closing` — *open in #7059*
 
 Package-driven passage waits for DRT-STATE-001, DRT-ACT-001, DRT-ACT-003, DRT-MOVE-001, DRT-MOVE-002, DRT-MOVE-004.
 
