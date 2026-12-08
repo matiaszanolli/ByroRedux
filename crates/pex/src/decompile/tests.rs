@@ -1153,6 +1153,42 @@ fn r8_mangled_locals_are_kept_and_temporaries_are_not() {
     assert!(!dump.contains("::temp0"), "{dump}");
 }
 
+/// #7812 — `If c: DoA() Else: b = x`, then `If b: b = Other()`, then `b = c`.
+/// The write that ends the `else` block cannot open a merge with the jump past
+/// the block's end, so `b` stays a variable and every assignment survives.
+#[test]
+fn r8_a_write_ending_a_block_does_not_hide_later_assignments() {
+    let f = func(
+        "Run",
+        vec![
+            ins(OpCode::JmpF, vec![id("c"), int(3)]),
+            call(OpCode::CallMethod, vec![id("DoA"), id("self"), id("::NoneVar")], vec![]),
+            ins(OpCode::Jmp, vec![int(2)]),
+            ins(OpCode::Assign, vec![id("b"), id("x")]),
+            ins(OpCode::JmpF, vec![id("b"), int(2)]),
+            call(OpCode::CallMethod, vec![id("Other"), id("self"), id("b")], vec![]),
+            ins(OpCode::Assign, vec![id("b"), id("c")]),
+        ],
+    )
+    .param("c", "Bool")
+    .param("x", "Bool")
+    .local("b", "Bool")
+    .local("::NoneVar", "None");
+    let script = ok(&Spec::with(vec![f]));
+    let stmts = stmts_of(&script);
+    assert_eq!(stmts.len(), 3, "{stmts:?}");
+    let assigns_b = |stmt: &Stmt| matches!(stmt, Stmt::Assign { target, .. } if matches!(&target.node, Expr::Ident(i) if i.0 == "b"));
+    let Stmt::If { else_body: Some(else_body), .. } = stmts[0] else {
+        panic!("{stmts:?}");
+    };
+    assert!(assigns_b(&else_body[0].node), "{stmts:?}");
+    let Stmt::If { body, .. } = stmts[1] else {
+        panic!("{stmts:?}");
+    };
+    assert!(assigns_b(&body[0].node), "{stmts:?}");
+    assert!(assigns_b(stmts[2]), "{stmts:?}");
+}
+
 // ── R9: user flags ───────────────────────────────────────────────────
 
 fn flag_table(entries: &[(&str, u8)]) -> Vec<(String, u8)> {

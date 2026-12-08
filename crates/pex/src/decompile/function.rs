@@ -63,6 +63,10 @@ pub(super) struct FnCx<'a> {
     /// Non-temporary variables currently acting as the merge variable of a
     /// `&&` / `||` (the compiler may write the result straight into them).
     pub forced: std::collections::HashSet<String>,
+    /// End (exclusive) of the instructions being decompiled together: a
+    /// block, a loop's condition or a merge region. A value merge can only
+    /// open when it also closes before this.
+    pub limit: usize,
     slots: Vec<Option<Slot>>,
     /// Every slot before this index is empty (keeps `flush_through` linear).
     low: usize,
@@ -144,6 +148,7 @@ impl<'a> FnCx<'a> {
             syms,
             void_return: super::types::is_void(&f.return_type_name),
             forced: std::collections::HashSet::new(),
+            limit: n,
             slots: Vec::new(),
             low: 0,
             live: HashMap::new(),

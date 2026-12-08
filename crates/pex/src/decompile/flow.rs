@@ -10,6 +10,7 @@ impl<'a> FnCx<'a> {
     /// Statements for the instructions in `lo..hi`.
     pub(super) fn block(&mut self, lo: usize, hi: usize) -> Res<Stmts> {
         self.enter("control-flow")?;
+        let outer = std::mem::replace(&mut self.limit, hi);
         let mut out = Stmts::new();
         let mut ip = lo;
         while ip < hi {
@@ -45,6 +46,7 @@ impl<'a> FnCx<'a> {
             }
         }
         self.flush(&mut out);
+        self.limit = outer;
         self.leave();
         Ok(out)
     }
@@ -122,6 +124,7 @@ impl<'a> FnCx<'a> {
         let k = self.back_edge[h];
         let _ = hi;
         self.flush(out);
+        let outer = std::mem::replace(&mut self.limit, k);
         let mut ip = h;
         let j = loop {
             self.tick()?;
@@ -141,6 +144,7 @@ impl<'a> FnCx<'a> {
                 }
             }
         };
+        self.limit = outer;
         if self.targets[j] != k + 1 {
             return Err(self.flow_failed());
         }
@@ -215,8 +219,11 @@ impl<'a> FnCx<'a> {
     /// Whether the `cast` at `ip` into a plain variable starts a value
     /// merge. `v = a || f()` is compiled as `cast v a; jmpt v L; ...;
     /// cast v t`: the result is built in `v` itself.
+    ///
+    /// Bounded by [`Self::limit`] like the fold in `short_circuit`: a mark
+    /// that no fold consumes would hide every later write to `v` (#7812).
     pub(super) fn merge_ahead(&self, ip: usize, lc: &str) -> bool {
-        self.merge_target(ip + 1, self.n, lc).is_some_and(|tgt| {
+        self.merge_target(ip + 1, self.limit, lc).is_some_and(|tgt| {
             // Other jumps into the join point make it an `if`, not a merge.
             let end = self.region_end(ip + 1, tgt);
             self.incoming[tgt] == 1 + (tgt - end) as u32
@@ -258,6 +265,7 @@ impl<'a> FnCx<'a> {
         // The right-hand side is computed by the instructions up to `tgt`.
         let mut at = ip + 1;
         let end = self.region_end(ip, tgt);
+        let outer = std::mem::replace(&mut self.limit, end);
         while at < end {
             self.tick()?;
             match all[at].op {
@@ -271,6 +279,7 @@ impl<'a> FnCx<'a> {
                 }
             }
         }
+        self.limit = outer;
         let right = self
             .take_pending(&lc)
             .ok_or_else(|| self.rebuild_failed(ip))?;
