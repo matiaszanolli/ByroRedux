@@ -1,10 +1,13 @@
 # Cloud Styles — Product Requirements
 
-**Status**: APPROVED (2026-12-08). Revision 3 records the owner's approval;
-revision 2 their four §10 decisions. Statements about how an
+**Status**: ACTIVE (2026-12-08). Revision 4 adds the tracking issues; the owner
+approved revision 3. Statements about how an
 original engine, format or tool behaves cite external sources; a claim that
 could not be verified is marked **Phase 0: verify** instead of being stated
 as fact.
+
+**Tracking**: #7938 (parent), #7939 (Phase 0), #7940 (Phase 1), #7941 (Phase 2),
+#7942 (Phase 3)
 
 **Scope**: for players of the supported exteriors, the cloud deck looks like
 clouds, changes shape while they watch, and differs with both the weather and
@@ -389,3 +392,4 @@ CLD-WX-003 passes and the owner accepts the capture sheet of all types.
 | 1 | 2026-12-08 | First draft | — |
 | 2 | 2026-12-08 | Owner decided Q1–Q4, each as recommended | — |
 | 3 | 2026-12-08 | PROPOSED → APPROVED | owner: approved |
+| 4 | 2026-12-08 | APPROVED → ACTIVE: #7938–#7942 filed; the Phase 0 verify items are in #7939 | — |
