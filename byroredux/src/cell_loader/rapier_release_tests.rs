@@ -166,6 +166,7 @@ fn world_with_ragdoll_physics() -> World {
 
 fn ball_body(entity: byroredux_core::ecs::storage::EntityId, x: f32) -> RagdollBodySpec {
     RagdollBodySpec {
+        inertia: None,
         entity,
         translation: Vec3::new(x, 0.0, 0.0),
         rotation: Quat::IDENTITY,

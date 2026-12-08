@@ -249,6 +249,7 @@ use byroredux_nif::import::{ImportedRagdollBody, ImportedRagdollConstraint};
 fn synthetic_ragdoll(n_bodies: usize, n_joints: usize) -> ImportedRagdoll {
     let bodies = (0..n_bodies)
         .map(|i| ImportedRagdollBody {
+            inertia: None,
             bone_name: format!("Bone{i}").into(),
             mass: 1.0,
             linear_damping: 0.0,

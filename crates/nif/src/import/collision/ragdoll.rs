@@ -20,6 +20,25 @@ use byroredux_core::math::{Mat3, Quat, Vec3};
 use super::shape::{resolve_shape, segment_shape};
 use super::{finite, finite_vec, havok_quat_to_engine, havok_to_engine};
 
+/// The diagonal of a `bhkRigidBody` inertia tensor (three rows of three floats
+/// plus padding) in engine axes and units, or `None` when it is not a usable
+/// diagonal tensor. No Oblivion, FO3, FNV or Skyrim SE skeleton authors
+/// off-diagonal terms, so those are refused rather than rotated.
+fn authored_inertia(tensor: &[f32; 12], scale: f32) -> Option<Vec3> {
+    let [xx, xy, xz, _, yx, yy, yz, _, zx, zy, zz, _] = *tensor;
+    let diagonal = [xx, yy, zz];
+    if !diagonal.iter().all(|v| v.is_finite() && *v > 0.0) {
+        return None;
+    }
+    let tolerance = 1.0e-3 * xx.max(yy).max(zz);
+    if [xy, xz, yx, yz, zx, zy].iter().any(|v| !v.is_finite() || v.abs() > tolerance) {
+        return None;
+    }
+    // Z-up → Y-up swaps the Y and Z moments (a moment has no sign); each is a
+    // mass × length², so the Havok length scale applies twice.
+    finite_vec(Vec3::new(xx, zz, yy) * (scale * scale))
+}
+
 /// Scene-level extractor: assemble the Havok ragdoll articulation (the
 /// rigid bodies + the constraints linking them) into an engine-native
 /// [`ImportedRagdoll`]. Returns `None` unless the scene carries a real
@@ -119,6 +138,7 @@ pub fn extract_ragdoll(scene: &NifScene) -> Option<ImportedRagdoll> {
         bodies.push(ImportedRagdollBody {
             bone_name,
             mass,
+            inertia: authored_inertia(&body.inertia_tensor, scale),
             linear_damping: body.linear_damping,
             angular_damping: body.angular_damping,
             friction: body.friction,
@@ -426,6 +446,7 @@ pub(super) fn extract_np_ragdoll(scene: &NifScene) -> Option<ImportedRagdoll> {
         blob_to_body.insert(body.index, bodies.len());
         let properties = body.properties.as_ref();
         bodies.push(ImportedRagdollBody {
+            inertia: None,
             bone_name,
             mass,
             linear_damping: properties.map_or(NP_LINEAR_DAMPING, |p| p.linear_damping),
@@ -830,6 +851,24 @@ mod ragdoll_extract_tests {
         })
     }
 
+    /// #7943 — Havok is Z-up, so the Y and Z moments trade places; lengths
+    /// scale, so the moments scale by their square.
+    #[test]
+    fn authored_inertia_converts_axes_and_units_and_refuses_unusable_tensors() {
+        let mut tensor = [0.0; 12];
+        (tensor[0], tensor[5], tensor[10]) = (1.0, 2.0, 3.0);
+        assert_eq!(authored_inertia(&tensor, 7.0), Some(Vec3::new(49.0, 147.0, 98.0)));
+
+        let mut skewed = tensor;
+        (skewed[1], skewed[4]) = (0.5, 0.5);
+        assert_eq!(authored_inertia(&skewed, 7.0), None, "off-diagonal terms");
+        for bad in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+            let mut unusable = tensor;
+            unusable[5] = bad;
+            assert_eq!(authored_inertia(&unusable, 7.0), None, "{bad}");
+        }
+    }
+
     /// Two bones, each with a capsule rigid body, joined by one Ragdoll
     /// constraint → a 2-body / 1-joint graph with the right bone names,
     /// remapped indices, and Y-up pivot.
@@ -1201,6 +1240,7 @@ mod ragdoll_extract_tests {
 
     fn body_named(name: &str) -> ImportedRagdollBody {
         ImportedRagdollBody {
+            inertia: None,
             bone_name: Arc::from(name),
             mass: 5.0,
             linear_damping: 0.1,

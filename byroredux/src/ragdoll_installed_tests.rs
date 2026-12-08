@@ -722,63 +722,82 @@ fn fo4_xrgd_posed_corpse_holds_together_in_free_fall(
     assert_eq!((recoveries, parked), (0, 0), "no solver explosion");
 }
 
+/// Activate `imported`'s ragdoll at bind pose, turned to `heading`, with a flat
+/// floor `floor_depth` BU below the actor origin. Returns the world, the live
+/// ragdoll and each bone entity's name.
+fn drop_on_floor(
+    imported: &byroredux_nif::import::ImportedScene,
+    floor_depth: f32,
+    heading: f32,
+) -> (World, Ragdoll, HashMap<byroredux_core::ecs::storage::EntityId, String>) {
+    let mut world = World::new();
+    world.register::<GlobalTransform>();
+    world.register::<RagdollTemplate>();
+    world.register::<RagdollActive>();
+    world.register::<Ragdoll>();
+    world.register::<Transform>();
+    world.register::<CollisionShape>();
+    world.register::<RigidBodyData>();
+    world.register::<RapierHandles>();
+    world.insert_resource(PhysicsWorld::new());
+    let floor = world.spawn();
+    let below = Vec3::new(0.0, -floor_depth, 0.0);
+    world.insert(floor, Transform::new(below, Quat::IDENTITY, 1.0));
+    world.insert(floor, GlobalTransform { translation: below, ..GlobalTransform::IDENTITY });
+    world.insert(floor, CollisionShape::Cuboid { half_extents: Vec3::new(1000.0, 10.0, 1000.0) });
+    world.insert(floor, RigidBodyData::static_body());
+    byroredux_physics::register_newcomers_and_refresh_queries(&world);
+
+    let placement = GlobalTransform { rotation: Quat::from_rotation_y(heading), ..GlobalTransform::IDENTITY };
+    let mut rest_poses = Vec::<GlobalTransform>::new();
+    let (mut by_name, mut rest_by_name, mut names) = (HashMap::new(), HashMap::new(), HashMap::new());
+    for node in &imported.nodes {
+        let (translation, rotation) = (Vec3::from_array(node.translation), Quat::from_array(node.rotation));
+        let rest = node.parent_node.map_or(
+            GlobalTransform { translation, rotation, scale: node.scale },
+            |p| GlobalTransform::compose(&rest_poses[p], translation, rotation, node.scale),
+        );
+        rest_poses.push(rest);
+        let entity = world.spawn();
+        world.insert(entity, GlobalTransform::compose(&placement, rest.translation, rest.rotation, rest.scale));
+        if let Some(name) = &node.name {
+            names.insert(entity, name.to_string());
+            by_name.entry(name.clone()).or_insert(entity);
+            rest_by_name.entry(name.clone()).or_insert(rest);
+        }
+    }
+    let ragdoll = imported.ragdoll.as_ref().expect("authored ragdoll");
+    let template = template_from_imported(ragdoll, &by_name, &rest_by_name).unwrap();
+    let actor = world.spawn();
+    world.insert(actor, template);
+    assert_eq!(activate_ragdoll(&world, actor).unwrap(), ragdoll.bodies.len());
+    let rag = world.get::<Ragdoll>(actor).unwrap().clone();
+    (world, rag, names)
+}
+
+fn installed_skeleton(env: &str, data: &str, archive: &str, mesh: &str) -> byroredux_nif::import::ImportedScene {
+    let data = std::env::var(env).unwrap_or_else(|_| data.into());
+    let archive = byroredux_bsa::BsaArchive::open(std::path::Path::new(&data).join(archive))
+        .expect("installed mesh archive required for this explicit test");
+    let nif = byroredux_nif::parse_nif(&archive.extract(mesh).unwrap()).unwrap();
+    byroredux_nif::import::import_nif_scene(&nif, &mut StringPool::new())
+}
+
 /// #7936 — Oblivion's beast ragdoll dropped on a floor: its thin tail segments
 /// and sheathed weapon must not be spun to the angular velocity cap.
 #[test]
 #[ignore = "requires installed Oblivion mesh archive"]
 fn oblivion_beast_ragdoll_lands_without_spinning_its_thin_bodies() {
-    let data = std::env::var("BYROREDUX_OBLIVION_DATA")
-        .unwrap_or_else(|_| "/mnt/data/SteamLibrary/steamapps/common/Oblivion/Data".into());
-    let archive = byroredux_bsa::BsaArchive::open(std::path::Path::new(&data).join("Oblivion - Meshes.bsa"))
-        .expect("Oblivion mesh archive required for this explicit test");
-    let bytes = archive.extract(r"meshes\characters\_male\skeletonbeast.nif").unwrap();
-    let imported = byroredux_nif::import::import_nif_scene(&byroredux_nif::parse_nif(&bytes).unwrap(), &mut StringPool::new());
+    let imported = installed_skeleton(
+        "BYROREDUX_OBLIVION_DATA",
+        "/mnt/data/SteamLibrary/steamapps/common/Oblivion/Data",
+        "Oblivion - Meshes.bsa",
+        r"meshes\characters\_male\skeletonbeast.nif",
+    );
     let mut capped = Vec::new();
     for step_of_turn in 0..8 {
-        let mut world = World::new();
-        world.register::<GlobalTransform>();
-        world.register::<RagdollTemplate>();
-        world.register::<RagdollActive>();
-        world.register::<Ragdoll>();
-        world.register::<Transform>();
-        world.register::<CollisionShape>();
-        world.register::<RigidBodyData>();
-        world.register::<RapierHandles>();
-        world.insert_resource(PhysicsWorld::new());
-        let floor = world.spawn();
-        let below = Vec3::new(0.0, -70.0, 0.0);
-        world.insert(floor, Transform::new(below, Quat::IDENTITY, 1.0));
-        world.insert(floor, GlobalTransform { translation: below, ..GlobalTransform::IDENTITY });
-        world.insert(floor, CollisionShape::Cuboid { half_extents: Vec3::new(1000.0, 10.0, 1000.0) });
-        world.insert(floor, RigidBodyData::static_body());
-        byroredux_physics::register_newcomers_and_refresh_queries(&world);
-
-        let placement = GlobalTransform {
-            rotation: Quat::from_rotation_y(step_of_turn as f32 * std::f32::consts::FRAC_PI_4),
-            ..GlobalTransform::IDENTITY
-        };
-        let mut rest_poses = Vec::<GlobalTransform>::new();
-        let (mut by_name, mut rest_by_name, mut names) = (HashMap::new(), HashMap::new(), HashMap::new());
-        for node in &imported.nodes {
-            let (translation, rotation) = (Vec3::from_array(node.translation), Quat::from_array(node.rotation));
-            let rest = node.parent_node.map_or(
-                GlobalTransform { translation, rotation, scale: node.scale },
-                |p| GlobalTransform::compose(&rest_poses[p], translation, rotation, node.scale),
-            );
-            rest_poses.push(rest);
-            let entity = world.spawn();
-            world.insert(entity, GlobalTransform::compose(&placement, rest.translation, rest.rotation, rest.scale));
-            if let Some(name) = &node.name {
-                names.insert(entity, name.to_string());
-                by_name.entry(name.clone()).or_insert(entity);
-                rest_by_name.entry(name.clone()).or_insert(rest);
-            }
-        }
-        let template = template_from_imported(imported.ragdoll.as_ref().expect("authored ragdoll"), &by_name, &rest_by_name).unwrap();
-        let actor = world.spawn();
-        world.insert(actor, template);
-        assert_eq!(activate_ragdoll(&world, actor).unwrap(), 22);
-        let rag = world.get::<Ragdoll>(actor).unwrap().clone();
+        let (world, rag, names) = drop_on_floor(&imported, 70.0, step_of_turn as f32 * std::f32::consts::FRAC_PI_4);
+        assert_eq!(rag.bodies.len(), 22);
         let mut physics = world.resource_mut::<PhysicsWorld>();
         let mut spun = std::collections::BTreeSet::new();
         for _ in 0..600 {
@@ -795,4 +814,38 @@ fn oblivion_beast_ragdoll_lands_without_spinning_its_thin_bodies() {
         }
     }
     assert!(capped.is_empty(), "{capped:?}");
+}
+
+/// #7943 — the Fallout human rig falls without tripping the velocity clamp.
+/// Its authored inertia is what holds the neck: derived from the neck capsule
+/// alone, a 2 m fall clamped every heading and some came apart.
+fn check_fallout_human_fall(env: &str, data: &str) {
+    let imported = installed_skeleton(env, data, "Fallout - Meshes.bsa", r"meshes\characters\_male\skeleton.nif");
+    for floor_depth in [70.0, 150.0, 300.0] {
+        for step_of_turn in 0..16 {
+            let (world, rag, _) = drop_on_floor(&imported, floor_depth, step_of_turn as f32 * std::f32::consts::FRAC_PI_8);
+            let mut physics = world.resource_mut::<PhysicsWorld>();
+            for _ in 0..600 {
+                physics.step(byroredux_physics::world::PHYSICS_DT);
+            }
+            let live = rag.joints.iter().filter(|joint| physics.multibody_joints.get(**joint).is_some()).count();
+            assert_eq!(
+                (physics.velocity_clamps_total(), live),
+                (0, rag.joints.len()),
+                "floor {floor_depth} heading {step_of_turn}"
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires installed Fallout 3 mesh archive"]
+fn fo3_human_ragdoll_falls_without_clamping_its_neck() {
+    check_fallout_human_fall("BYROREDUX_FO3_DATA", "/mnt/data/SteamLibrary/steamapps/common/Fallout 3 goty/Data");
+}
+
+#[test]
+#[ignore = "requires installed Fallout New Vegas mesh archive"]
+fn fnv_human_ragdoll_falls_without_clamping_its_neck() {
+    check_fallout_human_fall("BYROREDUX_FNV_DATA", "/mnt/data/SteamLibrary/steamapps/common/Fallout New Vegas/Data");
 }

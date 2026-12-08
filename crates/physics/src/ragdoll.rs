@@ -137,6 +137,9 @@ pub struct RagdollBodySpec {
     /// Collider shape in body-local space (Y-up, havok-scaled).
     pub shape: CollisionShape,
     pub mass: f32,
+    /// Authored body-local diagonal inertia at scale 1 (#7943). Replaces the
+    /// shape-derived tensor; the centre of mass still comes from the shape.
+    pub inertia: Option<Vec3>,
     pub linear_damping: f32,
     pub angular_damping: f32,
     pub friction: f32,
@@ -465,11 +468,7 @@ pub fn build_ragdoll(
             first_collider.get_or_insert(ch);
             ragdoll_colliders.push(ch);
         }
-        bodies[h].recompute_mass_properties_from_colliders(colliders);
-        if let Some(extra) = thin_body_inertia_top_up(&bodies[h].mass_properties().local_mprops) {
-            bodies[h].set_additional_mass_properties(extra, true);
-            bodies[h].recompute_mass_properties_from_colliders(colliders);
-        }
+        apply_body_inertia(&mut bodies[h], colliders, b.inertia, b.scale);
         // `collision_shape_to_parts` never yields zero parts (see #3067 and
         // its own `out.is_empty()` fallback), so this is the first of at
         // least one.
@@ -612,11 +611,46 @@ pub fn build_ragdoll(
 /// `a_ragdoll_does_not_change_an_unrelated_bodys_solve`.
 pub const RAGDOLL_EXTRA_SOLVER_ITERATIONS: usize = 0;
 
+/// Give one built ragdoll body its final inertia: the authored tensor when the
+/// file has one (#7943), else the shape-derived one, with the thin-body floor
+/// (#7936) on top of either. Mass and centre of mass do not change.
+fn apply_body_inertia(
+    body: &mut RigidBody,
+    colliders: &mut ColliderSet,
+    authored: Option<Vec3>,
+    scale: f32,
+) {
+    body.recompute_mass_properties_from_colliders(colliders);
+    let derived = body.mass_properties().local_mprops;
+    let replacement = match authored {
+        Some(inertia) => {
+            // The colliders keep their shape but stop contributing mass, so
+            // the body's additional properties are the whole of it. Inertia
+            // grows with the square of the bone scale; mass does not scale.
+            for handle in body.colliders() {
+                colliders[*handle].set_mass(0.0);
+            }
+            let inertia = inertia * (scale * scale);
+            let inertia = Vector::new(inertia.x, inertia.y, inertia.z);
+            let mut props = MassProperties::new(derived.local_com, derived.mass(), inertia);
+            if let Some(extra) = thin_body_inertia_top_up(&props) {
+                props += extra;
+            }
+            Some(props)
+        }
+        None => thin_body_inertia_top_up(&derived),
+    };
+    if let Some(props) = replacement {
+        body.set_additional_mass_properties(props, true);
+        body.recompute_mass_properties_from_colliders(colliders);
+    }
+}
+
 /// #7936 — a thin ragdoll body (a tail segment, a sheathed weapon) has almost
 /// no rotational inertia about its long axis, and one contact spins it to the
 /// velocity cap, which parks the body and can detach its articulation. The
-/// authored Havok tensor of the Oblivion beast rig equals the shape-derived
-/// one, so importing it would change nothing. A body that is thin both ways — weakest axis under
+/// authored Havok tensor of these bodies is just as small, so importing it
+/// (#7943) does not help them. A body that is thin both ways — weakest axis under
 /// `THIN_BODY_INERTIA_RATIO` of its strongest, and a radius of gyration under
 /// `THIN_BODY_GYRATION_RADIUS_BU` — gets its weak axes raised to
 /// `THIN_BODY_INERTIA_FLOOR` of the strongest. Mass is unchanged.
@@ -1007,6 +1041,7 @@ mod tests {
 
     fn ball_body(entity_idx: EntityId, x: f32, y: f32) -> RagdollBodySpec {
         RagdollBodySpec {
+            inertia: None,
             entity: entity_idx,
             translation: Vec3::new(x, y, 0.0),
             rotation: Quat::IDENTITY,
@@ -1331,6 +1366,34 @@ mod tests {
                 pw.bodies[ball].translation().y.to_bits()
             })
             .collect()
+    }
+
+    /// #7943 — an authored tensor replaces the shape's, grows with the square
+    /// of the bone scale, and leaves mass and centre of mass alone.
+    #[test]
+    fn an_authored_inertia_replaces_the_shape_derived_one() {
+        let built = |inertia, scale| {
+            let mut body = ball_body(1, 0.0, 0.0);
+            body.inertia = inertia;
+            body.scale = scale;
+            let mut pw = PhysicsWorld::new();
+            let spec = RagdollSpec {
+                bodies: vec![body, ball_body(2, 100.0, 0.0)],
+                constraints: vec![loose_ragdoll(0, 1)],
+            };
+            let rag = build_ragdoll(&mut pw, &spec, &ContactConfig::DEFAULT).expect("sane ragdoll seed");
+            let body = &pw.bodies[rag.bodies[0].1];
+            let mprops = body.mass_properties().local_mprops;
+            (body.mass(), mprops.principal_inertia(), mprops.local_com)
+        };
+        let (mass, shape, com) = built(None, 2.0);
+        let authored = Vec3::new(300.0, 500.0, 700.0);
+        let (authored_mass, inertia, authored_com) = built(Some(authored), 2.0);
+        assert!((mass - 4.0).abs() < 1e-3 && (authored_mass - 4.0).abs() < 1e-3);
+        assert!((com - authored_com).length() < 1e-3);
+        assert!((inertia - Vector::new(1200.0, 2000.0, 2800.0)).length() < 1e-1, "{inertia:?}");
+        // A ball's own tensor: 2/5 m r², with the scaled radius of 10.
+        assert!((shape - Vector::splat(160.0)).length() < 1e-1, "{shape:?}");
     }
 
     /// #7936 — only a body thin both relatively and absolutely gets inertia

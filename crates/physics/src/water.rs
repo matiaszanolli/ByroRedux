@@ -4062,6 +4062,7 @@ pub(crate) mod ragdoll_buoyancy_tests {
         let bone = world.spawn();
         let spec = RagdollSpec {
             bodies: vec![RagdollBodySpec {
+                inertia: None,
                 entity: bone,
                 translation: Vec3::new(0.0, start_y, 0.0),
                 rotation: Quat::IDENTITY,
@@ -4123,6 +4124,7 @@ pub(crate) mod ragdoll_buoyancy_tests {
         let bone = world.spawn();
         let spec = RagdollSpec {
             bodies: vec![RagdollBodySpec {
+                inertia: None,
                 entity: bone,
                 translation: Vec3::ZERO,
                 rotation: Quat::IDENTITY,
@@ -4282,6 +4284,7 @@ mod ragdoll_stale_contact_tests {
         let spec = RagdollSpec {
             bodies: vec![
                 RagdollBodySpec {
+                    inertia: None,
                     entity: bone_a,
                     translation: Vec3::new(0.0, -20.0, 0.0),
                     rotation: byroredux_core::math::Quat::IDENTITY,
@@ -4294,6 +4297,7 @@ mod ragdoll_stale_contact_tests {
                     restitution: 0.0,
                 },
                 RagdollBodySpec {
+                    inertia: None,
                     entity: bone_b,
                     translation: Vec3::new(0.0, 10.0, 0.0),
                     rotation: byroredux_core::math::Quat::IDENTITY,
@@ -4411,6 +4415,7 @@ mod ragdoll_stale_contact_tests {
         let bone_a = world.spawn();
         let bone_b = world.spawn();
         let bone = |entity, y| RagdollBodySpec {
+            inertia: None,
             entity,
             translation: Vec3::new(0.0, y, 0.0),
             rotation: byroredux_core::math::Quat::IDENTITY,
@@ -4626,6 +4631,7 @@ mod ragdoll_stale_contact_tests {
         let bone_a = world.spawn();
         let bone_b = world.spawn();
         let bone = |entity| RagdollBodySpec {
+            inertia: None,
             entity,
             translation: Vec3::new(0.0, 1000.0, 0.0),
             rotation: byroredux_core::math::Quat::IDENTITY,

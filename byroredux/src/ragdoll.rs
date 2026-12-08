@@ -56,6 +56,8 @@ pub struct RagdollTemplateBody {
     pub local_rotation: Quat,
     pub shape: CollisionShape,
     pub mass: f32,
+    /// Authored body-local inertia, unscaled (#7943).
+    pub inertia: Option<Vec3>,
     pub linear_damping: f32,
     pub angular_damping: f32,
     pub friction: f32,
@@ -217,6 +219,7 @@ pub fn template_from_imported(
             local_rotation,
             shape: b.shape.clone(),
             mass: b.mass,
+            inertia: b.inertia,
             linear_damping: b.linear_damping,
             angular_damping: b.angular_damping,
             friction: b.friction,
@@ -450,6 +453,7 @@ pub fn activate_ragdoll(world: &World, actor: EntityId) -> Result<usize, String>
                 // the joint pivots below remained scale¹.
                 shape: b.shape.clone(),
                 mass: b.mass,
+                inertia: b.inertia,
                 linear_damping: b.linear_damping,
                 angular_damping: b.angular_damping,
                 friction: b.friction,
@@ -1000,6 +1004,7 @@ mod tests {
             bodies: bones
                 .iter()
                 .map(|&bone| RagdollTemplateBody {
+                    inertia: None,
                     bone,
                     local_translation: Vec3::ZERO,
                     local_rotation: Quat::IDENTITY,
@@ -1104,6 +1109,7 @@ mod tests {
             bodies: bones
                 .iter()
                 .map(|&bone| RagdollTemplateBody {
+                    inertia: None,
                     bone,
                     local_translation: Vec3::ZERO,
                     local_rotation: Quat::IDENTITY,
@@ -1268,6 +1274,7 @@ mod tests {
                 bodies: bones
                     .iter()
                     .map(|&bone| RagdollTemplateBody {
+                        inertia: None,
                         bone,
                         local_translation: Vec3::ZERO,
                         local_rotation: Quat::IDENTITY,
@@ -1405,6 +1412,7 @@ mod tests {
             bodies: bones
                 .iter()
                 .map(|&bone| RagdollTemplateBody {
+                    inertia: None,
                     bone,
                     local_translation: Vec3::ZERO,
                     local_rotation: Quat::IDENTITY,
@@ -1520,6 +1528,7 @@ mod tests {
             bodies: bones
                 .iter()
                 .map(|&bone| RagdollTemplateBody {
+                    inertia: None,
                     bone,
                     local_translation: Vec3::ZERO,
                     local_rotation: Quat::IDENTITY,
@@ -1604,6 +1613,7 @@ mod tests {
 
         let template = RagdollTemplate {
             bodies: vec![RagdollTemplateBody {
+                inertia: None,
                 bone,
                 // Non-zero offset on BOTH translation and rotation.
                 local_translation: Vec3::new(5.0, -10.0, 2.0),
@@ -1671,6 +1681,7 @@ mod tests {
 
         let template = RagdollTemplate {
             bodies: vec![RagdollTemplateBody {
+                inertia: None,
                 bone,
                 // Non-zero offset — the term the wrong scale would corrupt.
                 local_translation: Vec3::new(5.0, -10.0, 2.0),
@@ -1787,6 +1798,7 @@ mod tests {
         );
 
         let body = |bone| RagdollTemplateBody {
+            inertia: None,
             bone,
             local_translation: Vec3::ZERO,
             local_rotation: Quat::IDENTITY,
@@ -1929,6 +1941,7 @@ mod tests {
             bodies: bones
                 .iter()
                 .map(|&bone| RagdollTemplateBody {
+                    inertia: None,
                     bone,
                     local_translation: Vec3::ZERO,
                     local_rotation: Quat::IDENTITY,
@@ -2058,6 +2071,7 @@ mod tests {
             })
             .collect();
         let body = |bone| RagdollTemplateBody {
+            inertia: None,
             bone,
             local_translation: Vec3::ZERO,
             local_rotation: Quat::IDENTITY,
@@ -2200,6 +2214,7 @@ mod tests {
 
     fn body(bone_name: &str) -> ImportedRagdollBody {
         ImportedRagdollBody {
+            inertia: None,
             bone_name: Arc::from(bone_name),
             mass: 1.0,
             linear_damping: 0.05,

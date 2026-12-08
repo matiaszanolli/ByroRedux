@@ -22,6 +22,13 @@ pub struct ImportedRagdollBody {
     /// write back the simulated pose.
     pub bone_name: Arc<str>,
     pub mass: f32,
+    /// Authored rotational inertia: the diagonal of Havok's body-local tensor,
+    /// in engine axes and units (mass x BU²). It is often far larger than the
+    /// collision shape implies — the FO3/FNV neck authors the head's value —
+    /// and the rig is unstable without it (#7943). `None` when the file gives
+    /// no usable diagonal tensor, and on the FO4+ blob path; the physics side
+    /// then derives inertia from the shape.
+    pub inertia: Option<Vec3>,
     pub linear_damping: f32,
     pub angular_damping: f32,
     pub friction: f32,

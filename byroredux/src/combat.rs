@@ -4114,6 +4114,7 @@ mod tests {
             skeleton,
             RagdollTemplate {
                 bodies: vec![RagdollTemplateBody {
+                    inertia: None,
                     bone: skeleton,
                     local_translation: Vec3::ZERO,
                     local_rotation: Quat::IDENTITY,

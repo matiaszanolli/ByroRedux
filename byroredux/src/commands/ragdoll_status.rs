@@ -131,6 +131,7 @@ mod tests {
             &mut physics,
             &RagdollSpec {
                 bodies: vec![RagdollBodySpec {
+                    inertia: None,
                     entity: skeleton,
                     translation: Vec3::new(103.0, 4.0, 0.0),
                     rotation: Quat::IDENTITY,

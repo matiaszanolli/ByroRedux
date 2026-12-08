@@ -158,6 +158,7 @@ pub(crate) fn install_fallback_ragdoll_template(
         skeleton_root,
         crate::ragdoll::RagdollTemplate {
             bodies: vec![crate::ragdoll::RagdollTemplateBody {
+                inertia: None,
                 bone: fallback_body,
                 local_translation: Vec3::ZERO,
                 local_rotation: Quat::IDENTITY,

@@ -167,6 +167,7 @@ fn bone_chain(world: &mut World, names: &[&str], ids: &[Option<u8>]) -> (EntityI
         parent = bone;
     }
     let body = |(bone, pose_bone_id): (EntityId, Option<u8>)| RagdollTemplateBody {
+        inertia: None,
         bone,
         local_translation: Vec3::ZERO,
         local_rotation: Quat::IDENTITY,

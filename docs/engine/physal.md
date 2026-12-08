@@ -309,6 +309,12 @@ Centralised in `crates/physics/src/config.rs::ContactConfig`, so the
   gate, and any nonzero value is a whole-world cost (≈ 2× step cost with 500
   unrelated awake boxes, `a_ragdoll_does_not_change_an_unrelated_bodys_solve`).
   Do not re-raise it to chase limit stability.
+- **Authored inertia** (#7943): a classic ragdoll body takes the diagonal of
+  its `bhkRigidBody` tensor, not the one its collision shape implies. The two
+  differ widely: the FO3/FNV neck authors the head's value, 17 to 67 times its
+  capsule's, and without it a 2 m fall clamped every heading and could tear
+  the rig apart. FO4+ blob ragdolls still derive inertia from the shape, and
+  the centre of mass always does.
 - **Thin-body inertia floor** (#7936): a body whose weakest axis is under 0.1 of
   its strongest *and* has a radius of gyration under 1 BU (Oblivion beast tail
   capsules, the human `SideWeapon` rod) has its weak axes raised to 0.5 of the
