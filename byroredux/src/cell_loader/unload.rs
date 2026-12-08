@@ -8,6 +8,7 @@ use byroredux_renderer::VulkanContext;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
+use byroredux_physics::register_newcomers_and_refresh_queries;
 use crate::components::{
     CellRootIndex, CinematicReAdoption, MaterialTextureHandles, NormalMapHandle, TerrainTileSlot,
     WaterNoiseMapHandles,
@@ -317,6 +318,11 @@ pub fn unload_cells(
     if cell_roots.is_empty() {
         return timings;
     }
+    // #6632 — ensure all collision entities have RapierHandles before unload so
+    // release_victim_rapier_bodies can find them. This runs the registration
+    // pass that physics_sync_system would run on the next frame, but we need
+    // it now because unload happens before that next frame's scheduler run.
+    let _ = register_newcomers_and_refresh_queries(world);
     let phase_started = Instant::now();
     let retained = cinematic_retained_entities(world);
     let protected = player_owned_entities(world);
