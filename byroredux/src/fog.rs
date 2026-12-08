@@ -1321,7 +1321,6 @@ pub(crate) fn fnv_nellis_hangar_beam_volumes_from_mesh(
         return None;
     }
 
-    if std::env::var_os("PROTO").is_some() { return Some(Vec::new()); }
     let mut volumes = Vec::with_capacity(8);
     for panel in [0, 2, 3, 4] {
         let first_index = 90 + panel * 4;

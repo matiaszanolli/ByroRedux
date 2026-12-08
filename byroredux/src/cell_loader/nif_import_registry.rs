@@ -1137,7 +1137,7 @@ impl Resource for NifImportRegistry {}
 #[cfg(test)]
 mod beam_chain_doc_pin_tests {
     /// #5285 — nifal.md's declared mesh→medium inventory must name every
-    /// converter the `beam_volumes` chain actually runs. #5102's list said
+    /// converter `try_all_generators` (behind `beam_volumes`) actually runs. #5102's list said
     /// six while the chain had a seventh (`fo4_ambient_lamp_beam_volume_
     /// from_mesh`, FO4's ambient lamp shafts), so the inventory
     /// under-reported which titles lose drawn submeshes on the cell path.
@@ -1154,9 +1154,9 @@ mod beam_chain_doc_pin_tests {
             "nif_import_registry.rs"
         ));
         let chain = registry
-            .split_once("beam_volumes.get_or_init")
-            .and_then(|(_, rest)| rest.split_once(".collect()"))
-            .expect("the beam_volumes chain must keep its get_or_init…collect shape")
+            .split_once("fn try_all_generators(")
+            .and_then(|(_, rest)| rest.split_once("fn beam_volumes("))
+            .expect("try_all_generators must stay directly ahead of beam_volumes")
             .0;
         let arm_prefix = format!("{}{}", "crate::fog::", "");
         let mut chain_arms: Vec<String> = Vec::new();
@@ -1165,14 +1165,12 @@ mod beam_chain_doc_pin_tests {
                 .chars()
                 .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
                 .collect();
-            if name.ends_with("_beam_volume_from_mesh")
-                || name.ends_with("_beam_volumes_from_mesh")
-            {
+            if name.ends_with("_volume_from_mesh") || name.ends_with("_volumes_from_mesh") {
                 chain_arms.push(name);
             }
         }
         assert!(
-            chain_arms.len() >= 7,
+            chain_arms.len() >= 8,
             "the chain-scan found only {} arms — the parse broke, not the doc",
             chain_arms.len()
         );
@@ -1191,7 +1189,7 @@ mod beam_chain_doc_pin_tests {
             .skip(1)
             .step_by(2)
             .filter(|t| {
-                t.ends_with("_beam_volume_from_mesh") || t.ends_with("_beam_volumes_from_mesh")
+                t.ends_with("_volume_from_mesh") || t.ends_with("_volumes_from_mesh")
             })
             .map(str::to_owned)
             .collect();

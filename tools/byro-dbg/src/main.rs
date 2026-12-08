@@ -56,10 +56,10 @@ fn main() {
     let mut arg_iter = args.iter().peekable();
 
     // Skip port argument if it's a number
-    if let Some(first) = arg_iter.peek() {
-        if first.parse::<u16>().is_ok() {
-            arg_iter.next(); // consume port
-        }
+    if let Some(first) = arg_iter.peek()
+        && first.parse::<u16>().is_ok()
+    {
+        arg_iter.next(); // consume port
     }
     // Skip -- separator if present
     if arg_iter.peek().map(|s| s.as_str()) == Some("--") {

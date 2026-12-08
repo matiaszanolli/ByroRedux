@@ -344,7 +344,9 @@ mod tests {
         let gpu = gpu_volume_from_ecs(aperture, GlobalTransform::default()).unwrap();
         assert_eq!(gpu.profile_params[0], FOG_VOLUME_PROFILE_LIGHT_SHAFT);
         assert_eq!(gpu.profile_params[3], 1.0);
-        assert!((gpu.half_extents_extinction[3] * WORLD_UNITS_PER_METER - 0.011).abs() < 1.0e-6);
+        // A marked aperture only authorises the sun path: it uploads no density,
+        // whatever the ECS volume carries.
+        assert_eq!(gpu.half_extents_extinction[3], 0.0);
     }
 
     #[test]
