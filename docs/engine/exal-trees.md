@@ -139,15 +139,13 @@ in memory only.
   (#3735). The apply stages them in `GrownTreeVariants` (one apply at a time, so
   each payload replaces the last), and the cell loader's cache miss takes its
   key from the stage and interns the materials on the main thread
-  (`GrownVariant::import`). A variant a worker did not stage (the setting
-  turned on mid-session, a placement inside a collection) is grown inline,
-  which measures under a millisecond.
+  (`GrownVariant::import`).
 - **Interiors (built):** `InteriorCellApplyJob::begin` reads each definition
   the cell asks for and resolves its textures on the main thread, where the
-  archive reader is (`Prepared`), then grows the variants on a thread of their
-  own (`GrowingTrees`, from the same job list as the exterior worker). The
-  load's atomic prefix runs meanwhile. A budgeted door transition leaves the
-  reference pass for a later frame until that thread finishes; a load with no
+  archive reader is (`Prepared`), then grows the variants as one job on the
+  worker pool (`GrowingTrees`, from the same job list as the exterior worker).
+  The load's atomic prefix runs meanwhile. A budgeted door transition leaves the
+  reference pass for a later frame until the job finishes; a load with no
   frame budget (startup, replay) waits for it inside the call. The results are
   staged in `GrownTreeVariants`.
 - **Seen live (2026-12-05, preview on):** `CheydinhalCastleGreatHall` (7
@@ -156,13 +154,13 @@ in memory only.
   taking a staged variant. The one variant of `Tenpenny01` and of `Vault22e` is
   a bush over the triangle budget, so those two draw placeholders. No load-time
   difference was measured.
-- **The loose route (not built):** `--tree` still generates inline at startup,
-  so TREE-GEN-014 is met for cell loads and not for the loose viewer.
-- A placement whose variant is staged never grows on the main thread; one that
-  is not grows inline on the cache miss.
-- On either worker, a variant whose generation panics is staged as a failure
-  and draws the placeholder; the others still grow (#7756). The inline and
-  loose routes have no such guard.
+- **A variant nothing staged (built):** the loose `--tree` route, and a cache
+  miss no worker prepared (the setting turned on mid-session, a placement
+  inside a collection), read the definition on the main thread, then grow it as
+  a pool job and wait (`grow_waiting`). The wait is the cost: nothing draws
+  until the variant exists, and one grows in under a millisecond.
+- On every route, a variant whose generation panics counts as a failure and
+  draws the placeholder; the others still grow (#7756).
 
 ### 4.5 Residency and shared limits
 

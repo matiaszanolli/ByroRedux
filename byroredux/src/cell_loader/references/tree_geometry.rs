@@ -133,6 +133,22 @@ struct VariantJob {
     seed: Option<u32>,
 }
 
+impl VariantJob {
+    /// Read `definition` for a record, or a loose file, whose `ICON` is `icon`.
+    /// `exists` answers for a texture path under `textures\`.
+    fn new(
+        key: String,
+        definition: &[u8],
+        icon: Option<&str>,
+        leaf: Option<LeafShape>,
+        seed: Option<u32>,
+        exists: &dyn Fn(&str) -> bool,
+    ) -> Self {
+        let icon = icon.map(|i| i.trim_start_matches(['\\', '/'])).filter(|i| !i.is_empty());
+        Self { key, prepared: Prepared::new(definition, icon, leaf, exists), seed }
+    }
+}
+
 /// The variants `references` (one cell's placements) will ask for: the same
 /// record, seed and cache key the cell loader derives, so its cache miss finds
 /// the result staged. A variant `is_cached` knows is not listed again.
@@ -171,13 +187,14 @@ fn variant_jobs(
         let Some(definition) = archives.definition(&path) else {
             continue;
         };
-        let prepared = Prepared::new(
+        let job = VariantJob::new(
+            key.clone(),
             &definition,
-            Some(record.leaf_texture.trim_start_matches(['\\', '/'])).filter(|i| !i.is_empty()),
+            Some(&record.leaf_texture),
             leaf_shape(record),
+            geometry.seed,
             &|texture| archives.has_texture(texture),
         );
-        let job = VariantJob { key: key.clone(), prepared, seed: geometry.seed };
         jobs.insert(key, job);
     }
     jobs.into_values().collect()
@@ -224,9 +241,29 @@ fn grow_on_pool(
     pool.spawn(TREE_GROWTH, spec, move |_| {
         let _ = tx.send(grow_jobs(jobs));
     })
-    .map_err(|error| log::warn!("SPT: growth job refused, growing inline: {error:?}"))
+    .map_err(|error| log::warn!("SPT: growth job refused: {error:?}"))
     .ok()
     .map(|id| (id, rx))
+}
+
+/// Grow one variant on the pool and wait for it (TREE-GEN-014): for a load
+/// that staged none, the loose `--tree` route or a cache miss no worker
+/// prepared. A world with no pool grows it here.
+fn grow_waiting(world: &World, job: VariantJob) -> Result<GrownVariant, String> {
+    let only = |staged: Vec<StagedVariant>| staged.into_iter().next().map(|(_, grown)| grown);
+    // The pool's guard is released before the wait.
+    let done = {
+        let Some(pool) = world.try_resource::<WorkerPool>() else {
+            return only(grow_jobs(vec![job])).expect("one job, one result");
+        };
+        let (id, done) = grow_on_pool(&pool, vec![job]).ok_or("the pool refused the growth job")?;
+        pool.promote(id, Class::Visible);
+        done
+    };
+    done.recv()
+        .ok()
+        .and_then(only)
+        .unwrap_or_else(|| Err("the growth job did not finish".to_owned()))
 }
 
 /// Grow every variant a streamed cell asks for, for the cell-stream
@@ -263,8 +300,8 @@ pub(crate) struct GrowingTrees {
 impl GrowingTrees {
     /// Read the definitions `references` need here, where the archives are,
     /// and grow them on the pool. `None` when there is nothing to grow (the
-    /// preview is off, or every variant is cached), and when there is no pool
-    /// to grow on: the placements then grow inline.
+    /// preview is off, or every variant is cached), and when no pool takes the
+    /// job: each placement then asks for its own.
     pub(crate) fn start(
         world: &World,
         index: &byroredux_plugin::esm::records::EsmIndex,
@@ -314,7 +351,7 @@ impl GrowingTrees {
             }
             // Each variant has its own guard in `grow_jobs`, so this is a
             // panic outside the generator, or a pool shutting down.
-            None => log::warn!("SPT: the growth job did not finish, growing inline"),
+            None => log::warn!("SPT: the growth job did not finish; its placements grow their own"),
         }
     }
 }
@@ -349,33 +386,22 @@ pub(crate) fn leaf_shape(record: &TreeRecord) -> Option<LeafShape> {
     })
 }
 
-/// The variant `geometry` asks for, as the cached import every other model
-/// goes through; `None` when it does not generate, so the caller imports the
-/// placeholder instead. `texture_exists` answers for a path under `textures\`.
-pub(super) fn import_generated_spt(
-    spt_data: &[u8],
-    label: &str,
+/// A cache miss's variant job.
+fn placement_job(
+    key: &str,
+    definition: &[u8],
     record: &TreeRecord,
     geometry: TreeGeometry,
-    pool: &mut StringPool,
     texture_exists: &dyn Fn(&str) -> bool,
-) -> Option<Arc<CachedNifImport>> {
-    let icon = Some(record.leaf_texture.trim_start_matches(['\\', '/'])).filter(|i| !i.is_empty());
-    let variant = match byroredux_spt::import_variant(
-        spt_data,
-        icon,
+) -> VariantJob {
+    VariantJob::new(
+        key.to_owned(),
+        definition,
+        Some(&record.leaf_texture),
         leaf_shape(record),
         geometry.seed,
         texture_exists,
-        pool,
-    ) {
-        Ok(variant) => variant,
-        Err(reason) => {
-            log::warn!("SPT '{label}' draws the placeholder: {reason}");
-            return None;
-        }
-    };
-    Some(cached_variant(variant, label))
+    )
 }
 
 /// A grown variant as the cached import every placement shares.
@@ -403,10 +429,10 @@ fn cached_variant(variant: byroredux_spt::GeneratedVariant, label: &str) -> Arc<
 pub(super) struct SptNotFound;
 
 /// The cached model of one `.spt` placement whose key is not cached yet: the
-/// variant a worker thread staged (TREE-GEN-014), else one grown here, else
-/// the placeholder billboard (a variant that ends as a Fallback, TREE-GEN-010,
-/// or no preview). `Ok(None)` is a definition that does not parse, cached
-/// negatively like any other model.
+/// variant a worker staged, else one grown on the pool now (TREE-GEN-014),
+/// else the placeholder billboard (a variant that ends as a Fallback,
+/// TREE-GEN-010, or no preview). `Ok(None)` is a definition that does not
+/// parse, cached negatively like any other model.
 pub(super) fn import_spt_placement(
     world: &World,
     tex_provider: &crate::asset_provider::TextureProvider,
@@ -415,46 +441,39 @@ pub(super) fn import_spt_placement(
     geometry: Option<TreeGeometry>,
     cache_key: &str,
 ) -> Result<Option<Arc<CachedNifImport>>, SptNotFound> {
-    let staged = geometry.and_then(|_| take_staged(world, cache_key));
-    let staged_failed = match staged {
-        Some(grown) => {
-            let imported = {
-                let mut pool = world.resource_mut::<StringPool>();
-                import_staged_spt(grown, model_path, &mut pool)
-            };
-            if imported.is_some() {
-                return Ok(imported);
-            }
-            true
+    let extract = || tex_provider.extract_mesh_exact(model_path).ok_or(SptNotFound);
+    let mut grown = geometry.and_then(|_| take_staged(world, cache_key));
+    let mut data = None;
+    if grown.is_none()
+        && let Some((geometry, record)) = geometry.zip(tree_record)
+    {
+        let definition = extract()?;
+        let job = placement_job(cache_key, &definition, record, geometry, &|path| {
+            tex_provider.has_texture(path)
+        });
+        grown = Some(grow_waiting(world, job));
+        data = Some(definition);
+    }
+    if let Some(grown) = grown {
+        let mut pool = world.resource_mut::<StringPool>();
+        if let Some(imported) = import_staged_spt(grown, model_path, &mut pool) {
+            return Ok(Some(imported));
         }
-        None => false,
+    }
+    let data = match data {
+        Some(data) => data,
+        None => extract()?,
     };
-    let data = tex_provider.extract_mesh_exact(model_path).ok_or(SptNotFound)?;
     let mut pool = world.resource_mut::<StringPool>();
-    Ok(geometry
-        .zip(tree_record)
-        .filter(|_| !staged_failed)
-        .and_then(|(geometry, record)| {
-            import_generated_spt(
-                &data,
-                model_path,
-                record,
-                geometry,
-                &mut pool,
-                &|path| tex_provider.has_texture(path),
-            )
-        })
-        // #3528 — the provider resolves TREE.ICON's bare filename against the
-        // real archive layout.
-        .or_else(|| {
-            super::import::parse_and_import_spt(
-                &data,
-                model_path,
-                tree_record,
-                &mut pool,
-                Some(tex_provider),
-            )
-        }))
+    // #3528 — the provider resolves TREE.ICON's bare filename against the
+    // real archive layout.
+    Ok(super::import::parse_and_import_spt(
+        &data,
+        model_path,
+        tree_record,
+        &mut pool,
+        Some(tex_provider),
+    ))
 }
 
 /// The vertices, indices and meshes `cached` would add to the geometry pool:
@@ -538,23 +557,23 @@ pub(super) fn placeholder_if_no_room(
 }
 
 /// The loose `--tree` route's variant: the definition grown from its own main
-/// seed, its foliage taken from `icon` (a loose file has no `TREE` record to
-/// name one). `None` is the placeholder: the preview setting is off, or the
-/// variant is a Fallback (TREE-GEN-010). `exists` answers for a path under
-/// `textures\`.
+/// seed on the pool (TREE-GEN-014), its foliage taken from `icon` (a loose file
+/// has no `TREE` record to name one). `None` is the placeholder: the preview
+/// setting is off, or the variant is a Fallback (TREE-GEN-010). `exists`
+/// answers for a path under `textures\`.
 pub(crate) fn import_loose_spt(
     world: &World,
     definition: &[u8],
     label: &str,
     icon: Option<&str>,
-    pool: &mut StringPool,
     exists: &dyn Fn(&str) -> bool,
 ) -> Option<byroredux_nif::import::ImportedScene> {
     if !crate::setting_bool(world, TREE_GEOMETRY_PREVIEW_SETTING_ID, false) {
         return None;
     }
-    let icon = icon.map(|icon| icon.trim_start_matches(['\\', '/'])).filter(|i| !i.is_empty());
-    match byroredux_spt::import_variant(definition, icon, None, None, exists, pool) {
+    let job = VariantJob::new(label.to_owned(), definition, icon, None, None, exists);
+    let grown = grow_waiting(world, job);
+    match grown.and_then(|grown| grown.import(&mut world.resource_mut::<StringPool>())) {
         Ok(variant) => {
             for reason in &variant.reasons {
                 log::debug!(
@@ -592,7 +611,28 @@ mod tests {
             GlobalSlot::Regular(0),
             PluginId::from_filename("Fixture.esm"),
         )]));
+        world.insert_resource(StringPool::new());
         world
+    }
+
+    /// A cache miss as [`import_spt_placement`] runs it, without the archives.
+    fn import_unstaged(
+        world: &World,
+        definition: &[u8],
+        record: &TreeRecord,
+        seed: u32,
+        exists: &dyn Fn(&str) -> bool,
+    ) -> Option<Arc<CachedNifImport>> {
+        let geometry = TreeGeometry { seed: Some(seed) };
+        let job = placement_job("key", definition, record, geometry, exists);
+        let grown = grow_waiting(world, job);
+        import_staged_spt(grown, "trees\\synth.spt", &mut world.resource_mut::<StringPool>())
+    }
+
+    /// How many tree growth jobs `world`'s pool has been given.
+    fn growth_jobs(world: &World) -> u64 {
+        let pool = world.resource::<WorkerPool>();
+        pool.kind_reports().iter().map(|kind| kind.submitted).sum()
     }
 
     fn record(seeds: &[u32]) -> TreeRecord {
@@ -636,15 +676,9 @@ mod tests {
     #[test]
     fn a_generated_import_is_two_meshes_with_no_collider_and_no_sway() {
         let definition = byroredux_spt::synthetic_definition();
-        let mut pool = StringPool::new();
-        let cached = import_generated_spt(
-            &definition,
-            "trees\\synth.spt",
-            &record(&[5]),
-            TreeGeometry { seed: Some(5) },
-            &mut pool,
-            &|path| path.starts_with("trees\\"),
-        )
+        let cached = import_unstaged(&world(true), &definition, &record(&[5]), 5, &|path| {
+            path.starts_with("trees\\")
+        })
         .expect("a synthetic definition generates");
 
         assert_eq!(cached.meshes.len(), 2, "bark and leaf cards");
@@ -661,15 +695,9 @@ mod tests {
     fn the_seed_chooses_the_geometry_and_the_same_seed_gives_the_same_bytes() {
         let definition = byroredux_spt::synthetic_definition();
         let grow = |seed| {
-            let mut pool = StringPool::new();
-            import_generated_spt(
-                &definition,
-                "trees\\synth.spt",
-                &record(&[1, 2]),
-                TreeGeometry { seed: Some(seed) },
-                &mut pool,
-                &|path| path.starts_with("trees\\"),
-            )
+            import_unstaged(&world(true), &definition, &record(&[1, 2]), seed, &|path| {
+                path.starts_with("trees\\")
+            })
             .unwrap()
             .meshes[0]
                 .positions
@@ -681,25 +709,40 @@ mod tests {
 
     #[test]
     fn a_definition_that_does_not_read_keeps_the_placeholder() {
-        let mut pool = StringPool::new();
-        let none = import_generated_spt(
-            b"not an spt",
-            "trees\\broken.spt",
-            &record(&[1]),
-            TreeGeometry { seed: Some(1) },
-            &mut pool,
-            &|_| true,
-        );
+        let none = import_unstaged(&world(true), b"not an spt", &record(&[1]), 1, &|_| true);
         assert!(none.is_none(), "the caller imports the placeholder instead");
+    }
+
+    /// TREE-GEN-014 — a variant no worker staged is grown by the pool, on the
+    /// loose route and on a cache miss, and is the same variant either way.
+    #[test]
+    fn an_unstaged_variant_is_grown_by_the_pool() {
+        let definition = byroredux_spt::synthetic_definition();
+        let exists = |path: &str| path.starts_with("trees\\");
+        let mut pooled = world(true);
+        pooled.insert_resource(WorkerPool::default());
+
+        let scene = import_loose_spt(&pooled, &definition, "t.spt", None, &exists).unwrap();
+        assert_eq!(growth_jobs(&pooled), 1, "the loose route");
+        let cached = import_unstaged(&pooled, &definition, &record(&[5]), 5, &exists).unwrap();
+        assert_eq!(growth_jobs(&pooled), 2, "a cache miss");
+
+        let here = world(true);
+        assert_eq!(
+            import_loose_spt(&here, &definition, "t.spt", None, &exists).unwrap().meshes[0].positions,
+            scene.meshes[0].positions
+        );
+        assert_eq!(
+            import_unstaged(&here, &definition, &record(&[5]), 5, &exists).unwrap().meshes[0].positions,
+            cached.meshes[0].positions
+        );
     }
     #[test]
     fn the_loose_route_grows_the_definition_only_with_the_setting_on() {
         let definition = byroredux_spt::synthetic_definition();
         let exists = |path: &str| path.starts_with("trees\\");
-        let mut pool = StringPool::new();
         assert!(
-            import_loose_spt(&world(false), &definition, "t.spt", None, &mut pool, &exists)
-                .is_none(),
+            import_loose_spt(&world(false), &definition, "t.spt", None, &exists).is_none(),
             "off: the placeholder billboard (TREE-GEN-027)"
         );
         let scene = import_loose_spt(
@@ -707,16 +750,13 @@ mod tests {
             &definition,
             "t.spt",
             Some("\\Trees\\Leaves\\Synth.dds"),
-            &mut pool,
             &exists,
         )
         .expect("a synthetic definition generates from its own seed");
         assert!(!scene.meshes.is_empty());
         assert!(scene.meshes.iter().all(|mesh| mesh.billboard_mode.is_none()));
         // Bytes that are not a definition keep the placeholder route.
-        assert!(
-            import_loose_spt(&world(true), b"junk", "t.spt", None, &mut pool, &exists).is_none()
-        );
+        assert!(import_loose_spt(&world(true), b"junk", "t.spt", None, &exists).is_none());
     }
     /// Archives holding one definition, with every texture present.
     struct OneTree(Vec<u8>);
@@ -847,7 +887,7 @@ mod tests {
 
     /// A load with a frame budget leaves an unfinished job for a later frame;
     /// a load without one must finish in the call, so it never defers. A job
-    /// dropped unrun does not defer either: the placements grow inline.
+    /// dropped unrun does not defer either: the placements grow their own.
     #[test]
     fn only_a_budgeted_load_defers_for_an_unfinished_job() {
         let (tx, done) = mpsc::channel();
@@ -914,17 +954,10 @@ mod tests {
     #[test]
     fn a_variant_with_no_room_draws_its_placeholder() {
         let definition = byroredux_spt::synthetic_definition();
-        let mut pool = StringPool::new();
-        let variant = import_generated_spt(
-            &definition,
-            "trees\\synth.spt",
-            &record(&[5]),
-            TreeGeometry { seed: Some(5) },
-            &mut pool,
-            &|_| true,
-        )
-        .unwrap();
+        let variant =
+            import_unstaged(&self::world(true), &definition, &record(&[5]), 5, &|_| true).unwrap();
         assert!(variant.generated_tree);
+        let mut pool = StringPool::new();
         let placeholder =
             super::super::import::parse_and_import_spt(&definition, "trees\\synth.spt", None, &mut pool, None)
                 .unwrap();

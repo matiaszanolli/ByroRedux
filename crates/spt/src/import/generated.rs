@@ -102,7 +102,7 @@ pub fn grow_prepared(prepared: Prepared, seed: Option<u32>) -> Result<GrownVaria
 }
 
 /// [`grow_variant`] and [`GrownVariant::import`] in one call, for a caller
-/// with the string pool at hand (the loose route, a cache miss).
+/// that need not grow on another thread.
 pub fn import_variant(
     definition: &[u8],
     icon: Option<&str>,

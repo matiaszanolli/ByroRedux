@@ -299,17 +299,13 @@ pub(super) fn parse_import_and_merge(
         // grown into real geometry. `--tree-icon <name>` names the foliage
         // sheet a loose file has no `TREE` record to supply.
         let icon = crate::cli_args::parse_string_arg(&crate::cli_args::effective_args(), "--tree-icon");
-        let generated = {
-            let mut pool = world.resource_mut::<StringPool>();
-            crate::cell_loader::references::import_loose_spt(
-                world,
-                data,
-                label,
-                icon.as_deref(),
-                &mut pool,
-                &|path| tex_provider.has_texture(path),
-            )
-        };
+        let generated = crate::cell_loader::references::import_loose_spt(
+            world,
+            data,
+            label,
+            icon.as_deref(),
+            &|path| tex_provider.has_texture(path),
+        );
         if generated.is_some() {
             return generated;
         }

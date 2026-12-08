@@ -321,11 +321,12 @@ not imply phase order (§9).
 - **TREE-GEN-013.** A leaf card MUST keep a fixed orientation relative to its
   branch and MUST NOT turn with the camera (§10 Q3).
 - **TREE-GEN-014.** A variant MUST be generated at load off the main thread
-  (§10 Q5). At HEAD on 2026-12-07, behind the preview setting, exterior cells
-  grow variants on the streaming worker (`streaming/pre_parse.rs`) and interior
-  loads on a thread of their own (`GrowingTrees`,
-  `cell_loader/references/tree_geometry.rs`). The loose `--tree` route, and a
-  variant no worker staged, still grow inline.
+  (§10 Q5). At HEAD on 2026-12-07, behind the preview setting, every load route
+  grows variants as worker-pool jobs: exterior cells from the streaming worker
+  (`streaming/pre_parse.rs`); interior loads (`GrowingTrees`), the loose
+  `--tree` route and a variant no worker staged (`grow_waiting`) in
+  `cell_loader/references/tree_geometry.rs`. A load that cannot go on without
+  the variant waits for its job.
 - **TREE-GEN-015.** A placement MUST get the same variant across loads,
   restarts, save and load, and any load-order change that does not change its
   record; the choice therefore MUST NOT depend on a load-order-relative ID.
@@ -983,3 +984,4 @@ pass, and frame cost with wind is within budget.
 | 24 | 2026-12-07 | Owner approved revision 23 as drafted. No content change | owner: approved |
 | 25 | 2026-12-07 | Proposed, not approved. Drafted at the owner's request after the Phase 2 checklist (#7448) was read against the code. TREE-VER-010 moves from Phase 2 to Phase 3, and TREE-VER-002 and 012 cover only the tuning set until then: nothing built so far records a held-out score. #7460 can still close in Phase 2 by recording a reading as Provisional with the rivals tried. TREE-GEN-018, TREE-GEN-033 and §3 take the engine's geometry census as the report for want of pool room and for the resident cap, because the coverage report is made without running the engine and cannot know either. The census gives totals, not which tree, and prints only when switched on | — |
 | 26 | 2026-12-07 | Owner approved revision 25 as drafted. No content change | owner: approved |
+| 27 | 2026-12-07 | Proposed, not approved. Status note only, no requirement change: TREE-GEN-014 now records that the loose `--tree` route and a variant no worker staged grow on the worker pool, as the other load routes do | — |
