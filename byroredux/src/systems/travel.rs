@@ -289,6 +289,8 @@ const DOOR_HOP_REACH: f32 = 64.0;
 /// propagation roots (no `Parent`), so `Transform` == world position for
 /// them.
 fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
+    // #7852 — read before any component guard is taken.
+    let speaker = crate::systems::npc_dialogue::open_conversation_partner(world);
     let Some(behavior_q) = world.query::<TravelBehavior>() else {
         scratch.anchor_retry.clear();
         scratch.unroutable.clear();
@@ -325,6 +327,10 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
         for (entity, behavior) in behavior_q.iter() {
             if traveled_q.as_ref().is_some_and(|q| q.contains(entity)) {
                 continue; // already arrived (one-shot guard)
+            }
+            // #7852 — the actor the player is talking to stays, a load door least of all passed.
+            if speaker == Some(entity) {
+                continue;
             }
             // XCT-ROUTE-008 — fading out at its load door before it passes.
             if crate::cell_loader::relocated::is_fading_at_door(world, entity) {
@@ -760,6 +766,29 @@ mod tests {
             travq.get(entity).is_none(),
             "should not have arrived in one 0.5s tick from a 200-unit radius pick"
         );
+    }
+
+    /// #7852 — a traveler the player is talking to does not walk off; it goes on once the talk ends.
+    #[test]
+    fn a_traveler_in_conversation_with_the_player_stays_put() {
+        use byroredux_scripting::DialogueSurfaceState;
+        let mut world = World::new();
+        world.register::<TravelBehavior>();
+        world.register::<TravelState>();
+        world.register::<Traveled>();
+        world.register::<Transform>();
+        let entity = world.spawn();
+        world.insert(entity, Transform::from_translation(Vec3::ZERO));
+        world.insert(entity, TravelBehavior { radius: Some(200.0), target_form_id: None, form_id: 0x0003_0003, near_editor_location: false });
+        world.insert_resource(DialogueSurfaceState { npc: Some(entity), ..Default::default() });
+        let at = |world: &World| world.get::<Transform>(entity).unwrap().translation;
+
+        travel_system(&world, 0.5);
+        assert_eq!(at(&world), Vec3::ZERO, "held while the conversation is open");
+
+        world.resource_mut::<DialogueSurfaceState>().npc = None;
+        travel_system(&world, 0.5);
+        assert!(at(&world).length() > 0.0, "walks once it closes");
     }
 
     /// #7225 — a Near Editor Location Travel (a `HorseGoHome` / `SE45zReturnHome`) whose actor an earlier

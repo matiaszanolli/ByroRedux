@@ -88,7 +88,7 @@ approach_door() {
 
 cd "$SMOKE_DATA"
 env BYRO_DEBUG_SERVER=1 BYROREDUX_SETTINGS_PATH="$logs/settings.toml" BYROREDUX_SAVE_DIR="$logs/saves" \
-    RUST_LOG="warn,byroredux::app_step=info,byroredux::save_io::live_load=info" \
+    RUST_LOG="warn,byroredux::app_step=info,byroredux::loading_screen=info,byroredux::save_io::live_load=info" \
     timeout --kill-after=5s 300s "${SMOKE_HEADLESS[@]}" "$engine" "${SMOKE_ENGINE_ARGS[@]}" \
     --cell "$P0_CELL" --player --radius 3 --window-size 640x360 --upscaler taa \
     --bench-mode system-live --bench-frames 4 --bench-hold >"$logs/engine.log" 2>&1 &
@@ -166,7 +166,9 @@ wait_for 'QuestComplete=1' "$quest" >"$logs/victory-quest.log"
 grep -Fq 'state: completed' "$logs/victory-quest.log" || fail "the quest stayed running"
 grep -Fq '70: displayed=true completed=true' "$logs/victory-quest.log" || fail "the gunfight objective stayed open"
 
-wait_for_log 'Exterior full detail settled' "$fight_from_line"
+# A quicksave is refused while the exit door's loading screen is up. "Exterior full
+# detail settled" is no signal for that: only a walked cell boundary logs it.
+wait_for_log 'loading.screen: dismissed after destination frame' "$fight_from_line"
 ask 'input.press quicksave' >/dev/null
 save_deadline=$((SECONDS + 60))
 until [[ -s "$logs/saves/save_0.ess" ]]; do

@@ -167,11 +167,13 @@ reason about. Only lists whose every function is implemented gate for
 real — honoring the common `GetIsID` / `GetActorValue` /
 `GetFactionRank` / `GetStage` cases without regressing the rest.
 
-More significant: **selection runs exactly once, at spawn time**
-(`select_active_package`, `npc_spawn/ai_package.rs`), against whatever `GameTimeRes.hour` happens
-to be at that instant. There is no per-frame or per-hour
-re-evaluation — an NPC picked for a 20:00-22:00 sandbox slot keeps that
-`SandboxBehavior` tag forever, regardless of in-game time passing. Of
+Selection (`select_active_package`, `npc_spawn/ai_package.rs`) runs at spawn
+and again from `ambient_ai_package_system`, once per in-game minute and on
+`EvaluatePackage`. That pass leaves out actors that cannot or must not switch,
+among them the one the player is talking to, which the travel system also
+holds where it stands until the conversation closes (#7852): a New Vegas
+force-greet line removes its own script package, and the actor's next one
+walked it out through the door. Of
 the FO3/FNV procedure enum's values, only `PROCEDURE_SANDBOX = 12`
 (`pack.rs`), `PROCEDURE_WANDER = 5` (`pack.rs`, M42.3),
 `PROCEDURE_TRAVEL = 6` (`pack.rs`, M42.4), `PROCEDURE_FOLLOW = 1`

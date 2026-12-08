@@ -1476,6 +1476,17 @@ pub(crate) fn ambient_ai_package_system(world: &World, dt: f32) {
     for &actor in &unconscious {
         suspend_ambient_behavior_for_combat(world, actor);
     }
+    // #7852 — the actor the player is talking to picks no package until the conversation ends: a line's
+    // script may drop the one it holds (a force-greet's `RemoveScriptPackage`), and the next must not walk it
+    // out of the conversation. Nothing is torn down; its evaluation clock is left reset, so it picks again at
+    // once when the conversation closes.
+    let speaker = crate::systems::npc_dialogue::open_conversation_partner(world);
+    if let Some(speaker) = speaker
+        && let Some(mut runtimes) = world.query_mut::<AmbientPackageRuntime>()
+        && let Some(runtime) = runtimes.get_mut(speaker)
+    {
+        runtime.last_evaluated_game_minute = None;
+    }
     let game_hour = world
         .try_resource::<GameTimeRes>()
         .map(|time| time.hour)
@@ -1554,7 +1565,7 @@ pub(crate) fn ambient_ai_package_system(world: &World, dt: f32) {
     if let Some(greetings) = world.query::<crate::systems::forcegreet::ForceGreetDirective>() {
         due.retain(|&actor| !greetings.get(actor).is_some_and(|directive| directive.interrupts_package));
     }
-    due.retain(|actor| !unconscious.contains(actor));
+    due.retain(|actor| !unconscious.contains(actor) && speaker != Some(*actor));
     // M43 — an actor in a random conversation is taken over by `conversation_hold_system` until it ends.
     if let Some(held) = world.query::<crate::systems::random_conversation::ConversationHold>() {
         due.retain(|&actor| held.get(actor).is_none());
@@ -3926,6 +3937,27 @@ mod tests {
         ambient_ai_package_system(&world, 0.0);
         assert_eq!(script_package_of(&world, actor), None);
         assert_eq!(active_package(&world, actor), Some(0x100));
+    }
+
+    /// #7852 — the New Vegas shape: a force-greet's line removes the script package that opened it. The actor
+    /// picks nothing else while the player is still talking to it, and picks at once when they stop.
+    #[test]
+    fn the_actor_in_conversation_with_the_player_picks_no_package_until_it_ends() {
+        use byroredux_scripting::script_packages::{add_script_package, remove_script_package};
+        use byroredux_scripting::DialogueSurfaceState;
+        let (mut world, actor) = script_package_actor();
+        add_script_package(&world, actor, 0x400);
+        ambient_ai_package_system(&world, 0.0);
+        assert_eq!(active_package(&world, actor), Some(0x400));
+
+        world.insert_resource(DialogueSurfaceState { npc: Some(actor), ..Default::default() });
+        remove_script_package(&world, actor);
+        ambient_ai_package_system(&world, 0.0);
+        assert_eq!(active_package(&world, actor), Some(0x400), "nothing replaces it mid-conversation");
+
+        world.resource_mut::<DialogueSurfaceState>().npc = None;
+        ambient_ai_package_system(&world, 0.0);
+        assert_eq!(active_package(&world, actor), Some(0x100), "its own schedule once the talk ends");
     }
 
     #[test]

@@ -710,18 +710,19 @@ pub(crate) fn forcegreet_open(world: &World, npc: EntityId, topic: Option<u32>) 
     true
 }
 
+/// The actor the player is in a conversation with, if any.
+pub(crate) fn open_conversation_partner(world: &World) -> Option<EntityId> {
+    world.try_resource::<DialogueSurfaceState>().and_then(|surface| surface.npc)
+}
+
 /// The conversation surface closed: the open line's OnEnd fragment runs
 /// (the line stops being spoken), then the selection stamp and the surface
 /// cue clear. Called from the shared resume path when the dialogue page is
 /// the one closing — the same point the pause menu's Continue and the
 /// dialogue page's Close button both reach.
 pub(crate) fn end_open_conversation(world: &World) {
-    let npc = match world.try_resource::<DialogueSurfaceState>() {
-        Some(surface) => match surface.npc {
-            Some(npc) => npc,
-            None => return,
-        },
-        None => return,
+    let Some(npc) = open_conversation_partner(world) else {
+        return;
     };
     if let Some(outgoing) = world.get::<NpcDialogueTopic>(npc).map(|topic| topic.clone()) {
         speak_info_end_fragment(world, &outgoing, npc);
