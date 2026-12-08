@@ -1,63 +1,83 @@
 //! Response pretty-printing for the debug CLI.
 
 use byroredux_debug_protocol::DebugResponse;
+use std::fmt::Write;
+
+/// `println!` into the response text; writing to a `String` cannot fail.
+macro_rules! outln {
+    ($out:expr, $($arg:tt)*) => {{
+        let _ = writeln!($out, $($arg)*);
+    }};
+}
 
 pub fn print_response(response: &DebugResponse) {
     match response {
-        DebugResponse::Value { data } => {
-            println!("{}", serde_json::to_string_pretty(data).unwrap());
-        }
-        response @ DebugResponse::EntityList { .. } => print_entity_list(response),
-        DebugResponse::ComponentList { components } => {
-            for name in components {
-                println!("  {}", name);
-            }
-            println!("({} components)", components.len());
-        }
-        DebugResponse::SystemList { systems } => {
-            for (i, name) in systems.iter().enumerate() {
-                println!("  [{}] {}", i, name);
-            }
-        }
-        response @ DebugResponse::Stats { .. } => print_stats(response),
-        DebugResponse::ScreenshotSaved { path } => {
-            println!("Screenshot saved: {}", path);
-        }
-        DebugResponse::Ok => {
-            println!("OK");
-        }
-        DebugResponse::Pong => {
-            println!("pong");
-        }
-        response @ DebugResponse::Hierarchy { .. } => print_hierarchy(response),
-        response @ DebugResponse::SkinnedMesh { .. } => print_skinned_mesh(response),
-        response @ DebugResponse::Inspect { .. } => print_inspect(response),
-        response @ DebugResponse::Metrics(..) => print_metrics(response),
-        response @ DebugResponse::GameProfiles { .. } => print_game_profiles(response),
-        DebugResponse::Error { message } => {
-            eprintln!("Error: {}", message);
-        }
+        DebugResponse::Error { .. } => eprint!("{}", format_response(response)),
+        _ => print!("{}", format_response(response)),
     }
 }
 
-fn print_entity_list(response: &DebugResponse) {
+/// The text of a response, one line per row: what the REPL prints and the TUI
+/// console logs (#7750).
+pub fn format_response(response: &DebugResponse) -> String {
+    let mut text = String::new();
+    let out = &mut text;
+    match response {
+        DebugResponse::Value { data } => {
+            outln!(out, "{}", serde_json::to_string_pretty(data).unwrap());
+        }
+        response @ DebugResponse::EntityList { .. } => write_entity_list(out, response),
+        DebugResponse::ComponentList { components } => {
+            for name in components {
+                outln!(out, "  {}", name);
+            }
+            outln!(out, "({} components)", components.len());
+        }
+        DebugResponse::SystemList { systems } => {
+            for (i, name) in systems.iter().enumerate() {
+                outln!(out, "  [{}] {}", i, name);
+            }
+        }
+        response @ DebugResponse::Stats { .. } => write_stats(out, response),
+        DebugResponse::ScreenshotSaved { path } => {
+            outln!(out, "Screenshot saved: {}", path);
+        }
+        DebugResponse::Ok => {
+            outln!(out, "OK");
+        }
+        DebugResponse::Pong => {
+            outln!(out, "pong");
+        }
+        response @ DebugResponse::Hierarchy { .. } => write_hierarchy(out, response),
+        response @ DebugResponse::SkinnedMesh { .. } => write_skinned_mesh(out, response),
+        response @ DebugResponse::Inspect { .. } => write_inspect(out, response),
+        response @ DebugResponse::Metrics(..) => write_metrics(out, response),
+        response @ DebugResponse::GameProfiles { .. } => write_game_profiles(out, response),
+        DebugResponse::Error { message } => {
+            outln!(out, "Error: {}", message);
+        }
+    }
+    text
+}
+
+fn write_entity_list(out: &mut String, response: &DebugResponse) {
     let DebugResponse::EntityList { entities } = response else {
         return;
     };
     if entities.is_empty() {
-        println!("(no entities)");
+        outln!(out, "(no entities)");
         return;
     }
     for e in entities {
         match &e.name {
-            Some(name) => println!("  Entity {} \"{}\"", e.id, name),
-            None => println!("  Entity {}", e.id),
+            Some(name) => outln!(out, "  Entity {} \"{}\"", e.id, name),
+            None => outln!(out, "  Entity {}", e.id),
         }
     }
-    println!("({} entities)", entities.len());
+    outln!(out, "({} entities)", entities.len());
 }
 
-fn print_stats(response: &DebugResponse) {
+fn write_stats(out: &mut String, response: &DebugResponse) {
     let DebugResponse::Stats {
         fps,
         avg_fps,
@@ -70,7 +90,8 @@ fn print_stats(response: &DebugResponse) {
         draw_command_count,
         batch_count,
         indirect_call_count,
-    } = response else {
+    } = response
+    else {
         return;
     };
     // #637 / FNV-D5-02 — show registry-wide AND scene-scoped
@@ -80,7 +101,8 @@ fn print_stats(response: &DebugResponse) {
     // #1258 / PERF-D3-NEW-03 — three-stage draw pipeline
     // (commands → batches → GPU calls) so the real cost
     // number is visible, not just the input to the batcher.
-    println!(
+    outln!(
+        out,
         "FPS: {:.1} (avg {:.1}) | Frame: {:.2}ms | Entities: {} | \
          Meshes: {}/{} | Textures: {}/{} | Draws: {} cmds → {} batches → {} GPU calls",
         fps,
@@ -97,17 +119,23 @@ fn print_stats(response: &DebugResponse) {
     );
 }
 
-fn print_hierarchy(response: &DebugResponse) {
+fn write_hierarchy(out: &mut String, response: &DebugResponse) {
     let DebugResponse::Hierarchy { nodes } = response else {
         return;
     };
     if nodes.is_empty() {
-        println!("(empty hierarchy)");
+        outln!(out, "(empty hierarchy)");
         return;
     }
-    println!(
+    outln!(
+        out,
         "{:>5} {:>5} {:>6} {:>30} {:>30} {:>5}  name",
-        "depth", "id", "parent", "GT.t", "local.t", "flags"
+        "depth",
+        "id",
+        "parent",
+        "GT.t",
+        "local.t",
+        "flags"
     );
     for n in nodes {
         let fmt_t = |t: &Option<[f32; 3]>| -> String {
@@ -125,7 +153,8 @@ fn print_hierarchy(response: &DebugResponse) {
         let parent = n.parent.map_or("·".to_string(), |p| p.to_string());
         let indent = "  ".repeat(n.depth as usize);
         let name = n.name.as_deref().unwrap_or("");
-        println!(
+        outln!(
+            out,
             "{:>5} {:>5} {:>6} {:>30} {:>30} {:>5}  {}{}",
             n.depth,
             n.id,
@@ -137,10 +166,10 @@ fn print_hierarchy(response: &DebugResponse) {
             name,
         );
     }
-    println!("({} nodes)", nodes.len());
+    outln!(out, "({} nodes)", nodes.len());
 }
 
-fn print_skinned_mesh(response: &DebugResponse) {
+fn write_skinned_mesh(out: &mut String, response: &DebugResponse) {
     let DebugResponse::SkinnedMesh {
         skeleton_root,
         bones,
@@ -149,11 +178,13 @@ fn print_skinned_mesh(response: &DebugResponse) {
         global_skin_transform: _,
         bone_world_matrices,
         palette,
-    } = response else {
+    } = response
+    else {
         return;
     };
-    println!("skeleton_root: {:?}", skeleton_root);
-    println!(
+    outln!(out, "skeleton_root: {:?}", skeleton_root);
+    outln!(
+        out,
         "{} bones (col 1 bind.t · col 2 world.t · col 3 palette.t · ✗ = identity):",
         bones.len()
     );
@@ -189,19 +220,26 @@ fn print_skinned_mesh(response: &DebugResponse) {
             Some((x, y, z)) => format!("({:>7.2},{:>7.2},{:>7.2})", x, y, z),
             None => "(   none           )".to_string(),
         };
-        println!(
+        outln!(
+            out,
             "  [{:>3}] entity={:>10} name={:<24} bind=({:>7.2},{:>7.2},{:>7.2}) world={} pal=({:>7.2},{:>7.2},{:>7.2}){}",
             i,
-            b.map(|e| e.to_string()).unwrap_or_else(|| "None".to_string()),
+            b.map(|e| e.to_string())
+                .unwrap_or_else(|| "None".to_string()),
             format!("{:?}", nm),
-            bt.0, bt.1, bt.2,
+            bt.0,
+            bt.1,
+            bt.2,
             world_str,
-            pt.0, pt.1, pt.2,
+            pt.0,
+            pt.1,
+            pt.2,
             if pal_drop { "  ✗" } else { "" }
         );
     }
     if dropouts > 0 {
-        println!(
+        outln!(
+            out,
             "({} of {} palette slots are IDENTITY — likely #841 dropout)",
             dropouts,
             bones.len()
@@ -209,21 +247,23 @@ fn print_skinned_mesh(response: &DebugResponse) {
     }
 }
 
-fn print_inspect(response: &DebugResponse) {
+fn write_inspect(out: &mut String, response: &DebugResponse) {
     let DebugResponse::Inspect {
         entity,
         name,
         components,
-    } = response else {
+    } = response
+    else {
         return;
     };
     // Header line: entity id + resolved Name (when present).
     match name {
-        Some(n) => println!("Entity {} \"{}\":", entity, n),
-        None => println!("Entity {}:", entity),
+        Some(n) => outln!(out, "Entity {} \"{}\":", entity, n),
+        None => outln!(out, "Entity {}:", entity),
     }
     if components.is_empty() {
-        println!(
+        outln!(
+            out,
             "  (no registered components present — entity may not exist, or only \
              carries unregistered components)"
         );
@@ -233,122 +273,127 @@ fn print_inspect(response: &DebugResponse) {
         // serde_json::to_string_pretty produces a JSON-RFC-compliant
         // multi-line form. Re-indent so each component is visually
         // grouped under the type header.
-        let pretty =
-            serde_json::to_string_pretty(json).unwrap_or_else(|_| json.to_string());
+        let pretty = serde_json::to_string_pretty(json).unwrap_or_else(|_| json.to_string());
         let indented = pretty
             .lines()
             .map(|l| format!("    {l}"))
             .collect::<Vec<_>>()
             .join("\n");
-        println!("  {}:", cname);
-        println!("{}", indented);
+        outln!(out, "  {}:", cname);
+        outln!(out, "{}", indented);
     }
-    println!("({} components)", components.len());
+    outln!(out, "({} components)", components.len());
 }
 
-fn print_metrics(response: &DebugResponse) {
+fn write_metrics(out: &mut String, response: &DebugResponse) {
     let DebugResponse::Metrics(payload) = response else {
         return;
     };
     let byroredux_debug_protocol::MetricsPayload {
         sampled_at_secs,
 
-    cpu_pct,
-    ram_used_mb,
-    ram_total_mb,
-    process_ram_mb,
-    vram_used_mb,
-    vram_reserved_mb,
-    vram_budget_mb,
-    gpu_busy_pct,
-    gpu_memory_busy_pct,
-    driver_vram_used_mb,
-    driver_vram_total_mb,
-    vulkan_heap_used_mb,
-    vulkan_heap_budget_mb,
-    gpu_pass_ms,
-    cpu_pass_ms,
-    top_systems_ms,
+        cpu_pct,
+        ram_used_mb,
+        ram_total_mb,
+        process_ram_mb,
+        vram_used_mb,
+        vram_reserved_mb,
+        vram_budget_mb,
+        gpu_busy_pct,
+        gpu_memory_busy_pct,
+        driver_vram_used_mb,
+        driver_vram_total_mb,
+        vulkan_heap_used_mb,
+        vulkan_heap_budget_mb,
+        gpu_pass_ms,
+        cpu_pass_ms,
+        top_systems_ms,
     } = payload;
 
-    println!("Metrics (sampled at unix={}):", sampled_at_secs);
-    println!("  CPU: {:.1}% (whole-process)", cpu_pct);
-    println!(
+    outln!(out, "Metrics (sampled at unix={}):", sampled_at_secs);
+    outln!(out, "  CPU: {:.1}% (whole-process)", cpu_pct);
+    outln!(
+        out,
         "  RAM: {} / {} MB system  |  process RSS: {} MB",
-        ram_used_mb, ram_total_mb, process_ram_mb,
+        ram_used_mb,
+        ram_total_mb,
+        process_ram_mb,
     );
     let vram_label = if *vram_budget_mb > 0 {
         format!("{} MB", vram_budget_mb)
     } else {
         "?".to_string()
     };
-    println!(
+    outln!(
+        out,
         "  VRAM: {} used / {} reserved / {} budget",
-        vram_used_mb, vram_reserved_mb, vram_label,
+        vram_used_mb,
+        vram_reserved_mb,
+        vram_label,
     );
     if let (Some(used), Some(budget)) = (vulkan_heap_used_mb, vulkan_heap_budget_mb) {
-        println!("  Vulkan heap: {} / {} MB (live)", used, budget);
+        outln!(out, "  Vulkan heap: {} / {} MB (live)", used, budget);
     }
     if let (Some(used), Some(total)) = (driver_vram_used_mb, driver_vram_total_mb) {
-        println!("  NVIDIA VRAM: {} / {} MB (driver-wide)", used, total);
+        outln!(out, "  NVIDIA VRAM: {} / {} MB (driver-wide)", used, total);
     }
     if let Some(busy) = gpu_busy_pct {
-        println!("  GPU busy (NVIDIA): {:.0}%", busy);
+        outln!(out, "  GPU busy (NVIDIA): {:.0}%", busy);
     }
     if let Some(busy) = gpu_memory_busy_pct {
-        println!("  GPU memory-controller busy (NVIDIA): {:.0}%", busy);
+        outln!(out, "  GPU memory-controller busy (NVIDIA): {:.0}%", busy);
     }
     if gpu_pass_ms.is_empty() {
-        println!("  GPU passes: (none reported)");
+        outln!(out, "  GPU passes: (none reported)");
     } else {
-        println!("  GPU passes:");
+        outln!(out, "  GPU passes:");
         for (name, ms) in gpu_pass_ms {
             match ms {
                 // #2513 / REN-D20-NEW-03 — a bracket that didn't
                 // run this cycle prints "n/a", not an
                 // indistinguishable `0.000 ms`.
-                Some(ms) => println!("    {:<20} {:>6.3} ms", name, ms),
-                None => println!("    {:<20} {:>10}", name, "n/a"),
+                Some(ms) => outln!(out, "    {:<20} {:>6.3} ms", name, ms),
+                None => outln!(out, "    {:<20} {:>10}", name, "n/a"),
             }
         }
     }
     // #6278 — Phase 8 / Phase 11 breakdowns that the GPU brackets above
     // cannot see: where the CPU frame time goes.
     if !cpu_pass_ms.is_empty() {
-        println!("  CPU passes:");
+        outln!(out, "  CPU passes:");
         for (name, ms) in cpu_pass_ms {
-            println!("    {:<20} {:>6.3} ms", name, ms);
+            outln!(out, "    {:<20} {:>6.3} ms", name, ms);
         }
     }
     if !top_systems_ms.is_empty() {
-        println!("  Slowest systems:");
+        outln!(out, "  Slowest systems:");
         for (name, ms) in top_systems_ms.iter().take(10) {
-            println!("    {:<32} {:>6.3} ms", name, ms);
+            outln!(out, "    {:<32} {:>6.3} ms", name, ms);
         }
     }
 }
 
-fn print_game_profiles(response: &DebugResponse) {
+fn write_game_profiles(out: &mut String, response: &DebugResponse) {
     let DebugResponse::GameProfiles { profiles } = response else {
         return;
     };
     if profiles.is_empty() {
-        println!("(no game profiles configured)");
+        outln!(out, "(no game profiles configured)");
         return;
     }
-    println!("{} game profile(s):", profiles.len());
+    outln!(out, "{} game profile(s):", profiles.len());
     for p in profiles {
-        println!("  [{}] {}", p.key, p.name);
-        println!("    root: {}", p.root);
-        println!("    esm:  {}", p.esm);
+        outln!(out, "  [{}] {}", p.key, p.name);
+        outln!(out, "    root: {}", p.root);
+        outln!(out, "    esm:  {}", p.esm);
         if !p.default_bsas.is_empty() {
-            println!("    bsas: {}", p.default_bsas.join(", "));
+            outln!(out, "    bsas: {}", p.default_bsas.join(", "));
         }
         if !p.default_textures_bsas.is_empty() {
-            println!("    txbsas: {}", p.default_textures_bsas.join(", "));
+            outln!(out, "    txbsas: {}", p.default_textures_bsas.join(", "));
         }
         if !p.sample_cells.is_empty() {
-            println!("    sample cells: {}", p.sample_cells.join(", "));
+            outln!(out, "    sample cells: {}", p.sample_cells.join(", "));
         }
     }
 }
@@ -386,7 +431,9 @@ pub fn print_help() {
     println!("  tex.loaded         Currently-resident textures + byte size");
     println!("  tex.dump <bsa> <tex> [out.png]  Extract + decode one archive");
     println!("                     texture to PNG (menu sets + font atlases)");
-    println!("  mesh.info [id]     MeshHandle / TextureHandle / Material paths (default: prid selection)");
+    println!(
+        "  mesh.info [id]     MeshHandle / TextureHandle / Material paths (default: prid selection)"
+    );
     println!("  mesh.cache         NIF import cache stats");
     println!();
     println!("Capture:");

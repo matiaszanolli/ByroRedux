@@ -1134,8 +1134,11 @@ tabs (cycle with Tab/Shift-Tab):
   `r` refetches).
 - **Loader** — a form panel for queueing a `LoadNif` (path + label fields
   today; cell-load fields are the planned extension).
-- **Console** — free-form text input → `DebugRequest::Eval` → response, so the
-  full dotted-command + expression surface is reachable inside the TUI.
+- **Console** — free-form text input, turned into a request the same way as in
+  the REPL (shorthands, `input.replay <file>`) → response, so the full
+  dotted-command + expression surface is reachable inside the TUI. An entity
+  query prints its first rows there and leaves the Entities tab alone. The log
+  follows its newest line; there is no scrollback.
 
 ## Canonical Workflows
 

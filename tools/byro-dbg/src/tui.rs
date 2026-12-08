@@ -8,12 +8,13 @@
 //!     tab activation; `r` refetches).
 //!   * **Loader** — form-shaped panel for queueing a NIF load
 //!     against the engine's `PendingDebugLoadSlot`.
-//!   * **Console** — free-form text input → `DebugRequest::Eval` →
-//!     scrolling response log (parity with the REPL mode for
-//!     anything the TUI doesn't expose explicitly).
+//!   * **Console** — free-form text input, turned into a request the way
+//!     the REPL does it → scrolling response log (parity with the REPL
+//!     mode for anything the TUI doesn't expose explicitly).
 //!
 //! Networking lives on a worker thread that owns the `TcpStream`
-//! and exchanges `(DebugRequest, DebugResponse)` pairs via channels.
+//! and exchanges requests and responses via channels, each tagged with
+//! whether the console asked.
 //! The UI thread polls the response channel each frame and feeds the
 //! results into the app state — no blocking I/O on the render loop.
 
@@ -23,18 +24,19 @@ use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use byroredux_debug_protocol::{wire, DebugRequest, DebugResponse, EntityInfo, MetricsPayload};
+use crate::{display, prepare_request};
+use byroredux_debug_protocol::{DebugRequest, DebugResponse, EntityInfo, MetricsPayload, wire};
 use crossterm::event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEvent};
 use crossterm::execute;
 use crossterm::terminal::{
-    disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
+    EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
+use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Gauge, List, ListItem, Paragraph, Tabs, Wrap};
-use ratatui::Terminal;
 
 /// Polling cadence for the `Metrics` request. The engine refreshes
 /// the snapshot at 2 Hz, so anything faster on the client is wasted
@@ -146,6 +148,10 @@ struct ConsolePane {
 
 const CONSOLE_HISTORY_CAP: usize = 200;
 
+/// Entity rows a console query prints before it only counts the rest; the
+/// Entities tab is the place to browse a whole world.
+const CONSOLE_ENTITY_ROWS: usize = 20;
+
 impl ConsolePane {
     fn new() -> Self {
         Self {
@@ -160,6 +166,34 @@ impl ConsolePane {
             let overflow = self.history.len() - CONSOLE_HISTORY_CAP;
             self.history.drain(..overflow);
         }
+    }
+
+    /// The last `height` screen rows of the log, wrapped at `width` columns.
+    /// A `Paragraph` draws from its first line, so handing it the whole log
+    /// left every answer past the bottom of a full pane unseen.
+    fn tail(&self, width: usize, height: usize) -> Vec<&str> {
+        let mut rows = Vec::new();
+        for line in self.history.iter().rev() {
+            let starts: Vec<usize> = line
+                .char_indices()
+                .step_by(width.max(1))
+                .map(|(at, _)| at)
+                .collect();
+            let mut end = line.len();
+            for &start in starts.iter().rev() {
+                rows.push(&line[start..end]);
+                end = start;
+            }
+            if starts.is_empty() {
+                rows.push("");
+            }
+            if rows.len() >= height {
+                break;
+            }
+        }
+        rows.truncate(height);
+        rows.reverse();
+        rows
     }
 }
 
@@ -188,12 +222,14 @@ impl App {
         }
     }
 
-    fn handle_response(&mut self, resp: DebugResponse) {
+    fn handle_response(&mut self, from_console: bool, resp: DebugResponse) {
         match resp {
             DebugResponse::Metrics(payload) => {
                 self.metrics = Some(payload);
             }
-            DebugResponse::EntityList { entities } => {
+            // The tab's own fetch fills the tab. A console query answers in
+            // the console and leaves the tab's list alone (#7750).
+            DebugResponse::EntityList { entities } if !from_console => {
                 self.entities = Some(entities);
             }
             DebugResponse::Ok => {
@@ -209,11 +245,20 @@ impl App {
                 self.console.push_line(format!("→ {}", s));
             }
             other => {
-                // Variant we don't render directly — surface a one-
-                // line summary in the console so the operator still
-                // sees something happened.
-                self.console
-                    .push_line(format!("→ {} (received)", variant_name(&other)));
+                let text = display::format_response(&other);
+                let mut lines: Vec<&str> = text.lines().collect();
+                let omitted;
+                // An entity list ends in its count line, which stays.
+                if matches!(other, DebugResponse::EntityList { .. })
+                    && lines.len() > CONSOLE_ENTITY_ROWS + 1
+                {
+                    let rest = lines.len() - 1 - CONSOLE_ENTITY_ROWS;
+                    omitted = format!("  … {rest} more");
+                    lines.splice(CONSOLE_ENTITY_ROWS..lines.len() - 1, [omitted.as_str()]);
+                }
+                for line in lines {
+                    self.console.push_line(line.to_owned());
+                }
             }
         }
     }
@@ -301,7 +346,13 @@ impl App {
                 }
                 self.console.input.clear();
                 self.console.push_line(format!("byro> {}", text));
-                Some(DebugRequest::Eval { expr: text })
+                match prepare_request(&text) {
+                    Ok(request) => Some(request),
+                    Err(error) => {
+                        self.console.push_line(format!("→ Error: {error}"));
+                        None
+                    }
+                }
             }
             _ => None,
         }
@@ -319,44 +370,33 @@ impl App {
     }
 }
 
-fn variant_name(resp: &DebugResponse) -> &'static str {
-    match resp {
-        DebugResponse::Value { .. } => "Value",
-        DebugResponse::EntityList { .. } => "EntityList",
-        DebugResponse::ComponentList { .. } => "ComponentList",
-        DebugResponse::SystemList { .. } => "SystemList",
-        DebugResponse::Stats { .. } => "Stats",
-        DebugResponse::ScreenshotSaved { .. } => "ScreenshotSaved",
-        DebugResponse::Ok => "Ok",
-        DebugResponse::Pong => "Pong",
-        DebugResponse::Hierarchy { .. } => "Hierarchy",
-        DebugResponse::SkinnedMesh { .. } => "SkinnedMesh",
-        DebugResponse::Inspect { .. } => "Inspect",
-        DebugResponse::Metrics { .. } => "Metrics",
-        DebugResponse::GameProfiles { .. } => "GameProfiles",
-        DebugResponse::Error { .. } => "Error",
-    }
-}
-
 // ── Networking thread ──────────────────────────────────────────────
+
+/// A request or response with whether the console asked for it.
+type Tagged<T> = (bool, T);
 
 /// Spawn a worker thread that owns the TCP stream. Requests sent on
 /// the returned `Sender` are written to the wire; responses arrive
-/// on the `Receiver`. The thread exits when either channel closes
-/// or a wire error occurs.
-fn spawn_net_thread(mut stream: TcpStream) -> (Sender<DebugRequest>, Receiver<DebugResponse>) {
-    let (req_tx, req_rx) = mpsc::channel::<DebugRequest>();
-    let (resp_tx, resp_rx) = mpsc::channel::<DebugResponse>();
+/// on the `Receiver`, carrying their request's tag.
+/// The thread exits when either channel closes or a wire error occurs.
+fn spawn_net_thread(
+    mut stream: TcpStream,
+) -> (
+    Sender<Tagged<DebugRequest>>,
+    Receiver<Tagged<DebugResponse>>,
+) {
+    let (req_tx, req_rx) = mpsc::channel::<Tagged<DebugRequest>>();
+    let (resp_tx, resp_rx) = mpsc::channel::<Tagged<DebugResponse>>();
     thread::Builder::new()
         .name("byro-dbg-net".into())
         .spawn(move || {
-            while let Ok(req) = req_rx.recv() {
+            while let Ok((from_console, req)) = req_rx.recv() {
                 if wire::send(&mut stream, &req).is_err() {
                     break;
                 }
                 match wire::decode::<DebugResponse>(&mut stream) {
                     Ok(resp) => {
-                        if resp_tx.send(resp).is_err() {
+                        if resp_tx.send((from_console, resp)).is_err() {
                             break;
                         }
                     }
@@ -375,12 +415,10 @@ fn spawn_net_thread(mut stream: TcpStream) -> (Sender<DebugRequest>, Receiver<De
                             io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
                         ) =>
                     {
-                        if resp_tx
-                            .send(DebugResponse::error(
-                                "engine busy — no response within the client read timeout",
-                            ))
-                            .is_err()
-                        {
+                        let busy = DebugResponse::error(
+                            "engine busy — no response within the client read timeout",
+                        );
+                        if resp_tx.send((from_console, busy)).is_err() {
                             break;
                         }
                     }
@@ -627,15 +665,16 @@ fn render_console(f: &mut ratatui::Frame, area: Rect, app: &App) {
 
     // Bottom: input line. Render last so the input is visible at the
     // bottom of the screen, the way a shell looks.
+    // Less the border on each side.
+    let width = usize::from(chunks[0].width.saturating_sub(2));
+    let height = usize::from(chunks[0].height.saturating_sub(2));
     let lines: Vec<Line> = app
         .console
-        .history
-        .iter()
-        .map(|l| Line::from(l.as_str()))
+        .tail(width, height)
+        .into_iter()
+        .map(Line::from)
         .collect();
-    let log = Paragraph::new(lines)
-        .block(Block::default().borders(Borders::ALL).title("Output"))
-        .wrap(Wrap { trim: false });
+    let log = Paragraph::new(lines).block(Block::default().borders(Borders::ALL).title("Output"));
     f.render_widget(log, chunks[0]);
 
     let input = Paragraph::new(Line::from(vec![
@@ -670,7 +709,7 @@ pub fn run(stream: TcpStream) -> io::Result<()> {
             // Drain any pending responses.
             loop {
                 match resp_rx.try_recv() {
-                    Ok(resp) => app.handle_response(resp),
+                    Ok((from_console, resp)) => app.handle_response(from_console, resp),
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => {
                         app.status = "engine disconnected".to_string();
@@ -682,7 +721,7 @@ pub fn run(stream: TcpStream) -> io::Result<()> {
 
             // Periodic metrics poll.
             if app.tab == Tab::Metrics && last_metrics_poll.elapsed() >= METRICS_POLL_PERIOD {
-                let _ = req_tx.send(DebugRequest::Metrics);
+                let _ = req_tx.send((false, DebugRequest::Metrics));
                 last_metrics_poll = Instant::now();
             }
 
@@ -690,9 +729,11 @@ pub fn run(stream: TcpStream) -> io::Result<()> {
 
             if event::poll(INPUT_POLL_TIMEOUT)?
                 && let Event::Key(key) = event::read()?
-                    && let Some(req) = app.handle_key(key) {
-                        let _ = req_tx.send(req);
-                    }
+                && let Some(req) = app.handle_key(key)
+            {
+                // Only the console tab's own keys send from it.
+                let _ = req_tx.send((app.tab == Tab::Console, req));
+            }
 
             if app.should_quit {
                 break;
@@ -710,4 +751,63 @@ pub fn run(stream: TcpStream) -> io::Result<()> {
     )?;
     terminal.show_cursor()?;
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crossterm::event::KeyModifiers;
+
+    fn submit(app: &mut App, text: &str) -> Option<DebugRequest> {
+        app.tab = Tab::Console;
+        app.console.input = text.to_owned();
+        app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+    }
+
+    /// #7750 — the console sent the typed text as a raw `Eval`, so shorthands
+    /// went unrecognised and `input.replay <file>` never read the file.
+    #[test]
+    fn console_input_is_prepared_like_the_repls() {
+        let mut app = App::new();
+        assert!(matches!(
+            submit(&mut app, "entities Transform"),
+            Some(DebugRequest::ListEntities { component: Some(name) }) if name == "Transform"
+        ));
+
+        assert!(submit(&mut app, "input.replay /nonexistent/walk.json").is_none());
+        let error = app.console.history.last().unwrap();
+        assert!(error.contains("/nonexistent/walk.json"), "{error}");
+    }
+
+    #[test]
+    fn a_console_entity_query_answers_in_the_console() {
+        let list = |count: u32| DebugResponse::EntityList {
+            entities: (0..count).map(|id| EntityInfo { id, name: None }).collect(),
+        };
+        let mut app = App::new();
+        app.handle_response(false, list(2));
+        assert!(app.console.history.is_empty());
+
+        app.handle_response(true, list(50));
+        assert_eq!(app.entities.as_ref().map(Vec::len), Some(2), "tab kept");
+        let log = &app.console.history;
+        assert_eq!(log.len(), CONSOLE_ENTITY_ROWS + 2);
+        assert_eq!(log[CONSOLE_ENTITY_ROWS], "  … 30 more");
+        assert_eq!(log[CONSOLE_ENTITY_ROWS + 1], "(50 entities)");
+
+        // Other replies print their text, not just their kind.
+        app.handle_response(true, DebugResponse::Pong);
+        assert_eq!(app.console.history.last().unwrap(), "pong");
+    }
+
+    #[test]
+    fn a_full_console_shows_its_newest_rows() {
+        let mut console = ConsolePane::new();
+        for line in ["first", "", "abcdefg", "last"] {
+            console.push_line(line.to_owned());
+        }
+        assert_eq!(console.tail(3, 4), ["def", "g", "las", "t"]);
+        assert_eq!(console.tail(80, 9), ["first", "", "abcdefg", "last"]);
+        assert!(console.tail(80, 0).is_empty());
+    }
 }
