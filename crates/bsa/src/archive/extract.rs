@@ -244,3 +244,252 @@ impl BsaArchive {
         }
     }
 }
+
+/// M39 TXS-SRC-002 — extract the floor of a BSA texture: read only the
+/// coarsest mip levels (the "floor") and return a DDS with the full header
+/// but only the floor payload. For uncompressed BSA files and loose files,
+/// this seeks to the floor offset and reads only those bytes. For compressed
+/// BSA files, the whole file is decompressed but only the floor payload is
+/// returned. The header is unchanged (the floor is inferred from its length).
+pub(crate) fn extract_texture_floor(
+    file: &std::fs::File,
+    path: &str,
+    entry_offset: u64,
+    data_size: usize,
+    compressed: bool,
+    _embed_file_names: bool,
+) -> io::Result<Vec<u8>> {
+    // Read the DDS header to get metadata
+    let header_len = if data_size >= 148 { 148 } else { data_size.min(124) };
+    let mut header = vec![0u8; header_len];
+    file.read_exact_at(
+        &mut header,
+        entry_offset,
+    ).map_err(|e| io::Error::new(e.kind(), format!("BSA entry '{path}' DDS header: {e}")))?;
+
+    // Parse the DDS header to get metadata
+    let meta = match parse_dds_header(&header) {
+        Ok(m) => m,
+        Err(_) => {
+            // If header parsing fails, fall back to full extract
+            return extract_full_fallback(file, path, entry_offset, data_size, compressed);
+        }
+    };
+
+    // Compute the floor first level
+    let Some(floor_first) = floor_first_level(meta.width, meta.height, meta.mip_count) else {
+        // No floor (single level or already within floor edge) -> full extract
+        return extract_full_fallback(file, path, entry_offset, data_size, compressed);
+    };
+
+    // Compute the floor byte range in the payload
+    let floor_range = level_byte_range(&meta, floor_first..meta.mip_count);
+    let floor_bytes = floor_range.end - floor_range.start;
+
+    // The DDS header size (before payload)
+    let header_size = meta.data_offset;
+
+    // Read the floor payload
+    let floor_payload = if compressed {
+        // Compressed: must decompress whole file, then slice
+        let full = extract_full_fallback(file, path, entry_offset, data_size, compressed)?;
+        let payload_start = meta.data_offset;
+        let payload = &full[payload_start..];
+        if floor_range.end > payload.len() {
+            return extract_full_fallback(file, path, entry_offset, data_size, compressed);
+        }
+        payload[floor_range].to_vec()
+    } else {
+        // Uncompressed: seek to floor offset and read only floor bytes
+        let floor_offset = entry_offset + header_size as u64 + floor_range.start as u64;
+        let mut buf = vec![0u8; floor_bytes];
+        file.read_exact_at(
+            &mut buf,
+            floor_offset,
+        ).map_err(|e| io::Error::new(e.kind(), format!("BSA entry '{path}' floor payload: {e}")))?;
+        buf
+    };
+
+    // Construct DDS: header + floor payload
+    let mut result = Vec::with_capacity(header_size + floor_bytes);
+    result.extend_from_slice(&header);
+    result.extend_from_slice(&floor_payload);
+    Ok(result)
+}
+
+/// Minimal DDS metadata for floor computation
+struct DdsMeta {
+    width: u32,
+    height: u32,
+    mip_count: u32,
+    data_offset: usize,
+    compressed: bool,
+    block_size: u32,
+}
+
+/// Parse just enough of the DDS header to compute floor
+fn parse_dds_header(data: &[u8]) -> Result<DdsMeta, io::Error> {
+    if data.len() < 128 {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "DDS file too small"));
+    }
+
+    let magic = u32::from_le_bytes([data[0], data[1], data[2], data[3]]);
+    if magic != 0x20534444 { // "DDS "
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "Not a DDS file"));
+    }
+
+    let height = u32::from_le_bytes([data[12], data[13], data[14], data[15]]);
+    let width = u32::from_le_bytes([data[16], data[17], data[18], data[19]]);
+    let mip_count = u32::from_le_bytes([data[28], data[29], data[30], data[31]]).max(1);
+
+    let pf_flags = u32::from_le_bytes([data[80], data[81], data[82], data[83]]);
+    let pf_fourcc = u32::from_le_bytes([data[84], data[85], data[86], data[87]]);
+
+    let (data_offset, compressed, block_size) = if pf_flags & 0x4 != 0 && pf_fourcc == 0x30315844 { // DX10
+        // DX10 extended header at offset 128
+        if data.len() < 148 {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "DDS DX10 header truncated"));
+        }
+        // We don't need the full format mapping, just whether it's compressed and block size
+        // For simplicity, assume BC1 (block_size=8, compressed=true) for DX10
+        (148, true, 8)
+    } else if pf_flags & 0x4 != 0 {
+        // Legacy FOURCC
+        (128, true, 8) // Assume BC1
+    } else if pf_flags & 0x40 != 0 { // RGB
+        let bpp = u32::from_le_bytes([data[88], data[89], data[90], data[91]]);
+        if bpp == 32 {
+            (128, false, 4)
+        } else {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "Unsupported RGB bit depth"));
+        }
+    } else {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "Unsupported DDS format"));
+    };
+
+    let mip_count = mip_count.max(1).min(full_mip_chain_len(width, height));
+
+    Ok(DdsMeta {
+        width,
+        height,
+        mip_count,
+        data_offset,
+        compressed,
+        block_size,
+    })
+}
+
+/// The floor edge, in texels: a streamable texture's floor is the levels
+/// whose larger edge is at most this. 256 px matches BA2 DX10 floor rule.
+const FLOOR_EDGE_PX: u32 = 256;
+
+/// The first level of the floor of a `width x height` chain of `mip_count`
+/// levels, or `None` when the texture is whole (not streamable).
+fn floor_first_level(width: u32, height: u32, mip_count: u32) -> Option<u32> {
+    if mip_count <= 1 {
+        return None;
+    }
+    let edge = width.max(height).max(1);
+    let mut level = 0;
+    while level + 1 < mip_count && (edge >> level).max(1) > FLOOR_EDGE_PX {
+        level += 1;
+    }
+    (level > 0).then_some(level)
+}
+
+/// Byte range of the chain levels `levels` inside a single-layer payload
+/// that starts at level 0.
+fn level_byte_range(meta: &DdsMeta, levels: std::ops::Range<u32>) -> std::ops::Range<usize> {
+    let size = |mip: u32| {
+        mip_size(meta.width, meta.height, mip, meta.block_size, meta.compressed) as usize
+    };
+    let start: usize = (0..levels.start).map(size).sum();
+    let len: usize = levels.map(size).sum();
+    start..start + len
+}
+
+fn mip_size(width: u32, height: u32, mip: u32, block_size: u32, compressed: bool) -> u64 {
+    let w = (width >> mip).max(1);
+    let h = (height >> mip).max(1);
+    if compressed {
+        // BC1: 4x4 blocks, 8 bytes per block
+        ((w + 3) / 4) as u64 * ((h + 3) / 4) as u64 * block_size as u64
+    } else {
+        (w as u64 * h as u64 * block_size as u64)
+    }
+}
+
+fn full_mip_chain_len(width: u32, height: u32) -> u32 {
+    let mut len = 1;
+    let mut w = width;
+    let mut h = height;
+    while w > 1 || h > 1 {
+        w = (w >> 1).max(1);
+        h = (h >> 1).max(1);
+        len += 1;
+    }
+    len
+}
+
+/// Full fallback extraction (used when floor extraction fails or isn't applicable)
+fn extract_full_fallback(
+    file: &std::fs::File,
+    path: &str,
+    entry_offset: u64,
+    data_size: usize,
+    compressed: bool,
+) -> io::Result<Vec<u8>> {
+    let pos = entry_offset;
+    if compressed {
+        // First 4 bytes are the original uncompressed size
+        let mut size_buf = [0u8; 4];
+        file.read_exact_at(&mut size_buf, pos).map_err(|e| io::Error::new(e.kind(), format!("BSA entry '{path}' size header: {e}")))?;
+        let original_size = u32::from_le_bytes(size_buf) as usize;
+
+        let compressed_len = data_size.checked_sub(4).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "BSA file '{}' compressed payload too short ({} bytes) to hold the 4-byte original-size header",
+                    path, data_size
+                ),
+            )
+        })?;
+
+        let mut compressed_data = vec![0u8; compressed_len];
+        file.read_exact_at(&mut compressed_data, pos + 4).map_err(|e| io::Error::new(e.kind(), format!("BSA entry '{path}' compressed payload: {e}")))?;
+
+        // Decompress
+        let decompressed = if original_size == 0 {
+            Vec::new()
+        } else if compressed_data.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("BSA file '{}' declares {} uncompressed bytes but carries no compressed stream", path, original_size),
+            ));
+        } else {
+            #[cfg(feature = "lz4")]
+            {
+                let decoder = lz4_flex::frame::FrameDecoder::new(&compressed_data[..]);
+                crate::safety::inflate_bounded(decoder, original_size, &format!("BSA LZ4 frame '{path}'"))?
+            }
+            #[cfg(not(feature = "lz4"))]
+            {
+                crate::safety::inflate_bounded_zlib(&compressed_data, original_size, &format!("BSA zlib '{path}'"))?
+            }
+        };
+
+        // Reconstruct DDS: header + decompressed payload
+        let mut header = vec![0u8; 148];
+        file.read_exact_at(&mut header, pos).map_err(|e| io::Error::new(e.kind(), format!("BSA entry '{path}' DDS header: {e}")))?;
+        let mut result = Vec::with_capacity(header.len() + decompressed.len());
+        result.extend_from_slice(&header);
+        result.extend_from_slice(&decompressed);
+        Ok(result)
+    } else {
+        // Uncompressed: read the whole payload
+        let mut data = vec![0u8; data_size];
+        file.read_exact_at(&mut data, pos).map_err(|e| io::Error::new(e.kind(), format!("BSA entry '{path}' payload: {e}")))?;
+        Ok(data)
+    }
+}

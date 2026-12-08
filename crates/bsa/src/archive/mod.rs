@@ -26,6 +26,7 @@ mod tests;
 
 use std::collections::HashMap;
 use std::fs::File;
+use crate::read_at::ReadAt;
 
 /// BSA format version number for Oblivion.
 pub(super) const BSA_V_OBLIVION: u32 = 103;
@@ -142,6 +143,58 @@ impl BsaArchive {
     /// debug builds only, and only warned).
     pub fn folder_hash_mismatches(&self) -> usize {
         self.folder_hash_mismatches
+    }
+
+    /// M39 TXS-SRC-002 — extract the floor of a BSA texture: read only the
+    /// coarsest mip levels (the "floor") and return a DDS with the full header
+    /// but only the floor payload. For uncompressed BSA files, this seeks to
+    /// the floor offset and reads only those bytes. For compressed BSA files,
+    /// the whole file is decompressed but only the floor payload is returned.
+    /// Returns None if the file is not found or not a valid DDS.
+    pub fn extract_texture_floor(&self, path: &str) -> Option<Vec<u8>> {
+        let key = normalize_path(path);
+        let entry = self.files.get(&key)?;
+
+        // Get stored body info (same logic as extract::stored_body)
+        let mut pos = entry.offset;
+
+        // Skip embedded file name prefix (bstring: 1 byte length + name)
+        let name_prefix_len = if self.embed_file_names {
+            let mut name_len_buf = [0u8; 1];
+            let name_len = self
+                .file
+                .read_exact_at(&mut name_len_buf, pos)
+                .ok()
+                .map(|_| name_len_buf[0] as u64 + 1)
+                .unwrap_or(0);
+            pos += name_len;
+            name_len
+        } else {
+            0
+        };
+
+        let size_field = entry.size;
+        let compressed = size_field & 0x40000000 != 0;
+        let data_size = (size_field & 0x3FFFFFFF) as usize;
+
+        // Adjust for embedded name prefix in data_size
+        let data_size = if data_size >= name_prefix_len as usize {
+            data_size - name_prefix_len as usize
+        } else {
+            0
+        };
+
+        let pos = pos + name_prefix_len;
+
+        extract::extract_texture_floor(
+            &self.file,
+            path,
+            pos,
+            data_size,
+            compressed,
+            self.embed_file_names,
+        )
+        .ok()
     }
 }
 
