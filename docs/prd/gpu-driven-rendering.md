@@ -433,7 +433,7 @@ table in the commit that moves a stage.
   `GpuInstance` (`instance_custom_index` → instance SSBO index), checked by
   the `tlas_eligible`, `tlas_emitted`, `missing_skinned`, `missing_rigid`,
   `missing_ssbo` and `verdict` fields of the `rt-integrity:` line
-  (`RtIntegrityStats::machine_line`, `crates/core/src/ecs/resources/mod.rs:1103`)
+  (`RtIntegrityStats::machine_line`, `crates/core/src/ecs/resources/telemetry.rs:948`)
   being equal across paths on a pinned frame; its frame counter and
   pending-destroy fields are excluded.
 

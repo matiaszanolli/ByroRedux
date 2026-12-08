@@ -1037,7 +1037,7 @@ refit — surfaces as:
   failed_entity_ids (sample): [128, 142]
 ```
 
-See `crates/core/src/ecs/resources/mod.rs` (`SkinCoverageStats`) for the canonical
+See `crates/core/src/ecs/resources/telemetry.rs` (`SkinCoverageStats`) for the canonical
 schema and `crates/renderer/src/vulkan/skin_compute.rs` (`SkinCoverageFrame`, whose
 `note_dispatched` / `note_refit_succeeded` methods
 `crates/renderer/src/vulkan/context/skinned_blas_refit.rs` calls) for the per-frame
@@ -1286,7 +1286,7 @@ and the debug server, so the result slot is **owner-tagged**:
 |------|------|
 | `crates/renderer/src/vulkan/context/screenshot.rs` | Copy commands, staging buffer, PNG encode |
 | `crates/renderer/src/vulkan/context/mod.rs` | `ScreenshotHandle` (Arc-shared request/result) |
-| `crates/core/src/ecs/resources/mod.rs` | `ScreenshotBridge` (Resource, owner-tagged, bridges renderer↔server) |
+| `crates/core/src/ecs/resources/capture.rs` | `ScreenshotBridge` (Resource, owner-tagged, bridges renderer↔server) |
 | `crates/debug-server/src/system.rs` | Multi-frame screenshot flow in drain system |
 
 ## Feature Gating

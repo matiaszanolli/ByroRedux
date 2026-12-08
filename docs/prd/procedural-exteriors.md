@@ -162,7 +162,7 @@ lands.
 | 12 | Region object rules are parsed by form only | `RegionDataPayload::Objects(Vec<u32>)` keeps the `RDOT` form IDs and drops the rest of each row (`crates/plugin/src/esm/records/misc/world/region.rs`) |
 | 13 | Redux-native plugin manifests have no runtime consumer | `PluginManifest::from_toml` (`crates/plugin/src/manifest.rs:38`) is referenced from no file under `byroredux/src`; the engine loads plugins only as ESM/ESP files |
 | 14 | Starfield planet records are not dispatched | `BIOM` and `PNDT` are absent from `DISPATCH_HANDLED_FOURCCS` (`crates/plugin/src/esm/records/parse.rs:49`) |
-| 15 | Live terrain diagnostics exist | `terrain.seams` reports shared-edge height agreement between resident cells and `lod.coverage` reports `settled` / `held_back` / `verdict` (`byroredux/src/commands/world_info.rs:805-841`, machine lines in `crates/core/src/ecs/resources/mod.rs:1227-1241`, `:1478-1490`); `cell.owners <gx> <gy>` reports one resident cell's owners (`world_info.rs:866-880`) |
+| 15 | Live terrain diagnostics exist | `terrain.seams` reports shared-edge height agreement between resident cells and `lod.coverage` reports `settled` / `held_back` / `verdict` (`byroredux/src/commands/world_info.rs:805-841`, machine lines in `crates/core/src/ecs/resources/telemetry.rs:1494-1508`, `:1222-1245`); `cell.owners <gx> <gy>` reports one resident cell's owners (`world_info.rs:866-880`) |
 | 16 | Streaming telemetry is aggregate | `byroredux/src/streaming/telemetry.rs` keeps per-phase latency summaries over a 128-sample ring (`telemetry.rs:1-30`); it has no per-cell line |
 
 Rows 3, 4 and 6 are why the product is feasible without a second render

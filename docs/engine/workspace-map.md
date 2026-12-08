@@ -66,7 +66,9 @@ crates/
     src/ecs/components/      Transform, GlobalTransform, Parent, Children, Camera, MeshHandle, Name,
                              FormIdComponent, LightSource, AnimatedVisibility/Alpha/Color
     src/ecs/resources/       DeltaTime, TotalTime, EngineConfig
-      mod.rs                   Built-in engine resources
+      mod.rs                   Built-in engine resources (time, config, SelectedRef, ItemInstancePool)
+      capture.rs               ScreenshotBridge, DepthCaptureBridge
+      telemetry.rs             DebugStats and the diagnostic stats the renderer and engine publish
       skin_slot_pool.rs        Per-entity persistent bone-palette slot pool (bind_inverses SSBO, M29.6)
     src/animation/           Animation engine
       types.rs               CycleType, KeyType, key structs, channels, AnimationClip
