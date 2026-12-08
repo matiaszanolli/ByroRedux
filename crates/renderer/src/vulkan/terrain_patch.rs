@@ -863,25 +863,19 @@ impl TerrainPatchPass {
             buffer.destroy(device, allocator);
         }
         self.readback.clear();
-        // SAFETY: called after the device is idle (teardown); every handle was
-        // created by this pass and is destroyed once.
+        // SAFETY: called after the device is idle (teardown), so nothing in flight references the
+        // pipeline or sets from the pool; `destroy_pass_objects` skips null handles and nulls what it
+        // destroys, so a second call is a no-op (#6371).
         unsafe {
-            if self.descriptor_pool != vk::DescriptorPool::null() {
-                device.destroy_descriptor_pool(self.descriptor_pool, None);
-                self.descriptor_pool = vk::DescriptorPool::null();
-            }
-            if self.pipeline != vk::Pipeline::null() {
-                device.destroy_pipeline(self.pipeline, None);
-                self.pipeline = vk::Pipeline::null();
-            }
-            if self.pipeline_layout != vk::PipelineLayout::null() {
-                device.destroy_pipeline_layout(self.pipeline_layout, None);
-                self.pipeline_layout = vk::PipelineLayout::null();
-            }
-            if self.descriptor_set_layout != vk::DescriptorSetLayout::null() {
-                device.destroy_descriptor_set_layout(self.descriptor_set_layout, None);
-                self.descriptor_set_layout = vk::DescriptorSetLayout::null();
-            }
+            crate::vulkan::descriptors::destroy_pass_objects(
+                device,
+                crate::vulkan::descriptors::PassHandles {
+                    pipeline: &mut self.pipeline,
+                    layout: &mut self.pipeline_layout,
+                    pool: &mut self.descriptor_pool,
+                    set_layout: &mut self.descriptor_set_layout,
+                },
+            );
         }
         self.descriptor_sets.clear();
     }
