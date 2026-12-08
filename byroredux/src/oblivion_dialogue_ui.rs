@@ -5,7 +5,7 @@ use byroredux_native_ui::DialogueTopicSnapshot;
 use byroredux_ui::{UiInputEvent, UiLogicalKey, UiNamedKey};
 
 use crate::menu_xml_input::wheel_step;
-use crate::menuxml_document::MenuDocument;
+use crate::menuxml_document::{MenuDocument, MenuState};
 
 const TOPIC_PANE: &str = "dialog_topics_scroll_pane";
 const SCROLL_BAR: &str = "dialog_scroll_bar";
@@ -84,7 +84,7 @@ pub(crate) fn prepare(document: &mut MenuDocument) -> Result<(), String> {
     if renderer.reparent_tile(FOCUS_BOX, TOPIC_PANE) {
         renderer.set_override(FOCUS_BOX, "depth", -1.0);
     }
-    document.oblivion_dialogue = Some(DialogueInput::default());
+    document.state = MenuState::OblivionDialogue(DialogueInput::default());
     Ok(())
 }
 
@@ -92,7 +92,7 @@ pub(crate) fn feed(document: &mut MenuDocument, snapshot: &DialogueTopicSnapshot
     if !document.changed(crate::menuxml_dialogue::signature(snapshot)) {
         return;
     }
-    let Some(state) = document.oblivion_dialogue.as_mut() else {
+    let Some(state) = document.state.oblivion_dialogue_mut() else {
         return;
     };
     let new_speaker = state.speaker != Some(snapshot.npc);
@@ -302,7 +302,7 @@ mod tests {
     use byroredux_ui::{UiKeyDescriptor, UiKeyLocation, UiMouseButton, UiPhysicalKey};
 
     fn route(document: &mut MenuDocument, event: UiInputEvent) -> Option<Action> {
-        let state = document.oblivion_dialogue.as_mut().unwrap();
+        let state = document.state.oblivion_dialogue_mut().unwrap();
         assert!(state.route(&mut document.renderer, &event));
         state.take_action()
     }
@@ -439,8 +439,8 @@ mod tests {
         );
         assert!(
             document
-                .oblivion_dialogue
-                .as_mut()
+                .state
+                .oblivion_dialogue_mut()
                 .unwrap()
                 .scroll(&mut document.renderer, 1)
         );

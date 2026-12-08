@@ -29,6 +29,7 @@ use groundcover::{
 use ui_overlay::{hud_only_snapshot, strip_gameplay_hud, tick_hud_overlay, tick_ui_overlay, UiOverlayState};
 
 use crate::helpers::world_resource_set;
+use crate::menuxml_document::{MenuDocument, MenuState};
 use crate::render::{RenderScene, build_render_data};
 use crate::streaming;
 use crate::systems::compute_underwater_frame;
@@ -254,11 +255,9 @@ impl App {
         self.step_loading_movie();
         self.step_loading_document();
         self.step_menus();
-        let document_items_open = self.ui.menu_documents.iter().any(|document| {
-            document.oblivion_items.is_some() || document.fallout_inventory.is_some() || document.fallout_container.is_some() || document.fallout_barter.is_some() || document.fallout_recipe.is_some() || document.fallout_vats.is_some()
-        });
+        let document_items_open = self.ui.menu_documents.iter().any(|document| document.state.is_items_menu());
         let items_menu_open = document_items_open || self.ui.skyrim_items.is_some() || self.ui.fo4_container.is_some();
-        let level_up_open = self.ui.menu_documents.iter().any(|document| document.fallout_level_up.is_some());
+        let level_up_open = self.ui.menu_documents.iter().any(|document| matches!(document.state, MenuState::FalloutLevelUp(_)));
         let pause_open = self.ui.menu_documents.iter().any(|document| document.name == crate::menuxml_pause::MENU);
         let mut snapshot = if self
             .debug_ui
@@ -1145,11 +1144,7 @@ impl App {
             return;
         }
         if self.ui.rest_movie.is_some()
-            || self.ui.menu_documents.iter().any(|document| {
-                document.name == crate::menuxml_pause::MENU
-                    || document.fallout_vats.is_some()
-                    || crate::menuxml_rest::is_rest_document(document.code)
-            })
+            || self.ui.menu_documents.iter().any(MenuDocument::blocks_message_box)
         {
             return;
         }

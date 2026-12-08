@@ -15,7 +15,7 @@
 use byroredux_core::ecs::resources::menu_registry::{MenuGame, TargetSurface};
 use byroredux_core::ecs::resources::MenuRegistry;
 
-use crate::menuxml_document::MenuDocument;
+use crate::menuxml_document::{MenuDocument, MenuState};
 use crate::App;
 
 impl App {
@@ -118,7 +118,7 @@ impl App {
         let Some(document) = self.menu_document_mut(code) else {
             return;
         };
-        if document.oblivion_dialogue.is_some() {
+        if matches!(document.state, MenuState::OblivionDialogue(_)) {
             self.step_oblivion_dialogue_document();
             return;
         }
@@ -152,7 +152,7 @@ impl App {
             return;
         };
         let Some(document) = self.menu_document_mut(code) else { return };
-        let Some(driver) = document.oblivion_dialogue.as_mut() else { return };
+        let Some(driver) = document.state.oblivion_dialogue_mut() else { return };
         let refresh = match driver.take_action() {
             Some(Action::Close) => {
                 end_open_conversation(&self.world);

@@ -7,7 +7,7 @@ use byroredux_ui::{UiInputEvent, UiLogicalKey, UiNamedKey};
 
 use crate::menu_xml_input::{ListCursor, wheel_step};
 use crate::barter::{self, BarterCart, TradeSide};
-use crate::menuxml_document::MenuDocument;
+use crate::menuxml_document::{MenuDocument, MenuState};
 use crate::menuxml_inventory::{button, flag};
 
 pub(crate) const BARTER_CODE: u32 = 1053;
@@ -189,7 +189,7 @@ fn prepare(document: &mut MenuDocument) -> Result<(), String> {
     renderer.set_override_str("BM_ItemsTitle", "string", "Items");
     renderer.set_override_str("BM_CapsLabel", "string", "Caps");
     button(renderer, EXIT, "Exit", 45.0, true);
-    document.fallout_barter = Some(BarterInput {
+    document.state = MenuState::FalloutBarter(BarterInput {
         dirty: true,
         ..Default::default()
     });
@@ -197,7 +197,7 @@ fn prepare(document: &mut MenuDocument) -> Result<(), String> {
 }
 
 fn feed(document: &mut MenuDocument, view: BarterSnapshot) {
-    let Some(state) = document.fallout_barter.as_mut() else {
+    let Some(state) = document.state.fallout_barter_mut() else {
         return;
     };
     if !state.dirty && state.view == view {
@@ -296,7 +296,7 @@ impl crate::App {
     pub(crate) fn step_fallout_barter(&mut self) {
         let Some(state) = self
             .menu_document_mut(BARTER_CODE)
-            .and_then(|doc| doc.fallout_barter.as_mut())
+            .and_then(|doc| doc.state.fallout_barter_mut())
         else {
             return;
         };
@@ -312,7 +312,7 @@ impl crate::App {
         {
             if let Some(state) = self
                 .menu_document_mut(BARTER_CODE)
-                .and_then(|doc| doc.fallout_barter.as_mut())
+                .and_then(|doc| doc.state.fallout_barter_mut())
             {
                 state.cart = cart;
             }
@@ -399,8 +399,8 @@ mod tests {
                     },
                 ] {
                     document
-                        .fallout_barter
-                        .as_mut()
+                        .state
+                        .fallout_barter_mut()
                         .unwrap()
                         .route(&mut document.renderer, &event);
                 }
@@ -410,7 +410,7 @@ mod tests {
             feed(&mut document, view);
             click(&mut document, ACCEPT);
             assert!(matches!(
-                document.fallout_barter.as_ref().unwrap().action,
+                document.state.fallout_barter_mut().unwrap().action,
                 Some(Action::Accept(24))
             ));
             assert!(document.render().as_chunks::<4>().0.iter().any(|pixel| pixel[3] > 0));

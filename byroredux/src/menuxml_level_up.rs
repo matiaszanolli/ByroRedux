@@ -10,7 +10,7 @@ use byroredux_ui::{UiInputEvent, UiLogicalKey, UiNamedKey};
 
 use crate::menu_xml_input::wheel_step;
 use crate::level_up::{confirm_fallout, skill_room, skill_value};
-use crate::menuxml_document::MenuDocument;
+use crate::menuxml_document::{MenuDocument, MenuState};
 use crate::menuxml_inventory::{button, flag};
 
 pub(crate) const CODE: u32 = crate::menuxml_rest::LEVEL_UP_CODE;
@@ -496,6 +496,17 @@ fn prepare(document: &mut MenuDocument) -> Result<(), String> {
     Ok(())
 }
 
+/// Take the level-up session off its document; a document without one is left alone.
+fn take_level_up(document: &mut MenuDocument) -> Option<LevelUpMenu> {
+    match std::mem::take(&mut document.state) {
+        MenuState::FalloutLevelUp(menu) => Some(menu),
+        other => {
+            document.state = other;
+            None
+        }
+    }
+}
+
 impl crate::App {
     pub(crate) fn open_fallout_level_up(&mut self) -> Result<(), &'static str> {
         if self.menu_document_mut(CODE).is_some() {
@@ -519,7 +530,7 @@ impl crate::App {
         self.ui.deferred_level_up = None;
         if let Some(document) = self.menu_document_mut(CODE) {
             menu.feed(&mut document.renderer);
-            document.fallout_level_up = Some(menu);
+            document.state = MenuState::FalloutLevelUp(menu);
             document.touch();
         }
         self.release_world_input_for_ui();
@@ -562,7 +573,7 @@ impl crate::App {
             self.ui.deferred_level_up = None;
             if self
                 .menu_document_mut(CODE)
-                .and_then(|doc| doc.fallout_level_up.as_ref())
+                .and_then(|doc| doc.state.fallout_level_up_mut())
                 .is_some()
             {
                 self.close_menu_document(CODE);
@@ -570,7 +581,7 @@ impl crate::App {
             return;
         }
         if let Some(document) = self.menu_document_mut(CODE)
-            && let Some(menu) = document.fallout_level_up.as_mut()
+            && let Some(menu) = document.state.fallout_level_up_mut()
         {
             match menu.action.take() {
                 Some(Action::Continue) => {
@@ -592,15 +603,12 @@ impl crate::App {
     }
 
     pub(crate) fn accept_fallout_level_up(&mut self) -> Result<(), String> {
-        let Some(mut menu) = self
-            .menu_document_mut(CODE)
-            .and_then(|doc| doc.fallout_level_up.take())
-        else {
+        let Some(mut menu) = self.menu_document_mut(CODE).and_then(take_level_up) else {
             return Err("no Fallout level-up session is open".into());
         };
         if !menu.ready() {
             if let Some(document) = self.menu_document_mut(CODE) {
-                document.fallout_level_up = Some(menu);
+                document.state = MenuState::FalloutLevelUp(menu);
             }
             return Err("finish the current page before continuing".into());
         }
@@ -612,7 +620,7 @@ impl crate::App {
             menu.show_perks(&self.world);
             if let Some(document) = self.menu_document_mut(CODE) {
                 menu.feed(&mut document.renderer);
-                document.fallout_level_up = Some(menu);
+                document.state = MenuState::FalloutLevelUp(menu);
                 document.touch();
             }
             return Ok(());

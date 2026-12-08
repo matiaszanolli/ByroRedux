@@ -10,7 +10,7 @@ use byroredux_ui::{UiInputEvent, UiLogicalKey, UiNamedKey};
 
 use crate::menu_xml_input::{ListCursor, wheel_step};
 use crate::inventory::{self, LootSelection};
-use crate::menuxml_document::MenuDocument;
+use crate::menuxml_document::{MenuDocument, MenuState};
 use crate::menuxml_inventory::{button, flag};
 
 pub(crate) const CONTAINER_CODE: u32 = 1008;
@@ -203,7 +203,7 @@ fn prepare(document: &mut MenuDocument) -> Result<(), String> {
     renderer.set_override_str("WeightInfo", "_Title", "WG");
     renderer.set_override_str("ValueInfo", "_Title", "VAL");
     button(renderer, CLOSE, "Exit", 45.0, true);
-    document.fallout_container = Some(ContainerInput {
+    document.state = MenuState::FalloutContainer(ContainerInput {
         dirty: true,
         ..Default::default()
     });
@@ -211,7 +211,7 @@ fn prepare(document: &mut MenuDocument) -> Result<(), String> {
 }
 
 fn feed(document: &mut MenuDocument, player: InventorySnapshot, source: InventorySnapshot) {
-    let Some(state) = document.fallout_container.as_mut() else {
+    let Some(state) = document.state.fallout_container_mut() else {
         return;
     };
     if !state.dirty && state.player.items == player.items && state.source.items == source.items {
@@ -393,7 +393,7 @@ impl crate::App {
         let title = source_title(&self.world, source);
         if let Some(state) = self
             .menu_document_mut(CONTAINER_CODE)
-            .and_then(|doc| doc.fallout_container.as_mut())
+            .and_then(|doc| doc.state.fallout_container_mut())
         {
             state.entity = Some(source);
             state.title = title;
@@ -412,7 +412,7 @@ impl crate::App {
     pub(crate) fn step_fallout_container(&mut self) {
         let Some(state) = self
             .menu_document_mut(CONTAINER_CODE)
-            .and_then(|doc| doc.fallout_container.as_mut())
+            .and_then(|doc| doc.state.fallout_container_mut())
         else {
             return;
         };
@@ -560,7 +560,7 @@ mod tests {
             CANVAS,
         );
         prepare(&mut document).expect("both authored inventories exist");
-        document.fallout_container.as_mut().unwrap().title = "Desk".into();
+        document.state.fallout_container_mut().unwrap().title = "Desk".into();
         feed(
             &mut document,
             InventorySnapshot {
@@ -582,7 +582,7 @@ mod tests {
                 .unwrap_or_else(|| panic!("{name} takes input"));
             let x = f64::from(target.rect.x + target.rect.w * 0.5);
             let y = f64::from(target.rect.y + target.rect.h * 0.5);
-            let state = document.fallout_container.as_mut().unwrap();
+            let state = document.state.fallout_container_mut().unwrap();
             for event in [
                 UiInputEvent::MouseDown {
                     x,

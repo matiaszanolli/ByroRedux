@@ -12,7 +12,7 @@ use byroredux_ui::{UiInputEvent, UiLogicalKey, UiNamedKey};
 use crate::menu_xml_input::{ListCursor, wheel_step};
 use crate::inventory::{self, LootSelection};
 use crate::menuxml_container::{CONTAINER_CODE, PendingTransfer, can_browse, source_title};
-use crate::menuxml_document::MenuDocument;
+use crate::menuxml_document::{MenuDocument, MenuState};
 use crate::menuxml_inventory::{INVENTORY_CODE, flag, item_action};
 
 pub(crate) const CANVAS: (u32, u32) = (1600, 900);
@@ -132,7 +132,7 @@ fn prepare(document: &mut MenuDocument) -> Result<(), String> {
         renderer.set_override("inv_p123_header_text", "visible", 0.0);
         renderer.set_override("inv_p4p5_header_text", "visible", 0.0);
     }
-    document.oblivion_items = Some(ItemsInput {
+    document.state = MenuState::OblivionItems(ItemsInput {
         dirty: true,
         ..ItemsInput::default()
     });
@@ -250,7 +250,7 @@ impl ItemsInput {
 }
 
 fn feed(document: &mut MenuDocument, snapshot: InventorySnapshot, header: Header, world: &World) {
-    let Some(state) = document.oblivion_items.as_mut() else {
+    let Some(state) = document.state.oblivion_items_mut() else {
         return;
     };
     let category = Category::TABS[state.tab];
@@ -393,7 +393,7 @@ impl crate::App {
         let title = source_title(&self.world, source);
         if let Some(state) = self
             .menu_document_mut(CONTAINER_CODE)
-            .and_then(|document| document.oblivion_items.as_mut())
+            .and_then(|document| document.state.oblivion_items_mut())
         {
             state.source = Some(source);
             state.title = title;
@@ -412,7 +412,7 @@ impl crate::App {
     pub(crate) fn step_oblivion_items(&mut self, code: u32) {
         let Some(state) = self
             .menu_document_mut(code)
-            .and_then(|document| document.oblivion_items.as_mut())
+            .and_then(|document| document.state.oblivion_items_mut())
         else {
             return;
         };
@@ -540,7 +540,7 @@ mod tests {
     }
 
     fn key(document: &mut MenuDocument, logical_key: UiLogicalKey) {
-        assert!(document.oblivion_items.as_mut().unwrap().route(
+        assert!(document.state.oblivion_items_mut().unwrap().route(
             &mut document.renderer,
             &UiInputEvent::KeyDown {
                 key: UiKeyDescriptor {
@@ -584,8 +584,8 @@ mod tests {
             },
         ] {
             document
-                .oblivion_items
-                .as_mut()
+                .state
+                .oblivion_items_mut()
                 .unwrap()
                 .route(&mut document.renderer, &event);
         }
@@ -651,7 +651,7 @@ mod tests {
         );
         click(&mut inventory, &row(0));
         assert!(matches!(
-            inventory.oblivion_items.unwrap().pending,
+            inventory.state.oblivion_items_mut().unwrap().pending,
             Some(Action::Item {
                 index: 4,
                 form: 100,
@@ -666,13 +666,13 @@ mod tests {
             "menus\\container_menu.xml",
         );
         prepare(&mut container).unwrap();
-        container.oblivion_items.as_mut().unwrap().source = Some(world.spawn());
+        container.state.oblivion_items_mut().unwrap().source = Some(world.spawn());
         feed(&mut container, snapshot(), Header::default(), &world);
         click(&mut container, "cont_icon_inv_off");
         feed(&mut container, snapshot(), Header::default(), &world);
         click(&mut container, &row(1));
         assert!(matches!(
-            container.oblivion_items.unwrap().pending,
+            container.state.oblivion_items_mut().unwrap().pending,
             Some(Action::Item {
                 index: 5,
                 form: 101,

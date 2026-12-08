@@ -9,8 +9,119 @@
 //! (`menuxml_dialogue` for the dialogue menu, `menuxml_message` for script message boxes).
 
 use byroredux_menuxml::{Framebuffer, MenuRenderer, ScreenTraits};
+use byroredux_ui::UiInputEvent;
 
 use crate::hud::HudAssets;
+use crate::menuxml_barter::BarterInput;
+use crate::menuxml_container::ContainerInput;
+use crate::menuxml_inventory::InventoryInput;
+use crate::menuxml_level_up::LevelUpMenu;
+use crate::menuxml_loading::Spinner;
+use crate::menuxml_oblivion_items::ItemsInput;
+use crate::menuxml_quantity::QuantityInput;
+use crate::menuxml_recipe::RecipeInput;
+use crate::menuxml_vats::VatsMenu;
+use crate::oblivion_dialogue_ui::DialogueInput;
+
+/// What a document's driver keeps with it. A document has one driver, so this is one enum: a new
+/// menu is a new variant, and each `match` below has to say what it does (#7921).
+#[derive(Default)]
+pub(crate) enum MenuState {
+    /// A menu whose driver keeps nothing here (message boxes, rest, pause, Fallout's dialogue).
+    #[default]
+    Stateless,
+    /// Input bindings for the five visible slots of Oblivion's dialogue menu.
+    OblivionDialogue(DialogueInput),
+    OblivionItems(ItemsInput),
+    FalloutInventory(InventoryInput),
+    FalloutContainer(ContainerInput),
+    ItemQuantity(QuantityInput),
+    FalloutBarter(BarterInput),
+    FalloutRecipe(RecipeInput),
+    FalloutLevelUp(LevelUpMenu),
+    FalloutVats(VatsMenu),
+    /// The loading cover's pinwheel, drawn over the raster each frame.
+    Loading(Spinner),
+}
+
+impl MenuState {
+    /// Hand `event` to the menu's own input handling, or to the generic MenuXml routing.
+    pub(crate) fn route(&mut self, renderer: &mut MenuRenderer, event: &UiInputEvent) -> bool {
+        match self {
+            Self::OblivionDialogue(menu) => menu.route(renderer, event),
+            Self::OblivionItems(menu) => menu.route(renderer, event),
+            Self::FalloutInventory(menu) => menu.route(renderer, event),
+            Self::FalloutContainer(menu) => menu.route(renderer, event),
+            Self::ItemQuantity(menu) => menu.route(renderer, event),
+            Self::FalloutBarter(menu) => menu.route(renderer, event),
+            Self::FalloutRecipe(menu) => menu.route(renderer, event),
+            Self::FalloutLevelUp(menu) => menu.route(renderer, event),
+            Self::FalloutVats(menu) => menu.route(renderer, event),
+            Self::Stateless | Self::Loading(_) => crate::menu_xml_input::route(renderer, event),
+        }
+    }
+
+    /// An items menu, or VATS: the HUD's gameplay layer is hidden under it.
+    pub(crate) fn is_items_menu(&self) -> bool {
+        match self {
+            Self::OblivionItems(_)
+            | Self::FalloutInventory(_)
+            | Self::FalloutContainer(_)
+            | Self::FalloutBarter(_)
+            | Self::FalloutRecipe(_)
+            | Self::FalloutVats(_) => true,
+            // The quantity box opens over an items menu, which already counts.
+            Self::ItemQuantity(_)
+            | Self::Stateless
+            | Self::OblivionDialogue(_)
+            | Self::FalloutLevelUp(_)
+            | Self::Loading(_) => false,
+        }
+    }
+
+    /// Whether a script message box waits for this menu to close.
+    fn holds_message_box(&self) -> bool {
+        match self {
+            Self::FalloutVats(_) => true,
+            Self::Stateless
+            | Self::OblivionDialogue(_)
+            | Self::OblivionItems(_)
+            | Self::FalloutInventory(_)
+            | Self::FalloutContainer(_)
+            | Self::ItemQuantity(_)
+            | Self::FalloutBarter(_)
+            | Self::FalloutRecipe(_)
+            | Self::FalloutLevelUp(_)
+            | Self::Loading(_) => false,
+        }
+    }
+}
+
+/// `MenuState::<name>_mut`, for the driver that put the state there.
+macro_rules! state_accessors {
+    ($($name:ident => $variant:ident($state:ty),)*) => {
+        impl MenuState {$(
+            pub(crate) fn $name(&mut self) -> Option<&mut $state> {
+                match self {
+                    Self::$variant(state) => Some(state),
+                    _ => None,
+                }
+            }
+        )*}
+    };
+}
+
+state_accessors! {
+    oblivion_dialogue_mut => OblivionDialogue(DialogueInput),
+    oblivion_items_mut => OblivionItems(ItemsInput),
+    fallout_inventory_mut => FalloutInventory(InventoryInput),
+    fallout_container_mut => FalloutContainer(ContainerInput),
+    item_quantity_mut => ItemQuantity(QuantityInput),
+    fallout_barter_mut => FalloutBarter(BarterInput),
+    fallout_recipe_mut => FalloutRecipe(RecipeInput),
+    fallout_level_up_mut => FalloutLevelUp(LevelUpMenu),
+    fallout_vats_mut => FalloutVats(VatsMenu),
+}
 
 /// One menu open on its document.
 pub(crate) struct MenuDocument {
@@ -23,17 +134,8 @@ pub(crate) struct MenuDocument {
     pub(crate) renderer: MenuRenderer,
     /// The driver's fingerprint of what it last fed, so an unchanged state is not re-sent.
     pub(crate) signature: Option<u64>,
-    /// Input bindings for the five visible slots of Oblivion's dialogue menu.
-    pub(crate) oblivion_dialogue: Option<crate::oblivion_dialogue_ui::DialogueInput>,
-    pub(crate) oblivion_items: Option<crate::menuxml_oblivion_items::ItemsInput>,
-    pub(crate) fallout_inventory: Option<crate::menuxml_inventory::InventoryInput>,
-    pub(crate) fallout_container: Option<crate::menuxml_container::ContainerInput>,
-    pub(crate) item_quantity: Option<crate::menuxml_quantity::QuantityInput>,
-    pub(crate) fallout_barter: Option<crate::menuxml_barter::BarterInput>,
-    pub(crate) fallout_recipe: Option<crate::menuxml_recipe::RecipeInput>,
-    pub(crate) fallout_level_up: Option<crate::menuxml_level_up::LevelUpMenu>,
-    pub(crate) fallout_vats: Option<crate::menuxml_vats::VatsMenu>,
-    pub(crate) loading_spinner: Option<crate::menuxml_loading::Spinner>,
+    /// What the menu's driver keeps with the document.
+    pub(crate) state: MenuState,
     assets: HudAssets,
     texture: u32,
     width: u32,
@@ -85,7 +187,7 @@ impl MenuDocument {
     }
 
     fn with(code: u32, name: String, document: String, renderer: MenuRenderer, assets: HudAssets, texture: u32, (width, height): (u32, u32)) -> Self {
-        Self { code, name, document, renderer, signature: None, oblivion_dialogue: None, oblivion_items: None, fallout_inventory: None, fallout_container: None, item_quantity: None, fallout_barter: None, fallout_recipe: None, fallout_level_up: None, fallout_vats: None, loading_spinner: None, assets, texture, width, height, upload_buffer: Framebuffer { width, height, pixels: Vec::new() }, dirty: true }
+        Self { code, name, document, renderer, signature: None, state: MenuState::Stateless, assets, texture, width, height, upload_buffer: Framebuffer { width, height, pixels: Vec::new() }, dirty: true }
     }
 
     /// A document with no GPU texture, for the corpus tests.
@@ -94,6 +196,13 @@ impl MenuDocument {
         let renderer = MenuRenderer::load_with_profile(&assets, document, ScreenTraits::new(size.0 as f32, size.1 as f32), assets.profile.menu)
             .unwrap_or_else(|error| panic!("{document} loads: {error}"));
         Self::with(code, name.to_owned(), document.to_owned(), renderer, assets, 0, size)
+    }
+
+    /// Whether a script message box waits: under the pause menu, a rest menu or VATS.
+    pub(crate) fn blocks_message_box(&self) -> bool {
+        self.name == crate::menuxml_pause::MENU
+            || crate::menuxml_rest::is_rest_document(self.code)
+            || self.state.holds_message_box()
     }
 
     /// Mark the document for a fresh raster (its driver or its input changed what it shows).
@@ -119,14 +228,17 @@ impl MenuDocument {
 
     /// Rasterize and upload when something changed; the texture to composite either way.
     fn render_and_upload(&mut self, ctx: &mut byroredux_renderer::vulkan::context::VulkanContext) -> u32 {
-        let animate = self.loading_spinner.as_mut().is_some_and(crate::menuxml_loading::Spinner::tick);
+        let animate = match &mut self.state {
+            MenuState::Loading(spinner) => spinner.tick(),
+            _ => false,
+        };
         if self.dirty {
             self.renderer.render_frame(&self.assets);
         }
         if self.dirty || animate {
             self.upload_buffer.pixels.clear();
             self.upload_buffer.pixels.extend_from_slice(self.renderer.frame_pixels());
-            if let Some(spinner) = self.loading_spinner.as_mut() {
+            if let MenuState::Loading(spinner) = &mut self.state {
                 spinner.draw(&mut self.upload_buffer);
             }
             let upload_ctx = byroredux_renderer::upload_ctx!(ctx);
@@ -158,5 +270,30 @@ pub(crate) fn composite(
 ) {
     for document in documents.iter_mut().filter(|document| visible(document)) {
         textures.push(document.render_and_upload(ctx));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #7921 — what the frame loop reads off an open document: the menus that hide the gameplay
+    /// HUD, and the one whose state holds a script message box back.
+    #[test]
+    fn menu_states_classify_for_the_frame_loop() {
+        let cases = [
+            (MenuState::Stateless, false, false),
+            (MenuState::OblivionDialogue(Default::default()), false, false),
+            (MenuState::OblivionItems(Default::default()), true, false),
+            (MenuState::FalloutInventory(Default::default()), true, false),
+            (MenuState::FalloutContainer(Default::default()), true, false),
+            (MenuState::FalloutBarter(Default::default()), true, false),
+            (MenuState::FalloutRecipe(Default::default()), true, false),
+            (MenuState::FalloutVats(Default::default()), true, true),
+        ];
+        for (index, (state, items_menu, holds_box)) in cases.iter().enumerate() {
+            assert_eq!(state.is_items_menu(), *items_menu, "case {index}");
+            assert_eq!(state.holds_message_box(), *holds_box, "case {index}");
+        }
     }
 }

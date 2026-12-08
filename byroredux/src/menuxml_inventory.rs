@@ -5,7 +5,7 @@ use byroredux_native_ui::{InventoryAction, InventoryItemView, InventorySnapshot}
 use byroredux_ui::{UiInputEvent, UiLogicalKey, UiNamedKey};
 
 use crate::menu_xml_input::{ListCursor, wheel_step};
-use crate::menuxml_document::MenuDocument;
+use crate::menuxml_document::{MenuDocument, MenuState};
 
 pub(crate) const INVENTORY_CODE: u32 = 1002;
 /// Pip-Boy canvas from the installed menus/globals.xml.
@@ -135,7 +135,7 @@ pub(crate) fn prepare(document: &mut MenuDocument) -> Result<(), String> {
     renderer.set_override_str("EffectsInfo", "_Title", "");
     renderer.set_override_str(CLOSE, "_PCButtonText", "");
     button(renderer, CLOSE, "Close", 0.0, true);
-    document.fallout_inventory = Some(InventoryInput {
+    document.state = MenuState::FalloutInventory(InventoryInput {
         dirty: true,
         ..Default::default()
     });
@@ -143,7 +143,7 @@ pub(crate) fn prepare(document: &mut MenuDocument) -> Result<(), String> {
 }
 
 pub(crate) fn feed(document: &mut MenuDocument, mut snapshot: InventorySnapshot) {
-    let Some(state) = document.fallout_inventory.as_mut() else {
+    let Some(state) = document.state.fallout_inventory_mut() else {
         return;
     };
     if let Some(category) = state.pending_category.take()
@@ -385,8 +385,8 @@ impl crate::App {
             return;
         };
         let action = document
-            .fallout_inventory
-            .as_mut()
+            .state
+            .fallout_inventory_mut()
             .map(|state| state.pending.take());
         let Some(action) = action else { return };
         if matches!(action, Some(Action::Close)) {
@@ -447,7 +447,7 @@ mod tests {
             Some(byroredux_menuxml::Scalar::Str("100".into()))
         );
         let key = |document: &mut MenuDocument, logical_key| {
-            let state = document.fallout_inventory.as_mut().unwrap();
+            let state = document.state.fallout_inventory_mut().unwrap();
             state.route(
                 &mut document.renderer,
                 &UiInputEvent::KeyDown {
@@ -490,8 +490,8 @@ mod tests {
             },
         ] {
             document
-                .fallout_inventory
-                .as_mut()
+                .state
+                .fallout_inventory_mut()
                 .unwrap()
                 .route(&mut document.renderer, &event);
         }

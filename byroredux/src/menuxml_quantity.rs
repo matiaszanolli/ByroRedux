@@ -6,7 +6,7 @@ use byroredux_ui::{UiInputEvent, UiLogicalKey, UiMouseButton, UiNamedKey};
 
 use crate::menu_xml_input::wheel_step;
 use crate::menuxml_container::PendingTransfer;
-use crate::menuxml_document::MenuDocument;
+use crate::menuxml_document::{MenuDocument, MenuState};
 
 pub(crate) const QUANTITY_CODE: u32 = 1016;
 #[derive(Clone, Copy)]
@@ -248,7 +248,7 @@ impl crate::App {
         if let Some(document) = self.menu_document_mut(QUANTITY_CODE) {
             let input = QuantityInput::new(transfer, game);
             input.feed(&mut document.renderer);
-            document.item_quantity = Some(input);
+            document.state = MenuState::ItemQuantity(input);
             document.touch();
         }
     }
@@ -257,8 +257,8 @@ impl crate::App {
     pub(crate) fn finish_item_quantity(&mut self) -> Option<(PendingTransfer, u32)> {
         let input = self
             .menu_document_mut(QUANTITY_CODE)?
-            .item_quantity
-            .as_ref()?;
+            .state
+            .item_quantity_mut()?;
         let result = match input.choice? {
             Choice::Accept => Some((input.transfer, input.count)),
             Choice::Cancel => None,

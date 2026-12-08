@@ -13,7 +13,7 @@ use byroredux_native_ui::{CraftingAction, CraftingRecipeView, CraftingSnapshot};
 use byroredux_ui::{UiInputEvent, UiLogicalKey, UiNamedKey};
 
 use crate::menu_xml_input::{ListCursor, wheel_step};
-use crate::menuxml_document::MenuDocument;
+use crate::menuxml_document::{MenuDocument, MenuState};
 use crate::menuxml_inventory::{button, flag};
 
 pub(crate) const RECIPE_CODE: u32 = 1077;
@@ -234,13 +234,13 @@ fn prepare(document: &mut MenuDocument) -> Result<(), String> {
     renderer.set_override_str(ACCEPT, "_PCButtonText", "");
     renderer.set_override_str(EXIT, "_PCButtonText", "");
     button(renderer, EXIT, "Exit", 45.0, true);
-    document.fallout_recipe = Some(RecipeInput { dirty: true, ..Default::default() });
+    document.state = MenuState::FalloutRecipe(RecipeInput { dirty: true, ..Default::default() });
     Ok(())
 }
 
 /// Show `view` when it, the selection or the scroll changed. `requirement` words the selected recipe's skill gate.
 fn feed(document: &mut MenuDocument, view: CraftingSnapshot, requirement: impl Fn(u32) -> Option<String>) {
-    let Some(state) = document.fallout_recipe.as_mut() else {
+    let Some(state) = document.state.fallout_recipe_mut() else {
         return;
     };
     if !state.dirty && state.view == view {
@@ -330,7 +330,7 @@ impl crate::App {
     /// The document's frame: apply what its input asked, then show the session; a session that ended (a lost
     /// station, a loaded save) closes it.
     pub(crate) fn step_fallout_recipes(&mut self) {
-        let Some(step) = self.menu_document_mut(RECIPE_CODE).and_then(|document| document.fallout_recipe.as_mut()).map(RecipeInput::take_step) else {
+        let Some(step) = self.menu_document_mut(RECIPE_CODE).and_then(|document| document.state.fallout_recipe_mut()).map(RecipeInput::take_step) else {
             return;
         };
         match step {
@@ -433,20 +433,20 @@ mod tests {
                 UiInputEvent::MouseDown { x, y, button: UiMouseButton::Left },
                 UiInputEvent::MouseUp { x, y, button: UiMouseButton::Left },
             ] {
-                document.fallout_recipe.as_mut().unwrap().route(&mut document.renderer, &event);
+                document.state.fallout_recipe_mut().unwrap().route(&mut document.renderer, &event);
             }
         };
         click(&mut document, "RecipeRow1");
-        assert_eq!(document.fallout_recipe.as_ref().unwrap().cursor.selected, 1);
+        assert_eq!(document.state.fallout_recipe_mut().unwrap().cursor.selected, 1);
         click(&mut document, "RecipeRow0");
         feed(&mut document, view(), |_| None);
         click(&mut document, ACCEPT);
         assert_eq!(
-            document.fallout_recipe.as_mut().unwrap().take_step(),
+            document.state.fallout_recipe_mut().unwrap().take_step(),
             Some(Step::Craft(CraftingAction::Preview { recipe: 1 }))
         );
         click(&mut document, EXIT);
-        assert_eq!(document.fallout_recipe.as_mut().unwrap().take_step(), Some(Step::Close));
+        assert_eq!(document.state.fallout_recipe_mut().unwrap().take_step(), Some(Step::Close));
         assert!(document.render().as_chunks::<4>().0.iter().any(|pixel| pixel[3] > 0));
         if let Some(out) = std::env::var_os("BYRO_RECIPE_MENU_DUMP") {
             std::fs::write(out, document.render()).unwrap();

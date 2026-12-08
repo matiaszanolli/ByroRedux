@@ -10,7 +10,7 @@ use byroredux_ui::{UiInputEvent, UiLogicalKey, UiMouseButton, UiNamedKey};
 
 use crate::menu_xml_input::wheel_step;
 use crate::components::{VatsMenuFeed, VatsMode, VatsState, VatsTargetPart};
-use crate::menuxml_document::MenuDocument;
+use crate::menuxml_document::{MenuDocument, MenuState};
 use crate::menuxml_inventory::{button, flag};
 use crate::systems::vats::{
     VatsQueueRefusal, player_ap, vats_cancel, vats_confirm, vats_enter, vats_entry_refusal,
@@ -461,7 +461,7 @@ fn prepare(document: &mut MenuDocument) -> Result<(), String> {
     for name in ["special_attack_button", "special_attack_2_button"] {
         renderer.set_override(name, "visible", flag(false));
     }
-    document.fallout_vats = Some(VatsMenu::default());
+    document.state = MenuState::FalloutVats(VatsMenu::default());
     Ok(())
 }
 
@@ -579,7 +579,7 @@ impl crate::App {
             .iter_mut()
             .find(|doc| doc.code == CODE)
             .and_then(|doc| {
-                let menu = doc.fallout_vats.as_mut()?;
+                let menu = doc.state.fallout_vats_mut()?;
                 let (feed, changed) = menu.update(&self.world, &mut doc.renderer)?;
                 if changed {
                     doc.touch();
@@ -655,7 +655,9 @@ mod tests {
                 CANVAS,
             );
             prepare(&mut doc).unwrap();
-            let mut menu = doc.fallout_vats.take().unwrap();
+            let MenuState::FalloutVats(mut menu) = std::mem::take(&mut doc.state) else {
+                panic!("prepare installs the VATS menu");
+            };
             let mut world = World::new();
             world.insert_resource(VatsState {
                 mode: VatsMode::TargetSelect,

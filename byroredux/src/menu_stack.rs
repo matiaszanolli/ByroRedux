@@ -25,6 +25,7 @@ use byroredux_native_ui::GameMenuPage;
 use byroredux_plugin::esm::reader::GameKind;
 use byroredux_ui::UiManager;
 
+use crate::menuxml_document::MenuState;
 use crate::App;
 
 /// The registry table of a load order's game. Fallout 76 and Starfield have no Phase 0
@@ -261,7 +262,7 @@ impl App {
                 .world
                 .try_resource::<crate::notifications::MessageBoxQueue>()
                 .is_some_and(|boxes| !boxes.0.is_empty()),
-            barter_open: !self.ui.menu_documents.iter().any(|document| document.fallout_barter.is_some())
+            barter_open: !self.ui.menu_documents.iter().any(|document| matches!(document.state, MenuState::FalloutBarter(_)))
                 && !self.ui.skyrim_items.as_ref().is_some_and(crate::scaleform_items::ItemsMovie::is_barter)
                 && self.world.try_resource::<crate::barter::ActiveBarter>().is_some_and(|barter| barter.is_open()),
             overlay: ui.is_some_and(|ui| ui.visible),

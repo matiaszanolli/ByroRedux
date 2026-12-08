@@ -1400,31 +1400,13 @@ impl App {
             let mut selection_changed = false;
             let mut rest_action = None;
             let dispatch = ui_input::dispatch_window_event(event, &mut self.ui.input_state, window_size, extent, |event| {
-                if document.fallout_level_up.is_none() && crate::menuxml_rest::is_rest_document(document.code) {
+                if document.state.fallout_level_up_mut().is_none() && crate::menuxml_rest::is_rest_document(document.code) {
                     rest_action = crate::menuxml_rest::direct_input(document, &event).or(rest_action);
                 }
                 let handled = if document.name == crate::menuxml_pause::MENU {
                     crate::menuxml_pause::route(document, &event)
-                } else if let Some(level_up) = document.fallout_level_up.as_mut() {
-                    level_up.route(&mut document.renderer, &event)
-                } else if let Some(vats) = document.fallout_vats.as_mut() {
-                    vats.route(&mut document.renderer, &event)
-                } else if let Some(dialogue) = document.oblivion_dialogue.as_mut() {
-                    dialogue.route(&mut document.renderer, &event)
-                } else if let Some(items) = document.oblivion_items.as_mut() {
-                    items.route(&mut document.renderer, &event)
-                } else if let Some(inventory) = document.fallout_inventory.as_mut() {
-                    inventory.route(&mut document.renderer, &event)
-                } else if let Some(container) = document.fallout_container.as_mut() {
-                    container.route(&mut document.renderer, &event)
-                } else if let Some(quantity) = document.item_quantity.as_mut() {
-                    quantity.route(&mut document.renderer, &event)
-                } else if let Some(barter) = document.fallout_barter.as_mut() {
-                    barter.route(&mut document.renderer, &event)
-                } else if let Some(recipes) = document.fallout_recipe.as_mut() {
-                    recipes.route(&mut document.renderer, &event)
                 } else {
-                    crate::menu_xml_input::route(&mut document.renderer, &event)
+                    document.state.route(&mut document.renderer, &event)
                 };
                 routed |= handled;
                 selection_changed |= handled

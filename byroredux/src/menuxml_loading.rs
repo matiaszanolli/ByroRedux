@@ -2,7 +2,7 @@
 
 use byroredux_core::ecs::resources::menu_registry::MenuGame;
 
-use crate::menuxml_document::MenuDocument;
+use crate::menuxml_document::{MenuDocument, MenuState};
 
 mod spinner;
 pub(crate) use spinner::Spinner;
@@ -88,8 +88,8 @@ impl crate::App {
             let assets =
                 crate::asset_provider::build_texture_provider(&crate::cli_args::effective_args());
             let (_, height) = document.extent();
-            document.loading_spinner = Spinner::load(&mut document.renderer, height, &assets);
-            if document.loading_spinner.is_some() {
+            if let Some(spinner) = Spinner::load(&mut document.renderer, height, &assets) {
+                document.state = MenuState::Loading(spinner);
                 log::info!("loading.screen: playing the installed pinwheel animation");
             }
         }
