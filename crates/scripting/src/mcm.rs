@@ -627,8 +627,15 @@ pub enum McmAnswer {
     KeyMap(i32, String),
 }
 
-/// Accept the open dialog of option `id` with `answer`; the dialog closes.
+/// Accept the open dialog of option `id` with `answer`; the dialog closes. A non-finite slider value is
+/// refused with the dialog left open: it would go into saved state, where it aborts every later save, or
+/// into the profile's settings (#7748).
 pub fn accept(world: &World, id: i32, answer: McmAnswer) -> Result<(), String> {
+    if let McmAnswer::Slider(value) = &answer
+        && !value.is_finite()
+    {
+        return Err(format!("{value} is not a finite slider value"));
+    }
     {
         let mut host = world.try_resource_mut::<McmHost>().ok_or("no MCM host")?;
         let page = host.open.as_mut().ok_or("no config menu is open")?;

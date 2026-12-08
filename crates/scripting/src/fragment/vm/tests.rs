@@ -8154,6 +8154,12 @@ fn an_mcm_helper_config_lays_out_from_json_and_writes_where_values_live() {
         world.resource::<McmHost>().open.as_ref().unwrap().dialog,
         Some((2, McmDialog::Slider { start: 1.5, default: 1.5, min: 0.0, max: 5.0, interval: 0.5 }))
     );
+    // #7748: a non-finite answer is refused, and the dialog stays open for a real one.
+    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        assert!(crate::mcm::accept(&world, 2, McmAnswer::Slider(bad)).is_err(), "{bad}");
+    }
+    assert!(world.resource::<McmHost>().open.as_ref().unwrap().dialog.is_some());
+    assert_eq!(variable(&world, "RateSeen"), None);
     crate::mcm::accept(&world, 2, McmAnswer::Slider(2.5)).expect("accepts");
     assert_eq!(cell(&world, 2).value_text(), "2.5x");
     assert_eq!(variable(&world, "RateSeen"), Some(2.5), "the script read the new value in OnSettingChange");

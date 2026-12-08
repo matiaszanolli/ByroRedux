@@ -18,7 +18,7 @@ use byroredux_core::ecs::components::{GlobalTransform, Locked};
 
 /// A console number that is a real one: `str::parse::<f32>` also accepts `NaN`, `inf` and `-inf`, which must
 /// never reach a live transform or a persisted placement (#6575).
-fn parse_finite(word: &str) -> Option<f32> {
+pub(super) fn parse_finite(word: &str) -> Option<f32> {
     word.parse::<f32>().ok().filter(|value| value.is_finite())
 }
 

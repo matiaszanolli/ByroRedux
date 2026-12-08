@@ -79,8 +79,8 @@ impl ConsoleCommand for AnimVarCommand {
                 None => CommandOutput::error(format!("anim.var: no variable `{name}` on that graph")),
             },
             (Some(name), Some(value)) => {
-                let Ok(value) = value.parse::<f32>() else {
-                    return CommandOutput::error(format!("anim.var: `{value}` is not a number"));
+                let Some(value) = super::story_actions::parse_finite(value) else {
+                    return CommandOutput::error(format!("anim.var: `{value}` is not a finite number"));
                 };
                 if byroredux_scripting::animation_graph::set_variable_value(world, entity, name, value) {
                     let now = byroredux_scripting::animation_graph::variable_value(world, entity, name).unwrap_or(value);

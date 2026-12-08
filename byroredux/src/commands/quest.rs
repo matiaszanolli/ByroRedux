@@ -1530,15 +1530,16 @@ impl ConsoleCommand for ObScriptCmdCommand {
                     Ok(form) => ObScriptValue::Ref(form),
                     Err(_) => return CommandOutput::error(format!("bad form `{token}`")),
                 },
-                None => match token.parse::<f32>() {
-                    Ok(number) => ObScriptValue::Num(number),
-                    Err(_) if values.is_empty() && matches!(cmd, 0x100e | 0x1115 | 0x100f | 0x1010 | 0x110e | 0x1181 | 0x1182 | 0x10d4 | 0x110f) => {
+                // Finite only: these arguments are written to actor values and globals (#7748).
+                None => match super::story_actions::parse_finite(token) {
+                    Some(number) => ObScriptValue::Num(number),
+                    None if values.is_empty() && matches!(cmd, 0x100e | 0x1115 | 0x100f | 0x1010 | 0x110e | 0x1181 | 0x1182 | 0x10d4 | 0x110f) => {
                         match byroredux_scripting::obscript_actor_values::actor_value_code(world, token) {
                             Some(code) => ObScriptValue::Num(code as f32),
                             None => return CommandOutput::error(format!("unknown actor value `{token}`")),
                         }
                     }
-                    Err(_) => return CommandOutput::error(format!("bad argument `{token}`\n{USAGE}")),
+                    None => return CommandOutput::error(format!("bad argument `{token}`\n{USAGE}")),
                 },
             };
             values.push(value);
