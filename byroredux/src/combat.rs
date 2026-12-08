@@ -1441,17 +1441,13 @@ fn equipped_weapon_anim_type(world: &World, aggressor: EntityId) -> Option<u8> {
 
 /// VATS-LIMB-011 - `MeleeArmConditionPenalty` of the GECK *Weapon Damage Formula* for the swing `aggressor` is
 /// making: negative when a crippled arm reduces it, `0.0` for a gun, no equipped weapon, healthy arms or a load
-/// order with no limb effects. The weapon's animation type (read from the record) tells a melee weapon from a gun
-/// and a one-handed weapon from a two-handed one.
+/// order with no limb effects. The weapon's animation type (read from the record) tells a melee or hand-to-hand
+/// weapon from a gun, and which arms hold it. With no weapon there is no base damage for the term to scale: the
+/// masters' `Fists` record authors 0.
 fn melee_arm_condition_penalty(anim_type: Option<u8>, world: &World, aggressor: EntityId, base_weapon_damage: f32) -> f32 {
-    match anim_type {
-        Some(anim_type) if crate::limbs::is_melee_anim_type(anim_type) => crate::limbs::melee_arm_penalty(
-            world,
-            aggressor,
-            base_weapon_damage.max(0.0),
-            crate::limbs::is_two_handed_anim_type(anim_type),
-        ),
-        _ => 0.0,
+    match anim_type.and_then(crate::limbs::arm_penalty_counts_both_arms) {
+        Some(both_arms) => crate::limbs::melee_arm_penalty(world, aggressor, base_weapon_damage.max(0.0), both_arms),
+        None => 0.0,
     }
 }
 
@@ -3587,9 +3583,10 @@ mod tests {
         const ONE_HANDED_MELEE: u32 = 0xA1;
         const TWO_HANDED_MELEE: u32 = 0xA2;
         const PISTOL: u32 = 0xA3;
+        const POWER_FIST: u32 = 0xA4;
 
         let mut index = EsmIndex::default();
-        for (form_id, anim_type) in [(ONE_HANDED_MELEE, 1u8), (TWO_HANDED_MELEE, 2), (PISTOL, 3)] {
+        for (form_id, anim_type) in [(ONE_HANDED_MELEE, 1u8), (TWO_HANDED_MELEE, 2), (PISTOL, 3), (POWER_FIST, 0)] {
             let mut kind = ItemKind::weapon_stub(30, 0);
             if let ItemKind::Weapon { anim_type: slot, .. } = &mut kind {
                 *slot = anim_type;
@@ -3621,6 +3618,11 @@ mod tests {
         assert!((swing(&mut world, TWO_HANDED_MELEE, 0.0, 100.0) - 24.0).abs() < 1e-4);
         assert!((swing(&mut world, TWO_HANDED_MELEE, 100.0, 0.0) - 24.0).abs() < 1e-4);
         assert!((swing(&mut world, TWO_HANDED_MELEE, 0.0, 0.0) - 18.0).abs() < 1e-4);
+        // Hand to hand counts both arms (#6943).
+        assert_eq!(swing(&mut world, POWER_FIST, 100.0, 100.0), 30.0);
+        assert!((swing(&mut world, POWER_FIST, 0.0, 100.0) - 24.0).abs() < 1e-4);
+        assert!((swing(&mut world, POWER_FIST, 100.0, 0.0) - 24.0).abs() < 1e-4);
+        assert!((swing(&mut world, POWER_FIST, 0.0, 0.0) - 18.0).abs() < 1e-4);
         // A gun is not a melee swing.
         assert_eq!(swing(&mut world, PISTOL, 0.0, 0.0), 30.0);
     }

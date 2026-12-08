@@ -615,6 +615,13 @@ damage, but its own formula and these defaults give `(0.2 − 1) / 2 = −0.4`: 
 the prose disagreement is open until a capture (#6646). The engine has no gun-spread computation, so that term has no
 consumer yet.
 
+The melee term applies to hand-to-hand weapons as well (the formula's *Unarmed Damage* line), counting both arms
+as a two-handed weapon does (#6943). The GECK page names no arm for them; the source is The Fallout Wiki,
+*Crippled Limbs (Fallout: New Vegas)*: "If wielding a two-handed weapon (or unarmed), one crippled arm reduces base
+damage done by 5%". It is a fan page with no citation, its percentages follow the GECK prose and not the formula,
+and its Fallout 3 text says nothing about unarmed; Fallout 3 follows New Vegas here. Bare fists take no penalty:
+the `Fists` weapon authors 0 damage in both masters, and the term scales with it.
+
 ## NPC stat storage — NOTE (distinct from FO4)
 
 FO3/FNV predate FO4's `PRPS` `(AVIF, value)` array. The `NPC_ DATA` block carries base

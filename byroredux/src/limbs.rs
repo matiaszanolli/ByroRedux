@@ -132,6 +132,20 @@ pub(crate) fn is_melee_anim_type(anim_type: u8) -> bool {
     MELEE_ANIM_TYPES.contains(&anim_type)
 }
 
+/// Hand to Hand (`wbWeaponAnimTypeEnum` 0): knuckles, power fists, gauntlets and the `Fists` record.
+const HAND_TO_HAND_ANIM_TYPE: u8 = 0;
+
+/// Whether both arms count in `MeleeArmConditionPenalty` for a swing with a weapon of `anim_type`, or `None`
+/// for a weapon the term is no part of. The GECK formula adds it to Melee Damage and to Unarmed Damage; a
+/// hand-to-hand weapon counts both arms, as a two-handed one does (#6943; the source is in
+/// `docs/engine/charal-fnv-fo3-ruleset.md` § Crippled-limb effects).
+pub(crate) fn arm_penalty_counts_both_arms(anim_type: u8) -> Option<bool> {
+    if anim_type == HAND_TO_HAND_ANIM_TYPE {
+        return Some(true);
+    }
+    is_melee_anim_type(anim_type).then(|| is_two_handed_anim_type(anim_type))
+}
+
 /// Whether a weapon of `anim_type` is held in two hands.
 pub(crate) fn is_two_handed_anim_type(anim_type: u8) -> bool {
     TWO_HANDED_ANIM_TYPES.contains(&anim_type)
