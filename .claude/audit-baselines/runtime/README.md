@@ -27,6 +27,8 @@ bench_mode	renderer-static
 bench_camera_pos	2400.775,13712.000,-1199.975
 bench_camera_forward	0.000000,0.000000,-1.000000
 entities_total	5885
+entities_scene	4770
+entities_logical	1115
 tex_missing_base_color	0
 tex_missing_all_slots	0
 mesh_cache_failed_count	0
@@ -67,6 +69,13 @@ The key set above mirrors the committed TSVs exactly.
   reported as a stale baseline, never as a batching regression.
   `every_baseline_records_the_bench_camera_pose` (`byroredux/src/bench.rs`)
   enforces the rows.
+- **`entities_scene` / `entities_logical`** (#7854) split `entities_total`.
+  Logical identities are persistent actors that exist without a body
+  (XCT-LOC-005); they follow the load order's actor list, not the cell, and
+  reach 63% of a total, so one ±2 % band over the sum hid scene changes. Both
+  rows gate; `entities_total` is their sum and is informational.
+  `every_baseline_splits_entities_into_scene_and_logical`
+  (`byroredux/src/bench.rs`) enforces the sum.
 - **`skin_pool_*`** are read from the `bench:` line's trailing `skin=L/M+S`
   token (#4417), not from the once-per-second `engine::stats` line. That line
   never fires inside a frozen-`dt` bench window.
@@ -98,7 +107,7 @@ The key set above mirrors the committed TSVs exactly.
   real row — the draw count has always been the three-way
   `bench_draws_{cmds,batches,gpu_calls}` split. See #1622.
 - **`skin_pool_live`** (#3553, RT-7) is advisory, not a hard gate — it
-  creeps for the same benign reason as `entities_total`. The pair that
+  creeps for the same benign reason as `entities_scene`. The pair that
   actually signals a `SkinSlotPool` (#1284) problem is
   `skin_pool_overflow_attempts` (`== 0`) and `skin_pool_max` (exact).
 - **`skin_bound_bones_*` / `skin_reserved_bones_*` / `skin_copy_bytes`**

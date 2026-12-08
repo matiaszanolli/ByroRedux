@@ -1,3 +1,12 @@
+# regenerated: 2026-12-08 (#7854 — every row re-captured in one renderer-static run of all five cells, engine 5e2842103)
+# entities_total is now split: entities_scene (what spawned) + entities_logical (identities of persistent
+# actors with no body, XCT-LOC-005, 7af55a0df). The two gate; the total is informational.
+# bench_fps rows are advisory; their fall from the 10-28 values was not investigated.
+# 14061 -> 10389 + 506 = 10895. Measured on both sides of each commit:
+#   bf0c70bfb (enable parents, 561 references withheld): scene -3339, cmds 2513 -> 2333, lights 685 -> 155,
+#     skin slots 258 -> 91
+#   8b80f01e4 (race skin under equipment not spawned): scene -362, cmds -5, skin slots -5
+#   456c9647a (#7741, placed skinned meshes bind): scene +26, skin slots +9, reserved bones +1296
 # regenerated: 2026-12-01 (#7674 — BPP-TEL-004: skin_*_bones_* and skin_copy_bytes rows ADDED from one
 # renderer-static capture at engine 3d8350fd8; no existing row was re-captured or changed here)
 # The FO4 capture ran with an uncommitted profile edit that adds Fallout4 - Animations.ba2;
@@ -204,24 +213,26 @@
 bench_mode	renderer-static
 bench_camera_pos	426.895,364.248,-162.693
 bench_camera_forward	0.781582,0.000000,-0.623802
-entities_total	14061
+entities_total	10895
+entities_scene	10389
+entities_logical	506
 tex_missing_base_color	1
 tex_missing_all_slots	2
 mesh_cache_failed_count	0
-light_count_spot	5
-light_count_point	680
+light_count_spot	4
+light_count_point	151
 light_count_directional	0
-skin_pool_live	258
+skin_pool_live	95
 skin_pool_max	1364
 skin_pool_overflow_attempts	0
-bench_fps_p50	62.3
-bench_fps_avg	62.3
-bench_draws_cmds	2471
-bench_draws_raster_cmds	2247
-bench_draws_batches	710
-bench_draws_gpu_calls	110
-skin_bound_bones_live	1302
-skin_reserved_bones_live	12384
+bench_fps_p50	24.7
+bench_fps_avg	24.7
+bench_draws_cmds	2328
+bench_draws_raster_cmds	2104
+bench_draws_batches	678
+bench_draws_gpu_calls	100
+skin_bound_bones_live	1321
+skin_reserved_bones_live	13680
 skin_bound_bones_dirty	0
 skin_reserved_bones_dirty	0
 skin_copy_bytes	0

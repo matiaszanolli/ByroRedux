@@ -1,3 +1,13 @@
+# regenerated: 2026-12-08 (#7854 — every row re-captured in one renderer-static run of all five cells, engine 5e2842103)
+# entities_total is now split: entities_scene (what spawned) + entities_logical (identities of persistent
+# actors with no body, XCT-LOC-005, 7af55a0df). The two gate; the total is informational.
+# bench_fps rows are advisory; their fall from the 10-28 values was not investigated.
+# 9809 -> 9336 + 1100 = 10436. Measured on both sides of each commit:
+#   bf0c70bfb (enable parents): scene -5, cmds -6
+#   8b80f01e4 (race skin under equipment not spawned): scene -574, cmds -17, skin slots -17
+#   456c9647a (#7741, placed skinned meshes bind): scene +174, skin slots +36, reserved bones +5184
+# Not bisected: scene -68 between ca8d26bc5 and bf0c70bfb (-0.7 %, inside tolerance).
+# skin_copy_bytes 156672 -> 7936 is #7675.
 # regenerated: 2026-12-01 (#7674 — BPP-TEL-004: skin_*_bones_* and skin_copy_bytes rows ADDED from one
 # renderer-static capture at engine 3d8350fd8; no existing row was re-captured or changed here)
 # regenerated: 2026-10-28 (#6498 / #6499 — every row re-captured in ONE renderer-static run, engine ca8d26bc5; all five cells in the same run)
@@ -186,24 +196,26 @@
 bench_mode	renderer-static
 bench_camera_pos	-448.000,-200.000,128.000
 bench_camera_forward	-0.016797,0.000000,-0.999859
-entities_total	9809
+entities_total	10436
+entities_scene	9336
+entities_logical	1100
 tex_missing_base_color	0
 tex_missing_all_slots	2
 mesh_cache_failed_count	0
 light_count_spot	0
 light_count_point	28
 light_count_directional	0
-skin_pool_live	123
+skin_pool_live	142
 skin_pool_max	1364
 skin_pool_overflow_attempts	0
-bench_fps_p50	160.2
-bench_fps_avg	160.2
-bench_draws_cmds	2495
-bench_draws_raster_cmds	1786
-bench_draws_batches	643
-bench_draws_gpu_calls	34
-skin_bound_bones_live	803
-skin_reserved_bones_live	15264
+bench_fps_p50	18.0
+bench_fps_avg	18.0
+bench_draws_cmds	2475
+bench_draws_raster_cmds	1771
+bench_draws_batches	637
+bench_draws_gpu_calls	33
+skin_bound_bones_live	1007
+skin_reserved_bones_live	20448
 skin_bound_bones_dirty	124
 skin_reserved_bones_dirty	2448
-skin_copy_bytes	156672
+skin_copy_bytes	7936

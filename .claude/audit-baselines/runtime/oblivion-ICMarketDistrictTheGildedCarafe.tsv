@@ -1,3 +1,8 @@
+# regenerated: 2026-12-08 (#7854 — every row re-captured in one renderer-static run of all five cells, engine 5e2842103)
+# entities_total is now split: entities_scene (what spawned) + entities_logical (identities of persistent
+# actors with no body, XCT-LOC-005, 7af55a0df). The two gate; the total is informational.
+# bench_fps rows are advisory; their fall from the 10-28 values was not investigated.
+# 969 -> 967 + 1670 = 2637. Draw, light and skin rows unchanged.
 # regenerated: 2026-12-01 (#7674 — BPP-TEL-004: skin_*_bones_* and skin_copy_bytes rows ADDED from one
 # renderer-static capture at engine 3d8350fd8; no existing row was re-captured or changed here)
 # regenerated: 2026-10-28 (#6498 — every row re-captured in ONE renderer-static run, engine ca8d26bc5; all five cells in the same run)
@@ -171,8 +176,10 @@
 # skin_pool_overflow_attempts instead (#3553 / RT-7).
 bench_mode	renderer-static
 bench_camera_pos	266.899,382.821,-204.473
-bench_camera_forward	-0.058378,0.000000,0.998294
-entities_total	969
+bench_camera_forward	-0.058378,0.000000,0.998295
+entities_total	2637
+entities_scene	967
+entities_logical	1670
 tex_missing_base_color	0
 tex_missing_all_slots	0
 mesh_cache_failed_count	0
@@ -182,8 +189,8 @@ light_count_directional	0
 skin_pool_live	10
 skin_pool_max	1364
 skin_pool_overflow_attempts	0
-bench_fps_p50	171.3
-bench_fps_avg	171.3
+bench_fps_p50	31.3
+bench_fps_avg	31.3
 bench_draws_cmds	336
 bench_draws_raster_cmds	20
 bench_draws_batches	18

@@ -89,6 +89,14 @@ entities_from_bench() {
         grep --only-matching -E '[0-9]+' || true
 }
 
+# The logical identities (XCT-LOC-005: persistent actors that exist without a
+# body) the engine log reports, summed. `entities=` includes them and they reach
+# 63% of a cell's total, so they gate apart from the scene's entities (#7854).
+logical_identities_from_log() {
+    sed -nE 's/.*XCT-LOC-005: ([0-9]+) persistent actor\(s\) given a logical identity.*/\1/p' |
+        awk '{ sum += $1 } END { print sum + 0 }'
+}
+
 # `frame_max_ms=N` out of the engine log's `bench:` summary line — the
 # first-frame cell-load hitch (#3559) lands here.
 bench_frame_max_from_log() {
@@ -271,6 +279,10 @@ if [[ "${1:-}" == "--self-test" ]]; then
     # builds; only the `bench:` line counts.
     expect "bench parse (wrong line)" \
         "$(entities_from_bench <<<'bench-hold: holding open, entities=99')" ""
+
+    expect "logical identities (summed)" \
+        "$(logical_identities_from_log <<<$'[INFO] XCT-LOC-005: 1100 persistent actor(s) given a logical identity\nnoise\n[INFO] XCT-LOC-005: 6 persistent actor(s) given a logical identity')" 1106
+    expect "logical identities (absent)" "$(logical_identities_from_log <<<'nothing here')" 0
 
     expect "cross-check agree" "$(cross_check_entities 2934 2934)" "OK stats=2934 bench=2934 delta=0 budget=59"
     # Inside the tolerance: streaming moved a handful of entities between the
@@ -612,6 +624,12 @@ if [[ "${status}" -ne 0 ]]; then
 run's entity count — discard this capture, it is reading a different engine \
 than the one just launched (#3560). Report: ${verdict}"
 fi
+
+entities_logical="$(logical_identities_from_log <"${engine_log}")"
+entities_scene=$((bench_entities - entities_logical))
+log "entities scene=${entities_scene} logical=${entities_logical}"
+printf 'capture: entities_scene=%s\ncapture: entities_logical=%s\n' \
+    "${entities_scene}" "${entities_logical}" >>"${telem}"
 
 ran_mode="$(bench_mode_from_log <"${engine_log}")"
 [[ "${ran_mode}" == "${BENCH_MODE}" ]] ||

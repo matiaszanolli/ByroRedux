@@ -629,6 +629,8 @@ mod runtime_baseline_schema_tests {
     /// not gating direction (that's `SKILL.md` §Phase 3/4's job).
     const REQUIRED_METRICS: &[&str] = &[
         "entities_total",
+        "entities_scene",
+        "entities_logical",
         "tex_missing_base_color",
         "tex_missing_all_slots",
         "mesh_cache_failed_count",
@@ -760,6 +762,38 @@ mod runtime_baseline_schema_tests {
                 rows.get("bench_mode").map(String::as_str),
                 Some(gate_mode.as_str()),
                 "{}: bench_mode row must name the harness mode",
+                path.display(),
+            );
+        }
+    }
+
+    /// #7854 — `entities=` includes the logical identities of persistent actors
+    /// that have no body, up to 63% of a total, enough to hide a scene change
+    /// inside the ±2% band. The two gate apart, and the harness counts the
+    /// identities from the engine's own log line.
+    #[test]
+    fn every_baseline_splits_entities_into_scene_and_logical() {
+        let harness =
+            std::fs::read_to_string(baseline_dir().join("../../commands/audit-runtime/capture.sh"))
+                .expect("read capture.sh");
+        assert!(
+            include_str!("cell_loader/relocated.rs")
+                .contains("persistent actor(s) given a logical identity")
+                && harness.contains(r"persistent actor\(s\) given a logical identity"),
+            "capture.sh counts logical identities from the engine's log line; \
+             reword both together",
+        );
+        for entry in std::fs::read_dir(baseline_dir()).expect("baseline dir") {
+            let path = entry.expect("dir entry").path();
+            if path.extension().is_none_or(|e| e != "tsv") {
+                continue;
+            }
+            let (_, rows) = parse(&path);
+            let count = |key: &str| -> u64 { rows[key].parse().expect("an entity count") };
+            assert_eq!(
+                count("entities_scene") + count("entities_logical"),
+                count("entities_total"),
+                "{}: the entity rows did not come from one capture",
                 path.display(),
             );
         }
