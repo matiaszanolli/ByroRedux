@@ -345,10 +345,7 @@ fn load_default_from(user_path: Option<&std::path::Path>) -> GameProfileRegistry
     // Expand `~/...` prefixes on roots so the registry's consumers
     // get a ready-to-use absolute path.
     for entry in out.values_mut() {
-        if let Some(stripped) = entry.root.strip_prefix("~/")
-            && let Some(home) = home_dir() {
-                entry.root = home.join(stripped).to_string_lossy().into_owned();
-            }
+        entry.root = expand_home(&entry.root);
     }
 
     GameProfileRegistry::new(out)
@@ -437,11 +434,19 @@ fn load_launch_defaults_from(user_path: Option<&std::path::Path>) -> LaunchDefau
     }
     // Expand a leading `~/` on games_root so callers get an absolute
     // path (mirrors the profile-root expansion in `load_default`).
-    if let Some(root) = out.games_root.as_ref().and_then(|r| r.strip_prefix("~/"))
-        && let Some(home) = home_dir() {
-            out.games_root = Some(home.join(root).to_string_lossy().into_owned());
-        }
+    out.games_root = out.games_root.as_deref().map(expand_home);
     out
+}
+
+/// `path` with a leading `~/` replaced by the home directory; unchanged
+/// otherwise, or when there is no home directory. Every reader of a
+/// hand-written path in the profiles file goes through this, so the engine,
+/// the launcher and `byro-detect` agree on what it names (#7755).
+pub(crate) fn expand_home(path: &str) -> String {
+    match (path.strip_prefix("~/"), home_dir()) {
+        (Some(rest), Some(home)) => home.join(rest).to_string_lossy().into_owned(),
+        _ => path.to_owned(),
+    }
 }
 
 fn home_dir() -> Option<PathBuf> {

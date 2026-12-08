@@ -95,8 +95,10 @@ impl RootOverrides {
     /// the whole file through `toml::Table`, which kept the values but dropped
     /// every comment, and the launcher does it before every Play.
     ///
-    /// When every root already holds the value it would be given, the file is
-    /// not written at all, so an unchanged detection is a read, not a rewrite.
+    /// When every root already names the directory it would be given, the file
+    /// is not written at all, so an unchanged detection is a read, not a
+    /// rewrite. A hand-written `~/` root that expands to that directory counts
+    /// as holding it and keeps its spelling (#7755).
     pub fn merge_into_file(&self, path: impl AsRef<Path>) -> Result<(), OverrideError> {
         let path = path.as_ref();
         let (original, exists) = match std::fs::read_to_string(path) {
@@ -133,7 +135,8 @@ impl RootOverrides {
             .expect("`[roots]` was just made a table");
         let mut changed = false;
         for (profile, root) in &self.roots {
-            if roots.get(profile).and_then(toml_edit::Item::as_str) != Some(root.as_str()) {
+            let held = roots.get(profile).and_then(toml_edit::Item::as_str);
+            if held.map(crate::profiles::expand_home).as_ref() != Some(root) {
                 roots.insert(profile, toml_edit::value(root.as_str()));
                 changed = true;
             }
@@ -191,6 +194,20 @@ mod tests {
             RootOverrides::load("/nonexistent/profiles.toml").unwrap(),
             RootOverrides::default()
         );
+    }
+
+    /// The launcher writes the root back before every Play; the expanded form
+    /// of a `~/` root is the same directory, not a change to record.
+    #[test]
+    fn writing_a_home_relative_roots_own_directory_keeps_its_spelling() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("profiles.toml");
+        let text = "[roots]\nfnv = \"~/games/FNV/Data\" # mine\n";
+        std::fs::write(&path, text).unwrap();
+
+        let expanded = crate::profiles::expand_home("~/games/FNV/Data");
+        overrides(&[("fnv", &expanded)]).merge_into_file(&path).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
     }
 
     #[test]

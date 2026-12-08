@@ -88,7 +88,7 @@ pub fn configured(profiles_path: impl AsRef<std::path::Path>) -> Vec<Candidate> 
                 .map(|app| app.install_dir.to_owned())
                 .unwrap_or_else(|| profile.clone()),
             profile,
-            data_dir: PathBuf::from(root),
+            data_dir: PathBuf::from(profiles::expand_home(&root)),
             source: Source::Configured,
         })
         .collect()
@@ -378,6 +378,23 @@ mod tests {
         assert_eq!(candidates[0].profile, "fnv");
         assert_eq!(candidates[0].source, Source::Configured);
         assert_eq!(candidates[0].data_dir, PathBuf::from("/games/FNV/Data"));
+    }
+
+    /// #7755 — the engine expanded a hand-written `~/` root and this reader did
+    /// not, so the launcher validated a literal `~` directory.
+    #[test]
+    fn a_home_relative_root_reads_as_the_engine_reads_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("profiles.toml");
+        std::fs::write(&path, "[roots]\nfnv = \"~/games/FNV/Data\"\n").unwrap();
+
+        let data_dir = configured(&path).remove(0).data_dir;
+        assert!(data_dir.is_absolute(), "{}", data_dir.display());
+        assert!(data_dir.ends_with("games/FNV/Data"));
+        let registry = profiles::load_with_user_path(Some(&path));
+        if let Some(entry) = registry.get("fnv") {
+            assert_eq!(PathBuf::from(&entry.root), data_dir);
+        }
     }
 
     /// A hand-fixed path must not be re-guessed by detection underneath the
