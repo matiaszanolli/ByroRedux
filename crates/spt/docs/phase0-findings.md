@@ -14,13 +14,13 @@ corpus test that settles it; the issue beside it names the phase that closes it.
 | Item | Question | State |
 |---|---|---|
 | V1 | Leaf-mesh section in vanilla files | closed: none |
-| V2 | Level attribution, one-block-earlier storage, leaf slots | closed, except what a reused slot means (open, #7460, Phase 2) |
-| V3 | Curve header and point values | shape closed; meaning open, #7460, Phase 2 |
+| V2 | Level attribution, one-block-earlier storage, leaf slots | closed, except what a reused slot means (open, #7460, Phase 3) |
+| V3 | Curve header and point values | shape closed; meaning open, #7460, Phase 3 |
 | V4 | Fallout `SNAM` / `CNAM` layout | closed |
 | V5 | Which models enable fronds | answered by an unverified name; open, #7461, Phase 3 |
 | V6 | Are the quads the leaf-card regions | closed for 10002: yes |
 | V7 | Leaf Curvature angle rule | set as an engine choice: each corner normal leans `atan(C)` outward ([EXAL Trees §8.4](../../../docs/engine/exal-trees.md#84-pipeline)) |
-| V8 | What fixes world size | filed as #7459, Phase 2 |
+| V8 | What fixes world size | filed as #7459, Phase 3 |
 | V9 | Main seed; seed per placement | main seed supported; assignment open, #7461, Phase 3 |
 | V10 | How the original shades moving trees | open, #7462, Phase 4 |
 | V11 | Collider fields, primitives, cut-off, Fallout | rule documented for Oblivion; the rest open, #7463, Phase 5 |

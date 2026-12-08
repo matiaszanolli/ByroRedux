@@ -5,15 +5,16 @@ round that includes Q6, recorded as revision 22; revision 23, a change to
 the ground check, recorded as revision 24; revision 25, which moves
 held-out work to Phase 3 and changes where two placeholder reasons are
 reported, recorded as revision 26; and revision 27, a status note, recorded
-as revision 28. The owner recorded go at the Phase 2 exit (revision 29). A
-statement about current engine behaviour names the commit or date it was
-checked at. Captures on 2026-11-28
+as revision 28. The owner recorded go at the Phase 2 exit (revision 29), and
+approved revision 30, which moves two open items to Phase 3, recorded as
+revision 31. A statement about current engine behaviour names the commit or
+date it was checked at. Captures on 2026-11-28
 showed whole trees in Oblivion and whole shrubs in Fallout 3; the New Vegas
 close-up was inconclusive. Statements about how an original engine, format or
 tool behaves cite external sources; a claim that could not be verified names
 the issue that tracks it instead of being stated as fact.
 
-**Tracking**: #7445 (parent). Phases: #7446 (0), #7447 (1), #7448 (2), #7449 (3), #7450 (4), #7451 (5). Phase 0's verify items are listed in #7446, and the state of each is in the [Phase 0 findings](../../crates/spt/docs/phase0-findings.md). Items filed to close later: #7459 and #7460 (Phase 2), #7461 (3), #7462 (4), #7463 (5).
+**Tracking**: #7445 (parent). Phases: #7446 (0), #7447 (1), #7448 (2), #7449 (3), #7450 (4), #7451 (5). Phase 0's verify items are listed in #7446, and the state of each is in the [Phase 0 findings](../../crates/spt/docs/phase0-findings.md). Items filed to close later: #7459, #7460 and #7461 (Phase 3), #7462 (4), #7463 (5).
 
 **Scope**: every Oblivion, Fallout 3 and Fallout: New Vegas `TREE` that
 names a `.spt` model is drawn near the camera as real three-dimensional
@@ -989,3 +990,5 @@ pass, and frame cost with wind is within budget.
 | 27 | 2026-12-07 | Proposed, not approved. Status note only, no requirement change: TREE-GEN-014 now records that the loose `--tree` route and a variant no worker staged grow on the worker pool, as the other load routes do | — |
 | 28 | 2026-12-07 | Owner approved revision 27 as drafted. No content change | owner: approved |
 | 29 | 2026-12-07 | Record only, no content change. The owner recorded **go** at the Phase 2 exit, with the [comparison report](../../crates/spt/docs/comparison.md) re-run unchanged at `cb7775da3`. Known gaps carried forward: `WhiteOak01` passes the height check (TREE-GEN-008) for 1 of its 5 seeds in Fallout 3 and in New Vegas, and generated crowns are thinner than their reference billboards. Longer branches and larger leaf cards were tried over the tuning set and neither was adopted. #7459 and #7460, filed to close in Phase 2, stay open | — |
+| 30 | 2026-12-07 | Proposed, not approved. Drafted at the owner's request after the Phase 2 go. #7459 (what fixes a tree's world height) and #7460 (curve values and reused leaf-block settings) close in Phase 3 instead of Phase 2. No requirement changes: TREE-GEN-008 keeps its provisional target while #7459 is open. The held-out test that can bear on #7460, TREE-VER-010, already moved to Phase 3 in revision 25. The Phase 3 exit does not name either issue | — |
+| 31 | 2026-12-07 | Owner approved revision 30 as drafted. No content change | owner: approved |
