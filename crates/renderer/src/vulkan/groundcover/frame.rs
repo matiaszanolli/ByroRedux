@@ -586,6 +586,7 @@ impl GroundCoverPipeline {
         frame: usize,
         texture_set: vk::DescriptorSet,
         scene_set: vk::DescriptorSet,
+        fsr_dispatch_active: bool,
     ) -> bool {
         if self.frame_chunk_count == 0 {
             return false;
@@ -617,6 +618,15 @@ impl GroundCoverPipeline {
                 0,
                 &[texture_set, scene_set, self.draw_sets[frame]],
                 &[],
+            );
+            device.cmd_push_constants(
+                cmd,
+                self.draw_pipeline_layout,
+                vk::ShaderStageFlags::FRAGMENT,
+                BLADE_FRAG_PUSH_OFFSET,
+                crate::vulkan::buffer::byte_view(std::slice::from_ref(&BladeFragPush {
+                    temporal_reactive: blade_temporal_reactive(fsr_dispatch_active),
+                })),
             );
             let mut push = self.frame_push;
             // Streams 0, 1 and 2 are the three-, two- and one-segment tiers

@@ -2321,6 +2321,7 @@ fn name_diverging_glsl_rust_mirrors_stay_in_lockstep() {
     let groundcover_models_comp = include_str!("../../../shaders/groundcover_models.comp");
     let groundcover_scatter_comp = include_str!("../../../shaders/groundcover_scatter.comp");
     let groundcover_blade_vert = include_str!("../../../shaders/groundcover_blade.vert");
+    let groundcover_blade_frag = include_str!("../../../shaders/groundcover_blade.frag");
     let groundcover_models_rs = include_str!("../groundcover_models.rs");
     let groundcover_bench_rs = include_str!("../groundcover_bench.rs");
     let groundcover_bench_glsl = include_str!("../../../shaders/include/groundcover_bench.glsl");
@@ -2470,6 +2471,14 @@ fn name_diverging_glsl_rust_mirrors_stay_in_lockstep() {
             groundcover_rs,
             "struct ScatterPush",
             &[("render_origin", "renderOriginEnable")],
+        ),
+        (
+            "GcBladeFragPush",
+            groundcover_blade_frag,
+            "uniform GcBladeFragPush",
+            groundcover_rs,
+            "struct BladeFragPush",
+            NO_ALIASES,
         ),
         (
             "GcBladePush",
@@ -2775,6 +2784,10 @@ fn every_shader_struct_is_classified() {
         ),
         (
             "BenchPush",
+            Guarded("name_diverging_glsl_rust_mirrors_stay_in_lockstep"),
+        ),
+        (
+            "GcBladeFragPush",
             Guarded("name_diverging_glsl_rust_mirrors_stay_in_lockstep"),
         ),
         (
@@ -3307,7 +3320,9 @@ fn parse_glsl_struct_fields_typed(src: &str, decl: &str) -> Vec<(String, String)
 /// declaration counts wherever the line breaks fall (#6683): `float a; float b;`
 /// and a declaration wrapped across lines both return all their names, as does
 /// `float a, b, c;`. Preprocessor lines are dropped first, because they end with
-/// no `;` and would otherwise hide the declaration after them.
+/// no `;` and would otherwise hide the declaration after them. A member's
+/// `layout(...)` qualifier is read past: a push block placed after another
+/// stage's needs `layout(offset = N)` on its first member.
 fn parse_glsl_member_list_typed(body: &str) -> Vec<(String, String)> {
     const TYPES: &[&str] = &[
         "float", "uint", "int", "bool", "vec2", "vec3", "vec4", "mat2", "mat3", "mat4",
@@ -3327,7 +3342,12 @@ fn parse_glsl_member_list_typed(body: &str) -> Vec<(String, String)> {
         .join("\n");
     let mut out = Vec::new();
     for decl in code.split(';') {
-        let Some((ty, rest)) = decl.trim().split_once(char::is_whitespace) else {
+        let decl = decl.trim();
+        let decl = decl
+            .strip_prefix("layout")
+            .and_then(|qualified| qualified.split_once(')'))
+            .map_or(decl, |(_, member)| member.trim_start());
+        let Some((ty, rest)) = decl.split_once(char::is_whitespace) else {
             continue;
         };
         if !TYPES.contains(&ty) {
@@ -8482,11 +8502,13 @@ fn blade_ground_colour_uses_the_shared_terrain_splat_chain() {
     // blend and lighting alone decides how bright the blade reads.
     assert!(
         blade.contains("if (haveGrassColour || haveRootGround) {")
-            && blade.contains("vGrassColour.rgb")
+            && blade.contains("byroLinearToOklab(rootGroundAlbedo),")
+            && blade.contains("GROUNDCOVER_FLOOR_COLOUR_ROOT_SHARE")
             && blade.contains("clamp(sp.tipColour.a, 0.0, 1.0)")
             && blade.contains("byroOklabToLinearInGamut(")
             && blade.contains("GROUNDCOVER_NEUTRAL_LUMA"),
-        "blade.frag must blend the ground's chroma by the species coupling at \
+        "blade.frag must mix the floor texture's colour into the listed grass \
+         colour and blend its chroma by the species coupling at \
          GROUNDCOVER_NEUTRAL_LUMA (EXAL §12.3)"
     );
     let blade_vert = include_str!("../../../shaders/groundcover_blade.vert");

@@ -962,6 +962,14 @@ pub const GROUNDCOVER_GROUND_COLOUR_FOOTPRINT: f32 = 16.0;
 /// constant hue and lightness (1.0 = the ground's own saturation).
 /// Art-direction default, not a sourced value.
 pub const GROUNDCOVER_CHROMA_VIBRANCE: f32 = 1.6;
+/// How much of a blade's colour source is the floor texture under its root,
+/// where the ground also lists a grass record with its own colour; the rest is
+/// that record's colour. Mixed in OKLab, higher at the root than at the tip so
+/// the plant grows out of its ground (EXAL §12.3). A ground with no listed
+/// colour takes the floor's colour whole. Art-direction defaults, not sourced
+/// values.
+pub const GROUNDCOVER_FLOOR_COLOUR_ROOT_SHARE: f32 = 0.8;
+pub const GROUNDCOVER_FLOOR_COLOUR_TIP_SHARE: f32 = 0.35;
 /// OKLab lightness below which the ground sample is "near-black": it has no
 /// reliable chroma to hand on, so the blade keeps its own palette chroma
 /// instead of the ground's (#6734). Art-direction default, not a sourced value.
@@ -3108,6 +3116,8 @@ pub const SHADER_DEFINES: &[HeaderLine] = &[
     shader_define!(Float GROUNDCOVER_NEUTRAL_LUMA),
     shader_define!(Float GROUNDCOVER_GROUND_COLOUR_FOOTPRINT),
     shader_define!(Float GROUNDCOVER_CHROMA_VIBRANCE),
+    shader_define!(Float GROUNDCOVER_FLOOR_COLOUR_ROOT_SHARE),
+    shader_define!(Float GROUNDCOVER_FLOOR_COLOUR_TIP_SHARE),
     shader_define!(Float GROUNDCOVER_CHROMA_MIN_LIGHTNESS),
     shader_define!(Uint GROUNDCOVER_GAMUT_BISECTION_STEPS),
     shader_define!(Float GROUNDCOVER_HEIGHT_FIELD_OFFSET_X),

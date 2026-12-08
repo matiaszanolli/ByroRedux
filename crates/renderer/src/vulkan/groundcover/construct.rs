@@ -232,10 +232,16 @@ impl GroundCoverPipeline {
                 )
                 .context("create ground-cover draw set layout")?
         };
-        let draw_range = [vk::PushConstantRange::default()
-            .stage_flags(vertex)
-            .offset(0)
-            .size(std::mem::size_of::<BladePush>() as u32)];
+        let draw_range = [
+            vk::PushConstantRange::default()
+                .stage_flags(vertex)
+                .offset(0)
+                .size(std::mem::size_of::<BladePush>() as u32),
+            vk::PushConstantRange::default()
+                .stage_flags(vk::ShaderStageFlags::FRAGMENT)
+                .offset(BLADE_FRAG_PUSH_OFFSET)
+                .size(std::mem::size_of::<BladeFragPush>() as u32),
+        ];
         let draw_sets = [texture_set_layout, scene_set_layout, self.draw_set_layout];
         // SAFETY: as above.
         self.draw_pipeline_layout = unsafe {
@@ -756,10 +762,10 @@ fn shader_module(device: &ash::Device, spirv: &[u8], name: &str) -> Result<vk::S
 mod tests {
     use super::*;
 
-    /// #4297 — the opaque endpoints retain real wind/displacement velocity
-    /// and zero FSR masks: since af8323881 the segment tiers geomorph, so
-    /// no handoff is flagged reactive at all. Shader text catches a future
-    /// pipeline mask or output regression without a GPU.
+    /// #4297 — the blades retain real wind/displacement velocity. Since
+    /// af8323881 the segment tiers geomorph, so no handoff is flagged
+    /// reactive; FSR gets a zero mask and only TAA gets a bounded one. Shader
+    /// text catches a future pipeline mask or output regression without a GPU.
     #[test]
     fn blade_motion_and_fsr_mask_contract_stay_material_driven() {
         let vert = include_str!("../../../shaders/groundcover_blade.vert");
@@ -774,10 +780,15 @@ mod tests {
         assert!(
             frag.contains("layout(location = 2) out vec2 outMotion;")
                 && frag.contains("outMotion = (currNDC - prevNDC) * 0.5;")
-                && frag.contains("outFsrReactive = 0.0;")
+                && frag.contains("outFsrReactive = fragPush.temporalReactive;")
                 && frag.contains("outTransparencyAndSun = vec4(0.0);"),
-            "blade ribbons must write real velocity and no FSR exception: the \
-             segment tiers geomorph, so there is no stochastic handoff left to flag"
+            "blade ribbons must write real velocity and take the reactive value \
+             from the host, which knows which resolver reads it"
+        );
+        assert_eq!(blade_temporal_reactive(true), 0.0, "FSR keeps a zero mask");
+        assert!(
+            (0.0..0.9).contains(&blade_temporal_reactive(false)),
+            "the TAA value must stay bounded: blanket 1.0 discards all history"
         );
         let production =
             crate::source_scan::production_text(include_str!("construct.rs"));

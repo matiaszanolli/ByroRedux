@@ -283,6 +283,37 @@ struct BladePush {
 // field for field like `ScatterPush` (#6033).
 unsafe impl NoUninit for BladePush {}
 
+/// The blade fragment stage's push constants (`GcBladeFragPush`).
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct BladeFragPush {
+    temporal_reactive: f32,
+}
+// SAFETY: one `f32`, no padding. Mirrors `GcBladeFragPush`.
+unsafe impl NoUninit for BladeFragPush {}
+
+/// [`BladeFragPush`] sits directly after [`BladePush`].
+const BLADE_FRAG_PUSH_OFFSET: u32 = std::mem::size_of::<BladePush>() as u32;
+
+/// How far TAA is told to distrust its history on a blade pixel.
+///
+/// Blades write no mesh ID or normal (they share the terrain's), so TAA cannot
+/// reject the stale history behind a swaying blade, and mostly-history blending
+/// reads as see-through grass. Chosen from captures (2026-12-07): sharper than
+/// 0.5, at more frame-to-frame shimmer. Art direction.
+const BLADE_TAA_REACTIVE: f32 = 0.8;
+
+/// The reactive value blades write this frame. FSR reads the same attachment
+/// and shimmers like unfiltered output at [`BLADE_TAA_REACTIVE`], so it keeps
+/// the opaque-geometry value.
+fn blade_temporal_reactive(fsr_dispatch_active: bool) -> f32 {
+    if fsr_dispatch_active {
+        0.0
+    } else {
+        BLADE_TAA_REACTIVE
+    }
+}
+
 /// Everything the host publishes for one frame of ground cover.
 pub use super::groundcover_stats::GroundCoverStats;
 use super::groundcover_stats::{

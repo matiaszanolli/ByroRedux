@@ -60,6 +60,12 @@ layout(location = 5) out vec4 outAlbedo;
 layout(location = 6) out float outFsrReactive;
 layout(location = 7) out vec4 outTransparencyAndSun;
 
+/// Follows the vertex stage's 64-byte `GcBladePush`. The host picks the value
+/// for whichever temporal resolver reads attachment 6 this frame.
+layout(push_constant) uniform GcBladeFragPush {
+    layout(offset = 64) float temporalReactive;
+} fragPush;
+
 #include "include/bindings.glsl"
 #include "include/render_debug_view.glsl"
 #include "include/math_common.glsl"
@@ -147,8 +153,7 @@ void main() {
     // blade base, by the per-species coupling weight riding `tipColour.a`:
     // a meadow on red clay is not the green of one on peat, and when grass
     // and ground disagree the grass reads as a layer resting *on* the
-    // terrain rather than as part of it. The weight fades to zero at the
-    // tip — the coupling roots the plant, it does not dye the whole blade.
+    // terrain rather than as part of it.
     //
     // The layer loop mirrors `triangle.frag`'s splat blend, with two
     // differences that are both load-bearing. The `continue` branches below
@@ -249,14 +254,25 @@ void main() {
     // along constant hue and lightness. (Anchoring to the ground's luminance,
     // as this block used to, made blades under a dark forest floor black
     // *before* any light touched them: the ground's darkness counted twice.)
-    // The best source for the colour is the grass the ground is *listed* to
-    // grow (the records' own textures); the ground's own composition is the
-    // fallback where no record supplies one — snow, bare rock, a worldspace
-    // with no texture-to-grass links.
+    // The source is the grass the ground is *listed* to grow (the records' own
+    // textures) mixed with the floor texture under the root, mostly floor at
+    // the root and mostly grass at the tip. Either one stands alone where the
+    // other is missing: no listed record (snow, bare rock, a worldspace with
+    // no texture-to-grass links), or no resolvable terrain texture.
     bool haveGrassColour = vGrassColour.a > 0.5;
     if (haveGrassColour || haveRootGround) {
+        float floorShare = !haveRootGround ? 0.0
+            : !haveGrassColour ? 1.0
+            : mix(GROUNDCOVER_FLOOR_COLOUR_ROOT_SHARE,
+                  GROUNDCOVER_FLOOR_COLOUR_TIP_SHARE, vBladeT);
         vec3 paletteLab = byroLinearToOklab(albedo);
-        vec3 groundLab = byroLinearToOklab(haveGrassColour ? vGrassColour.rgb : rootGroundAlbedo);
+        // Mixed after the OKLab conversion, so the share is a share of the
+        // colour. The floor is far darker than a grass texture, and mixing the
+        // two in linear RGB let the brighter one decide the hue.
+        vec3 groundLab = mix(
+            byroLinearToOklab(vGrassColour.rgb),
+            byroLinearToOklab(rootGroundAlbedo),
+            floorShare);
         // A (near-)black ground sample has no reliable chroma to hand on.
         vec2 groundAb = groundLab.x > GROUNDCOVER_CHROMA_MIN_LIGHTNESS
             ? groundLab.yz * GROUNDCOVER_CHROMA_VIBRANCE
@@ -416,9 +432,9 @@ void main() {
     vec2 prevNDC = vPrevClipPos.xy / vPrevClipPos.w;
     outMotion = (currNDC - prevNDC) * 0.5;
 
-    // Ordinary opaque, depth-writing geometry at every distance: the segment
-    // tiers geomorph into one another instead of cross-fading, so there is no
-    // changing composition for the upscaler to mistake for motion.
-    outFsrReactive = 0.0;
+    // Opaque, depth-writing geometry at every distance, with no cross-fade
+    // between segment tiers. TAA still needs telling to distrust its history
+    // here (blades share the terrain's mesh ID and normal); FSR does not.
+    outFsrReactive = fragPush.temporalReactive;
     outTransparencyAndSun = vec4(0.0);
 }

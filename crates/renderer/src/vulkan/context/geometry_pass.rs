@@ -877,6 +877,7 @@ impl VulkanContext {
         // would blank half the field the first time the water branch was
         // skipped. Viewport and scissor stay dynamic and are already set
         // for the pass.
+        let fsr_dispatch_active = self.is_fsr_dispatch_active();
         if let Some(ref gc) = self.exterior.groundcover {
             if let Some(timers) = &mut self.gpu_timers {
                 timers.cmd_geometry_phase_start(
@@ -892,6 +893,7 @@ impl VulkanContext {
                 frame,
                 self.texture_registry.descriptor_set(frame),
                 self.scene_buffers.descriptor_set(frame),
+                fsr_dispatch_active,
             );
             if drawn
                 && let Some(timers) = &mut self.gpu_timers {

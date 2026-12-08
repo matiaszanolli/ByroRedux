@@ -1909,16 +1909,27 @@ the scene's origin-corrected `prevViewProj`, then `groundcover_blade.frag`
 writes `0.5 * (current_ndc - previous_ndc)` into the normal motion attachment.
 
 The ribbon tier is depth-writing and opaque, so its transparency/composition
-mask is `0.0`. Its reactive mask is too — `0.0` unconditionally since
-af8323881: the geomorphing segment ladder has no handoff to flag reactive
-(superseding `fd0cd577c`'s transition-driven
-`0.9 * max(midTransition, cardTransition)`, which covered the removed
-stochastic LOD/card crossovers
-(`4·w·(1−w)` for the mid-tier weight and the card weight respectively).
-It is material-driven and bounded by `0.9`; it must not regress to a blanket
-`1.0` mask. Pinned by
+mask is `0.0`. Its reactive value depends on which resolver reads attachment 6
+(2026-12-07). While FSR is dispatching it is `0.0`: the geomorphing segment
+ladder has had no handoff to flag since af8323881. Otherwise TAA reads it, and
+blades write `BLADE_TAA_REACTIVE` (0.8). Blades write no mesh ID or normal, so
+TAA cannot reject the history behind a swaying blade, and mostly-history
+blending made the field look half transparent.
+
+Measured on one Skyrim pose at a fixed 60 Hz step, as blade-interior local
+contrast / mean change between consecutive frames (0–255 levels):
+
+| Reactive | TAA | FSR 3 |
+|---|---|---|
+| 0.0 | 8.3 / 0.8 | 7.4 / 0.8 |
+| 0.5 | 8.6 / 1.6 | not measured |
+| 0.8 | 9.3 / 2.3 | 9.8 / 4.6 |
+| TAA off | 10.6 / 4.6 | — |
+
+At 0.8 FSR shimmers as much as unfiltered output, which is why it keeps `0.0`.
+The value is bounded; it must not regress to a blanket `1.0` mask. Pinned by
 `blade_motion_and_fsr_mask_contract_stay_material_driven`
-(`crates/renderer/src/vulkan/groundcover.rs`). This is the ground-cover
+(`crates/renderer/src/vulkan/groundcover/construct.rs`). This is the ground-cover
 instantiation of
 the [FSR 3.1 input contract](fsr3-upscaler-integration-plan.md#14-fsr-input-contracts),
 which keeps vector sign, jitter exclusion, and material-driven masks shared
@@ -1978,9 +1989,14 @@ gaps, which reads as transparent grass. A taste call, not a sourced figure.
 
 **Blade colour model (2026-11-04, `da6d65dc1`, `4c48e5754`; supersedes the
 luminance anchor described in the colour paragraph above).** A blade's colour is
-the ground's chroma and one neutral brightness: the colour source (the grass
-the ground is listed to grow, `AuthoredCover::union_colour`, else the ground's
-own splat colour) is taken to OKLab, its chroma plane is pushed by
+the ground's chroma and one neutral brightness: the colour source is taken to
+OKLab. The source is the grass the ground is listed to grow
+(`AuthoredCover::union_colour`) mixed in OKLab with the floor texture's
+own splat colour under the root: `GROUNDCOVER_FLOOR_COLOUR_ROOT_SHARE` (0.8)
+floor at the root falling to `GROUNDCOVER_FLOOR_COLOUR_TIP_SHARE` (0.35) at the
+tip, art direction. Before 2026-12-07 a listed grass colour replaced the floor
+colour outright. Either source stands alone where the other is missing. The
+chroma plane is pushed by
 `GROUNDCOVER_CHROMA_VIBRANCE` (**1.6**, raised from 1.35 in `4c48e5754`; a
 multiple of the chroma at constant hue and lightness, art direction) and
 brought back into the sRGB gamut by `byroOklabToLinearInGamut`, at the single
