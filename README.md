@@ -452,7 +452,7 @@ BYROREDUX_STARFIELD_DATA  .../Starfield/Data
 - [docs/engine/video-playback.md](docs/engine/video-playback.md) and [docs/engine/music.md](docs/engine/music.md) — Bink movies, and the music controller with the executable traces behind it
 - [docs/clean-room-decoders.md](docs/clean-room-decoders.md) — how the Bink 2 and Bink Audio decoders were written; each crate's `CLEANROOM.md` holds its rules and provenance log
 - [docs/engine/](docs/engine/) — architecture, renderer, NIF parser, ECS, physics, debug CLI
-- [docs/legacy/](docs/legacy/) — Gamebryo 2.3 architecture reference, Papyrus API, Creation Engine UI
+- [docs/legacy/](docs/legacy/) — `nif.xml` (niftools, with its licence), Papyrus API, Creation Engine UI
 
 ## Acknowledgements
 

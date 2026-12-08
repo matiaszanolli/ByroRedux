@@ -62,7 +62,7 @@ Bars are eyeballed weight, not a computed metric — read the rows, not the bars
 | `[x]` | **BA2 archives** v1/v2/v3/v7/v8 | FO4 → Starfield | GNRL + DX10 with reconstructed DDS headers |
 | `[x]` | **DDS textures** BC1/BC3/BC5, FourCC + DX10 | — | Full mip chain, staging + layout transitions |
 | `[x]` | **ESM/ESP/ESL** record walker | TES4 → Starfield | ~25 structured record types; 77 828 records on `FalloutNV.esm` |
-| `[x]` | `.kf` / `.kfm` animation containers | Gamebryo 1.2.0.0 → 2.2.0.0 | 8 controller types, TBC + Hermite + B-spline decompression |
+| `[x]` | `.kf` animation containers | Oblivion / FO3 / FNV | 8 controller types, TBC + Hermite + B-spline decompression |
 | `[x]` | `.bgsm` / `.bgem` materials | FO4 | Dedicated `byroredux-bgsm` crate |
 | `[x]` | Starfield `materialsbeta.cdb` | Starfield | `byroredux-sfmaterial` crate |
 | `[x]` | `.pex` compiled Papyrus | Skyrim+ | Own reader; all 52 128 scripts of the test corpus (Skyrim SE/LE, FO4 with DLC and mods, FO76, Starfield) parse, zero panics |

@@ -494,7 +494,7 @@ one-liners archived 2026-11-02 in
 [`roadmap-history.md` §5](docs/archive/roadmap-history.md#5-tier-17-milestone-tables-with-full-rows).
 
 **Animation and actors**
-M21 animation playback (.kf, linear/Hermite/TBC, 8 controller types, blending stack) · KFM binary parser (Gamebryo 1.2.0.0 → 2.2.0.0) ·
+M21 animation playback (.kf, linear/Hermite/TBC, 8 controller types, blending stack) ·
 BSAnimNote / BSAnimNotes with IK hints · skeletal skinning end-to-end (#178) · M29 skinning chain verification · M29.5 GPU bone-palette
 compute (Session 40) · M41.0 FaceGen heads (2026-05-05) · M41 NPC spawning — T-pose humanoids at REFR positions (2026-05-07), outfits via
 OTFT + LVLI equip (2026-05-11) · Skyrim [Hand Equipment](docs/prd/hand-equipment.md) shipped (2026-11-29, #7397), including saved hand
