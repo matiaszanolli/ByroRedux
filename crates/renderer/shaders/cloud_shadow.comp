@@ -74,11 +74,12 @@ float cloud_shadow_column(SkyDome dome, vec2 base_xz) {
     float coverage = clamp(dome.weather_aurora.z, 0.0, 1.0);
     transmittance *= cloud_shadow_overcast(dome);
     if (coverage > 0.001) {
-        float step_length = (CLOUD_LAYER_TOP - CLOUD_LAYER_BOTTOM) / rise
-            / float(CLOUD_SHADOW_STEPS);
         vec2 wind = cloud_wind_offset(dome);
         float evolution = cloud_evolution(dome);
         vec4 morphology = cloud_morphology(dome);
+        // Only the part of the layer that can hold cloud is sampled.
+        float step_length = cloud_ceiling(morphology)
+            * (CLOUD_LAYER_TOP - CLOUD_LAYER_BOTTOM) / rise / float(CLOUD_SHADOW_STEPS);
         float threshold = dome.weather_aurora.w;
         float density_sum = 0.0;
         for (uint i = 0u; i < CLOUD_SHADOW_STEPS; ++i) {
@@ -87,11 +88,13 @@ float cloud_shadow_column(SkyDome dome, vec2 base_xz) {
             float height_fraction = clamp(
                 (position.y - CLOUD_LAYER_BOTTOM) / (CLOUD_LAYER_TOP - CLOUD_LAYER_BOTTOM),
                 0.0, 1.0);
+            position -= cloud_lean(dome, height_fraction);
             float column = cloud_column_coverage(
                 position, threshold, wind, morphology, cloudBaseNoise);
+            float sky_share;
             density_sum += cloud_density(
                 position, height_fraction, column, wind, evolution, morphology,
-                cloudBaseNoise, cloudDetailNoise);
+                cloudBaseNoise, cloudDetailNoise, sky_share);
         }
         transmittance *= exp(-density_sum * step_length * CLOUD_EXTINCTION_PER_METER);
     }

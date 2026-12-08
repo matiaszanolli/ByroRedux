@@ -1000,8 +1000,12 @@ impl VolumetricsPipeline {
             let base_texels = cached_base_density_noise();
             let detail_texels = cached_detail_density_noise();
             // Staging creation lives with the generator (#4344) — SKYAL's cloud
-            // volumes upload the same texels and shared this sequence.
-            let staging = noise::create_density_noise_staging(device, allocator)?;
+            // volumes go through the same sequence.
+            let staging = noise::create_density_noise_staging(
+                device,
+                allocator,
+                [noise::cached_base_density_noise(), noise::cached_detail_density_noise()],
+            )?;
 
             let upload_result = texture::with_one_time_commands(device, queue, pool, |cmd| {
                 let full_range = descriptors::color_subresource_single_mip();
@@ -1103,6 +1107,7 @@ impl VolumetricsPipeline {
                     cmd,
                     &staging,
                     [base_noise.image, detail_noise.image],
+                    [noise::BASE_NOISE_SIZE, noise::DETAIL_NOISE_SIZE],
                 );
 
                 // ── 4. Publish transfer writes to the compute injector.

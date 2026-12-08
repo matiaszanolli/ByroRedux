@@ -1169,7 +1169,7 @@ fn pack_sky_dome(
             sky.weather.cloud_coverage,
             // The weather-map threshold that makes that occupancy the
             // fraction of columns holding cloud (`cloud_column_coverage`).
-            super::super::volumetrics::noise::cloud_column_threshold(
+            super::super::cloud_noise::generate::cloud_column_threshold(
                 sky.weather.cloud_coverage,
             ),
         ],

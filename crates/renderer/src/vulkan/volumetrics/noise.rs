@@ -1,14 +1,9 @@
 //! Deterministic, tileable density volumes generated once at renderer boot.
 //!
-//! Shared by two consumers. The froxel volumetrics pipeline uses them as a
-//! fog density field; the SKYAL sky-cubemap bake uses the same two volumes
-//! as the base-shape and erosion noises of its cloud march. They are the
-//! right shape for both: the base volume is FBM Perlin blended with an
-//! inverted-Worley billow, and the detail volume is Worley-dominated —
-//! which is the Perlin-Worley / Worley-erosion pair Schneider & Vos
-//! describe (SIGGRAPH 2015, "The Real-Time Volumetric Cloudscapes of
-//! Horizon: Zero Dawn"). Generating a second, near-identical set for
-//! clouds would have been duplication, not independence.
+//! The froxel volumetrics pipeline reads them as its fog density field. The
+//! sky's clouds have volumes of their own (`cloud_noise/generate.rs`), built
+//! from the same tileable Perlin and Worley primitives and uploaded through
+//! the same staging path.
 
 use super::super::allocator::SharedAllocator;
 use super::super::buffer::GpuBuffer;
@@ -69,7 +64,7 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 }
 
 /// Periodic improved-Perlin sample over a unit torus.
-fn tileable_perlin(uvw: [f32; 3], period: i32, seed: u32) -> f32 {
+pub(crate) fn tileable_perlin(uvw: [f32; 3], period: i32, seed: u32) -> f32 {
     let p = uvw.map(|axis| axis * period as f32);
     let cell = p.map(|axis| axis.floor() as i32);
     let frac = [
@@ -113,7 +108,7 @@ fn tileable_perlin(uvw: [f32; 3], period: i32, seed: u32) -> f32 {
 
 /// Periodic Worley F1 sample. Feature-point hashes wrap while their positions
 /// stay in the query's nearest unwrapped cells, keeping the torus continuous.
-fn tileable_worley(uvw: [f32; 3], cells: i32, seed: u32) -> f32 {
+pub(crate) fn tileable_worley(uvw: [f32; 3], cells: i32, seed: u32) -> f32 {
     let p = uvw.map(|axis| axis * cells as f32);
     let base = p.map(|axis| axis.floor() as i32);
     let mut min_distance_sq = f32::INFINITY;
@@ -281,36 +276,6 @@ pub(crate) fn fog_mean_density_scale_uncached(coverage: f32) -> f32 {
     (0.2 + (1.35 - 0.2) * mean_density) as f32
 }
 
-/// The base-volume slice the cloud shell reads as its 2D weather map
-/// (`clouds.glsl` `cloud_column_coverage`): texel layer `BASE_NOISE_SIZE / 2`
-/// along the volume's third axis, which the shader samples at the layer's
-/// centre (`CLOUD_WEATHER_SLICE_W`).
-pub(crate) const CLOUD_WEATHER_SLICE: u32 = BASE_NOISE_SIZE / 2;
-
-/// The weather-map value above which a column holds cloud, so that a
-/// `coverage` fraction of all columns does: the `1 - coverage` quantile of
-/// the slice's texels. This is what makes `coverage` a horizontal cloud
-/// fraction (the meteorological cloud amount) rather than a threshold on 3D
-/// noise, which a 3.5 km column through the shell almost always exceeds
-/// somewhere — the cause of a near-total deck overhead at every coverage.
-/// `>= 1` for zero coverage: no column qualifies.
-pub(crate) fn cloud_column_threshold(coverage: f32) -> f32 {
-    static SORTED_SLICE: OnceLock<Vec<u8>> = OnceLock::new();
-    let sorted = SORTED_SLICE.get_or_init(|| {
-        let layer = (BASE_NOISE_SIZE * BASE_NOISE_SIZE) as usize;
-        let start = CLOUD_WEATHER_SLICE as usize * layer;
-        let mut slice = cached_base_density_noise()[start..start + layer].to_vec();
-        slice.sort_unstable();
-        slice
-    });
-    let coverage = if coverage.is_finite() { coverage.clamp(0.0, 1.0) } else { 0.0 };
-    if coverage <= 0.0 {
-        return 1.0;
-    }
-    let index = (((1.0 - coverage) * sorted.len() as f32) as usize).min(sorted.len() - 1);
-    sorted[index] as f32 / 255.0
-}
-
 fn create_staging(
     device: &ash::Device,
     allocator: &SharedAllocator,
@@ -329,19 +294,19 @@ fn create_staging(
     Ok(buffer)
 }
 
-/// Host-visible staging buffers holding both volumes' texels, base first.
+/// Host-visible staging buffers holding a base and a detail volume's texels.
 /// The caller destroys them once its one-time submit has completed.
 ///
 /// #4344 — both consumers (the froxel pipeline's `initialize_layouts` and
-/// SKYAL's `CloudNoiseVolumes`) upload these same memoized texels into their
-/// own R8 images, and each had grown its own copy of the staging-buffer and
-/// buffer-to-image-copy sequence. The images and their barriers stay with the
-/// consumers: the layouts they start from and the stages they publish to
-/// legitimately differ (compute-only for froxels, compute + fragment for
-/// clouds).
+/// SKYAL's `CloudNoiseVolumes`) upload through here, so the staging-buffer and
+/// buffer-to-image-copy sequence exists once. The images and their barriers
+/// stay with the consumers: the layouts they start from and the stages they
+/// publish to legitimately differ (compute-only for froxels, compute +
+/// fragment for clouds).
 pub(crate) fn create_density_noise_staging(
     device: &ash::Device,
     allocator: &SharedAllocator,
+    [base_texels, detail_texels]: [&[u8]; 2],
 ) -> Result<[GpuBuffer; 2]> {
     // #5947 — a failure here precedes any submission, so it is tagged
     // `NotSubmitted`: the callers' `may_be_in_flight` check treats an untyped
@@ -353,9 +318,8 @@ pub(crate) fn create_density_noise_staging(
             "create density-noise staging",
         ))
     };
-    let mut base =
-        create_staging(device, allocator, cached_base_density_noise()).map_err(not_submitted)?;
-    match create_staging(device, allocator, cached_detail_density_noise()) {
+    let mut base = create_staging(device, allocator, base_texels).map_err(not_submitted)?;
+    match create_staging(device, allocator, detail_texels) {
         Ok(detail) => Ok([base, detail]),
         Err(error) => {
             base.destroy(device, allocator);
@@ -391,30 +355,27 @@ pub(crate) fn release_density_noise_staging(
 }
 
 /// Record the two staging → image copies, base first, each at its volume's
-/// full `size³` extent.
+/// full `size³` extent from `sizes`.
 ///
 /// # Safety
 ///
 /// `cmd` must be recording, `staging` must be the buffers
 /// [`create_density_noise_staging`] returned (still live), and `images` must
-/// be `R8_UNORM` 3D images of `BASE_NOISE_SIZE³` / `DETAIL_NOISE_SIZE³` with
-/// `TRANSFER_DST` usage, already in `TRANSFER_DST_OPTIMAL`.
+/// be 3D images of `sizes[i]³` texels whose format matches the staged bytes,
+/// with `TRANSFER_DST` usage, already in `TRANSFER_DST_OPTIMAL`.
 pub(crate) unsafe fn record_density_noise_upload(
     device: &ash::Device,
     cmd: vk::CommandBuffer,
     staging: &[GpuBuffer; 2],
     images: [vk::Image; 2],
+    sizes: [u32; 2],
 ) {
     let subresource = vk::ImageSubresourceLayers::default()
         .aspect_mask(vk::ImageAspectFlags::COLOR)
         .mip_level(0)
         .base_array_layer(0)
         .layer_count(1);
-    for ((buffer, image), size) in staging
-        .iter()
-        .zip(images)
-        .zip([BASE_NOISE_SIZE, DETAIL_NOISE_SIZE])
-    {
+    for ((buffer, image), size) in staging.iter().zip(images).zip(sizes) {
         let copy = vk::BufferImageCopy::default()
             .image_subresource(subresource)
             .image_extent(vk::Extent3D {
@@ -424,7 +385,7 @@ pub(crate) unsafe fn record_density_noise_upload(
             });
         // SAFETY: the caller's contract — `cmd` recording, buffer live and
         // fully populated, destination in TRANSFER_DST_OPTIMAL with a
-        // matching R8 extent and TRANSFER_DST usage.
+        // matching extent and format and TRANSFER_DST usage.
         unsafe {
             device.cmd_copy_buffer_to_image(
                 cmd,
@@ -565,31 +526,18 @@ mod tests {
         );
     }
 
-    /// The column threshold makes `coverage` the fraction of weather-map
-    /// texels that hold cloud, measured on the very slice it is drawn from.
+    /// CLD-SHAPE-003 — the clouds have their own volumes; fog's stay as they
+    /// were, byte for byte. A change here changes every fogged scene.
     #[test]
-    fn cloud_column_threshold_selects_the_coverage_fraction_of_columns() {
-        let layer = (BASE_NOISE_SIZE * BASE_NOISE_SIZE) as usize;
-        let start = CLOUD_WEATHER_SLICE as usize * layer;
-        let slice = &cached_base_density_noise()[start..start + layer];
-        for coverage in [0.1f32, 0.4, 0.55, 0.7, 0.86] {
-            let threshold = cloud_column_threshold(coverage);
-            let above = slice
-                .iter()
-                .filter(|&&t| t as f32 / 255.0 >= threshold)
-                .count() as f32
-                / layer as f32;
-            assert!(
-                (above - coverage).abs() < 0.03,
-                "coverage {coverage}: {above} of the columns pass threshold {threshold}"
-            );
+    fn the_fog_volumes_are_byte_identical_to_the_pinned_ones() {
+        fn fnv1a(bytes: &[u8]) -> u64 {
+            bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| {
+                (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+            })
         }
-        assert!(cloud_column_threshold(0.0) >= 1.0, "no coverage, no cloudy column");
-        assert!(cloud_column_threshold(0.4) > cloud_column_threshold(0.86));
         assert_eq!(
-            crate::shader_constants::CLOUD_WEATHER_SLICE_W,
-            (CLOUD_WEATHER_SLICE as f32 + 0.5) / BASE_NOISE_SIZE as f32,
-            "the shader must sample the slice the threshold is measured on"
+            [fnv1a(cached_base_density_noise()), fnv1a(cached_detail_density_noise())],
+            [12_355_220_952_106_529_090, 10_258_592_997_217_150_526],
         );
     }
 

@@ -26,7 +26,7 @@ use crate::vulkan::descriptors::{
 };
 use crate::vulkan::image::{GpuImage, GpuImageDesc};
 use crate::vulkan::sky_cube::SkyCubeParams;
-use crate::vulkan::volumetrics::noise::cloud_column_threshold;
+use super::generate::cloud_column_threshold;
 use anyhow::{Result, ensure};
 use ash::vk;
 

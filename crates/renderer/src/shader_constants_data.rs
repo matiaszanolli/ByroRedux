@@ -1707,6 +1707,12 @@ pub const CLOUD_CHEAP_SAMPLES_HORIZON: u32 = 128;
 /// march exits (T < 0.01, depth ~4.6) after ~5 of them. That totals ~392;
 /// 512 bounds it with margin. It is a loop bound, not an appearance knob.
 pub const CLOUD_MAX_MARCH_ITERATIONS: u32 = 512;
+/// How the view march searches for a cloud's surface after a cheap sample
+/// finds one, and the longest step it takes inside cloud, both against the
+/// cheap step (`clouds.glsl`). Chosen against a march with eight times the
+/// samples and 32 sun samples: this pair renders almost the same.
+pub const CLOUD_REFINE_SUBSTEPS: f32 = 4.0;
+pub const CLOUD_IN_CLOUD_STEP_CAP: f32 = 0.5;
 /// Self-shadow samples toward the sun per full view sample: six, per
 /// Schneider & Vos 2015 slide 89 ("6 light samples per march"). They are
 /// spaced geometrically from one mean free path out to the shell's top
@@ -1794,6 +1800,80 @@ pub const CLOUD_BASE_NOISE_FREQUENCY: f32 = 0.00008;
 /// Frequency of the high-frequency erosion lookup, per metre (`clouds.glsl`).
 /// Same provenance as [`CLOUD_BASE_NOISE_FREQUENCY`].
 pub const CLOUD_DETAIL_NOISE_FREQUENCY: f32 = 0.0009;
+/// The share of the base volume's Worley fBm (its web, `1 - fbm`) taken out of
+/// the Perlin-Worley channel to form the base cloud shape (SKYAL §2.6.4, after
+/// Schneider & Vos 2017 slide 36). 1 is the slide's full remap; the value is
+/// ours, chosen against the capture sheet.
+pub const CLOUD_BASE_BILLOW_EROSION: f32 = 0.5;
+/// How far above the column threshold the weather map reaches full local
+/// coverage. Chosen by sweeping the Phase 0 measurements (SKYAL §2.6.1): wider
+/// leaves fair skies nearly empty, narrower fills them.
+pub const CLOUD_COLUMN_RAMP: f32 = 0.07;
+/// The share of the cloud layer a cumulus stands in, over a column at the edge
+/// of the weather map's cloud and over a full one (`cloud_top_fraction`). Of
+/// the 3.5 km layer: about 175 and 525 m. Engine choices: the owner judged
+/// 0.5-1.5 km far too tall, so fair cumulus are flattened.
+pub const CLOUD_CUMULUS_TOP_MIN: f32 = 0.05;
+pub const CLOUD_CUMULUS_TOP_MAX: f32 = 0.15;
+/// The second weather-map lookup (`cloud_column_coverage`): its frequency as a
+/// share of the base's, and its offset in tiles. 3/4 repeats every 16.7 km
+/// against the base's 12.5 km, so the pair repeats where the drift wraps.
+pub const CLOUD_WEATHER_SECOND_SCALE: f32 = 0.75;
+pub const CLOUD_WEATHER_SECOND_OFFSET_U: f32 = 0.37;
+pub const CLOUD_WEATHER_SECOND_OFFSET_V: f32 = 0.61;
+/// Frequency of the swirl lookup, per metre: a whole number of periods (16) in
+/// the drift's wrap distance.
+pub const CLOUD_CURL_FREQUENCY: f32 = 0.00032;
+/// How far the swirl displaces the erosion lookup at the cloud base, metres.
+/// An engine choice.
+pub const CLOUD_CURL_STRENGTH_M: f32 = 180.0;
+/// How far downwind the top of the deck leans over its base at full authored
+/// wind, metres. An engine choice (2017 slide 45 leans by wind, unnumbered).
+pub const CLOUD_MAX_LEAN_M: f32 = 600.0;
+/// Frequency of the lookup that creases cumulus into lumps, per metre, into the
+/// base volume's three Worley channels: cells of about 260, 130 and 65 m, a
+/// size fair-weather depths can show. A whole number of periods (24) in the
+/// drift's wrap distance.
+pub const CLOUD_LUMP_FREQUENCY: f32 = 0.00048;
+/// Density cut from a crease. Strength, threshold and the ambient weight below
+/// are engine choices, tuned against the capture sheet.
+pub const CLOUD_LUMP_STRENGTH: f32 = 0.9;
+/// How far from a Worley cell centre the crease starts: cutting from the centre
+/// out shrank the clouds by two fifths.
+pub const CLOUD_LUMP_CREASE: f32 = 0.35;
+/// How much of the sky light a point deep in a cumulus loses.
+pub const CLOUD_AMBIENT_OCCLUSION: f32 = 0.65;
+/// The share of the cloud layer sheet cloud stands in: about 630 m. This and
+/// the sheet values below are engine choices, tuned against the preview and
+/// capture sheets.
+pub const CLOUD_SHEET_TOP: f32 = 0.18;
+/// Frequency of the sheet's masses, per metre: broad swells about 1.25 km
+/// across with heads of 625 m and less. A whole number of periods (10) in the
+/// drift's wrap distance.
+pub const CLOUD_SHEET_FREQUENCY: f32 = 0.0002;
+/// A sheet's density where its mass is thinnest, against 1 where thickest.
+pub const CLOUD_SHEET_THIN_DENSITY: f32 = 0.3;
+/// How large a mass a column short of full coverage opens: the shortfall times
+/// this. Sets how broken a cloudy sky is; full coverage never opens.
+pub const CLOUD_SHEET_BREAK: f32 = 1.7;
+/// `CLOUD_COLUMN_RAMP` for sheet weather.
+pub const CLOUD_SHEET_RAMP: f32 = 0.4;
+/// How far the thickest mass hangs below the thinnest, as a share of the layer.
+pub const CLOUD_SHEET_HANG: f32 = 0.05;
+/// Sky light under the thinnest and the thickest mass, against 1 for the mean.
+pub const CLOUD_SHEET_BRIGHT: f32 = 1.6;
+pub const CLOUD_SHEET_DARK: f32 = 0.65;
+/// The cloud's sunlit radiance, as a multiple of a white surface facing the
+/// sun, above which it is rolled off toward the sun's side of the sky, and the
+/// multiple it approaches (`clouds.glsl`). A departure from the sourced phase
+/// function, chosen by eye: an engine choice to keep the silver lining without
+/// the blown-out band. These two and `CLOUD_SHEET_SUN` are the owner's pick of
+/// two captured strengths (2026-12-08).
+pub const CLOUD_RIM_KNEE: f32 = 0.50;
+pub const CLOUD_RIM_LIMIT: f32 = 0.60;
+/// Share of the direct sunlight a sheet cloud takes, against 1 for cumulus.
+/// Chosen by eye: at 1 the sheet's thin edges outline every opening.
+pub const CLOUD_SHEET_SUN: f32 = 0.10;
 /// Clear-air extinction for the aerial perspective between the viewer and the
 /// cloud layers (`sky.glsl` `sky_air_optical_depth`). Earth parameters from
 /// Hillaire 2020, "A Scalable and Production Ready Sky and Atmosphere
@@ -1822,11 +1902,12 @@ pub const CLOUD_SHADOW_MAP_EXTENT: f32 = 64000.0;
 /// bake fades the local deck shadows out to the uniform overcast term (the
 /// map knows no local cloud beyond its edge).
 pub const CLOUD_SHADOW_EDGE_FADE: f32 = 0.1;
-/// Density samples per shadow column through the deck. The column is at most
-/// (top - bottom) / sin(elevation) long; 16 samples put a 3.5 km zenith column
-/// at 219 m per sample, finer than the 125 m texel's footprint can show only
-/// near the horizon, where the sun's own light is weak.
-pub const CLOUD_SHADOW_STEPS: u32 = 16;
+/// Density samples per shadow column. They cover only the part of the layer
+/// that can hold cloud (`cloud_ceiling`): at the zenith about 50 m apart under
+/// cumulus and 80 m under sheet cloud. Ten is where the Phase 0 shadow measures
+/// match a 128-sample reference. Spread over the whole 3.5 km, 16 samples gave a
+/// few-hundred-metre cloud one or two.
+pub const CLOUD_SHADOW_STEPS: u32 = 10;
 /// Broad stratiform cover the discrete deck does not model. Coverage above
 /// `CLOUD_OVERCAST_ONSET` — the "pleasant" weather's 0.40
 /// (`fog_coverage_from_weather`), so clear and pleasant skies are untouched —
@@ -1851,10 +1932,10 @@ pub const CLOUD_STRATIFORM_START: f32 = 0.55;
 pub const CLOUD_STRATIFORM_FULL: f32 = 0.80;
 pub const CLOUD_OVERCAST_OPTICAL_DEPTH: f32 = 2.5;
 /// Third texture coordinate of the base-noise slice the cloud shell reads as
-/// its 2D weather map: the centre of texel layer `BASE_NOISE_SIZE / 2` (64 /
-/// 2 = 32, so (32 + 0.5) / 64). Pinned against the host's threshold slice by
+/// its 2D weather map: the centre of texel layer `CLOUD_BASE_SIZE / 2` (128 /
+/// 2 = 64, so (64 + 0.5) / 128). Pinned against the host's threshold slice by
 /// `cloud_column_threshold_selects_the_coverage_fraction_of_columns`.
-pub const CLOUD_WEATHER_SLICE_W: f32 = 0.5078125;
+pub const CLOUD_WEATHER_SLICE_W: f32 = 0.50390625;
 
 pub const BLOOM_THRESHOLD: f32 = 1.0;
 /// Half-width of the soft knee around [`BLOOM_THRESHOLD`] — the quadratic
@@ -3426,6 +3507,33 @@ pub const SHADER_DEFINES: &[HeaderLine] = &[
     shader_define!(Float CLOUD_MAX_DRIFT_M_PER_S),
     shader_define!(Float CLOUD_BASE_NOISE_FREQUENCY),
     shader_define!(Float CLOUD_DETAIL_NOISE_FREQUENCY),
+    shader_define!(Float CLOUD_BASE_BILLOW_EROSION),
+    shader_define!(Float CLOUD_COLUMN_RAMP),
+    shader_define!(Float CLOUD_CUMULUS_TOP_MIN),
+    shader_define!(Float CLOUD_CUMULUS_TOP_MAX),
+    shader_define!(Float CLOUD_WEATHER_SECOND_SCALE),
+    shader_define!(Float CLOUD_WEATHER_SECOND_OFFSET_U),
+    shader_define!(Float CLOUD_WEATHER_SECOND_OFFSET_V),
+    shader_define!(Float CLOUD_CURL_FREQUENCY),
+    shader_define!(Float CLOUD_CURL_STRENGTH_M),
+    shader_define!(Float CLOUD_MAX_LEAN_M),
+    shader_define!(Float CLOUD_LUMP_FREQUENCY),
+    shader_define!(Float CLOUD_LUMP_STRENGTH),
+    shader_define!(Float CLOUD_LUMP_CREASE),
+    shader_define!(Float CLOUD_AMBIENT_OCCLUSION),
+    shader_define!(Float CLOUD_SHEET_TOP),
+    shader_define!(Float CLOUD_SHEET_FREQUENCY),
+    shader_define!(Float CLOUD_SHEET_THIN_DENSITY),
+    shader_define!(Float CLOUD_SHEET_BREAK),
+    shader_define!(Float CLOUD_SHEET_RAMP),
+    shader_define!(Float CLOUD_SHEET_HANG),
+    shader_define!(Float CLOUD_SHEET_BRIGHT),
+    shader_define!(Float CLOUD_SHEET_DARK),
+    shader_define!(Float CLOUD_RIM_KNEE),
+    shader_define!(Float CLOUD_RIM_LIMIT),
+    shader_define!(Float CLOUD_SHEET_SUN),
+    shader_define!(Float CLOUD_REFINE_SUBSTEPS),
+    shader_define!(Float CLOUD_IN_CLOUD_STEP_CAP),
     shader_define!(Vec3 ATMOSPHERE_RAYLEIGH_EXTINCTION),
     shader_define!(Float ATMOSPHERE_RAYLEIGH_SCALE_HEIGHT),
     shader_define!(Float ATMOSPHERE_MIE_EXTINCTION),

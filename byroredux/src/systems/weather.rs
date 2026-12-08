@@ -3183,12 +3183,22 @@ mod deck_drift_tests {
     //! across a change of wind. Derived as current wind times session time, it would jump the
     //! whole deck by the change times the session time.
     use super::*;
-    use byroredux_renderer::shader_constants::{CLOUD_BASE_NOISE_FREQUENCY, CLOUD_DETAIL_NOISE_FREQUENCY};
+    use byroredux_renderer::shader_constants::{
+        CLOUD_BASE_NOISE_FREQUENCY, CLOUD_CURL_FREQUENCY, CLOUD_DETAIL_NOISE_FREQUENCY,
+        CLOUD_LUMP_FREQUENCY, CLOUD_SHEET_FREQUENCY, CLOUD_WEATHER_SECOND_SCALE,
+    };
 
     /// The wrap moves every noise lookup by whole tiles: a whole number of both periods.
     #[test]
     fn deck_drift_wrap_is_whole_noise_periods() {
-        for frequency in [CLOUD_BASE_NOISE_FREQUENCY, CLOUD_DETAIL_NOISE_FREQUENCY] {
+        for frequency in [
+            CLOUD_BASE_NOISE_FREQUENCY,
+            CLOUD_DETAIL_NOISE_FREQUENCY,
+            CLOUD_CURL_FREQUENCY,
+            CLOUD_LUMP_FREQUENCY,
+            CLOUD_SHEET_FREQUENCY,
+            CLOUD_BASE_NOISE_FREQUENCY * CLOUD_WEATHER_SECOND_SCALE,
+        ] {
             let periods = CLOUD_DECK_DRIFT_WRAP_M * f64::from(frequency);
             assert!((periods - periods.round()).abs() < 1e-3, "{periods} periods of {frequency}");
         }
@@ -3250,6 +3260,9 @@ mod deck_drift_tests {
         for (multiple, frequency) in [
             (1.0, CLOUD_BASE_NOISE_FREQUENCY),
             (3.0, CLOUD_DETAIL_NOISE_FREQUENCY),
+            (1.0, CLOUD_CURL_FREQUENCY),
+            (1.0, CLOUD_LUMP_FREQUENCY),
+            (1.0, CLOUD_SHEET_FREQUENCY),
         ] {
             let periods = multiple * CLOUD_DECK_DRIFT_WRAP_M * f64::from(frequency);
             assert!((periods - periods.round()).abs() < 1e-3, "{periods} periods of {frequency}");

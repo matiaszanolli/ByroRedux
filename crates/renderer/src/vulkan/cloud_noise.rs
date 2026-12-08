@@ -10,22 +10,21 @@
 //! every resize, and its descriptor set is not PARTIALLY_BOUND, so it needs
 //! valid views unconditionally. A resolution-independent resource owned by
 //! the context, created before both, is the one shape that satisfies all of
-//! that. It is also small — 64³ + 32³ texels of R8, 288 KiB — so there is no
-//! degraded mode worth having: failing to create it is an init error.
+//! that. It is also small — 128³ + 32³ texels of RGBA8, 8.1 MiB — so there is
+//! no degraded mode worth having: failing to create it is an init error.
 //!
-//! The texels are the two volumes `volumetrics/noise.rs` already generates
-//! for froxel fog, which are the Perlin-Worley base / Worley-dominated detail
-//! pair Schneider & Vos's cloud method wants. `VolumetricsPipeline` still
-//! uploads its own copy of the same texels; folding it onto this resource is
-//! possible but is left for a change that touches that pipeline.
+//! The texels are the cloud deck's own (`generate.rs`); froxel fog keeps its
+//! single-channel volumes in `volumetrics/noise.rs`.
+
+pub(crate) mod generate;
 
 use super::allocator::SharedAllocator;
 use super::image::{GpuImage, GpuImageDesc};
 use super::texture::OneTimeCommandError;
 use super::volumetrics::noise::{
     create_density_noise_staging, record_density_noise_upload, release_density_noise_staging,
-    BASE_NOISE_SIZE, DETAIL_NOISE_SIZE,
 };
+use generate::{CLOUD_BASE_SIZE, CLOUD_DETAIL_SIZE, cloud_base_noise, cloud_detail_noise};
 use anyhow::{Context, Result};
 use ash::vk;
 
@@ -41,13 +40,13 @@ pub struct CloudNoiseViews {
     pub sampler: vk::Sampler,
 }
 
-/// VRAM the two R8 volumes hold, in bytes: `BASE_NOISE_SIZE³ +
-/// DETAIL_NOISE_SIZE³`, one byte per texel, no mips. Not per frame in flight
+/// VRAM the two RGBA8 volumes hold, in bytes: four per texel of
+/// `CLOUD_BASE_SIZE³ + CLOUD_DETAIL_SIZE³`, no mips. Not per frame in flight
 /// — one shared pair. Ledgered in `docs/engine/memory-budget.md` (#4300).
 pub const fn cloud_noise_bytes() -> u64 {
-    let base = BASE_NOISE_SIZE as u64;
-    let detail = DETAIL_NOISE_SIZE as u64;
-    base * base * base + detail * detail * detail
+    let base = CLOUD_BASE_SIZE as u64;
+    let detail = CLOUD_DETAIL_SIZE as u64;
+    4 * (base * base * base + detail * detail * detail)
 }
 
 pub struct CloudNoiseVolumes {
@@ -104,7 +103,7 @@ impl CloudNoiseVolumes {
     /// Create the images and sampler. Nothing is submitted, so a failure here
     /// leaves `self` safe to [`Self::destroy`] immediately.
     fn create_volumes(&mut self, device: &ash::Device, allocator: &SharedAllocator) -> Result<()> {
-        for (is_base, size) in [(true, BASE_NOISE_SIZE), (false, DETAIL_NOISE_SIZE)] {
+        for (is_base, size) in [(true, CLOUD_BASE_SIZE), (false, CLOUD_DETAIL_SIZE)] {
             let image = GpuImage::create(
                 device,
                 allocator,
@@ -115,8 +114,8 @@ impl CloudNoiseVolumes {
                         height: size,
                         depth: size,
                     },
-                    // One byte per texel — `cloud_noise_bytes` assumes it.
-                    vk::Format::R8_UNORM,
+                    // Four bytes per texel — `cloud_noise_bytes` assumes it.
+                    vk::Format::R8G8B8A8_UNORM,
                     vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::SAMPLED,
                 ),
             )?;
@@ -155,10 +154,13 @@ impl CloudNoiseVolumes {
         queue: &std::sync::Mutex<vk::Queue>,
         pool: vk::CommandPool,
     ) -> Result<()> {
-        // Memoized in `volumetrics::noise`, which also owns the staging and
-        // copy sequence (#4344) — regenerating ~10^7 hashes here would repeat
-        // work the froxel pipeline has already paid for.
-        let staging = create_density_noise_staging(device, allocator)?;
+        // The texels are memoized in `generate`; the staging and copy sequence
+        // is `volumetrics::noise`'s (#4344).
+        let staging = create_density_noise_staging(
+            device,
+            allocator,
+            [cloud_base_noise(), cloud_detail_noise()],
+        )?;
 
         let images = [
             self.base.as_ref().expect("base noise").image,
@@ -183,8 +185,16 @@ impl CloudNoiseVolumes {
 
             // SAFETY: the staging buffers are live and fully populated, and
             // both destinations were just moved to TRANSFER_DST_OPTIMAL with
-            // matching R8 extents and TRANSFER_DST usage.
-            unsafe { record_density_noise_upload(device, cmd, &staging, images) };
+            // matching RGBA8 extents and TRANSFER_DST usage.
+            unsafe {
+                record_density_noise_upload(
+                    device,
+                    cmd,
+                    &staging,
+                    images,
+                    [CLOUD_BASE_SIZE, CLOUD_DETAIL_SIZE],
+                )
+            };
 
             // Both consumers sample from their own shader stage (compute for
             // the bake, fragment for composite), so publish the transfer
@@ -250,14 +260,14 @@ mod tests {
     const INIT: &str = crate::vulkan::context::INIT_SOURCES;
     const TEARDOWN: &str = include_str!("context/teardown.rs");
 
-    /// The cloud texels are the froxel pipeline's existing volumes, not a
-    /// second, near-identical generator.
+    /// The clouds upload their own texels through the froxel pipeline's
+    /// staging path, not a second copy of it.
     #[test]
-    fn the_volumes_reuse_the_existing_generator() {
+    fn the_volumes_upload_their_own_texels_through_the_shared_path() {
         assert!(
-            src().contains("create_density_noise_staging(device, allocator)")
+            src().contains("[cloud_base_noise(), cloud_detail_noise()]")
                 && src().contains("record_density_noise_upload("),
-            "cloud noise must upload the volumes volumetrics/noise.rs already generates",
+            "cloud noise must upload cloud_noise/generate.rs through volumetrics/noise.rs",
         );
     }
 

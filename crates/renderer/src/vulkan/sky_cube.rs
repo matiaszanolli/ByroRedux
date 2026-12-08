@@ -1021,7 +1021,7 @@ mod tests {
             // Overcast-class coverage is a stratiform regime, zero up to
             // CLOUD_STRATIFORM_START so scattered skies are unchanged.
             "CLOUD_STRATIFORM_START, CLOUD_STRATIFORM_FULL",
-            "mix(cloud_remap(weather, threshold, 1.0, 0.0, 1.0), 1.0, morphology.w)",
+            "cloud_remap(weather, threshold, threshold + ramp, 0.0, 1.0), 1.0, morphology.w)",
         ] {
             assert!(
                 clouds.contains(term),
@@ -1106,7 +1106,7 @@ mod tests {
     }
 
     /// The self-shadow march is spaced geometrically from one mean free path
-    /// to the shell top. Evenly spaced 583 m light steps aliased the same way
+    /// to the cloud ceiling. Evenly spaced 583 m light steps aliased the same way
     /// the fixed view step did, leaving grain on cloud edges and undersides.
     #[test]
     fn the_light_march_is_geometric_from_one_mean_free_path() {
@@ -1117,8 +1117,8 @@ mod tests {
                 "first light sample one mean free path out",
             ),
             (
-                "cloud_shell_distance(sun_dir, max(cloud_altitude(position), 0.0), CLOUD_LAYER_TOP)",
-                "last light sample at the shell top along the sun direction",
+                "mix(CLOUD_LAYER_BOTTOM, CLOUD_LAYER_TOP, ceiling_fraction)),",
+                "last light sample where the sun ray rises above the highest cloud",
             ),
             (
                 "light_distance *= light_ratio;",
@@ -1142,6 +1142,31 @@ mod tests {
             !clouds.contains("float light_step ="),
             "the evenly spaced light march must not return — it aliased",
         );
+    }
+
+    /// The sunward roll-off applies only for `cos_angle > 0`. It meets the
+    /// untouched away side without a seam only while the gain at a right angle
+    /// is still under the knee, which a retuned phase or octave could break.
+    #[test]
+    fn the_rim_roll_off_has_no_seam_at_a_right_angle() {
+        use crate::shader_constants::{
+            CLOUD_MS_ECCENTRICITY_FALLOFF, CLOUD_MS_OCTAVES, CLOUD_MS_SCATTERING_FALLOFF,
+            CLOUD_PHASE_BLEND, CLOUD_PHASE_G0, CLOUD_PHASE_G1, CLOUD_RIM_KNEE, CLOUD_RIM_LIMIT,
+        };
+        // Henyey-Greenstein at a right angle.
+        let hg = |g: f32| (1.0 - g * g) / (4.0 * std::f32::consts::PI * (1.0 + g * g).powf(1.5));
+        let (mut sum, mut weights, mut scattering, mut eccentricity) = (0.0, 0.0, 1.0, 1.0);
+        for _ in 0..CLOUD_MS_OCTAVES {
+            let forward = hg(CLOUD_PHASE_G0 * eccentricity);
+            let backward = hg(CLOUD_PHASE_G1 * eccentricity);
+            sum += scattering * (forward + (backward - forward) * CLOUD_PHASE_BLEND);
+            weights += scattering;
+            scattering *= CLOUD_MS_SCATTERING_FALLOFF;
+            eccentricity *= CLOUD_MS_ECCENTRICITY_FALLOFF;
+        }
+        let unshadowed = 4.0 * std::f32::consts::PI / weights * sum;
+        assert!(unshadowed < CLOUD_RIM_KNEE, "gain {unshadowed} at 90 degrees");
+        const { assert!(CLOUD_RIM_KNEE < CLOUD_RIM_LIMIT) };
     }
 
     /// The march is bounded by `cloud_shell_distance`, which is radial (a
@@ -1171,7 +1196,7 @@ mod tests {
             ),
             (
                 "max(cloud_altitude(position), 0.0)",
-                "the light march's shell-top distance",
+                "the light march's far distance",
             ),
         ] {
             assert!(
@@ -1222,16 +1247,24 @@ mod tests {
         let clouds = include_str!("../../shaders/include/clouds.glsl");
         for (term, why) in [
             (
-                "cloud_base_shape(field_position, height_fraction, column, wind, evolution, morphology, base_noise)",
+                "cloud_base_shape(field_position, height_fraction, column, wind, evolution, morphology, base_noise, mass)",
                 "cheap base-shape-only samples until the iso-surface (Schneider slides 74-77)",
             ),
             (
-                "t = max(t - cheap_step, marched_until);",
-                "step back on entry, never behind already-integrated distance",
+                "t = max(t - cheap_step, marched_until) + jitter * fine_step;",
+                "jittered step back on entry, never behind a covered point",
             ),
             (
-                "min(mean_free_path / density, cheap_step)",
-                "full step = one mean free path at the local density (optical depth <= 1)",
+                "min(mean_free_path / density, cheap_step * CLOUD_IN_CLOUD_STEP_CAP)",
+                "full step = one mean free path at the local density, capped",
+            ),
+            (
+                "full_mode = t < found_at;",
+                "search for the surface up to the cheap sample that found it",
+            ),
+            (
+                "marched_until = t + fine_step;",
+                "an empty sample covering only itself, not the stretch it jumps",
             ),
             (
                 "float(CLOUD_CHEAP_SAMPLES_HORIZON),",
@@ -1441,8 +1474,8 @@ mod tests {
         let clouds = include_str!("../../shaders/include/clouds.glsl");
         for term in [
             "vec3 field_origin = cloud_field_origin(dome);",
-            "vec3 field_position = position + field_origin;",
-            "vec3 light_field = light_pos + field_origin;",
+            "vec3 field_position = position + field_origin - cloud_lean(dome, height_fraction);",
+            "vec3 light_field = light_pos + field_origin - cloud_lean(dome, lh);",
         ] {
             assert!(clouds.contains(term), "clouds.glsl lost `{term}`");
         }
@@ -1470,7 +1503,7 @@ mod tests {
         // `pack_sky_dome`, which `production_text` would cut at.
         let packing = include_str!("context/frame_params.rs");
         assert!(
-            packing.contains("volumetrics::noise::cloud_column_threshold("),
+            packing.contains("cloud_noise::generate::cloud_column_threshold("),
             "pack_sky_dome must pack the column threshold into weather_aurora.w"
         );
     }

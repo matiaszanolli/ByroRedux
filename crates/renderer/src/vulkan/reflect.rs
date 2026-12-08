@@ -1103,6 +1103,12 @@ mod tests {
     /// the penumbra-radius debug view adds three (169), and the far-sun
     /// correction's eligibility adds three (172). The local-fire
     /// specialization adds one branch before driver specialization (173).
+    /// The cloud height profile's choice between its two type intervals
+    /// (CLD-SHAPE-005) adds one (174), and the early exit for a sample the
+    /// cumulus creases cut away one more (175); the sheet-cloud shape, which
+    /// cumulus skips, one more (176); the empty-sample early exit and the
+    /// cloud-ceiling gate on the light march four more (180), and the sunward
+    /// roll-off one more (181).
     /// Pins the current
     /// count so a future stale-recompile of this file fails
     /// loudly instead of shipping silently, the same failure mode #1447
@@ -1112,8 +1118,8 @@ mod tests {
         let spv = include_bytes!("../../shaders/composite.frag.spv");
         let count = count_branch_conditionals(spv).expect("reflect composite.frag.spv");
         assert_eq!(
-            count, 173,
-            "composite.frag.spv has {count} OpBranchConditional instructions, expected 173 — \
+            count, 181,
+            "composite.frag.spv has {count} OpBranchConditional instructions, expected 181 — \
              the committed .spv looks stale relative to composite.frag; recompile it \
              (glslangValidator -V composite.frag -o composite.frag.spv from \
              crates/renderer/shaders). The raw correctness-debug guard is intentionally \

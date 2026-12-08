@@ -14,6 +14,12 @@
 //   * low-frequency Perlin-Worley for the base shape, remapped by a
 //     coverage signal;
 //   * high-frequency Worley erosion applied at the cloud's edges only;
+//   * on cumulus, a mid-frequency Worley crease that cuts the body into
+//     cauliflower lumps (ours: fair-weather clouds are too flat for the base
+//     volume's own cells to shape);
+//   * sheet cloud (stratus, stratocumulus) built from rounded masses instead
+//     of the 3D base shape, lighter where thin (ours: no sunlight reaches the
+//     underside of a sheet, so nothing else gives it form);
 //   * a height-gradient that shapes density vertically;
 //   * Beer-Lambert transmittance.
 //
@@ -21,7 +27,9 @@
 // Rendering in Frostbite" (SIGGRAPH 2016 PBS course notes §5.5-5.8):
 //   * energy-conserving analytic slab integration (§5.6.3);
 //   * a two-lobe Henyey-Greenstein phase (§5.7);
-//   * ambient from the sky over both hemispheres (§5.5.1);
+//   * ambient from the sky over both hemispheres (§5.5.1), dimmed by how
+//     deep the sample sits in a cumulus (after Schneider, "Nubis, Evolved",
+//     SIGGRAPH 2022: `pow(1 - profile, 0.5)`);
 //   * multiple scattering as summed single-scattering octaves (§5.8), after
 //     Wrenninge et al. 2013;
 //   * albedo ~= 1 ("cloud albedo is very close to 1", §5.8).
@@ -39,13 +47,12 @@
 // on average fixes K = 4 PI / sum(a^n). The phase keeps its angular shape, so
 // the forward silver lining exceeds E and the sun-away side falls below it.
 //
-// The noise volumes are NOT generated here. They are the two the froxel
-// volumetrics pipeline already builds (`volumetrics/noise.rs`), which are
-// exactly this pair: FBM Perlin blended with an inverted-Worley billow for
-// the base, Worley-dominated for the detail. They arrive as function
-// parameters rather than bindings so this file does not dictate a
-// descriptor set — the sky-cube bake and the composite background bind
-// them in different sets.
+// The noise volumes are NOT generated here. They are the cloud deck's own
+// (`vulkan/cloud_noise/generate.rs`): Perlin-Worley and three Worley
+// frequencies in the base's RGBA; a Worley fBm (R) and a horizontal curl
+// vector (GB) in the detail. They arrive as function parameters rather than
+// bindings so this file does not dictate a descriptor set — the sky-cube bake
+// and the composite background bind them in different sets.
 //
 // Requires `include/sky.glsl` (for `SkyDome`).
 #ifndef CLOUDS_GLSL
@@ -119,22 +126,48 @@ float cloud_remap(float value, float from_min, float from_max, float to_min, flo
             * (to_max - to_min);
 }
 
-// Vertical density profile. Dense in the middle of the layer, tapering to
-// nothing at both boundaries so clouds have flat-ish bases and rounded
-// tops rather than being cut off by the shell.
-float cloud_height_gradient(float height_fraction, float storm) {
-    // Fair weather keeps the existing broken-cumulus profile. Rain, snow,
-    // and thunder make a deeper deck: a lower base and a higher, slower
-    // falloff turn the same density field into a broad storm mass rather
-    // than merely making fair-weather puffs more opaque.
-    // #4314: the 0.15/0.06 and 0.55/0.78 breakpoints are engine-tuned,
-    // not from Schneider & Vos (the paper states no breakpoints) — see
-    // skyal.md §2.3 "Still open".
-    float bottom_end = mix(0.15, 0.06, storm);
-    float top_start = mix(0.55, 0.78, storm);
-    float bottom = cloud_remap(height_fraction, 0.0, bottom_end, 0.0, 1.0);
-    float top = cloud_remap(height_fraction, top_start, 1.0, 1.0, 0.0);
-    return clamp(bottom, 0.0, 1.0) * clamp(top, 0.0, 1.0);
+// Vertical density profile by cloud type: 0 stratus, 0.5 stratocumulus,
+// 1 cumulus. Each type has four breakpoints — where the base starts and
+// fills, where the top starts to thin and ends — so the two are shaped
+// independently (Schneider & Vos 2017, slide 28). The values are ours
+// (SKYAL §2.6.4, #4314); cumulus fills early and thins over its upper half,
+// for a flat base under a rounded top.
+float cloud_height_gradient(float height_fraction, float cloud_type) {
+    const vec4 stratus = vec4(0.0, 0.05, 0.85, 1.0);
+    const vec4 stratocumulus = vec4(0.0, 0.10, 0.70, 1.0);
+    const vec4 cumulus = vec4(0.0, 0.07, 0.45, 1.0);
+    vec4 profile = cloud_type < 0.5
+        ? mix(stratus, stratocumulus, cloud_type * 2.0)
+        : mix(stratocumulus, cumulus, cloud_type * 2.0 - 1.0);
+    return cloud_remap(height_fraction, profile.x, profile.y, 0.0, 1.0)
+        * cloud_remap(height_fraction, profile.z, profile.w, 1.0, 0.0);
+}
+
+// The share of the layer a cloud of `cloud_type` stands in over a column of
+// local coverage `column`. Fair-weather cumulus is flattened, much wider than
+// tall, so a thin column makes a low cloud and only a full one a taller one;
+// filling the whole layer over every footprint stood
+// them up as pillars. Sheet types stand `CLOUD_SHEET_TOP` deep: filling the
+// whole layer cost a long march for a base that looked the same. Heights are
+// engine choices until the layer's own thickness is a weather and zone value.
+float cloud_top_fraction(float cloud_type, float column) {
+    float cumulus_top = mix(CLOUD_CUMULUS_TOP_MIN, CLOUD_CUMULUS_TOP_MAX, column);
+    return mix(CLOUD_SHEET_TOP, cumulus_top, clamp(cloud_type * 2.0 - 1.0, 0.0, 1.0));
+}
+
+// How much of this weather's cloud is cumulus: 0 for stratus and
+// stratocumulus, rising to 1 from there to a fully cumulus sky.
+float cloud_cumulus_share(vec4 morphology) {
+    return clamp((1.0 - morphology.z) * 2.0 - 1.0, 0.0, 1.0);
+}
+
+// The highest height fraction any cloud of this sky reaches: the tallest
+// cumulus column, or a sheet's depth plus the hang of its thinnest mass. Above
+// it every march has nothing to find. Must stay above every shape
+// `cloud_base_shape` can draw.
+float cloud_ceiling(vec4 morphology) {
+    float cumulus = cloud_cumulus_share(morphology);
+    return mix(CLOUD_SHEET_TOP + CLOUD_SHEET_HANG, CLOUD_CUMULUS_TOP_MAX, cumulus);
 }
 
 // Weather-driven morphology. The values here are continuous material
@@ -216,6 +249,14 @@ float cloud_evolution(SkyDome dome) {
     return dome.sun_illuminance.w;
 }
 
+// How far the deck leans downwind at `height_fraction` (Schneider & Vos 2017,
+// slide 45): the offset to SUBTRACT from a field-space lookup position, as the
+// drift is subtracted. Zero at the base and in calm weather.
+vec3 cloud_lean(SkyDome dome, float height_fraction) {
+    return vec3(dome.weather_wind.x, 0.0, dome.weather_wind.z)
+        * (dome.weather_wind.y * CLOUD_MAX_LEAN_M * height_fraction);
+}
+
 // The horizontal coordinate every noise lookup reads for a field-space
 // `position`, in metres of the fair-weather field. The weather map, the base
 // shape and the erosion each scale this one coordinate by their own
@@ -251,7 +292,10 @@ vec3 cloud_field_origin(SkyDome dome) {
 // is one horizontal slice of the same base volume (`CLOUD_WEATHER_SLICE_W`),
 // thresholded at `dome.weather_aurora.w` — the host's quantile that makes a
 // `coverage` fraction of columns pass (`cloud_column_threshold`). Zero
-// outside, rising to one at the field's densest columns.
+// outside, rising to one `CLOUD_COLUMN_RAMP` above the threshold: rising only
+// to the map's own maximum left all but the peaks too thin to form cloud.
+// Sheet weather rises over the wider `CLOUD_SHEET_RAMP`, because a coverage
+// step 100 m wide stood the edges of its breaks up as walls.
 float cloud_column_coverage(
     vec3 position,
     float threshold,
@@ -260,13 +304,22 @@ float cloud_column_coverage(
     sampler3D base_noise
 ) {
     vec2 weather_uv = cloud_field_xz(position, wind_offset, morphology) * CLOUD_BASE_NOISE_FREQUENCY;
-    float weather = texture(base_noise, vec3(weather_uv, CLOUD_WEATHER_SLICE_W)).r;
+    // A second lookup at a lower frequency, so one cloud does not return
+    // every base tile. The host's threshold is the quantile of this same
+    // maximum (`cloud_column_threshold`).
+    vec2 second_uv = weather_uv * CLOUD_WEATHER_SECOND_SCALE
+        + vec2(CLOUD_WEATHER_SECOND_OFFSET_U, CLOUD_WEATHER_SECOND_OFFSET_V);
+    float weather = max(
+        texture(base_noise, vec3(weather_uv, CLOUD_WEATHER_SLICE_W)).r,
+        texture(base_noise, vec3(second_uv, CLOUD_WEATHER_SLICE_W)).r);
     // Stratiform weather fills the sky: the weather map stops gating columns.
-    return mix(cloud_remap(weather, threshold, 1.0, 0.0, 1.0), 1.0, morphology.w);
+    float ramp = mix(CLOUD_COLUMN_RAMP, CLOUD_SHEET_RAMP, morphology.w);
+    return mix(cloud_remap(weather, threshold, threshold + ramp, 0.0, 1.0), 1.0, morphology.w);
 }
 
 // Base cloud shape only: low-frequency noise, coverage and height gradient,
-// no erosion. This is Schneider & Vos's "cheap sample" (slides 74-77): one
+// no erosion. `mass` is how thick a sheet cloud's rounded mass is here (0 to
+// 1), which also lights it. This is Schneider & Vos's "cheap sample" (slides 74-77): one
 // texture fetch, used to find the cloud iso-surface before paying for the
 // full sample.
 float cloud_base_shape(
@@ -276,15 +329,29 @@ float cloud_base_shape(
     vec2 wind_offset,
     float evolution,
     vec4 morphology,
-    sampler3D base_noise
+    sampler3D base_noise,
+    out float mass
 ) {
+    mass = 0.5;
+    float cloud_type = 1.0 - morphology.z;
+    float cumulus = cloud_cumulus_share(morphology);
+    // A cumulus column with no coverage, and a sample above a column's top,
+    // hold nothing whatever the noise says: skip the lookup.
+    if (cumulus >= 1.0
+        && (coverage <= 0.0 || height_fraction >= cloud_top_fraction(cloud_type, coverage))) {
+        return 0.0;
+    }
     // The volume is tileable, so a plain scaled world position is a valid
     // lookup; wind advects the whole field horizontally.
     vec3 base_uvw = vec3(
         cloud_field_xz(position, wind_offset, morphology) * CLOUD_BASE_NOISE_FREQUENCY,
         (position.y - evolution) * CLOUD_BASE_NOISE_FREQUENCY
     );
-    float base = texture(base_noise, base_uvw).r;
+    // Perlin-Worley with the web between the Worley cells taken out, which
+    // rounds the body into billows (2017 slide 36).
+    vec4 low = texture(base_noise, base_uvw);
+    float web = 1.0 - dot(low.gba, vec3(0.625, 0.25, 0.125));
+    float base = cloud_remap(low.r, web * CLOUD_BASE_BILLOW_EROSION, 1.0, 0.0, 1.0);
 
     // Coverage is SUBTRACTED, not multiplied (see `cloud_remap`). `coverage`
     // is the column's own (`cloud_column_coverage`); the result is then
@@ -292,11 +359,35 @@ float cloud_base_shape(
     // lighter ones (Schneider, "Real-Time Volumetric Cloudscapes", GPU Pro 7,
     // 2016: `base_cloud_with_coverage *= cloud_coverage`).
     float shaped = cloud_remap(base, 1.0 - coverage, 1.0, 0.0, 1.0) * coverage;
-    return shaped * cloud_height_gradient(height_fraction, morphology.z);
+    float base_height = height_fraction;
+    float thickness = 1.0;
+    if (cumulus < 1.0) {
+        // Rounded masses, from one level of the base volume: its Perlin-Worley
+        // for the broad swell and its Worley fBm for the heads.
+        vec4 level = texture(base_noise, vec3(
+            cloud_field_xz(position, wind_offset, morphology) * CLOUD_SHEET_FREQUENCY,
+            -evolution * CLOUD_SHEET_FREQUENCY));
+        mass = mix(level.r, dot(level.gba, vec3(0.625, 0.25, 0.125)), 0.6);
+        // A column short of full coverage opens where the mass is small. The
+        // sheet thins toward an opening, so its edge tapers.
+        float gap = (1.0 - coverage) * CLOUD_SHEET_BREAK;
+        float edge = cloud_remap(mass, gap, gap + 0.3, 0.0, 1.0);
+        float sheet = cloud_remap(edge, 0.0, 0.2, 0.0, 1.0)
+            * mix(CLOUD_SHEET_THIN_DENSITY, 1.0, mass);
+        shaped = mix(sheet, shaped, cumulus);
+        thickness = mix(mix(0.1, 1.0, edge), 1.0, cumulus);
+        // Thicker masses hang lower.
+        base_height -= CLOUD_SHEET_HANG * (1.0 - mass) * (1.0 - cumulus);
+    }
+    float local_height = base_height / (cloud_top_fraction(cloud_type, coverage) * thickness);
+    return shaped * cloud_height_gradient(local_height, cloud_type);
 }
 
-// Full density at a point in the shell: the base shape eroded by the
-// high-frequency volume.
+// Full density at a point in the shell: the base shape creased into lumps and
+// eroded by the high-frequency volume. Both only remove density, so
+// `cloud_base_shape` stays a safe cheap sample. `sky_share` is how much of the
+// ambient sky light reaches the sample: less the deeper it sits in a cumulus,
+// and for a sheet more where the mass is thin and less where it is thick.
 float cloud_density(
     vec3 position,
     float height_fraction,
@@ -305,26 +396,63 @@ float cloud_density(
     float evolution,
     vec4 morphology,
     sampler3D base_noise,
-    sampler3D detail_noise
+    sampler3D detail_noise,
+    out float sky_share
 ) {
+    sky_share = 1.0;
+    float mass;
     float shaped = cloud_base_shape(
-        position, height_fraction, coverage, wind_offset, evolution, morphology, base_noise
+        position, height_fraction, coverage, wind_offset, evolution, morphology, base_noise, mass
     );
     if (shaped <= 0.0) {
         return 0.0;
     }
 
+    vec2 field_xz = cloud_field_xz(position, wind_offset, morphology);
+    float cloud_type = 1.0 - morphology.z;
+    float cumulus = cloud_cumulus_share(morphology);
+    float local_height = height_fraction / cloud_top_fraction(cloud_type, coverage);
+    float footprint = shaped / max(cloud_height_gradient(local_height, cloud_type), 1.0e-3);
+
+    // Only the creases between Worley cells are cut (`CLOUD_LUMP_CREASE`), so
+    // the lumps stay and the cloud does not shrink away. The base rises too
+    // steeply for the cut to move it, which keeps it flat.
+    vec3 cells = texture(base_noise, vec3(
+        field_xz * CLOUD_LUMP_FREQUENCY, (position.y - evolution) * CLOUD_LUMP_FREQUENCY)).gba;
+    float crease = max(1.0 - dot(cells, vec3(0.625, 0.25, 0.125)) - CLOUD_LUMP_CREASE, 0.0)
+        * CLOUD_LUMP_STRENGTH * cumulus;
+    shaped = cloud_remap(shaped, crease, 1.0, 0.0, 1.0);
+    if (shaped <= 0.0) {
+        return 0.0;
+    }
+    float depth = cloud_remap(footprint, crease, 1.0, 0.0, 1.0);
+    // Stratus has a more even base than stratocumulus, so less contrast.
+    float sheet_share = mix(
+        1.0,
+        mix(CLOUD_SHEET_BRIGHT, CLOUD_SHEET_DARK, smoothstep(0.25, 0.75, mass)),
+        mix(0.35, 1.0, clamp(cloud_type * 2.0, 0.0, 1.0)));
+    sky_share = mix(
+        sheet_share,
+        mix(1.0, sqrt(max(1.0 - depth, 0.0)), CLOUD_AMBIENT_OCCLUSION),
+        cumulus);
+
     // Erode the edges with the high-frequency volume. The erosion strength
     // falls off as the base density rises, so it carves wispy boundaries
     // without punching holes through cloud cores.
+    // A swirl displaces the lookup, most at the base, so edges curl into
+    // wisps instead of following the Worley cells (2015 slide 33).
+    vec2 swirl = texture(detail_noise, vec3(
+        field_xz * CLOUD_CURL_FREQUENCY,
+        (position.y - evolution) * CLOUD_CURL_FREQUENCY)).gb * 2.0 - 1.0;
+    field_xz += swirl * (CLOUD_CURL_STRENGTH_M * (1.0 - height_fraction));
     vec3 detail_uvw = vec3(
-        cloud_field_xz(position, wind_offset, morphology) * CLOUD_DETAIL_NOISE_FREQUENCY,
+        field_xz * CLOUD_DETAIL_NOISE_FREQUENCY,
         (position.y - 3.0 * evolution) * CLOUD_DETAIL_NOISE_FREQUENCY
     );
     float detail = texture(detail_noise, detail_uvw).r;
-    float erosion = mix(detail, 1.0 - detail, clamp(height_fraction * 5.0, 0.0, 1.0));
+    float erosion = mix(detail, 1.0 - detail, clamp(local_height * 3.0, 0.0, 1.0));
     return clamp(
-        cloud_remap(shaped, erosion * 0.45 * morphology.y, 1.0, 0.0, 1.0),
+        cloud_remap(shaped, erosion * 0.45 * morphology.y * mix(0.4, 1.0, cumulus), 1.0, 0.0, 1.0),
         0.0,
         1.0
     );
@@ -456,16 +584,22 @@ vec4 cloud_march(
     //  * Cheap mode: base shape only, at the cheap step (64 potential samples
     //    at the zenith, 128 at the horizon), until a cloud iso-surface.
     //  * On entry: "we always take a step backward before switching to high
-    //    detail samples" — but never behind a point full samples already
-    //    integrated, so a base-shape cloud eroded to nothing cannot trap the
+    //    detail samples" — but never behind a point a full sample has already
+    //    covered, so a base-shape cloud eroded to nothing cannot trap the
     //    march re-entering the same stretch.
     //  * Full mode: the step is one mean free path at the sample's own
-    //    density, `1 / (sigma * density)`, capped at the cheap step. Each
-    //    in-cloud step then carries optical depth <= 1, so no step boundary
-    //    can be visible, and thin wisps are crossed quickly.
-    //  * A zero-density full sample advances a whole cheap step and returns
-    //    to cheap mode: the source's "several consecutive samples that
-    //    return zero density", expressed as distance instead of a count.
+    //    density, `1 / (sigma * density)`, capped at
+    //    `CLOUD_IN_CLOUD_STEP_CAP` of the cheap step.
+    //  * An empty full sample short of the cheap sample that found the cloud
+    //    is still looking for the surface: it advances `cheap_step /
+    //    CLOUD_REFINE_SUBSTEPS`. Past that sample it advances a whole cheap
+    //    step and returns to cheap mode: the source's "several consecutive
+    //    samples that return zero density", expressed as distance instead of
+    //    a count. Either way only the sample itself counts as covered, so
+    //    the next step back can search what was jumped over.
+    //    Jumping from the first empty sample straight back to where the cloud
+    //    was found drew cumulus as contour lines and horizontal slices: a ray
+    //    through a flat base lost its jitter and sampled at fixed heights.
     //  * Stop once alpha saturates (slide 78).
     float ray_length = end - start;
     float cheap_samples = mix(
@@ -474,7 +608,15 @@ vec4 cloud_march(
         clamp(dir.y, 0.0, 1.0)
     );
     float cheap_step = ray_length / cheap_samples;
+    // The step stays that of the whole layer; the search ends where cloud can.
+    float ceiling_fraction = cloud_ceiling(morphology);
+    float sheet_sun = mix(CLOUD_SHEET_SUN, 1.0, cloud_cumulus_share(morphology));
+    float cloud_end = cloud_shell_distance(
+        dir, 0.0, mix(CLOUD_LAYER_BOTTOM, CLOUD_LAYER_TOP, ceiling_fraction));
     float mean_free_path = 1.0 / CLOUD_EXTINCTION_PER_METER;
+    float fine_step = cheap_step / CLOUD_REFINE_SUBSTEPS;
+    // The cheap sample that last found cloud.
+    float found_at = start;
 
     float t = start + jitter * cheap_step;
     float marched_until = start;
@@ -485,39 +627,43 @@ vec4 cloud_march(
     float weighted_distance = 0.0;
 
     for (int i = 0; i < int(CLOUD_MAX_MARCH_ITERATIONS); ++i) {
-        if (transmittance < 0.01 || t >= end) {
+        if (transmittance < 0.01 || t >= cloud_end) {
             break;
         }
         vec3 position = dir * t;
         float height_fraction = cloud_height_fraction(position);
-        vec3 field_position = position + field_origin;
+        vec3 field_position = position + field_origin - cloud_lean(dome, height_fraction);
         float column = cloud_column_coverage(
             field_position, column_threshold, wind, morphology, base_noise);
 
         if (!full_mode) {
+            float mass;
             float base_shape =
-                cloud_base_shape(field_position, height_fraction, column, wind, evolution, morphology, base_noise);
+                cloud_base_shape(field_position, height_fraction, column, wind, evolution, morphology, base_noise, mass);
             if (base_shape > 0.0) {
                 full_mode = true;
-                t = max(t - cheap_step, marched_until);
+                found_at = t;
+                t = max(t - cheap_step, marched_until) + jitter * fine_step;
             } else {
                 t += cheap_step;
             }
             continue;
         }
 
+        float sky_share;
         float density =
             cloud_density(
-                field_position, height_fraction, column, wind, evolution, morphology, base_noise, detail_noise
+                field_position, height_fraction, column, wind, evolution, morphology, base_noise, detail_noise,
+                sky_share
             );
         float step_size = density > 0.0
-            ? min(mean_free_path / density, cheap_step)
-            : cheap_step;
+            ? min(mean_free_path / density, cheap_step * CLOUD_IN_CLOUD_STEP_CAP)
+            : (t < found_at ? fine_step : cheap_step);
         step_size = min(step_size, end - t);
         if (density <= 0.0) {
-            full_mode = false;
+            full_mode = t < found_at;
+            marched_until = t + fine_step;
             t += step_size;
-            marched_until = t;
             continue;
         }
 
@@ -531,9 +677,11 @@ vec4 cloud_march(
         // derived:
         //  * first sample one mean free path out, so the layer that decides
         //    lit-versus-shadowed resolves at optical-depth scale;
-        //  * last sample where the sun ray leaves the top of the shell, which
-        //    is also Schneider's far sample "to capture shadows cast by
-        //    distant clouds" and stays finite for a low sun.
+        //  * last sample where the sun ray rises above the highest cloud
+        //    (`cloud_ceiling`), which is also Schneider's far sample "to
+        //    capture shadows cast by distant clouds" and stays finite for a
+        //    low sun. Reaching for the top of the layer instead spent half
+        //    the samples in empty air and striped the thin cumulus.
         // Schneider's cone offsets are omitted: their radius is unstated.
         //
         // The samples still slide within their geometric cells by the march
@@ -545,25 +693,29 @@ vec4 cloud_march(
         // flicker.
         float light_first = mean_free_path;
         float light_far = max(
-            cloud_shell_distance(sun_dir, max(cloud_altitude(position), 0.0), CLOUD_LAYER_TOP),
+            cloud_shell_distance(sun_dir, max(cloud_altitude(position), 0.0),
+                mix(CLOUD_LAYER_BOTTOM, CLOUD_LAYER_TOP, ceiling_fraction)),
             light_first
         );
         float light_ratio = pow(light_far / light_first, 1.0 / float(CLOUD_LIGHT_STEPS - 1));
         float light_optical_depth = 0.0;
         float light_previous = 0.0;
+        float light_sample_sky;
         float light_distance = light_first * pow(light_ratio, jitter - 0.5);
         for (int j = 0; j < CLOUD_LIGHT_STEPS; ++j) {
             vec3 light_pos = position + sun_dir * light_distance;
             float lh = cloud_height_fraction(light_pos);
-            vec3 light_field = light_pos + field_origin;
+            vec3 light_field = light_pos + field_origin - cloud_lean(dome, lh);
             // Each sample stands for the segment back to the previous one.
-            light_optical_depth +=
-                cloud_density(
-                    light_field, lh,
-                    cloud_column_coverage(light_field, column_threshold, wind, morphology, base_noise),
-                    wind, evolution, morphology, base_noise, detail_noise
-                )
-                * (light_distance - light_previous);
+            if (lh < ceiling_fraction) {
+                light_optical_depth +=
+                    cloud_density(
+                        light_field, lh,
+                        cloud_column_coverage(light_field, column_threshold, wind, morphology, base_noise),
+                        wind, evolution, morphology, base_noise, detail_noise, light_sample_sky
+                    )
+                    * (light_distance - light_previous);
+            }
             light_previous = light_distance;
             light_distance *= light_ratio;
         }
@@ -590,14 +742,30 @@ vec4 cloud_march(
             extinction_scale *= CLOUD_MS_EXTINCTION_FALLOFF;
             eccentricity_scale *= CLOUD_MS_ECCENTRICITY_FALLOFF;
         }
-        vec3 sun_radiance = sun_illuminance * diffuse_calibration * octave_sum;
+        float sun_gain = diffuse_calibration * octave_sum;
+        // Toward the sun the forward lobe puts a thin edge at ten times a
+        // white surface and more, which tonemapped to a hard white outline
+        // round every cloud. Roll it off above `CLOUD_RIM_KNEE`, never past
+        // `CLOUD_RIM_LIMIT`. The away side is untouched: at a right angle the
+        // gain is still under the knee, so the two meet without a seam.
+        float over = sun_gain - CLOUD_RIM_KNEE;
+        if (cos_angle > 0.0 && over > 0.0) {
+            float room = CLOUD_RIM_LIMIT - CLOUD_RIM_KNEE;
+            sun_gain = CLOUD_RIM_KNEE + room * over / (room + over);
+        }
+        // A sheet's thin edges catch the sun from every side and drew a bright
+        // band round each opening, so sheet weather takes less of it.
+        vec3 sun_radiance = sun_illuminance * (sun_gain * sheet_sun);
 
         float sigma_t = density * CLOUD_EXTINCTION_PER_METER;
         vec2 transport = medium_slab(sigma_t, step_size);
         // Energy-conserving integration of the slab (Hillaire 2015): the
         // analytic integral of in-scatter over the slab, not `S * dt`,
         // which over-brightens at large step sizes.
-        vec3 slab = (sun_radiance + ambient) * sigma_t * transport.y;
+        // The sky light's share is what gives an underside its light and dark
+        // patches: no sunlight arrives there to shade it.
+        vec3 sky_light = ambient * sky_share;
+        vec3 slab = (sun_radiance + sky_light) * sigma_t * transport.y;
         scattered += transmittance * slab;
         weighted_distance += transmittance * (1.0 - transport.x) * (t + 0.5 * step_size);
         transmittance *= transport.x;

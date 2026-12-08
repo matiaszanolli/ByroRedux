@@ -195,10 +195,11 @@ sample the baked cube.
 Horizon: Zero Dawn", SIGGRAPH 2015: a spherical-shell layer (1.5-5 km),
 Perlin-Worley base remapped by coverage (subtracted, not multiplied),
 Worley edge erosion, and a height gradient. The density volumes are the
-two `volumetrics/noise.rs` already generates, uploaded once into a
-context-owned `CloudNoiseVolumes` that both consumers bind. Composite is
-mandatory, rebuilt on resize, and not PARTIALLY_BOUND, so the volumes can
-belong to neither pipeline.
+cloud deck's own (`vulkan/cloud_noise/generate.rs`, since Phase 1 of §2.6;
+before that, fog's two), uploaded once into a context-owned
+`CloudNoiseVolumes` that both consumers bind. Composite is mandatory,
+rebuilt on resize, and not PARTIALLY_BOUND, so the volumes can belong to
+neither pipeline.
 
 **Lighting** follows Hillaire 2016, "Physically Based Sky, Atmosphere and
 Cloud Rendering in Frostbite" (SIGGRAPH 2016 PBS course notes):
@@ -232,20 +233,23 @@ LDR-authored WTHR sky.
 
 * View march: Schneider's adaptive scheme (slides 74-80). Cheap base-shape
   samples run at `ray_length / mix(128, 64, dir.y)` until the iso-surface.
-  The march then steps back once, never behind integrated distance, and
-  switches to full samples of one mean free path at the local density. A
-  zero full sample returns to cheap mode. The iteration bound of 512 is
-  derived and never truncates. The fixed 48-step march it replaced had
-  optical depth ~9 per step. Pinning the jitter to 0.5 turned the grain
+  The march then steps back once, never behind what a full sample has
+  covered, and takes full samples of one mean free path at the local
+  density, capped at half the cheap step. Short of the cheap sample that
+  found the cloud, an empty full sample advances a quarter of a cheap step;
+  past it, a whole one, back in cheap mode (§2.6.6). The iteration bound of
+  512 is derived and never truncates. The fixed 48-step march it replaced
+  had optical depth ~9 per step. Pinning the jitter to 0.5 turned the grain
   into terraces, which proved the steps — not the upscaler — were the
   cause.
 * Self-shadow march: six samples (Schneider slide 89), spaced
-  geometrically (Hillaire §5.5.2) from one mean free path out to the
-  shell top along the sun. The six even 583 m steps it replaced produced
-  the flat cyan-grey undersides that had been blamed on the two-octave
-  limit.
+  geometrically (Hillaire §5.5.2) from one mean free path out to where the
+  sun ray rises above the highest cloud of this sky (`cloud_ceiling`). The
+  six even 583 m steps it replaced produced the flat cyan-grey undersides
+  that had been blamed on the two-octave limit.
 
-**Cost** at 1280×720 render: `gpu_composite` ~1.2 ms on a cloud-filled
+**Cost** before Phase 1 of §2.6 (§2.6.6 has the current figures), at
+1280×720 render: `gpu_composite` ~1.2 ms on a cloud-filled
 view and 0.7-1.2 ms over terrain (large run-to-run variance);
 `gpu_sky_cube` ~0.1 ms before the cloud-shadow bake existed. With it
 (2026-10-21, RTX 4070 Ti, TAA, FNV, sun up, coverage 0.4): `gpu_sky_cube`
@@ -265,9 +269,10 @@ Still open:
   relying on temporal jittering as Hillaire §5.5.2 does; the bake passes
   jitter 0.5, so its offset is zero. Row striation on the reference crop
   dropped from 0.182 to 0.136; edge high-frequency energy from 0.72 to 0.64.
-* **Cloud type** (stratus / cumulus / cumulonimbus). The mapping from WTHR
-  classification flags is undetermined and must be measured. A single
-  cumulus-band profile is used for every weather.
+* **Cloud type** (stratus / cumulus / cumulonimbus). The height profile and
+  shape now follow a type value (§2.6.6), but it is only the existing storm
+  weight turned round. The type axis from weather signals is Phase 2 of the
+  [Cloud Styles PRD](../prd/cloud-styles.md).
 * ~~**Coverage mapping provenance.**~~ **Documented as an engine choice
   (W3.14 census, 2026-09-18).** Coverage is `SkyDome::weather_aurora.z`,
   derived in `env_translate::fog_coverage_from_weather` as a fixed
@@ -286,18 +291,16 @@ Still open:
   `CLOUD_DETAIL_NOISE_FREQUENCY` 0.0009 per metre, `shader_constants_data.rs`)
   predate the sourced pass and are not yet justified.
 * **In-shader cloud-shape literals are uncited** (#4314, 2026-09-14 audit
-  D18-03; re-confirmed 2026-09-23). New with the SKYAL volumetric pass and
-  sourced nowhere — Schneider & Vos's height-gradient discussion states no
-  breakpoints:
-  * `cloud_height_gradient` remap breakpoints `0.15`/`0.06` (bottom end)
-    and `0.55`/`0.78` (top start, fair/storm mix);
-  * erosion strength `erosion * 0.45` and the erosion height blend
-    `height_fraction * 5.0`.
-  These shape silhouettes; treat them as engine-tuned
-  values pending a citation, not as reference values from the paper. The
-  carried-over 2D literals (tint `0.45`/`0.08`, alpha `0.78`/`0.96`,
-  horizon fade `0.015/0.16`) ARE verbatim from the pre-volumetric
-  `composite.frag` body and stay cited by that provenance.
+  D18-03; re-confirmed 2026-09-23). Schneider & Vos's height-gradient
+  discussion states no breakpoints:
+  * `cloud_height_gradient`'s four breakpoints per type;
+  * erosion strength `erosion * 0.45`, its sheet share `0.4`, and the
+    erosion height blend `local_height * 3.0`.
+  These shape silhouettes; treat them, and the `CLOUD_*` shape values of
+  §2.6.6, as engine-tuned values pending a citation, not as reference values
+  from the paper. The carried-over 2D literals (tint `0.45`/`0.08`, alpha
+  `0.78`/`0.96`, horizon fade `0.015/0.16`) ARE verbatim from the
+  pre-volumetric `composite.frag` body and stay cited by that provenance.
 * **Rendered-march acceptance is manual** (2026-09-19): unit tests pin the
   coverage → density source shape and `m-exteriors.sh cycle` only image-healths
   its PNGs — no gate checks a cloud invariant in pixels, so the cloudscape
@@ -485,15 +488,18 @@ coverage (Skyrim and FNV "pleasant" 0.40 skies, measured straight up). Schneider
 & Vos decide coverage per column from a 2D weather map; here that map is one
 horizontal slice of the base volume (`CLOUD_WEATHER_SLICE_W`), thresholded at
 the host-computed quantile that makes a `coverage` fraction of columns pass
-(`cloud_column_threshold`, packed in `weather_aurora.w`). Within a column the
+(`cloud_column_threshold`, packed in `weather_aurora.w`). Since Phase 1 of
+§2.6 the map is the larger of two lookups of that slice at different
+frequencies, and a column reaches full local coverage a fixed ramp above the
+threshold instead of at the map's maximum. Within a column the
 3D shape is remapped by the column's own coverage and scaled by it (Schneider,
 GPU Pro 7: `base_cloud_with_coverage *= cloud_coverage`). `coverage` is now a
 horizontal cloud fraction — the meteorological cloud amount.
 
 **Cloud shadows.** `cloud_shadow.comp` bakes direct-sun transmittance through
 the deck into a camera-centred, texel-snapped R16F 512² map over 64 km (scene
-set 1 / binding 24), with 16 Beer–Lambert samples per column at the sourced
-extinction. A texel is the column above the point where a sun ray crosses the
+set 1 / binding 24), with 10 Beer–Lambert samples per column at the sourced
+extinction, spread over the part of the layer that can hold cloud. A texel is the column above the point where a sun ray crosses the
 deck base, so receivers at any altitude look up their own crossing. The
 directional upload (`compute_directional_upload`) is now the sun **above** the
 clouds; every direct-sun site multiplies by the map
@@ -548,8 +554,9 @@ plane does still occlude the sun disc in the sky, as the 2D path did.
 
 ### 2.6 Cloud styles: baseline, design and zone table (2026-12-08)
 
-Phase 0 of the [Cloud Styles PRD](../prd/cloud-styles.md) (#7939). Nothing here
-is implemented yet; §2.6.1 measures HEAD and the rest is what Phases 1-3 build.
+§2.6.1-2.6.5 are Phase 0 of the [Cloud Styles PRD](../prd/cloud-styles.md)
+(#7939): "HEAD" in them is the tree before Phase 1, and the design is what
+Phases 1-3 build. §2.6.6 records Phase 1 as built.
 
 #### 2.6.1 Measurements and the HEAD baseline
 
@@ -664,8 +671,8 @@ below).
 | Layer altitude | `CLOUD_LAYER_BOTTOM` / `TOP` become base and thickness in `SkyDome`, read by the march and the shadow bake. The fixed 1.5-5 km shell cannot express a low stratus | §3.2 of the PRD |
 
 Added video memory is about 8.2 MiB (8 MiB base, 128 KiB detail, 32 KiB curl),
-inside CLD-PERF-002's 16 MiB. Host generation time for the 128³ volume is
-unmeasured and is a Phase 1 check.
+inside CLD-PERF-002's 16 MiB. Host generation time for the 128³ volume was
+left as a Phase 1 check. §2.6.6 says where the build departs from this table.
 
 Starting height breakpoints as (bottom start, bottom full, top start fading, top
 end). Cumulus is today's fair-weather curve; the other two are ours, to be tuned
@@ -720,6 +727,117 @@ a climate, and none of these worlds is a real location's weather record.
    from buoys deployed at the North Pole, "the great majority of first layer
    bases" were below 120 m. Skyrim is not the Arctic; the row takes the direction
    only.
+
+#### 2.6.6 Phase 1 as built (2026-12-08, #7940)
+
+Shape and motion, on the cumulus type. The owner has not yet accepted the
+cumulus captures, so the phase's exit is open.
+
+Where the build departs from §2.6.4, or adds to it. Constants are in
+`shader_constants_data.rs`, and every value not taken from a source is an engine
+choice tuned on captures.
+
+| Part | Built | Why |
+|---|---|---|
+| Perlin-Worley | The billows dilate the Perlin field (2015 slide 29) | The 2017 subtraction clips to zero over much of a Perlin fBm this narrow, leaving no weather map at high coverage |
+| Base shape | Half of the Worley web is remapped away, not all of it (`CLOUD_BASE_BILLOW_EROSION`) | Captures |
+| Swirl | The curl vector is in the detail volume's G and B, with no 128² texture or new binding | The swirl is low frequency |
+| Column coverage | Full a ramp above the threshold (`CLOUD_COLUMN_RAMP`, wider for sheets) | Ramping to the map's maximum left all but the peaks too thin to form cloud |
+| Cumulus height | Columns top out at about 175-525 m (`CLOUD_CUMULUS_TOP_*`); breakpoints 0.00, 0.07, 0.45, 1.00 over the column's own height | The owner judged taller clouds "way too tall" |
+| Cumulus lumps | Mid-frequency Worley creases cut into the body (`CLOUD_LUMP_*`) | Clouds this flat are too shallow for the base volume's cells to shape |
+| Cumulus ambient | Dimmed with depth into the cloud (`CLOUD_AMBIENT_OCCLUSION`) | Undersides had no relief |
+| Sheet cloud | Rounded masses about 630 m deep, lighter where thin (`CLOUD_SHEET_*`) | No sunlight reaches a sheet's underside, so nothing else gives it form |
+| Sunlit rim | Toward the sun, radiance above `CLOUD_RIM_KNEE` rolls off to `CLOUD_RIM_LIMIT`; sheets take `CLOUD_SHEET_SUN` of the direct sun. Both depart from the sourced lighting of §2.3. The values (0.5, 0.6, 0.1) are the owner's pick of two captured strengths | A hard white outline round clouds, and a bright band round every opening of an overcast |
+| Marches | View, sun and shadow marches stop at `cloud_ceiling`; the shadow bake takes 10 samples | Cost |
+
+The type driving the profiles is 1 minus the existing storm weight. The anvil
+(CLD-SHAPE-008), coverage as the drawn cloud amount (CLD-WX-003) and layer
+base and thickness in `SkyDome` are not built.
+
+**Contour lines and slices.** The first build drew cumulus as contour lines and
+horizontal slices. Two causes: the step back before full samples did not search
+the stretch it had stepped over, so a ray through a flat base lost its jitter;
+and the sun march reached to the 5 km layer top, spending samples above clouds a
+few hundred metres tall. Against a reference march (eight times the view
+samples, 32 sun samples), pixels off by more than 8 levels fell from 30.7% to
+8.4%.
+
+**Measurements**, by the harness of §2.6.1:
+
+| Sky | Coverage | Cloudy columns | Opaque columns | Direct sun | Cloud pixels | Soft share | Edge px | Edges |
+|---|---|---|---|---|---|---|---|---|
+| pleasant | 0.40 | 18.9% | 15.5% | 0.818 | 23.0% | 18.4% | 10 | 59741 |
+| unclassified | 0.55 | 28.3% | 23.4% | 0.390 | 35.1% | 16.4% | 10 | 77907 |
+| cloudy | 0.70 | 68.1% | 63.3% | 0.095 | 81.0% | 4.2% | 5 | 98281 |
+| snow | 0.80 | 100% | 100% | 0.000 | 100% | 0% | - | 0 |
+| rain | 0.86 | 100% | 100% | 0.000 | 100% | 0% | - | 0 |
+| thunder | 0.86 | 100% | 100% | 0.000 | 100% | 0% | - | 0 |
+
+CLD-SHAPE-010 passes: the pleasant sky's median edge is 10 px against 11.
+CLD-SHAPE-003 is pinned by `the_fog_volumes_are_byte_identical_to_the_pinned_ones`.
+
+**Motion.** FNV `WastelandNV`, cloud seed 7, hour 16.5, two captures a minute
+apart; the share of pixels differing by more than 4 levels. Drift and shape
+change were stopped separately with a temporary switch, because zero wind still
+drifts at the calm speed. Measured before the march change.
+
+| Compared | cloudy | pleasant |
+|---|---|---|
+| Two runs at the same time (control) | 0.0% | 0.0% |
+| One minute, drift and shape change stopped | 2.5% | 0.5% |
+| One minute, shape change only | 30.3% | 7.5% |
+| One minute, zero wind | 59.8% | 14.1% |
+
+CLD-MOT-001 passes. CLD-MOT-002 is not measured.
+
+**GPU time.** The `d2a248a7f` shaders and noise against Phase 1, alternating in
+one command buffer, 1280×720, 32 field positions per view, median of five, RTX
+4070 Ti, milliseconds as baseline → Phase 1. The march runs in the harness's
+compute shader, not the engine's composite pass (§2.6.2 says why the engine
+brackets cannot do this).
+
+| Sky | View 10° up | 35° up | 75° up | Shadow bake |
+|---|---|---|---|---|
+| pleasant | 0.552 → 0.606 | 0.597 → 0.439 | 0.431 → 0.289 | 0.033 → 0.073 |
+| unclassified | 0.560 → 0.705 | 0.626 → 0.571 | 0.445 → 0.385 | 0.034 → 0.099 |
+| cloudy | 0.649 → 0.744 | 1.020 → 0.681 | 1.006 → 0.564 | 0.042 → 0.117 |
+| rain | 0.280 → 0.775 | 0.390 → 0.854 | 0.378 → 0.858 | 0.043 → 0.180 |
+
+CLD-PERF-001 passes read as worst view against worst view: the march goes from
+1.020 to 0.858 ms (0.84×), and march plus shadow bake from 1.062 to 1.038 ms
+(0.98×), under the 1.5× of PRD §10 Q4. It does not hold sky by sky: rain's march
+costs 2.2-2.8× its baseline, and the shadow bake 2.2-4.1×. Snow, thunder and the
+sky probe's own march were not timed.
+
+**Memory.** The cloud volumes are 8,519,680 B, 7.8 MiB more than the two R8
+volumes they replace (CLD-PERF-002 allows 16 MiB).
+
+**Generation time.** The volumes are generated on the CPU once per process,
+in threads, and the column threshold is sorted on first use. Fog's two volumes
+used to be the cloud volumes as well, so all of this is new boot time. Ryzen 9
+7950X on a quiet machine, `taskset` to the cores shown, median of five, ms:
+
+| Build | Cores | 128³ base | 32³ detail | Column threshold | Total | Fog volumes (before too) |
+|---|---|---|---|---|---|---|
+| release | 32 | 151.6 | 2.1 | 14.4 | 168 | 66.2 |
+| release | 8 | 321.3 | 4.3 | 14.1 | 340 | 66.5 |
+| release | 4 | 482.4 | 4.7 | 14.2 | 501 | 65.8 |
+| dev | 32 | 235.2 | 3.1 | 19.5 | 258 | 114.2 |
+| dev | 8 | 467.4 | 5.4 | 19.1 | 492 | 112.0 |
+| dev | 4 | 743.8 | 7.3 | 19.2 | 770 | 111.3 |
+
+The base volume gains only 2.1× from 8 to 32 cores. No requirement bounds this
+time.
+
+**Open.** Far, low cumulus still show grain. The openings of an overcast keep a
+faint pale outline, and one opening of the FNV cloudy sky has a pink patch of
+unknown cause. Cumulus keep a pale line along their lower edges. It is direct
+sunlight on thin cloud: without the sun term the line goes, and so does the
+cloud's form; without the depth dimming it stays. The rim roll-off barely reaches
+it (the FNV pleasant capture reads 221 before and 218 after, on 8-bit levels,
+against 201 inside the cloud). Rain, snow and thunder are still a complete sheet.
+Rain was captured in the engine (Skyrim) before the last rim change; snow and
+thunder were not.
 
 ---
 
