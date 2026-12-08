@@ -212,14 +212,16 @@ def fnv():
 
 def fnv_stats():
     """What advances the Items Crafted misc stat (index 32): the challenges keyed to it, and any shipped
-    script that modifies it (corpus §6, #7760). CHAL DATA type 11 is xEdit's Miscellaneous Stat."""
+    script that modifies it; and what the data says about experience: the reward settings authored and
+    each of those challenges' scripts (corpus §6, #7760). CHAL DATA type 11 is xEdit's Miscellaneous Stat."""
     modify = re.compile(r'(?im)^[^;\r\n]*ModPCMiscStat\W+(Items ?Crafted|32)\b')
-    sources, writers = 0, []
+    sources, writers, rewards = 0, [], set()
     for m in FNV_MASTERS:
         p = f"{FNV}/{m}"
         if not os.path.exists(p):
             continue
-        for t, fid, body in load(p, [b"CHAL", b"SCPT", b"INFO", b"QUST", b"TERM", b"PACK", b"MESG"]):
+        scripts, challenges = {}, []
+        for t, fid, body in load(p, [b"CHAL", b"SCPT", b"INFO", b"QUST", b"TERM", b"PACK", b"MESG", b"GMST"]):
             s = subs(body or b"")
             fields = dict(s)
             for tag, data in s:
@@ -227,13 +229,25 @@ def fnv_stats():
                     sources += 1
                     if modify.search(data.decode("latin1")):
                         writers.append(f"{m} {t.decode()} {fid:08X}")
+            if t == b"SCPT":
+                scripts[fid] = fields.get(b"SCTX", b"").decode("latin1")
+            if t == b"GMST":
+                edid = fields.get(b"EDID", b"").rstrip(b"\0").decode("latin1")
+                if edid.startswith("iXPReward") or edid.endswith("Experience"):
+                    rewards.add(re.sub(r"(VeryEasy|VeryHard|Easy|Average|Hard)$", "", edid))
             if t == b"CHAL" and len(fields.get(b"DATA", b"")) >= 24:
                 kind, threshold = struct.unpack_from("<II", fields[b"DATA"])
                 if kind == 11 and struct.unpack_from("<H", fields[b"DATA"], 16)[0] == 32:
                     text = fields.get(b"DESC", b"").rstrip(b"\0").decode("latin1")
                     edid = fields[b"EDID"].rstrip(b"\0").decode("latin1")
                     print(f"{m}: {edid} {fid:08X} threshold {threshold}: {text}")
+                    challenges.append((edid, u32(fields.get(b"SCRI", bytes(4)))))
+        for edid, script in challenges:
+            lines = [line.strip() for line in scripts.get(script, "").splitlines()]
+            run = [x for x in lines if x and not x.lower().startswith(("scn", "scriptname", "begin", "end", ";"))]
+            print(f"  {edid} on completion: {'; '.join(run) or 'no script'}")
     print(f"script sources scanned: {sources}; calls to ModPCMiscStat on Items Crafted: {writers or 'none'}")
+    print(f"experience reward settings authored: {', '.join(sorted(rewards))}")
 
 
 def fo3():
