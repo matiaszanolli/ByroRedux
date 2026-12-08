@@ -1066,16 +1066,44 @@ fn add_death_leveled_lists(world: &World, killer: EntityId, victim: EntityId) {
     let Some(index) = world.try_resource::<crate::components::LoadedCellIndex>().map(|index| index.0.clone()) else {
         return;
     };
+    add_to_corpse(world, victim, &lists, &index);
+}
+
+/// #7809 — the death item (`INAM`) an actor still has coming. Stamped at spawn from its "Use Traits" record (CK
+/// *Template Data* lists death items under it) and taken by the first death. Not saved: once granted the item is in
+/// the saved inventory, and a restored or reloaded corpse drops this instead of granting again.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PendingDeathItem(pub(crate) u32);
+
+impl Component for PendingDeathItem {
+    type Storage = SparseSetStorage<Self>;
+}
+
+/// Remove and return `actor`'s [`PendingDeathItem`] list.
+pub(crate) fn take_death_item(world: &World, actor: EntityId) -> Option<u32> {
+    let mut pending = world.query_mut::<PendingDeathItem>()?;
+    pending.remove(actor).map(|item| item.0)
+}
+
+/// Expand `lists` at the victim's level straight into its inventory, so no inventory-add script event runs (GECK
+/// *Traits Tab*: a death item is added "without causing OnAdd blocks to run"). A form that is no list is itself.
+pub(crate) fn add_to_corpse(world: &World, victim: EntityId, lists: &[u32], index: &byroredux_plugin::esm::records::EsmIndex) {
     let level = world
         .get::<byroredux_core::character::CharacterLevel>(victim)
         .map_or(1, |level| level.level.max(1));
     let mut items: Vec<(u32, u32)> = Vec::new();
-    for list in lists {
-        byroredux_plugin::equip::expand_leveled_loot(list, 1, level, &index, &mut items);
+    for &list in lists {
+        byroredux_plugin::equip::expand_leveled_loot(list, 1, level, index, &mut items);
+    }
+    if items.is_empty() {
+        return;
     }
     let Some(mut inventories) = world.query_mut::<byroredux_core::ecs::components::Inventory>() else {
         return;
     };
+    if inventories.get_mut(victim).is_none() {
+        inventories.insert(victim, byroredux_core::ecs::components::Inventory::new());
+    }
     if let Some(inventory) = inventories.get_mut(victim) {
         for (base, count) in items {
             inventory.add(byroredux_core::ecs::components::ItemStack::new(base, count));
@@ -1639,7 +1667,17 @@ fn disable_actor_ai(world: &World, actor: EntityId) {
 /// corpse on a load, which must not execute effect scripts.
 pub(crate) fn reconcile_new_death(world: &World, actor: EntityId) -> String {
     byroredux_scripting::magic_effects::dispel(world, actor, None);
-    reconcile_dead_actor(world, actor)
+    // #7809 — taken before the reconcile, which strips it from every corpse it rebuilds, and added after, so the
+    // empty-inventory rule there judges the corpse as it died.
+    let death_item = take_death_item(world, actor);
+    let outcome = reconcile_dead_actor(world, actor);
+    if let Some(list) = death_item {
+        match world.try_resource::<crate::components::LoadedCellIndex>().map(|index| index.0.clone()) {
+            Some(index) => add_to_corpse(world, actor, &[list], &index),
+            None => log::warn!("actor {actor}: death item {list:08X} lost, no record index is loaded"),
+        }
+    }
+    outcome
 }
 
 /// Rebuild the runtime consequences of the persisted [`Dead`] fact.
@@ -1656,6 +1694,9 @@ pub(crate) fn reconcile_dead_actor(world: &World, actor: EntityId) -> String {
     // M47.2 — a dead `Boss` can clear its location (idempotent, so the
     // save-load sweep re-reaching a corpse is harmless).
     byroredux_scripting::note_actor_death(world, actor);
+    // #7809 — a corpse the save-load sweep rebuilds already has its death item
+    // in the saved inventory.
+    remove_component::<PendingDeathItem>(world, actor);
     // A freshly respawned corpse can regain its authored weapon before the
     // save's empty inventory is overlaid. Absence of EquippedWeapon is not a
     // saved tombstone, so reconstruct the take-all result from saved inventory.
@@ -2815,6 +2856,35 @@ mod tests {
         add_death_leveled_lists(&world, killer, victim);
         let held: Vec<u32> = world.get::<Inventory>(victim).unwrap().items.iter().map(|stack| stack.base_form_id).collect();
         assert_eq!(held, vec![LOOT], "the list (here a plain item form) is in the victim's inventory");
+    }
+
+    /// #7809 — a death adds the actor's death item once; a corpse the save-load sweep rebuilds, or a parked one
+    /// `restore` brings back, never gets another.
+    #[test]
+    fn a_death_adds_the_death_item_once() {
+        use byroredux_core::ecs::components::Inventory;
+        const MEAT: u32 = 0x0010_0002;
+        let mut world = World::new();
+        world.register::<Inventory>();
+        world.insert_resource(crate::components::LoadedCellIndex(Default::default()));
+        let (killed, rebuilt) = (world.spawn(), world.spawn());
+        for actor in [killed, rebuilt] {
+            world.insert(actor, PendingDeathItem(MEAT));
+            world.insert(actor, Dead);
+        }
+        let held = |world: &World, actor| {
+            world.get::<Inventory>(actor).map_or_else(Vec::new, |inventory| {
+                inventory.items.iter().map(|stack| (stack.base_form_id, stack.count)).collect()
+            })
+        };
+
+        reconcile_new_death(&world, killed);
+        reconcile_new_death(&world, killed);
+        assert_eq!(held(&world, killed), vec![(MEAT, 1)]);
+
+        reconcile_dead_actor(&world, rebuilt);
+        reconcile_new_death(&world, rebuilt);
+        assert_eq!(held(&world, rebuilt), vec![]);
     }
 
     /// M47.2 — New Vegas Damage Threshold: the target's armor DT absorbs a

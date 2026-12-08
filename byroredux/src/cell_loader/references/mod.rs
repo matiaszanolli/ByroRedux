@@ -910,7 +910,7 @@ fn advance_actor_synth(
                                 ),
                             );
                         }
-                        super::reference_state::apply_starts_dead(world, root);
+                        super::reference_state::apply_starts_dead(world, root, record_index);
                     }
                     // #5017 — FO4+ dormant robots and turrets.
                     if placed_ref.starts_unconscious {

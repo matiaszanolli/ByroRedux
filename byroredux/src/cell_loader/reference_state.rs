@@ -729,6 +729,8 @@ pub(crate) fn restore(world: &mut World, entity: EntityId) -> bool {
                     }
                 }
         world.insert(entity, Dead);
+        // #7809 — it got its death item when it died; the parked inventory holds what is left of it.
+        world.remove::<crate::combat::PendingDeathItem>(entity);
         // #5267 (GAME-D4-2026-10-05-01) — queue the death teardown for the
         // Late-stage sink (`reconcile_pending_dead_actors_system`) instead
         // of running it here, mirroring `apply_starts_dead` right below
@@ -803,11 +805,17 @@ pub(crate) fn restore(world: &mut World, entity: EntityId) -> bool {
 /// PostUpdate propagation. No-op when [`restore`] already made it dead
 /// (restore queues its own reconciliation since #5267).
 /// Called by the actor-job completion after [`restore`], never mid-job.
-pub(crate) fn apply_starts_dead(world: &mut World, entity: EntityId) {
+///
+/// #7809 — the corpse's death item is granted here, from the caller's records: an interior load has not published
+/// `LoadedCellIndex` yet, and a cell left before the Late sink runs would otherwise park the corpse without it.
+pub(crate) fn apply_starts_dead(world: &mut World, entity: EntityId, index: &byroredux_plugin::esm::records::EsmIndex) {
     if world.get::<Dead>(entity).is_some() {
         return;
     }
     world.insert(entity, Dead);
+    if let Some(list) = crate::combat::take_death_item(world, entity) {
+        crate::combat::add_to_corpse(world, entity, &[list], index);
+    }
     // #6133 — held until the cell's reference load completes: statics later in
     // the REFR order have no collider yet, and the awake ragdoll would fall
     // past them.
@@ -2583,7 +2591,7 @@ mod tests {
                 items: vec![ItemStack::new(0xAAAA, 1)],
             },
         );
-        apply_starts_dead(&mut world, corpse);
+        apply_starts_dead(&mut world, corpse, &Default::default());
         assert!(world.get::<Dead>(corpse).is_some());
         assert!(crate::inventory::is_loot_source(&world, corpse));
         // #6133 — held while the cell's references are still loading, then
@@ -2607,7 +2615,7 @@ mod tests {
 
         let restored = reference(&mut world, "Skyrim.esm", 0x301);
         world.insert(restored, Dead);
-        apply_starts_dead(&mut world, restored);
+        apply_starts_dead(&mut world, restored, &Default::default());
         assert_eq!(
             world
                 .resource::<crate::combat::PendingDeathReconciliations>()
@@ -2615,6 +2623,15 @@ mod tests {
             &[corpse],
             "a corpse restore already reconciled is left alone"
         );
+
+        // #7809 — an authored corpse has its death item from the start.
+        let fauna = reference(&mut world, "Skyrim.esm", 0x302);
+        world.insert(fauna, Inventory::new());
+        world.insert(fauna, crate::combat::PendingDeathItem(0xBBBB));
+        apply_starts_dead(&mut world, fauna, &Default::default());
+        let held: Vec<u32> = world.get::<Inventory>(fauna).unwrap().items.iter().map(|stack| stack.base_form_id).collect();
+        assert_eq!(held, vec![0xBBBB]);
+        assert!(world.get::<crate::combat::PendingDeathItem>(fauna).is_none());
     }
 
     /// #5267 (GAME-D4-2026-10-05-01) — a restored corpse's death teardown is

@@ -134,7 +134,11 @@ pub(super) fn register_scripted_combat_systems(scheduler: &mut Scheduler) {
         Stage::Late,
         crate::combat::reconcile_pending_dead_actors_system,
         Access::new()
-            .reads::<byroredux_core::ecs::components::Inventory>()
+            // #7809 — a new death adds the actor's death item, expanded at its level.
+            .writes::<byroredux_core::ecs::components::Inventory>()
+            .writes::<crate::combat::PendingDeathItem>()
+            .reads::<byroredux_core::character::CharacterLevel>()
+            .reads_resource::<crate::components::LoadedCellIndex>()
             .writes::<byroredux_core::ecs::components::EquipmentSlots>()
             .writes::<byroredux_core::ecs::components::EquippedWeapon>()
             .writes_resource::<crate::combat::PendingDeathReconciliations>()

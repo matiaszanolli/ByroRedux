@@ -1750,6 +1750,7 @@ fn stamp_character_components_follows_use_stats_and_use_traits_templates() {
     template.class_form_id = TEMPLATE_CLASS;
     template.race_form_id = TEMPLATE_RACE;
     template.level = 20;
+    template.death_item_form_id = 0x0000_DEAD;
 
     let mut shell = test_npc(SHELL, "LvlTemplatedNpc");
     shell.class_form_id = SHELL_CLASS;
@@ -1780,6 +1781,11 @@ fn stamp_character_components_follows_use_stats_and_use_traits_templates() {
     assert_eq!(
         background.race_form_id, TEMPLATE_RACE,
         "Background.race_form_id must come from the Use-Traits template"
+    );
+    assert_eq!(
+        world.get::<crate::combat::PendingDeathItem>(target).map(|item| item.0),
+        Some(0x0000_DEAD),
+        "#7809 — the death item is a Use-Traits field"
     );
 }
 

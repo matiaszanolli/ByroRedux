@@ -149,6 +149,8 @@ fn register_damage_pass(scheduler: &mut Scheduler) {
             .writes::<byroredux_core::character::CharacterLevel>()
             // VATS-LIMB-008: the killing blow's body location, recorded when a hit that names its part kills.
             .writes::<byroredux_core::character::DismemberRecord>()
+            // #7809 — the kill takes the victim's death item.
+            .writes::<crate::combat::PendingDeathItem>()
             .writes::<byroredux_core::character::LevelUpPoints>()
             // A struck actor's combat state and the ambient package it drops (`clear_ambient_behavior`).
             .writes::<byroredux_scripting::AiCombatState>()

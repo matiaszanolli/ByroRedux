@@ -323,7 +323,7 @@ fn starts_dead_spawn_parks_xrgd_before_queuing_reconciliation() {
         .find("AuthoredRagdollPose(")
         .expect("pose is parked on the actor root");
     let reconcile = body
-        .find("apply_starts_dead(world, root)")
+        .find("apply_starts_dead(world, root, record_index)")
         .expect("dead reconciliation is queued");
     assert!(insert < reconcile, "the pose must be parked before death reconciliation");
 }

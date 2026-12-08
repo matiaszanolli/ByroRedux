@@ -234,6 +234,10 @@ pub(super) fn stamp_character_components(world: &mut World, placement_root: Enti
             class_form_id: stats_npc.class_form_id,
         },
     );
+    // #7809 — the death item is a "Use Traits" field; the actor's first death takes it.
+    if traits_npc.death_item_form_id != 0 {
+        world.insert(placement_root, crate::combat::PendingDeathItem(traits_npc.death_item_form_id));
+    }
     // Perks (FO4+ `PRKR`) — skip the component entirely when the NPC has none.
     // Perks ride no template flag, so they come from the shell.
     if !resolved.shell.perks.is_empty() {
