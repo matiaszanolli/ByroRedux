@@ -465,6 +465,11 @@ pub fn build_ragdoll(
             first_collider.get_or_insert(ch);
             ragdoll_colliders.push(ch);
         }
+        bodies[h].recompute_mass_properties_from_colliders(colliders);
+        if let Some(extra) = thin_body_inertia_top_up(&bodies[h].mass_properties().local_mprops) {
+            bodies[h].set_additional_mass_properties(extra, true);
+            bodies[h].recompute_mass_properties_from_colliders(colliders);
+        }
         // `collision_shape_to_parts` never yields zero parts (see #3067 and
         // its own `out.is_empty()` fallback), so this is the first of at
         // least one.
@@ -606,6 +611,35 @@ pub fn build_ragdoll(
 /// nonzero value is a whole-world cost; pinned by
 /// `a_ragdoll_does_not_change_an_unrelated_bodys_solve`.
 pub const RAGDOLL_EXTRA_SOLVER_ITERATIONS: usize = 0;
+
+/// #7936 — a thin ragdoll body (a tail segment, a sheathed weapon) has almost
+/// no rotational inertia about its long axis, and one contact spins it to the
+/// velocity cap, which parks the body and can detach its articulation. The
+/// authored Havok tensor of the Oblivion beast rig equals the shape-derived
+/// one, so importing it would change nothing. A body that is thin both ways — weakest axis under
+/// `THIN_BODY_INERTIA_RATIO` of its strongest, and a radius of gyration under
+/// `THIN_BODY_GYRATION_RADIUS_BU` — gets its weak axes raised to
+/// `THIN_BODY_INERTIA_FLOOR` of the strongest. Mass is unchanged.
+///
+/// Engine choice, measured on the Oblivion beast and human skeletons dropped 16
+/// ways each: 16 and 8 runs hit the cap without it, none with it. It touches
+/// 103 of the 3,546 ragdoll bodies on Oblivion/FO3/FNV/Skyrim SE skeletons. The
+/// ratio alone would reach 622 of them, ordinary forearms and calves included.
+const THIN_BODY_INERTIA_RATIO: f32 = 0.1;
+const THIN_BODY_GYRATION_RADIUS_BU: f32 = 1.0;
+const THIN_BODY_INERTIA_FLOOR: f32 = 0.5;
+
+/// The massless inertia to add to a thin body; `None` for any other.
+fn thin_body_inertia_top_up(mprops: &MassProperties) -> Option<MassProperties> {
+    let inertia = mprops.principal_inertia();
+    let (weakest, strongest) = (inertia.min_element(), inertia.max_element());
+    let thin = weakest < strongest * THIN_BODY_INERTIA_RATIO
+        && weakest < mprops.mass() * THIN_BODY_GYRATION_RADIUS_BU * THIN_BODY_GYRATION_RADIUS_BU;
+    thin.then(|| {
+        let extra = (Vector::splat(strongest * THIN_BODY_INERTIA_FLOOR) - inertia).max(Vector::ZERO);
+        MassProperties::with_principal_inertia_frame(mprops.local_com, 0.0, extra, mprops.principal_inertia_local_frame)
+    })
+}
 
 /// A tree edge after orientation: `flip` is true when the constraint's
 /// `body_a` is the *child* (so frame A/B and pivots must swap).
@@ -1297,6 +1331,36 @@ mod tests {
                 pw.bodies[ball].translation().y.to_bits()
             })
             .collect()
+    }
+
+    /// #7936 — only a body thin both relatively and absolutely gets inertia
+    /// added, and never mass.
+    #[test]
+    fn only_a_thin_ragdoll_body_has_its_weak_axis_raised() {
+        let capsule = |radius, half_height| {
+            let mut body = ball_body(1, 0.0, 0.0);
+            body.shape = CollisionShape::Capsule { half_height, radius };
+            body.mass = 20.0;
+            let mut pw = PhysicsWorld::new();
+            let spec = RagdollSpec {
+                bodies: vec![body, ball_body(2, 100.0, 0.0)],
+                constraints: vec![loose_ragdoll(0, 1)],
+            };
+            let rag = build_ragdoll(&mut pw, &spec, &ContactConfig::DEFAULT).expect("sane ragdoll seed");
+            let mprops = pw.bodies[rag.bodies[0].1].mass_properties().local_mprops;
+            let inertia = mprops.principal_inertia();
+            (mprops.mass(), inertia.min_element() / inertia.max_element())
+        };
+        // A tail segment: radius 1.
+        let (mass, ratio) = capsule(1.0, 8.0);
+        assert!((mass - 20.0).abs() < 1e-3, "{mass}");
+        assert!((ratio - THIN_BODY_INERTIA_FLOOR).abs() < 1e-3, "{ratio}");
+        // A long limb: as slender by ratio, but thick.
+        let (_, ratio) = capsule(3.0, 30.0);
+        assert!(ratio < THIN_BODY_INERTIA_RATIO, "{ratio}");
+        // A stubby bone is not slender at all.
+        let (_, ratio) = capsule(1.0, 1.0);
+        assert!(ratio > THIN_BODY_INERTIA_RATIO, "{ratio}");
     }
 
     /// #5546 — a ragdoll must not change how an unrelated body solves. Under

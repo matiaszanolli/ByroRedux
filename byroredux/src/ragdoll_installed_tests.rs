@@ -721,3 +721,78 @@ fn fo4_xrgd_posed_corpse_holds_together_in_free_fall(
     assert_eq!(live, rag.joints.len(), "every authored joint stays live");
     assert_eq!((recoveries, parked), (0, 0), "no solver explosion");
 }
+
+/// #7936 — Oblivion's beast ragdoll dropped on a floor: its thin tail segments
+/// and sheathed weapon must not be spun to the angular velocity cap.
+#[test]
+#[ignore = "requires installed Oblivion mesh archive"]
+fn oblivion_beast_ragdoll_lands_without_spinning_its_thin_bodies() {
+    let data = std::env::var("BYROREDUX_OBLIVION_DATA")
+        .unwrap_or_else(|_| "/mnt/data/SteamLibrary/steamapps/common/Oblivion/Data".into());
+    let archive = byroredux_bsa::BsaArchive::open(std::path::Path::new(&data).join("Oblivion - Meshes.bsa"))
+        .expect("Oblivion mesh archive required for this explicit test");
+    let bytes = archive.extract(r"meshes\characters\_male\skeletonbeast.nif").unwrap();
+    let imported = byroredux_nif::import::import_nif_scene(&byroredux_nif::parse_nif(&bytes).unwrap(), &mut StringPool::new());
+    let mut capped = Vec::new();
+    for step_of_turn in 0..8 {
+        let mut world = World::new();
+        world.register::<GlobalTransform>();
+        world.register::<RagdollTemplate>();
+        world.register::<RagdollActive>();
+        world.register::<Ragdoll>();
+        world.register::<Transform>();
+        world.register::<CollisionShape>();
+        world.register::<RigidBodyData>();
+        world.register::<RapierHandles>();
+        world.insert_resource(PhysicsWorld::new());
+        let floor = world.spawn();
+        let below = Vec3::new(0.0, -70.0, 0.0);
+        world.insert(floor, Transform::new(below, Quat::IDENTITY, 1.0));
+        world.insert(floor, GlobalTransform { translation: below, ..GlobalTransform::IDENTITY });
+        world.insert(floor, CollisionShape::Cuboid { half_extents: Vec3::new(1000.0, 10.0, 1000.0) });
+        world.insert(floor, RigidBodyData::static_body());
+        byroredux_physics::register_newcomers_and_refresh_queries(&world);
+
+        let placement = GlobalTransform {
+            rotation: Quat::from_rotation_y(step_of_turn as f32 * std::f32::consts::FRAC_PI_4),
+            ..GlobalTransform::IDENTITY
+        };
+        let mut rest_poses = Vec::<GlobalTransform>::new();
+        let (mut by_name, mut rest_by_name, mut names) = (HashMap::new(), HashMap::new(), HashMap::new());
+        for node in &imported.nodes {
+            let (translation, rotation) = (Vec3::from_array(node.translation), Quat::from_array(node.rotation));
+            let rest = node.parent_node.map_or(
+                GlobalTransform { translation, rotation, scale: node.scale },
+                |p| GlobalTransform::compose(&rest_poses[p], translation, rotation, node.scale),
+            );
+            rest_poses.push(rest);
+            let entity = world.spawn();
+            world.insert(entity, GlobalTransform::compose(&placement, rest.translation, rest.rotation, rest.scale));
+            if let Some(name) = &node.name {
+                names.insert(entity, name.to_string());
+                by_name.entry(name.clone()).or_insert(entity);
+                rest_by_name.entry(name.clone()).or_insert(rest);
+            }
+        }
+        let template = template_from_imported(imported.ragdoll.as_ref().expect("authored ragdoll"), &by_name, &rest_by_name).unwrap();
+        let actor = world.spawn();
+        world.insert(actor, template);
+        assert_eq!(activate_ragdoll(&world, actor).unwrap(), 22);
+        let rag = world.get::<Ragdoll>(actor).unwrap().clone();
+        let mut physics = world.resource_mut::<PhysicsWorld>();
+        let mut spun = std::collections::BTreeSet::new();
+        for _ in 0..600 {
+            physics.step(byroredux_physics::world::PHYSICS_DT);
+            for (bone, handle, _) in &rag.bodies {
+                // The recovery clamps at 100 rad/s.
+                if physics.bodies[*handle].angvel().length() >= 99.0 {
+                    spun.insert(names[bone].clone());
+                }
+            }
+        }
+        if !spun.is_empty() {
+            capped.push((step_of_turn, spun));
+        }
+    }
+    assert!(capped.is_empty(), "{capped:?}");
+}

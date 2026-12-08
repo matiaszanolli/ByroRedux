@@ -309,6 +309,13 @@ Centralised in `crates/physics/src/config.rs::ContactConfig`, so the
   gate, and any nonzero value is a whole-world cost (≈ 2× step cost with 500
   unrelated awake boxes, `a_ragdoll_does_not_change_an_unrelated_bodys_solve`).
   Do not re-raise it to chase limit stability.
+- **Thin-body inertia floor** (#7936): a body whose weakest axis is under 0.1 of
+  its strongest *and* has a radius of gyration under 1 BU (Oblivion beast tail
+  capsules, the human `SideWeapon` rod) has its weak axes raised to 0.5 of the
+  strongest, with no added mass. Without it a flat-floor contact spins the body
+  to the 100 rad/s sanity cap. These are engine choices measured on installed
+  rigs, not Havok values; the narrow second condition keeps forearms and calves
+  unchanged.
 - Motors stay **off** for the ragdoll slice (the `Motor A/B` + `bhkConstraintMotor`
   data is captured at parse for a future active-ragdoll slice).
 
