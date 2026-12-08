@@ -19,7 +19,6 @@ import io
 import json
 import math
 import os
-import re
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -219,6 +218,12 @@ def serve(args):
             labels["cards"][key] = entry(card, "unlabelable", reason=MISSING)
     save_labels(labels_path, labels)
     hosts = {f"127.0.0.1:{args.port}", f"localhost:{args.port}"}
+    # The only files served from WORK: the request picks one, it never names a path.
+    files = {}
+    for key in cards:
+        files[f"/geo/{key}.json"] = (WORK / "geo" / f"{key}.json", "application/json")
+        for kind in ("rgba", "rgb", "alpha"):
+            files[f"/img/{key}-{kind}.png"] = (WORK / "img" / f"{key}-{kind}.png", "image/png")
 
     class Handler(BaseHTTPRequestHandler):
         def reply(self, code, kind, data):
@@ -240,13 +245,8 @@ def serve(args):
             if path == "/labels":
                 data = json.dumps(labels["cards"]).encode()
                 return self.reply(200, "application/json", data)
-            if re.fullmatch(r"/img/[0-9a-f]{12}-(rgba|rgb|alpha)\.png", path):
-                file, kind = WORK / path[1:], "image/png"
-            elif re.fullmatch(r"/geo/[0-9a-f]{12}\.json", path):
-                file, kind = WORK / path[1:], "application/json"
-            else:
-                return self.reply(404, "text/plain", b"not found")
-            if not file.exists():
+            file, kind = files.get(path, (None, None))
+            if file is None or not file.exists():
                 return self.reply(404, "text/plain", b"not found")
             return self.reply(200, kind, file.read_bytes())
 
