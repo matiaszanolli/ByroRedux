@@ -4,7 +4,7 @@
 header. Method: `crates/spt/src/recon/compare.rs`; design: [EXAL Trees §11](../../../docs/engine/exal-trees.md#11-resemblance-tool-and-metrics).
 
 Compared: the four Phase 2 species. All are in the tuning set. Counting a model once
-for each game that has it, 2 of 6 pass the per-tree checks.
+for each game that has it, 4 of 6 pass the per-tree checks.
 
 The generator ran with its default choices (`generate/readings.rs`), a world scale of 10 among
 them (#7459). The outline measures and ranks are taken in the reference framing, so a tree of
@@ -16,41 +16,42 @@ the wrong height scores badly in them whatever its shape.
 |---|---|---|---|---|
 | Oblivion | `treekvatchburnt` | kvatch | 5 of 5 | yes |
 | Oblivion | `treewhitepineforest` | whitepine | 4 of 4 | yes |
-| Fallout 3 | `wastelandshrub01` | wastelandshrub | 0 of 1 | no |
-| Fallout: New Vegas | `wastelandshrub01` | wastelandshrub | 0 of 1 | no |
+| Fallout 3 | `wastelandshrub01` | wastelandshrub | 1 of 1 | yes |
+| Fallout: New Vegas | `wastelandshrub01` | wastelandshrub | 1 of 1 | yes |
 | Fallout 3 | `whiteoak01` | whiteoak | 1 of 5 | no |
 | Fallout: New Vegas | `whiteoak01` | whiteoak | 1 of 5 | no |
 
 ## Per-tree checks
 
-Limits (PRD §8.1): height error at most 15 %; lowest vertex -3 % to +1 % of the
-tree's height; trunk base within 2 % of it from the axis; smallest ÷ largest cover over
-8 azimuths at least 0.5; bark and any foliage textured. Height is read from the ground to
-the highest drawn pixel.
+Limits (PRD §8.1): height error at most 15 %; no wood more than 3 % of the
+tree's height below the ground and the lowest vertex at most 1 % above it; trunk
+base within 2 % of it from the axis; smallest ÷ largest cover over 8 azimuths at
+least 0.5; bark and any foliage textured. Height is read from the ground to the highest
+drawn pixel.
 
-| Game | `TREE` | Seed | Outcome | Frame | Height: target | generated (error) | Ground | Axis | Cover ratio | Textured | Checks failed |
+| Game | `TREE` | Seed | Outcome | Frame | Height: target | generated (error) | Ground: lowest (wood) | Axis | Cover ratio | Textured | Checks failed |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Oblivion | TreeKvatchBurnt | 130719 | Generated | 1300 `BNAM` | 1295 | 1370 (6 %) | +0.0 % | 0.2 % | 0.96 | yes | none |
-| Oblivion | TreeKvatchBurnt | 266237 | Generated | 1300 `BNAM` | 1295 | 1267 (2 %) | +0.0 % | 0.2 % | 0.96 | yes | none |
-| Oblivion | TreeKvatchBurnt | 611559 | Generated | 1300 `BNAM` | 1295 | 1288 (1 %) | +0.0 % | 0.2 % | 0.93 | yes | none |
-| Oblivion | TreeKvatchBurnt | 641282 | Generated | 1300 `BNAM` | 1295 | 1296 (0 %) | +0.0 % | 0.1 % | 0.99 | yes | none |
-| Oblivion | TreeKvatchBurnt | 978690 | Generated | 1300 `BNAM` | 1295 | 1275 (2 %) | +0.0 % | 0.1 % | 0.89 | yes | none |
-| Oblivion | TreeWhitePineForest | 648537 | Generated | 1600 `BNAM` | 1594 | 1628 (2 %) | +0.0 % | 0.0 % | 0.99 | yes | none |
-| Oblivion | TreeWhitePineForest | 890956 | Generated | 1600 `BNAM` | 1594 | 1653 (4 %) | +0.0 % | 0.0 % | 0.93 | yes | none |
-| Oblivion | TreeWhitePineForest | 953971 | Generated | 1600 `BNAM` | 1594 | 1488 (7 %) | +0.0 % | 0.0 % | 0.95 | yes | none |
-| Oblivion | TreeWhitePineForest | 971981 | Generated | 1600 `BNAM` | 1594 | 1736 (9 %) | +0.0 % | 0.0 % | 0.98 | yes | none |
-| Fallout 3 | WastelandShrub01 | 171677 | Generated | 175 `OBND` | 108 | 94 (13 %) | -23.3 % | 0.0 % | 0.90 | yes | ground |
-| Fallout: New Vegas | WastelandShrub01 | 171677 | Generated | 175 `OBND` | 108 | 94 (13 %) | -23.3 % | 0.0 % | 0.90 | yes | ground |
-| Fallout 3 | WhiteOak01 | 301409 | Generated | 1567 `OBND` | 1552 | 1220 (21 %) | +0.0 % | 0.1 % | 0.94 | yes | height |
-| Fallout 3 | WhiteOak01 | 363767 | Generated | 1567 `OBND` | 1552 | 1167 (25 %) | +0.0 % | 0.1 % | 0.95 | yes | height |
-| Fallout 3 | WhiteOak01 | 554776 | Generated | 1567 `OBND` | 1552 | 1477 (5 %) | +0.0 % | 0.3 % | 0.97 | yes | none |
-| Fallout 3 | WhiteOak01 | 603335 | Generated | 1567 `OBND` | 1552 | 1283 (17 %) | +0.0 % | 0.3 % | 0.93 | yes | height |
-| Fallout 3 | WhiteOak01 | 844198 | Generated | 1567 `OBND` | 1552 | 1042 (33 %) | +0.0 % | 0.6 % | 0.94 | yes | height |
-| Fallout: New Vegas | WhiteOak01 | 301409 | Generated | 1567 `OBND` | 1552 | 1220 (21 %) | +0.0 % | 0.1 % | 0.94 | yes | height |
-| Fallout: New Vegas | WhiteOak01 | 363767 | Generated | 1567 `OBND` | 1552 | 1167 (25 %) | +0.0 % | 0.1 % | 0.95 | yes | height |
-| Fallout: New Vegas | WhiteOak01 | 554776 | Generated | 1567 `OBND` | 1552 | 1477 (5 %) | +0.0 % | 0.3 % | 0.97 | yes | none |
-| Fallout: New Vegas | WhiteOak01 | 603335 | Generated | 1567 `OBND` | 1552 | 1283 (17 %) | +0.0 % | 0.3 % | 0.93 | yes | height |
-| Fallout: New Vegas | WhiteOak01 | 844198 | Generated | 1567 `OBND` | 1552 | 1042 (33 %) | +0.0 % | 0.6 % | 0.94 | yes | height |
+| Oblivion | TreeKvatchBurnt | 130719 | Generated | 1300 `BNAM` | 1295 | 1370 (6 %) | +0.0 % (+0.0 %) | 0.2 % | 0.96 | yes | none |
+| Oblivion | TreeKvatchBurnt | 266237 | Generated | 1300 `BNAM` | 1295 | 1267 (2 %) | +0.0 % (+0.0 %) | 0.2 % | 0.96 | yes | none |
+| Oblivion | TreeKvatchBurnt | 611559 | Generated | 1300 `BNAM` | 1295 | 1288 (1 %) | +0.0 % (+0.0 %) | 0.2 % | 0.93 | yes | none |
+| Oblivion | TreeKvatchBurnt | 641282 | Generated | 1300 `BNAM` | 1295 | 1296 (0 %) | +0.0 % (+0.0 %) | 0.1 % | 0.99 | yes | none |
+| Oblivion | TreeKvatchBurnt | 978690 | Generated | 1300 `BNAM` | 1295 | 1275 (2 %) | +0.0 % (+0.0 %) | 0.1 % | 0.89 | yes | none |
+| Oblivion | TreeWhitePineForest | 648537 | Generated | 1600 `BNAM` | 1594 | 1628 (2 %) | +0.0 % (+0.0 %) | 0.0 % | 0.99 | yes | none |
+| Oblivion | TreeWhitePineForest | 890956 | Generated | 1600 `BNAM` | 1594 | 1653 (4 %) | +0.0 % (+0.0 %) | 0.0 % | 0.93 | yes | none |
+| Oblivion | TreeWhitePineForest | 953971 | Generated | 1600 `BNAM` | 1594 | 1488 (7 %) | +0.0 % (+0.0 %) | 0.0 % | 0.95 | yes | none |
+| Oblivion | TreeWhitePineForest | 971981 | Generated | 1600 `BNAM` | 1594 | 1736 (9 %) | +0.0 % (+0.0 %) | 0.0 % | 0.98 | yes | none |
+| Fallout 3 | WastelandShrub01 | 171677 | Generated | 175 `OBND` | 108 | 94 (13 %) | -23.3 % (-0.4 %) | 0.0 % | 0.90 | yes | none |
+| Fallout: New Vegas | WastelandShrub01 | 171677 | Generated | 175 `OBND` | 108 | 94 (13 %) | -23.3 % (-0.4 %) | 0.0 % | 0.90 | yes | none |
+| Fallout 3 | WhiteOak01 | 301409 | Generated | 1567 `OBND` | 1552 | 1220 (21 %) | +0.0 % (+0.0 %) | 0.1 % | 0.94 | yes | height |
+| Fallout 3 | WhiteOak01 | 363767 | Generated | 1567 `OBND` | 1552 | 1167 (25 %) | +0.0 % (+0.0 %) | 0.1 % | 0.95 | yes | height |
+| Fallout 3 | WhiteOak01 | 554776 | Generated | 1567 `OBND` | 1552 | 1477 (5 %) | +0.0 % (+0.0 %) | 0.3 % | 0.97 | yes | none |
+| Fallout 3 | WhiteOak01 | 603335 | Generated | 1567 `OBND` | 1552 | 1283 (17 %) | +0.0 % (+0.0 %) | 0.3 % | 0.93 | yes | height |
+| Fallout 3 | WhiteOak01 | 844198 | Generated | 1567 `OBND` | 1552 | 1042 (33 %) | +0.0 % (+0.0 %) | 0.6 % | 0.94 | yes | height |
+| Fallout: New Vegas | WhiteOak01 | 301409 | Generated | 1567 `OBND` | 1552 | 1220 (21 %) | +0.0 % (+0.0 %) | 0.1 % | 0.94 | yes | height |
+| Fallout: New Vegas | WhiteOak01 | 363767 | Generated | 1567 `OBND` | 1552 | 1167 (25 %) | +0.0 % (+0.0 %) | 0.1 % | 0.95 | yes | height |
+| Fallout: New Vegas | WhiteOak01 | 554776 | Generated | 1567 `OBND` | 1552 | 1477 (5 %) | +0.0 % (+0.0 %) | 0.3 % | 0.97 | yes | none |
+| Fallout: New Vegas | WhiteOak01 | 603335 | Generated | 1567 `OBND` | 1552 | 1283 (17 %) | +0.0 % (+0.0 %) | 0.3 % | 0.93 | yes | height |
+| Fallout: New Vegas | WhiteOak01 | 844198 | Generated | 1567 `OBND` | 1552 | 1042 (33 %) | +0.0 % (+0.0 %) | 0.6 % | 0.94 | yes | height |
 
 ## Outline measures
 

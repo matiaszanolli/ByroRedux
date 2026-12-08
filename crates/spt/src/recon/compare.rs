@@ -31,7 +31,10 @@ pub const SCORING_SEEDS: RangeInclusive<u32> = 1..=8;
 /// A rank this good or better counts toward the top-five share.
 pub const TOP_RANKS: usize = 5;
 pub const MAX_HEIGHT_ERROR: f32 = 0.15;
-const GROUND_RANGE: [f32; 2] = [-0.03, 0.01];
+/// How deep wood may reach below the ground, ÷ height (TREE-VER-014).
+const MAX_GROUND_DEPTH: f32 = 0.03;
+/// How far a tree's lowest geometry may stand above it (TREE-VER-029).
+const MAX_GROUND_GAP: f32 = 0.01;
 const MAX_AXIS_ERROR: f32 = 0.02;
 const MIN_COVER_RATIO: f32 = 0.5;
 /// The models whose reference images are paintings (TREE-VER-009): excused
@@ -180,6 +183,8 @@ pub struct Shape {
     pub height: f32,
     /// The lowest vertex ÷ height; negative below the ground.
     pub ground: f32,
+    /// The lowest bark vertex ÷ height.
+    pub wood: f32,
     /// How far the trunk's base ring is centred from the axis ÷ height.
     pub axis: f32,
     /// The smallest ÷ the largest cover over the azimuths.
@@ -189,9 +194,10 @@ pub struct Shape {
 }
 
 impl Shape {
-    /// Whether its lowest geometry is at the ground (TREE-VER-014).
+    /// Whether it neither floats nor reaches too deep with its wood
+    /// (TREE-VER-014 and 029).
     pub fn on_ground(&self) -> bool {
-        on_ground(self.ground)
+        on_ground(self.ground, self.wood)
     }
 
     /// Whether no side shows much less of it than another (TREE-VER-007).
@@ -203,9 +209,10 @@ impl Shape {
 /// A limit is met when the value is within it, give or take rounding.
 const SLACK: f32 = 1e-6;
 
-fn on_ground(ground: f32) -> bool {
-    let [lowest, highest] = GROUND_RANGE;
-    (lowest - SLACK..=highest + SLACK).contains(&ground)
+/// Foliage may hang below the ground, so the depth limit reads the wood and
+/// the floating limit reads everything.
+fn on_ground(ground: f32, wood: f32) -> bool {
+    wood >= -MAX_GROUND_DEPTH - SLACK && ground <= MAX_GROUND_GAP + SLACK
 }
 
 fn round_enough(cover_ratio: f32) -> bool {
@@ -246,11 +253,19 @@ pub fn shape(tree: &Tree, textures: Textures<'_>) -> Option<Shape> {
     if height <= 0.0 || most == 0 {
         return None;
     }
-    let low = all_positions(tree).fold(f32::INFINITY, |low, p| low.min(p[1]));
+    let lowest = |low: f32, p: [f32; 3]| low.min(p[1]);
+    let low = all_positions(tree).fold(f32::INFINITY, lowest);
+    let wood = tree
+        .bark
+        .positions
+        .iter()
+        .copied()
+        .fold(f32::INFINITY, lowest);
     let [x, z] = base_centre(tree)?;
     Some(Shape {
         height,
         ground: low / height,
+        wood: wood / height,
         axis: x.hypot(z) / height,
         cover_ratio: least as f32 / most as f32,
         width: 2.0 * reach,
@@ -289,6 +304,7 @@ pub struct Checks {
     /// `None` for an exempt model.
     pub height_error: Option<f32>,
     pub ground: f32,
+    pub wood: f32,
     pub axis: f32,
     pub cover_ratio: f32,
     /// Bark, and foliage where cards were built, have a texture.
@@ -307,6 +323,7 @@ impl Checks {
         Self {
             height_error: (!exempt).then(|| (shape.height - target_height).abs() / target_height),
             ground: shape.ground,
+            wood: shape.wood,
             axis: shape.axis,
             cover_ratio: shape.cover_ratio,
             textured: textures.bark.is_some() && (!foliage_drawn || textures.foliage.is_some()),
@@ -321,7 +338,7 @@ impl Checks {
                 self.height_error
                     .is_none_or(|e| e <= MAX_HEIGHT_ERROR + SLACK),
             ),
-            ("ground", on_ground(self.ground)),
+            ("ground", on_ground(self.ground, self.wood)),
             ("axis", self.axis <= MAX_AXIS_ERROR + SLACK),
             ("cover", round_enough(self.cover_ratio)),
             ("textures", self.textured),
@@ -453,7 +470,7 @@ impl VariantReport {
         "Frame",
         "Height: target",
         "generated (error)",
-        "Ground",
+        "Ground: lowest (wood)",
         "Axis",
         "Cover ratio",
         "Textured",
@@ -502,7 +519,11 @@ impl VariantReport {
                     }
                     None => format!("{:.0} (excused)", judged.shape.height),
                 };
-                cells[6] = format!("{:+.1} %", checks.ground * 100.0);
+                cells[6] = format!(
+                    "{:+.1} % ({:+.1} %)",
+                    checks.ground * 100.0,
+                    checks.wood * 100.0
+                );
                 cells[7] = format!("{:.1} %", checks.axis * 100.0);
                 cells[8] = format!("{:.2}", checks.cover_ratio);
                 cells[9] = if checks.textured { "yes" } else { "no" }.to_owned();
@@ -622,13 +643,14 @@ pub fn render_report(models: &[ModelReport], ranks: &[RankReport]) -> String {
     };
     let _ = writeln!(
         o,
-        "\n## Per-tree checks\n\nLimits (PRD §8.1): height error at most {:.0} %; lowest vertex \
-         {:+.0} % to {:+.0} % of the\ntree's height; trunk base within {:.0} % of it from the \
-         axis; smallest ÷ largest cover over\n{} azimuths at least {}; bark and any foliage \
-         textured. Height is read from the ground to\nthe highest drawn pixel.\n",
+        "\n## Per-tree checks\n\nLimits (PRD §8.1): height error at most {:.0} %; no wood more \
+         than {:.0} % of the\ntree's height below the ground and the lowest vertex at most {:.0} % \
+         above it; trunk\nbase within {:.0} % of it from the axis; smallest ÷ largest cover over \
+         {} azimuths at\nleast {}; bark and any foliage textured. Height is read from the ground \
+         to the highest\ndrawn pixel.\n",
         MAX_HEIGHT_ERROR * 100.0,
-        GROUND_RANGE[0] * 100.0,
-        GROUND_RANGE[1] * 100.0,
+        MAX_GROUND_DEPTH * 100.0,
+        MAX_GROUND_GAP * 100.0,
         MAX_AXIS_ERROR * 100.0,
         AZIMUTHS.len(),
         MIN_COVER_RATIO,

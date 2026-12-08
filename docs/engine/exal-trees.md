@@ -595,8 +595,9 @@ starts from it, measures the other two rules and never adopts them.
 sharing from 90°, the search adopted a disturbance of 2° first and ended at 90°
 and 2°: a distance of 0.283, 48 of 63 models within the height limit and 416 of
 504 seeds within the ground limit, against 0.285, 47 and 432 at 45° and 1°
-(that run is not checked in). The owner kept 45° and 1° on those figures,
-without sheets of the other pair. The search now starts from 45°, measures the
+(that run is not checked in; its ground counts are under the earlier limit,
+which also held foliage to the depth limit, §12). The owner kept 45° and 1° on
+those figures, without sheets of the other pair. The search now starts from 45°, measures the
 rivals of both angles and never adopts them; a disturbance of 0.5° or 2° passes.
 
 | Reading (§8.2) | Rivals | Result on the tuning set |
@@ -641,7 +642,8 @@ direction offsets those already given (§8.6), which brings that mean direction
 to 0.00 to 0.02 on the white pine. It is a choice made for balance, and the
 measure does not favour it: at the same angles it moved from a distance of 0.280,
 48 models within the height limit and 443 seeds within the ground limit to
-0.285, 47 and 432. No search rival covers how children are shared.
+0.285, 47 and 432 (ground counts under the earlier limit, §12). No search rival
+covers how children are shared.
 
 ## 9. What each parameter must change (TREE-GEN-002)
 
@@ -710,7 +712,7 @@ height. It is never fitted to the reference's opaque area.
 | Check | Definition |
 |---|---|
 | Height (TREE-GEN-008) | relative difference between the generated height and the target height |
-| Ground (TREE-VER-014) | height of the lowest vertex ÷ tree height |
+| Ground (TREE-VER-014 and 029) | heights of the lowest vertex and of the lowest bark vertex ÷ tree height |
 | Trunk axis (TREE-VER-015) | horizontal distance of the base ring's centre from the origin ÷ tree height |
 | Cover from every side (TREE-VER-007) | smallest ÷ largest opaque cover over the azimuths |
 | Textures (TREE-VER-008) | bark and every built component are textured |
@@ -774,9 +776,25 @@ judgement. No generated tree exists, so no limit has been tested.
 | Limit | Basis |
 |---|---|
 | Height error | the original's own pairs differ in height by 0.08 (season forms, 90th percentile) to 0.28 (near-twins, which differ in seed) |
-| Ground | choice; a flared base may dip |
+| Ground, depth | choice; a flared base may dip. Wood only (below) |
+| Ground, floating | choice |
 | Trunk axis | 128 of 137 narrow-trunked references centre within 0.02 of the canvas |
 | Cover ratio | choice; the originals show one azimuth only |
+
+**Why foliage is outside the depth limit (PRD revision 23, approved 2026-12-07).** Measured
+2026-12-07 with temporary probes, not checked in, on the tuning set only.
+
+- On the wasteland shrub only leaf cards go under: its lowest wood is 0.3 units
+  below the ground, its lowest card 23 % of its height.
+- Its cards are 45 to 55 units across on a shrub 94 high, as stored (§8.6), and
+  attach 22 % to 33 % of the way up. With every card upright the lowest would
+  still reach 13.5 % under.
+- The shrub's reference billboard is cut off at its bottom edge, where the
+  framing puts the ground (TREE-VER-003): scaled to 384 pixels, its top row is
+  4 pixels wide and its bottom row 48. The image cannot show how far it went.
+- Over the 63 models that grow, 8 scoring seeds each: the earlier rule passes
+  432 of 504 seeds, all 72 failures for depth and none for floating. With the
+  depth limit on wood alone 501 pass; the other 3 have wood up to 5.9 % under.
 
 ### Recognition and fit
 

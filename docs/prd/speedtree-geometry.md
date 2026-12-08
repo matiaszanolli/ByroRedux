@@ -1,12 +1,13 @@
 # SpeedTree Geometry — Product Requirements
 
 **Status**: ACTIVE (2026-12-07). The owner approved revision 21, a review
-round that includes Q6, recorded as revision 22. A statement about current engine behaviour names the
-commit or date it was checked at. Captures on 2026-11-28 showed whole trees in
-Oblivion and whole shrubs in Fallout 3; the New Vegas close-up was
-inconclusive. Statements about how an original engine, format or tool behaves
-cite external sources; a claim that could not be verified names the issue that
-tracks it instead of being stated as fact.
+round that includes Q6, recorded as revision 22, and revision 23, a change to
+the ground check, recorded as revision 24. A statement about current engine
+behaviour names the commit or date it was checked at. Captures on 2026-11-28
+showed whole trees in Oblivion and whole shrubs in Fallout 3; the New Vegas
+close-up was inconclusive. Statements about how an original engine, format or
+tool behaves cite external sources; a claim that could not be verified names
+the issue that tracks it instead of being stated as fact.
 
 **Tracking**: #7445 (parent). Phases: #7446 (0), #7447 (1), #7448 (2), #7449 (3), #7450 (4), #7451 (5). Phase 0's verify items are listed in #7446, and the state of each is in the [Phase 0 findings](../../crates/spt/docs/phase0-findings.md). Items filed to close later: #7459 and #7460 (Phase 2), #7461 (3), #7462 (4), #7463 (5).
 
@@ -86,7 +87,7 @@ never promised to be the same tree branch for branch.**
 | **Variant** | The geometry for one combination of definition, `TREE` record and seed |
 | **Reference billboard** | `textures\trees\billboards\<model stem>.dds`, the shipped whole-plant image |
 | **Placeholder** | The single camera-facing quad drawn by default |
-| **Per-tree checks** | The automatic checks on one variant: height (TREE-GEN-008), cover from every side (TREE-VER-007), textures (TREE-VER-008), ground (TREE-VER-014) and trunk axis (TREE-VER-015) |
+| **Per-tree checks** | The automatic checks on one variant: height (TREE-GEN-008), cover from every side (TREE-VER-007), textures (TREE-VER-008), ground (TREE-VER-014 and 029) and trunk axis (TREE-VER-015) |
 | **Owner review** | The owner's verdict on one model from its sheet (TREE-VER-016). Approval means it reads as that species in trunk habit, branching, crown shape and foliage, not that branches match (§10 Q2) |
 | **Target height** | The height the check of TREE-GEN-008 compares against |
 | **Spread** | How a silhouette's opaque area is shared over height and over distance from the trunk axis (`recon/silhouette.rs`) |
@@ -362,7 +363,7 @@ not imply phase order (§9).
   TREE-GEN-016 and TREE-VER-021 apply unchanged.
 - **TREE-GEN-029.** With default settings a modified tree MUST draw the full
   tree if each of its variants is Generated and passes the checks that need no
-  reference image (TREE-VER-007, 008, 014 and 015), and the placeholder
+  reference image (TREE-VER-007, 008, 014, 015 and 029), and the placeholder
   otherwise. It needs no owner approval. The target height (TREE-GEN-008) is
   not checked, because it needs a reference billboard.
 - **TREE-GEN-030.** The draw decision MUST class a tree as original only when
@@ -564,8 +565,12 @@ not imply phase order (§9).
 - **TREE-VER-013.** A held-out group whose own result or sheet is used to
   change the generator MUST move to the tuning set in a recorded revision row.
   The set-wide held-out score alone moves no group.
-- **TREE-VER-014.** A variant's lowest geometry MUST lie at the ground, within
-  the tolerance set under TREE-VER-006.
+- **TREE-VER-014.** A variant's wood (trunk and branch geometry) MUST NOT reach
+  below the ground by more than the tolerance set under TREE-VER-006. Foliage
+  MAY hang lower
+  ([why](../engine/exal-trees.md#12-basis-for-the-limits-tree-ver-006)).
+- **TREE-VER-029.** A variant's lowest geometry, foliage included, MUST NOT
+  stand above the ground by more than the tolerance set under TREE-VER-006.
 - **TREE-VER-015.** A variant's trunk base MUST be centred on the model
   origin, within the tolerance set under TREE-VER-006.
 - **TREE-VER-016.** Each model's review sheet MUST show the reference beside
@@ -726,7 +731,7 @@ nothing to draw leaves with
 | Parameter coverage | **Consumed** tags ÷ tags present, with the **Provisional** share beside it and **Consumed** split by evidence kind | per game and family |
 | Generation coverage | Models whose variants are all **Generated** ÷ distinct vanilla models | per game |
 | Height error | Relative difference in height from the authored size | per variant |
-| Ground and axis error | Height of the lowest geometry, and distance of the trunk base from the origin | per variant |
+| Ground and axis error | Heights of the lowest geometry and of the lowest wood, and distance of the trunk base from the origin | per variant |
 | Azimuth cover ratio | Smallest ÷ largest silhouette cover across azimuths | per variant |
 | Per-tree check pass rate | Models passing every per-tree check ÷ distinct vanilla models | per game, and tuning against held-out |
 | Owner approval rate | Models with a current approval ÷ distinct vanilla models, with rejections by reason | per game, and tuning against held-out |
@@ -754,8 +759,10 @@ limits apply: nine near-twin pairs, all Shivering Isles plants.
 
 ### 8.1 Limits (TREE-VER-006)
 
-No generated tree existed when these were set, so none has been tested. Why
-each was chosen, and the measurements behind the budgets, are in
+No generated tree existed when these were set, so none had been tested. The
+ground limits are the exception: revision 23 changes what the depth limit
+covers after generated trees were seen failing it. Why each was chosen, and the
+measurements behind the budgets, are in
 [EXAL Trees §12](../engine/exal-trees.md#12-basis-for-the-limits-tree-ver-006).
 † marks a target chosen without measuring what it bounds.
 
@@ -764,7 +771,8 @@ each was chosen, and the measurements behind the budgets, are in
 | Limit | Requirement | Value |
 |---|---|---|
 | Height error | TREE-GEN-008 | at most 15 % |
-| Ground | TREE-VER-014 | lowest vertex within −3 % to +1 % of tree height |
+| Ground, depth | TREE-VER-014 | lowest wood vertex at most 3 % of tree height below the ground |
+| Ground, floating | TREE-VER-029 | lowest vertex at most 1 % of tree height above the ground |
 | Trunk axis | TREE-VER-015 | base centre within 2 % of tree height |
 | Cover ratio | TREE-VER-007 | smallest ÷ largest at least 0.5 |
 | Spread bands | TREE-VER-019 | 8 |
@@ -836,7 +844,7 @@ published from the TREE-DEC-005 report.
 only after the TREE-VER-006 and TREE-VER-011 revision rows. TREE-DEC-002,
 008, 011 and 012; TREE-GEN-028; TREE-VER-010, 012 and 013; TREE-GEN-001,
 002, 003, 008, 010, 011, 012, 014, 018, 020, 021, 022, 023, 027, 031, 032, 033 and 034;
-TREE-COL-003; TREE-VER-001 to 004, 007, 008, 014 to 016 and 019; and a minimal leaf-card pass
+TREE-COL-003; TREE-VER-001 to 004, 007, 008, 014 to 016, 019 and 029; and a minimal leaf-card pass
 (TREE-GEN-005, 007, 013) for four species: `TreeWhitePineForest` (conifer),
 `WhiteOak01` (broadleaf), `WastelandShrub01` (shrub) and `TreeKvatchBurnt`
 (candidate dead tree, to confirm in Phase 0). Viewable through the loose
@@ -963,3 +971,5 @@ pass, and frame cost with wind is within budget.
 | 20 | 2026-12-07 | Owner approved revision 19 as drafted. No content change | owner: approved |
 | 21 | 2026-12-07 | Proposed, not approved. Review round 8 folded in. Corrected: which rays treat a cutout as solid (TREE-RND-009), the Fallout held-out counts (§6 row 9) and the verified names (TREE-DEC-011). Engine statements re-checked at HEAD after Phase 2, and the blanket `fa81d4e37` pin dropped. Phase 0 marks replaced by their results or open issues. Censuses linked in place of the §1 table and the §3 byte search. Placeholder reasons named (§3, TREE-GEN-018); leaf rules and texture handling stated (TREE-GEN-005, 006); TREE-GEN-032 split into 032–034; §6 row 15 (seed choice); fixtures linked from §7.2. The owner decided Q6 in conversation: the pool-room rule counts pool room only. Added by this draft, not part of that choice: TREE-GEN-035 reads "checked again at Phase 4" as a requirement that, once the far tier exists, the cap leaves no tree inside the full-tree distance without geometry at the fixtures | claude: revise |
 | 22 | 2026-12-07 | Owner approved revision 21 as drafted, including its addition: TREE-GEN-035 as a pass rule once the far tier exists. No content change | owner: approved |
+| 23 | 2026-12-07 | Proposed, not approved. The owner chose in conversation to hold the 3 % depth limit against wood only, after the wasteland shrub was seen failing it with leaf cards alone below the ground; its wording here is not yet approved. TREE-VER-014 now bounds how deep wood reaches; new TREE-VER-029 keeps the floating limit on all geometry; §3, TREE-GEN-029, §8, §8.1 and the Phase 2 list name both. On the tuning set the ground check passes 501 of 504 scoring seeds, against 432 before. No check then bounds how far foliage hangs: owner review sees it on original trees, and nothing does on modified trees. The comparison tool still applies the earlier rule | — |
+| 24 | 2026-12-07 | Owner approved revision 23 as drafted. No content change | owner: approved |

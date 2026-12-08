@@ -61,22 +61,22 @@ Nothing is adopted: the search ends.
 
 | What | Reading | Grown | Scale | Height | Ground | Cover | Models (groups) | Distance | Difference | Verdict |
 |---|---|---:|---:|---:|---:|---:|---|---|---|---|
-| **In use** | | 63 | 9.97 | 47 | 432 | 504 | | | | |
-| Curve header `a b` | base and scale | 63 | 5.82 | 32 | 433 | 504 | 63 (18) | 0.285 → 0.466 | +0.1809 ± 0.0401 | worse |
-| Curve header `c` | a share of the value | 63 | 10.03 | 48 | 408 | 504 | 63 (18) | 0.285 → 0.289 | +0.0037 ± 0.0101 | not decided |
-| Curve points | straight lines | 63 | 10.25 | 45 | 434 | 504 | 63 (18) | 0.285 → 0.304 | +0.0195 ± 0.0197 | not decided |
-| Where a child's curves are read | along the whole parent | 63 | 9.98 | 48 | 427 | 504 | 63 (18) | 0.285 → 0.309 | +0.0238 ± 0.0131 | worse |
+| **In use** | | 63 | 9.97 | 47 | 501 | 504 | | | | |
+| Curve header `a b` | base and scale | 63 | 5.82 | 32 | 483 | 504 | 63 (18) | 0.285 → 0.466 | +0.1809 ± 0.0401 | worse |
+| Curve header `c` | a share of the value | 63 | 10.03 | 48 | 472 | 504 | 63 (18) | 0.285 → 0.289 | +0.0037 ± 0.0101 | not decided |
+| Curve points | straight lines | 63 | 10.25 | 45 | 503 | 504 | 63 (18) | 0.285 → 0.304 | +0.0195 ± 0.0197 | not decided |
+| Where a child's curves are read | along the whole parent | 63 | 9.98 | 48 | 498 | 504 | 63 (18) | 0.285 → 0.309 | +0.0238 ± 0.0131 | worse |
 | Tag 6012 counts | per parent | 4 | 9.48 | 4 | 32 | 32 | 4 (1) | 0.171 → 0.451 | +0.2801 | not decided |
-| Tag 6012 counts | per parent length | 39 | 10.05 | 26 | 186 | 312 | 25 (10) | 0.243 → 0.188 | -0.0553 ± 0.0809 | not decided |
-| Positive gravity | turns down | 63 | 10.39 | 39 | 384 | 504 | 63 (18) | 0.285 → 0.264 | -0.0211 ± 0.0138 | closer, but loses models or heights |
-| Leaf block 6004 | is not applied | 63 | 9.97 | 47 | 434 | 504 | 63 (18) | 0.285 → 0.294 | +0.0094 ± 0.0072 | worse |
-| Branches carrying leaves | the last branch level | 63 | 9.92 | 47 | 449 | 504 | 63 (18) | 0.285 → 0.281 | -0.0044 ± 0.0065 | not decided |
-| Branches carrying leaves | every branch above the trunk | 63 | 10.02 | 46 | 429 | 504 | 63 (18) | 0.285 → 0.285 | +0.0000 ± 0.0061 | not decided |
-| Turn per unit of gravity | 0° | 63 | 10.13 | 45 | 424 | 504 | 63 (18) | 0.285 → 0.274 | -0.0114 ± 0.0064 | closer, but loses models or heights |
-| Turn per unit of gravity | 22.5° | 63 | 10.09 | 46 | 429 | 504 | 63 (18) | 0.285 → 0.276 | -0.0089 ± 0.0036 | closer, but loses models or heights |
-| Turn per unit of gravity | 90° | 63 | 9.90 | 47 | 440 | 504 | 63 (18) | 0.285 → 0.293 | +0.0081 ± 0.0048 | worse |
-| Turn per unit of disturbance | 0° | 63 | 9.95 | 47 | 444 | 504 | 63 (18) | 0.285 → 0.285 | -0.0004 ± 0.0022 | not decided |
-| Turn per unit of disturbance | 0.5° | 63 | 9.99 | 47 | 437 | 504 | 63 (18) | 0.285 → 0.283 | -0.0020 ± 0.0020 | passes; held by the owner's choice |
-| Turn per unit of disturbance | 2° | 63 | 10.25 | 47 | 404 | 504 | 63 (18) | 0.285 → 0.275 | -0.0096 ± 0.0057 | passes; held by the owner's choice |
+| Tag 6012 counts | per parent length | 39 | 10.05 | 26 | 300 | 312 | 25 (10) | 0.243 → 0.188 | -0.0553 ± 0.0809 | not decided |
+| Positive gravity | turns down | 63 | 10.39 | 39 | 454 | 504 | 63 (18) | 0.285 → 0.264 | -0.0211 ± 0.0138 | closer, but loses models or heights |
+| Leaf block 6004 | is not applied | 63 | 9.97 | 47 | 501 | 504 | 63 (18) | 0.285 → 0.294 | +0.0094 ± 0.0072 | worse |
+| Branches carrying leaves | the last branch level | 63 | 9.92 | 47 | 501 | 504 | 63 (18) | 0.285 → 0.281 | -0.0044 ± 0.0065 | not decided |
+| Branches carrying leaves | every branch above the trunk | 63 | 10.02 | 46 | 501 | 504 | 63 (18) | 0.285 → 0.285 | +0.0000 ± 0.0061 | not decided |
+| Turn per unit of gravity | 0° | 63 | 10.13 | 45 | 497 | 504 | 63 (18) | 0.285 → 0.274 | -0.0114 ± 0.0064 | closer, but loses models or heights |
+| Turn per unit of gravity | 22.5° | 63 | 10.09 | 46 | 501 | 504 | 63 (18) | 0.285 → 0.276 | -0.0089 ± 0.0036 | closer, but loses models or heights |
+| Turn per unit of gravity | 90° | 63 | 9.90 | 47 | 504 | 504 | 63 (18) | 0.285 → 0.293 | +0.0081 ± 0.0048 | worse |
+| Turn per unit of disturbance | 0° | 63 | 9.95 | 47 | 504 | 504 | 63 (18) | 0.285 → 0.285 | -0.0004 ± 0.0022 | not decided |
+| Turn per unit of disturbance | 0.5° | 63 | 9.99 | 47 | 502 | 504 | 63 (18) | 0.285 → 0.283 | -0.0020 ± 0.0020 | passes; held by the owner's choice |
+| Turn per unit of disturbance | 2° | 63 | 10.25 | 47 | 449 | 504 | 63 (18) | 0.285 → 0.275 | -0.0096 ± 0.0057 | passes; held by the owner's choice |
 
 The generator's defaults are where the search ends, at a world scale of 10.

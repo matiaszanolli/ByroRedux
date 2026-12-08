@@ -1,6 +1,6 @@
 //! `spt_compare` — set generated trees beside the game's reference billboards:
 //! the per-tree checks, the outline measures and the recognition ranks
-//! (TREE-VER-001 to 003, 007, 008, 014 to 016 and 019). It needs no GPU.
+//! (TREE-VER-001 to 003, 007, 008, 014 to 016, 019 and 029). It needs no GPU.
 //! It reads the three base masters and their archives (`recon::games`;
 //! `BYROREDUX_STEAM_COMMON` overrides the install root).
 //!

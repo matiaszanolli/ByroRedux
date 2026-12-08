@@ -154,13 +154,25 @@ fn the_shape_does_not_depend_on_scale_and_sees_a_moved_or_sunk_tree() {
     let sunk = shape(&sunk, both(&wood)).unwrap();
     // A fifth of the height is under ground and no longer counts in it.
     assert!(sunk.ground < -0.2, "{sunk:?}");
+    assert!(sunk.wood < -0.2 && !sunk.on_ground(), "{sunk:?}");
+
+    // Foliage hanging that deep is allowed: only wood has a depth limit.
+    let mut hanging = tree.clone();
+    for p in &mut hanging.leaves.positions[..4] {
+        p[1] = -0.2 * plain.height;
+    }
+    let hanging = shape(&hanging, both(&wood)).unwrap();
+    assert!(hanging.ground < -0.15, "{hanging:?}");
+    assert!((hanging.wood - plain.wood).abs() < 0.01, "{hanging:?}");
+    assert!(hanging.on_ground(), "{hanging:?}");
 }
 
 #[test]
 fn each_check_fails_just_past_its_limit() {
     let fine = Checks {
         height_error: Some(0.15),
-        ground: -0.03,
+        ground: -0.2,
+        wood: -0.03,
         axis: 0.02,
         cover_ratio: 0.5,
         textured: true,
@@ -169,6 +181,7 @@ fn each_check_fails_just_past_its_limit() {
     assert!(
         Checks {
             ground: 0.01,
+            wood: 0.01,
             ..fine
         }
         .failures()
@@ -184,7 +197,7 @@ fn each_check_fails_just_past_its_limit() {
         ),
         (
             Checks {
-                ground: -0.031,
+                wood: -0.031,
                 ..fine
             },
             "ground",
@@ -192,6 +205,7 @@ fn each_check_fails_just_past_its_limit() {
         (
             Checks {
                 ground: 0.011,
+                wood: 0.011,
                 ..fine
             },
             "ground",
@@ -379,6 +393,7 @@ fn variant(checks: Option<Checks>) -> VariantReport {
             shape: Shape {
                 height: 150.0,
                 ground: checks.ground,
+                wood: checks.wood,
                 axis: checks.axis,
                 cover_ratio: checks.cover_ratio,
                 width: 100.0,
@@ -394,6 +409,7 @@ fn a_model_passes_only_if_every_variant_does_and_the_report_says_why_not() {
     let good = Checks {
         height_error: Some(0.0),
         ground: 0.0,
+        wood: 0.0,
         axis: 0.0,
         cover_ratio: 1.0,
         textured: true,
@@ -439,7 +455,7 @@ fn a_model_passes_only_if_every_variant_does_and_the_report_says_why_not() {
     let text = render_report(&[mixed], &[rank, unranked]);
     for line in [
         "| Game | `oak` | oak | 1 of 3 | no |",
-        "| Game | Oak | 7 | Generated | 400 `OBND` | 300 | 150 (50 %) | +0.0 % | 0.0 % | 1.00 | yes | height |",
+        "| Game | Oak | 7 | Generated | 400 `OBND` | 300 | 150 (50 %) | +0.0 % (+0.0 %) | 0.0 % | 1.00 | yes | height |",
         "| Game | Oak | 7 | Fallback | 400 `OBND` |  |  |  |  |  |  | not judged: over a \\| budget |",
         "| `oak` | Game | Oak | 0.250 | 12 of 99 | 3 | oak (4) | 50 | 5.1 % | 20 |",
         "| `oak` | Game | Oak |  | not ranked: seed 3 has no geometry |  |  |  |  |  |",

@@ -220,7 +220,7 @@ impl Choices {
         // Half the first value, which the search had adopted. Once twigs
         // were shared differently it ended at 90° with a 2° disturbance turn
         // instead, barely closer and with fewer seeds within the ground
-        // limit, and the owner kept this and the 1° (2026-12-07).
+        // limit of that day, and the owner kept this and the 1° (2026-12-07).
         gravity_degrees: 45.0,
         ..Self::FIRST_BUILT
     };
