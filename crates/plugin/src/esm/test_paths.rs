@@ -87,6 +87,13 @@ pub fn skyrim_se_data_dir() -> PathBuf {
     data_dir(SKYRIM_SE_ENV, SKYRIM_SE_DEFAULT)
 }
 
+pub const SKYRIM_LE_ENV: &str = "BYROREDUX_SKYRIMLE_DATA";
+pub const SKYRIM_LE_DEFAULT: &str =
+    "/mnt/data/SteamLibrary/steamapps/common/Skyrim/Data";
+pub fn skyrim_le_data_dir() -> PathBuf {
+    data_dir(SKYRIM_LE_ENV, SKYRIM_LE_DEFAULT)
+}
+
 pub const FO4_ENV: &str = "BYROREDUX_FO4_DATA";
 pub const FO4_DEFAULT: &str = "/mnt/data/SteamLibrary/steamapps/common/Fallout 4/Data";
 pub fn fo4_data_dir() -> PathBuf {
@@ -149,6 +156,10 @@ pub fn skyrim_se_esm() -> PathBuf {
     skyrim_se_data_dir().join("Skyrim.esm")
 }
 
+pub fn skyrim_le_esm() -> PathBuf {
+    skyrim_le_data_dir().join("Skyrim.esm")
+}
+
 pub fn fo4_esm() -> PathBuf {
     fo4_data_dir().join("Fallout4.esm")
 }
@@ -173,6 +184,7 @@ mod tests {
             FNV_ENV,
             FO3_ENV,
             SKYRIM_SE_ENV,
+            SKYRIM_LE_ENV,
             FO4_ENV,
             FO76_ENV,
             STARFIELD_ENV,
@@ -213,6 +225,11 @@ mod tests {
                 SKYRIM_SE_ENV,
                 SKYRIM_SE_DEFAULT,
                 skyrim_se_data_dir as fn() -> PathBuf,
+            ),
+            (
+                SKYRIM_LE_ENV,
+                SKYRIM_LE_DEFAULT,
+                skyrim_le_data_dir as fn() -> PathBuf,
             ),
             (FO4_ENV, FO4_DEFAULT, fo4_data_dir as fn() -> PathBuf),
             (FO76_ENV, FO76_DEFAULT, fo76_data_dir as fn() -> PathBuf),

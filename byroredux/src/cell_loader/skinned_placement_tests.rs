@@ -312,7 +312,7 @@ fn a_placed_accumulation_root_keeps_its_pose_under_a_clip_that_leaves_its_child_
             scale_type: KeyType::Linear,
             priority: 0,
         };
-        let handle = world.resource_mut::<AnimationClipRegistry>().add(AnimationClip {
+        let handle = world.resource_mut::<AnimationClipRegistry>().add(AnimationClip { derived_motion: None,
             name: "Idle".into(),
             duration: 1.0,
             cycle_type: CycleType::Loop,
@@ -387,7 +387,7 @@ fn a_placement_player_moves_the_skinned_vertices_and_counts_what_it_cannot_find(
         let mut pool = world.resource_mut::<StringPool>();
         (pool.intern("Bone"), pool.intern("Gone"))
     };
-    let handle = world.resource_mut::<AnimationClipRegistry>().add(AnimationClip {
+    let handle = world.resource_mut::<AnimationClipRegistry>().add(AnimationClip { derived_motion: None,
         name: "Idle".into(),
         duration: 1.0,
         cycle_type: CycleType::Loop,

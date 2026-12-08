@@ -10,13 +10,16 @@
 //! into the live tile the frame its map lands. Each patched handle is owned by
 //! the tile record, so the ordinary cell-unload release
 //! (`GpuTerrainTile::texture_indices`) drops it with the rest.
+//!
+//! A map still being made holds its room in the texture budget (#7798), so no
+//! mip promotion is planned into bytes that are about to arrive.
 
 use std::collections::HashMap;
 
 use byroredux_core::ecs::{Resource, World};
 use byroredux_plugin::esm::reader::GameKind;
 use byroredux_renderer::shader_constants::TERRAIN_SPLAT_LAYERS;
-use byroredux_renderer::{TextureColorSpace, VulkanContext};
+use byroredux_renderer::{TextureColorSpace, TextureRegistry, VulkanContext};
 
 use crate::asset_provider::terrain_height::{
     default_cache_dir, normal_map_green, run_job, CachedHeight, HeightJob, LayerHeightSources,
@@ -25,6 +28,34 @@ use crate::asset_provider::terrain_height::{
 use crate::asset_provider::TextureProvider;
 use crate::components::{TerrainLayerHeights, TerrainTileSlot};
 use crate::worker_pool::{Finished, JobCtx, JobId, JobSpec, Outcome, WorkerPool, TERRAIN_HEIGHT};
+
+/// Where the room of a map still being made is held (TXS-BUD-002): the
+/// texture registry, or a stand-in under test.
+pub(crate) trait PendingRoom {
+    fn hold(&mut self, key: &str, bytes: u64);
+    fn release(&mut self, key: &str);
+}
+
+impl PendingRoom for TextureRegistry {
+    fn hold(&mut self, key: &str, bytes: u64) {
+        self.expect_whole_bytes(key, bytes);
+    }
+
+    fn release(&mut self, key: &str) {
+        self.settle_expected_whole(key);
+    }
+}
+
+/// The room one pending map holds: the largest map generation writes. The job
+/// reads its own source, so the real size is not known at submit.
+fn pending_map_bytes() -> u64 {
+    let edge = byroredux_terrain_height::MAX_EDGE as u64;
+    byroredux_terrain_height::bc4::chain_bytes(edge, edge, usize::MAX)
+}
+
+fn room_key(job: JobId) -> String {
+    format!("terrain_height:{job:?}")
+}
 
 /// Where a layer's map stands this session.
 #[derive(Debug, Clone)]
@@ -64,6 +95,7 @@ impl TerrainHeightService {
         sources: &LayerHeightSources,
         game: GameKind,
         tex_provider: &TextureProvider,
+        room: &mut impl PendingRoom,
     ) -> Option<CachedHeight> {
         match self.states.get(sources) {
             Some(HeightState::Ready(cached)) => return Some(cached.clone()),
@@ -76,19 +108,21 @@ impl TerrainHeightService {
             archives: tex_provider.texture_archive_snapshot(),
             cache_dir: self.cache_dir.clone(),
         };
-        self.submit(pool, sources.clone(), move || run_job(&job));
+        self.submit(pool, room, sources.clone(), move || run_job(&job));
         None
     }
 
     fn submit(
         &mut self,
         pool: &WorkerPool,
+        room: &mut impl PendingRoom,
         sources: LayerHeightSources,
         job: impl FnOnce() -> Result<CachedHeight, String> + Send + 'static,
     ) {
         let spec = JobSpec::new(FOOTPRINT_BYTES);
         match pool.submit(TERRAIN_HEIGHT, spec, move |_: &JobCtx| job()) {
             Ok(id) => {
+                room.hold(&room_key(id), pending_map_bytes());
                 self.states.insert(sources.clone(), HeightState::Pending);
                 self.jobs.insert(id, sources);
             }
@@ -99,8 +133,14 @@ impl TerrainHeightService {
 
     /// Fold finished jobs into the state map; returns the ones now ready. A job
     /// that panicked (it extracts and decodes archive bytes, #6233) leaves its
-    /// layer `Failed`, which renders without height.
-    fn drain(&mut self, pool: &WorkerPool) -> Vec<(LayerHeightSources, CachedHeight)> {
+    /// layer `Failed`, which renders without height. Every job taken back gives
+    /// up its room: the caller queues the ready maps before the next budget
+    /// pass, and nothing is coming for the rest.
+    fn drain(
+        &mut self,
+        pool: &WorkerPool,
+        room: &mut impl PendingRoom,
+    ) -> Vec<(LayerHeightSources, CachedHeight)> {
         let mut finished = Vec::new();
         pool.apply(TERRAIN_HEIGHT, |f: Finished<Result<CachedHeight, String>>| finished.push(f));
         let mut ready = Vec::new();
@@ -108,6 +148,7 @@ impl TerrainHeightService {
             let Some(sources) = self.jobs.remove(&job.id) else {
                 continue;
             };
+            room.release(&room_key(job.id));
             let result = match job.outcome {
                 Outcome::Done(result) => result,
                 Outcome::Failed => Err("height job panicked".to_string()),
@@ -188,13 +229,14 @@ pub(crate) fn acquire_spawn_heights(
     if world.try_resource::<TerrainHeightService>().is_none() {
         world.insert_resource(TerrainHeightService::new(default_cache_dir()));
     }
+    let room = &mut ctx.texture_registry;
     let mut ready = |sources: &Option<LayerHeightSources>| -> Option<CachedHeight> {
         let sources = sources.as_ref()?;
         // Pool, then service: the order `apply_ready_heights` takes them in.
         let pool = world.try_resource::<WorkerPool>()?;
         world
             .resource_mut::<TerrainHeightService>()
-            .request(&pool, sources, game, tex_provider)
+            .request(&pool, sources, game, tex_provider, room)
     };
     let base = ready(&lanes.base);
     let layers: Vec<Option<CachedHeight>> = lanes.layers.iter().map(&mut ready).collect();
@@ -220,7 +262,7 @@ pub(crate) fn apply_ready_heights(world: &World, ctx: &mut VulkanContext) {
         let Some(mut service) = world.try_resource_mut::<TerrainHeightService>() else {
             return;
         };
-        service.drain(&pool)
+        service.drain(&pool, &mut ctx.texture_registry)
     };
     if ready.is_empty() {
         return;
@@ -286,6 +328,71 @@ pub(crate) fn apply_ready_heights(world: &World, ctx: &mut VulkanContext) {
 mod tests {
     use super::*;
 
+    #[derive(Default)]
+    struct Held(HashMap<String, u64>);
+
+    impl PendingRoom for Held {
+        fn hold(&mut self, key: &str, bytes: u64) {
+            self.0.insert(key.to_owned(), bytes);
+        }
+
+        fn release(&mut self, key: &str) {
+            self.0.remove(key);
+        }
+    }
+
+    fn sources(diffuse: &str) -> LayerHeightSources {
+        LayerHeightSources::new(None, None, Some(diffuse)).unwrap()
+    }
+
+    /// Drain until no job is outstanding; returns how many maps came back.
+    fn finish_all(
+        service: &mut TerrainHeightService,
+        pool: &WorkerPool,
+        held: &mut Held,
+    ) -> usize {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let mut ready = 0;
+        while !service.jobs.is_empty() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the job never reported"
+            );
+            ready += service.drain(pool, held).len();
+            std::thread::yield_now();
+        }
+        ready
+    }
+
+    /// #7798 - a map holds its room from submit until its job reports, whether
+    /// or not any live tile then wants it, and when the job makes nothing.
+    #[test]
+    fn a_pending_map_holds_its_room_until_its_job_reports() {
+        let dir = std::env::temp_dir().join("byro-terrain-height-room-test");
+        let mut service = TerrainHeightService::new(dir.clone());
+        let (pool, mut held) = (WorkerPool::default(), Held::default());
+        let made = CachedHeight {
+            registry_key: "byro-generated\\terrain-height\\a.dds".to_string(),
+            dds_path: dir.join("a.dds"),
+            source_path: "textures\\a.dds".to_string(),
+            meta: byroredux_terrain_height::from_brightness(&byroredux_terrain_height::Rgba {
+                width: 4,
+                height: 4,
+                pixels: &[0; 64],
+            })
+            .meta,
+        };
+        service.submit(&pool, &mut held, sources("textures\\a.dds"), move || Ok(made));
+        service.submit(&pool, &mut held, sources("textures\\b.dds"), || {
+            Err("no usable height source".to_string())
+        });
+        // A 1024 x 1024 BC4 map with its mips.
+        assert_eq!(held.0.values().copied().collect::<Vec<_>>(), [699_064; 2]);
+
+        assert_eq!(finish_all(&mut service, &pool, &mut held), 1);
+        assert!(held.0.is_empty(), "{:?}", held.0);
+    }
+
     /// #6233 - a panicking job completes its slot as `Failed`: the pool's guard
     /// catches it, and the service reads the failure back.
     #[test]
@@ -293,17 +400,11 @@ mod tests {
         let dir = std::env::temp_dir().join("byro-terrain-height-panic-test");
         let mut service = TerrainHeightService::new(dir);
         let pool = WorkerPool::default();
-        let sources = LayerHeightSources::new(None, None, Some("textures\\a.dds")).unwrap();
-        service.submit(&pool, sources.clone(), || panic!("decoder blew up"));
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while matches!(service.state(&sources), Some(HeightState::Pending)) {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "the job never reported"
-            );
-            assert!(service.drain(&pool).is_empty());
-            std::thread::yield_now();
-        }
+        let sources = sources("textures\\a.dds");
+        let mut held = Held::default();
+        service.submit(&pool, &mut held, sources.clone(), || panic!("decoder blew up"));
+        assert_eq!(finish_all(&mut service, &pool, &mut held), 0);
+        assert!(held.0.is_empty(), "a panicked job gives its room back");
         match service.state(&sources) {
             Some(HeightState::Failed(reason)) => assert_eq!(reason, "height job panicked"),
             other => panic!("expected Failed, got {other:?}"),

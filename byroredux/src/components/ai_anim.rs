@@ -281,3 +281,80 @@ pub(crate) struct IdleClipCatalog {
 }
 
 impl Resource for IdleClipCatalog {}
+
+/// A gait clip entry — the clip handle and its authored speed.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct GaitClip {
+    pub(crate) handle: u32,
+    pub(crate) speed: f32,
+    pub(crate) gait_type: GaitType,
+}
+
+/// The type of gait this clip represents.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum GaitType {
+    Walk,
+    Run,
+    Sprint,
+    SneakWalk,
+    SneakRun,
+    Turn,
+    Start,
+    Stop,
+    Reversal,
+    Airborne,
+}
+
+/// A locomotion set for a skeleton family — all the gait clips an actor can use.
+/// Resolved at actor spawn from the skeleton's authored clips and the derived motion records.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct LocomotionSet {
+    pub(crate) walk: Option<GaitClip>,
+    pub(crate) run: Option<GaitClip>,
+    pub(crate) sprint: Option<GaitClip>,
+    pub(crate) sneak_walk: Option<GaitClip>,
+    pub(crate) sneak_run: Option<GaitClip>,
+    pub(crate) turn: Option<GaitClip>,
+    pub(crate) start: Option<GaitClip>,
+    pub(crate) stop: Option<GaitClip>,
+    pub(crate) reversal: Option<GaitClip>,
+    pub(crate) airborne: Option<GaitClip>,
+}
+
+impl LocomotionSet {
+    /// Select the gait clip for the given speed and heading.
+    /// Returns the gait clip and the playback speed multiplier.
+    pub(crate) fn select_gait(&self, speed: f32, heading: f32, sneaking: bool) -> Option<(u32, f32)> {
+        if sneaking {
+            if let Some(clip) = self.sneak_walk {
+                return Some((clip.handle, 1.0));
+            }
+            if let Some(clip) = self.sneak_run {
+                return Some((clip.handle, 1.0));
+            }
+        }
+
+        // Speed bands (from PRD §8.1): Walk=100, Run=200, Sprint=400 (world units/sec)
+        // Hysteresis: don't switch bands until speed crosses midpoint
+        let (gait_type, target_speed) = if speed >= 300.0 {
+            (GaitType::Sprint, 400.0)
+        } else if speed >= 150.0 {
+            (GaitType::Run, 200.0)
+        } else {
+            (GaitType::Walk, 100.0)
+        };
+
+        let clip = match gait_type {
+            GaitType::Sprint => self.sprint,
+            GaitType::Run => self.run,
+            GaitType::Walk => self.walk,
+            _ => None,
+        };
+
+        clip.map(|clip| {
+            // Scale playback speed to match capsule speed
+            let multiplier = target_speed / clip.speed.max(1.0);
+            (clip.handle, multiplier.clamp(0.25, 4.0))
+        })
+    }
+}

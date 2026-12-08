@@ -395,7 +395,8 @@ impl PackObjectClass {
     ///
     /// * **Fallout 3 / New Vegas** — fopdoc's enum, 0-27; Actors: Any is 28 in xEdit's FNV table and 29 in its FO3
     ///   table, and no vanilla Find uses the other number on either game, so both read as Actors: Any. 4 Clothing,
-    ///   19 / 20 and the weapon sub-classes 21-23 have no classifier or settled label (AIP-FIND-004, -UW-009).
+    ///   19 All: Combat Wearable and 20 All: Wearable map to Armor (shares ARMO item kind). Weapon sub-classes 21-23
+    ///   have no settled label (AIP-UW-009).
     /// * **Oblivion** — xEdit `wbDefinitionsTES4.pas` (0-35): there 13 is Weapons: All, 17 Soul Gems and 18 Keys.
     ///   3 Armor and 5 Clothing are both unclassifiable: `CLOT` is carried as the same item kind as `ARMO`, so an
     ///   Armor search would take clothing. 17 Soul Gems are not an item record; 21-25 and the spell classes need
@@ -406,6 +407,7 @@ impl PackObjectClass {
             GameKind::Fallout3NV => Some(match object_type {
                 2 => Self::Armor,
                 3 => Self::Book,
+                4 => Self::Armor,         // Clothing: shares ARMO item kind (AIP-FIND-004)
                 7 => Self::Ingredient,
                 9 => Self::Misc,
                 10 => Self::Flora,
@@ -417,6 +419,8 @@ impl PackObjectClass {
                 16 => Self::Key,
                 17 => Self::Alchemy,
                 18 => Self::Food,
+                19 => Self::Armor,         // All: Combat Wearable -> Armor (AIP-FIND-004)
+                20 => Self::Armor,         // All: Wearable -> Armor (AIP-FIND-004)
                 28 | 29 => Self::ActorsAny,
                 _ => return None,
             }),
@@ -2554,6 +2558,10 @@ mod tests {
         assert_eq!(class(GameKind::Oblivion, 2, 6), Some(PackObjectClass::Container));
         assert_eq!(class(GameKind::Fallout3NV, 2, 6), None, "Containers are not searched on FO3 / FNV");
         assert_eq!(class(GameKind::Oblivion, 2, 3), None, "Armor shares CLOT's item kind on Oblivion");
+        // AIP-FIND-004: FO3/FNV object types 4 (Clothing), 19 (All: Combat Wearable), 20 (All: Wearable)
+        assert_eq!(class(GameKind::Fallout3NV, 2, 4), Some(PackObjectClass::Armor), "Clothing -> Armor (shared item kind)");
+        assert_eq!(class(GameKind::Fallout3NV, 2, 19), Some(PackObjectClass::Armor), "All: Combat Wearable -> Armor");
+        assert_eq!(class(GameKind::Fallout3NV, 2, 20), Some(PackObjectClass::Armor), "All: Wearable -> Armor");
         assert_eq!(class(GameKind::Skyrim, 2, 18), None, "no table for the game");
         assert_eq!(class(GameKind::Oblivion, 1, 18), None, "an Object ID target carries a FormID, not a type");
         assert_eq!(class(GameKind::Oblivion, 0, 18), None);

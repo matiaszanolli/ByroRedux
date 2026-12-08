@@ -630,7 +630,7 @@ pub(crate) fn convert_nif_clip(
         .map(|(t, label)| (*t, pool.intern(label)))
         .collect();
 
-    AnimationClip {
+    AnimationClip { derived_motion: None,
         name: nif.name.clone(),
         // #3432 — `NiControllerSequence.duration` is raw file data; see
         // `sanitized_clip_duration` for why it's resolved here.

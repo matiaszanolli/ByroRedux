@@ -406,8 +406,11 @@ A **whole** texture the host is still making counts too
 back). The derived specular-mask pair of FO3 and FNV materials is registered
 this way when its derivation is submitted, at the size its source's header
 gives. Without it, a pair landing after a pass had filled the budget took
-Moriarty's Saloon to 1.10 × a 15 MiB budget (#7417). Terrain height maps
-arrive late in the same way and are not counted yet (#7798).
+Moriarty's Saloon to 1.10 × a 15 MiB budget (#7417). A terrain layer's
+height map arrives late in the same way and is registered when its job is
+submitted (#7798). The job reads its own source, so each pending map counts
+as the largest one generation writes (1024² BC4 with mips, 699 064 bytes)
+until the job reports, with or without a map.
 
 If the derived budget shrinks while reads are in flight, the pass takes the
 room from other textures. When only the reads, queued changes, floors and

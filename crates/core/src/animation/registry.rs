@@ -238,6 +238,17 @@ impl AnimationClipRegistry {
         self.stub_count
     }
 
+    /// Look up the registered path for a clip handle. Returns `None` if the
+    /// handle was not registered via a path-keyed method (plain `add`) or
+    /// if the handle is out of range. Iterates the path map; called rarely
+    /// (debug/diagnostic), not per-frame.
+    pub fn get_path_by_handle(&self, handle: u32) -> Option<&str> {
+        self.clip_handles_by_path
+            .iter()
+            .find(|&(_, &h)| h == handle)
+            .map(|(p, _)| p.as_str())
+    }
+
     /// Host bytes the registry's clips hold, by capacity: the slot vector and
     /// each clip's channels and keys. The Memory Residency PRD's §3.1 row 11
     /// for the `mem:` line (MRS-TEL-001). Hash-map tables are counted at their

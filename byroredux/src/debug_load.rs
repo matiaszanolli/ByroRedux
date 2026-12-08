@@ -630,7 +630,7 @@ mod tests {
         world.insert_resource(AnimationClipRegistry::new());
         let handle = world
             .resource_mut::<AnimationClipRegistry>()
-            .add(AnimationClip {
+            .add(AnimationClip { derived_motion: None,
                 name: "door".into(),
                 duration: 2.0,
                 cycle_type: byroredux_core::animation::CycleType::Loop,

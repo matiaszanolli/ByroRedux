@@ -730,6 +730,9 @@ pub(super) fn attach_walk_animation(world: &mut World, placement_root: EntityId,
         },
     );
     world.insert(placement_root, crate::components::WalkSpeed(walk_speed));
+
+    // Resolve the full locomotion set for gait selection
+    crate::systems::gait::resolve_locomotion_set(world, placement_root, placement_root);
 }
 
 /// The actor finish: AI package behavior + combat disposition (skipped
@@ -2300,7 +2303,7 @@ mod tests {
                             .into();
                         channels.insert(pool.intern("Bip01"), turning);
                     }
-                    let clip = AnimationClip {
+                    let clip = AnimationClip { derived_motion: None,
                         name: name.into(),
                         duration: 1.0,
                         cycle_type: CycleType::Loop,
@@ -2355,7 +2358,7 @@ mod tests {
         let (mut world, skeleton, root, _, _) = kf_rig();
         let clip = {
             let mut pool = world.resource_mut::<StringPool>();
-            AnimationClip {
+            AnimationClip { derived_motion: None,
                 name: "rootless".into(),
                 duration: 1.0,
                 cycle_type: CycleType::Loop,

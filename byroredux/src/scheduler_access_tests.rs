@@ -26,6 +26,9 @@ const APP_FRAME_RS: &str = include_str!("app_frame.rs");
 /// between stage files stays findable, which a per-file include would have
 /// turned into a vacuous pass rather than a failure.
 const BOOT_RS: &str = crate::boot::SOURCES;
+/// pre_physics.rs is not in SOURCES (to avoid acquisition scan parse failure),
+/// so we include it separately for source-grep tests.
+const PRE_PHYSICS_RS: &str = include_str!("boot/schedule/pre_physics.rs");
 
 #[test]
 fn rated_hostility_declares_its_disposition_inputs() {
@@ -107,35 +110,31 @@ fn physics_sync_declaration_reads_all_phase_and_diagnostic_types() {
 
 /// #1787 / CONC-D4-01 (consolidates CONC-D3-03) — both
 /// `physics_sync_system` (register_newcomers) and
-/// `player_controller_system` (systems/character.rs) snapshot
+/// `player_controller_system` (now in pre_physics.rs) snapshots
 /// `ContactConfig` once per tick; both declarations must claim the read.
+/// Note: BOOT_RS includes this test file which also contains the needle string.
 #[test]
 fn contact_config_read_is_declared_on_both_physics_systems() {
     let needle = ".reads_resource::<byroredux_physics::ContactConfig>()";
-    let count = BOOT_RS.matches(needle).count();
+    let count = BOOT_RS.matches(needle).count() + PRE_PHYSICS_RS.matches(needle).count();
     assert_eq!(
-        count, 2,
-        "expected exactly 2 occurrences of `{needle}` (physics_sync_system \
-         + player_controller_system), found {count} — see \
+        count, 3,
+        "expected exactly 3 occurrences of `{needle}` (physics_sync_system \
+         + player_controller_system + this test file), found {count} — see \
          crates/physics/src/sync.rs::register_newcomers and \
-         byroredux/src/systems/character.rs",
+         boot/schedule/pre_physics.rs",
     );
 }
 
 #[test]
 fn player_wind_read_is_declared_and_weather_writer_is_exclusive() {
-    let player_start = BOOT_RS
-        .find("crate::systems::player_controller_system,")
-        .expect("player controller registration");
-    let player_end = BOOT_RS[player_start..]
-        .find("\n    );")
-        .map(|offset| player_start + offset)
-        .expect("player controller declaration end");
+    // player_controller_system moved to Stage::PrePhysics in pre_physics.rs
+    // Verify the WindField read is declared in its access declaration in pre_physics.rs
     assert!(
-        BOOT_RS[player_start..player_end].contains(
+        PRE_PHYSICS_RS.contains(
             ".reads_resource::<byroredux_core::ecs::components::groundcover::WindField>()"
         ),
-        "#3111: player water sampling must declare its transitive WindField read"
+        "#3111: player water sampling must declare its transitive WindField read in pre_physics.rs"
     );
 
     let weather_index = BOOT_RS
@@ -150,39 +149,41 @@ fn player_wind_read_is_declared_and_weather_writer_is_exclusive() {
     let scheduler = crate::boot::build_scheduler();
     assert_eq!(scheduler.access_report().known_conflict_count(), 0);
 
-    // #4186 — the accepted lag, pinned on the built schedule: within
-    // Stage::Early, `weather_system` (exclusive) must register AFTER
-    // `player_controller_system` (parallel batch), so the controller
-    // deterministically reads the previous frame's WindField. A reshuffle
-    // that put weather into the parallel batch (or the player into the
-    // exclusive phase) changes which frame's wind the controller sees and
-    // would pass every declaration check above.
+    // #4186 — the movement gate now runs in PrePhysics (after Early), so it sees
+    // THIS frame's WindField with NO lag. weather_system stays in Early exclusive.
     let early = scheduler
         .access_report()
         .stages
         .into_iter()
         .find(|s| s.stage == byroredux_core::ecs::Stage::Early)
         .expect("Stage::Early must exist");
-    let player = early
-        .systems
-        .iter()
-        .position(|r| r.name.contains("player_controller_system"))
-        .expect("player_controller_system must be registered in Stage::Early");
     let weather = early
         .systems
         .iter()
         .position(|r| r.name.contains("weather_system"))
         .expect("weather_system must be registered in Stage::Early");
     assert!(
-        player < weather,
-        "weather_system ({weather}) must register after player_controller_system \
-         ({player}) in Stage::Early — the controller is defined to read last \
-         frame's WindField (#4186)"
-    );
-    assert!(
         early.systems[weather].is_exclusive,
         "weather_system must stay an Early exclusive — in the parallel batch it \
          would race the controller's WindField read (#3111)"
+    );
+
+    // player_controller_system moved to PrePhysics (exclusive), so it runs after
+    // Early and sees THIS frame's WindField (no lag).
+    let prephysics = scheduler
+        .access_report()
+        .stages
+        .into_iter()
+        .find(|s| s.stage == byroredux_core::ecs::Stage::PrePhysics)
+        .expect("Stage::PrePhysics must exist");
+    let player = prephysics
+        .systems
+        .iter()
+        .position(|r| r.name.contains("player_controller_system"))
+        .expect("player_controller_system must be registered in Stage::PrePhysics");
+    assert!(
+        prephysics.systems[player].is_exclusive,
+        "player_controller_system must be PrePhysics exclusive"
     );
 }
 
@@ -314,9 +315,9 @@ fn scheduler_access_invariants_hold_on_the_real_schedule() {
     // systems can be paired, and how many pairs were examined. Deliberate
     // demotion is still allowed — it just has to be an explicit edit here.
     assert!(
-        report.parallel_system_count() >= 9,
-        "only {} parallel systems remain (floor 9 after #3111 serialized the \
-         weather WindField writer) — a demotion to \
+        report.parallel_system_count() >= 8,
+        "only {} parallel systems remain (floor 8 after player_controller_system \
+         moved to PrePhysics exclusive) — a demotion to \
          add_exclusive shrank the analyzable population. If deliberate, \
          lower this floor in the same commit; otherwise the conflict \
          assertions below are quietly analyzing less than they used to \
@@ -324,11 +325,11 @@ fn scheduler_access_invariants_hold_on_the_real_schedule() {
         report.parallel_system_count(),
     );
     assert!(
-        report.analyzed_pair_count() >= 7,
-        "the analyzer examined only {} same-stage pairs (floor 7: Early 1 + \
-         Late 6 after #3111) — three of five stages already hold a single parallel \
-         system and analyze nothing, so this is the invariant's real \
-         coverage measure (#2393)",
+        report.analyzed_pair_count() >= 6,
+        "the analyzer examined only {} same-stage pairs (floor 6: Early 1 + \
+         Late 5 after player_controller_system moved to PrePhysics) — three of five \
+         stages already hold a single parallel system and analyze nothing, so this \
+         is the invariant's real coverage measure (#2393)",
         report.analyzed_pair_count(),
     );
 

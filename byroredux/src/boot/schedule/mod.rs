@@ -9,12 +9,14 @@ mod early;
 mod late;
 mod physics;
 mod post_update;
+mod pre_physics;
 mod update;
 
 use early::register_early_systems;
 use late::register_late_systems;
 use physics::register_physics_systems;
 use post_update::register_post_update_systems;
+use pre_physics::register_pre_physics_systems;
 use update::register_update_systems;
 
 use byroredux_core::ecs::Scheduler;
@@ -42,6 +44,7 @@ pub(crate) fn build_scheduler() -> Scheduler {
     register_early_systems(&mut scheduler);
     register_update_systems(&mut scheduler);
     register_post_update_systems(&mut scheduler);
+    register_pre_physics_systems(&mut scheduler);
     register_physics_systems(&mut scheduler);
     register_late_systems(&mut scheduler);
     // #6702 — apply any named `run_before` / `run_after` constraints the
@@ -73,6 +76,11 @@ mod schedule_order {
     }
 
     impl SchedulePosition {
+        /// The stage this system runs in.
+        pub(super) fn stage(self) -> Stage {
+            self.stage
+        }
+
         /// Whether this is an exclusive system of `stage` (#6812).
         pub(super) fn is_exclusive_in(self, stage: Stage) -> bool {
             self.exclusive && self.stage == stage
@@ -400,10 +408,11 @@ mod fragment_activation_order_tests {
     /// scaling reads it before the tick): the world freeze trails the enter/exit
     /// edge by one frame. That lag is intentional and pinned here, like
     /// `WindField`'s. Every other `player_can_act` consumer runs in Update or
-    /// later and sees this frame's mode. Do not move the writer to remove the
-    /// lag: it would run before the edges it reacts to.
+    /// later and sees this frame's mode. The movement gate (now in PrePhysics)
+    /// runs AFTER the VATS mode writer (Early), so it sees this frame's VatsState
+    /// with NO lag.
     #[test]
-    fn vats_mode_is_written_after_the_early_movement_gate_and_before_its_action_consumers() {
+    fn vats_mode_is_written_before_the_pre_physics_movement_gate_and_before_its_action_consumers() {
         let schedule = BuiltSchedule::new();
         let writer = schedule.position("vats_mode_system");
         assert!(
@@ -411,11 +420,12 @@ mod fragment_activation_order_tests {
             "`vats_mode_system` must stay an Early exclusive (it runs after this frame's \
              `ActionState` edges)"
         );
+        // Player controller moved to PrePhysics (after Early), so it runs AFTER
+        // the VATS mode writer, seeing this frame's VatsState (no lag).
         assert!(
-            schedule
-                .position("player_controller_system")
-                .runs_before(writer),
-            "the accepted one-frame lag: the Early movement gate reads last frame's VatsState"
+            writer.runs_before(schedule.position("player_controller_system")),
+            "player_controller_system (PrePhysics) must run after vats_mode_system (Early) \
+             so the movement gate sees this frame's VatsState"
         );
         for consumer in ["combat_input_system", "interaction_system"] {
             assert!(
@@ -650,28 +660,94 @@ mod ambient_locomotion_default_on_tests {
     /// motion silently muted P2 combat takes and sounds.
     #[test]
     fn locomotion_kill_switch_gates_exactly_the_motion_systems() {
-        let setup = BOOT_SRC
-            .split("mod ambient_locomotion_default_on_tests")
-            .next()
-            .expect("split always yields a first segment");
-        let open = "if locomotion_enabled {\n";
-        let start = setup
-            .find(open)
-            .expect("the BYRO_NO_AI_LOCOMOTION block is gone from boot/schedule/");
-        let body = &setup[start + open.len()..];
-        let end = body
-            .find("\n    }\n")
-            .expect("the locomotion block closes at function-body indentation");
-        let (block, after) = (&body[..end], &body[end..]);
+        // The kill switch now gates systems in TWO locations:
+        // 1. boot/schedule/post_update/ambient_ai.rs (sandbox_seat_system only)
+        // 2. boot/schedule/pre_physics.rs (all NPC locomotion + walk anim + graph locomotion)
+        // This test scans BOTH files.
 
-        let marker = format!("crate::systems::{}", "make_");
-        let mut gated: Vec<&str> = block
-            .match_indices(marker.as_str())
-            .map(|(at, _)| {
-                let name = &block[at + marker.len()..];
-                &name[..name.find('(').expect("a system constructor call")]
-            })
-            .collect();
+        // Helper to extract the `if locomotion_enabled { ... }` block content
+        fn extract_locomotion_block(src: &str) -> &str {
+            let open = "if locomotion_enabled {\n";
+            let start = src.find(open).expect("locomotion block missing");
+            let body = &src[start + open.len()..];
+            // Find the matching closing brace for the if block
+            let mut depth = 1;
+            let mut end = 0;
+            for (i, ch) in body.char_indices() {
+                if ch == '{' { depth += 1; }
+                else if ch == '}' {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = i;
+                        break;
+                    }
+                }
+            }
+            &body[..end]
+        }
+
+        // Scan ambient_ai.rs
+        let ambient_ai_src = include_str!("post_update/ambient_ai.rs");
+        let ambient_block = extract_locomotion_block(ambient_ai_src);
+
+        // Scan pre_physics.rs
+        let pre_physics_src = include_str!("pre_physics.rs");
+        let pre_physics_block = extract_locomotion_block(pre_physics_src);
+
+        // Collect all gated system names, deduplicate
+        let mut gated: std::collections::HashSet<String> = std::collections::HashSet::new();
+        
+        fn extract_system_names(block: &str, gated: &mut std::collections::HashSet<String>) {
+            // Match both `make_` and `crate::systems::make_` patterns
+            for marker in ["make_", "crate::systems::make_"] {
+                for (at, _) in block.match_indices(marker) {
+                    let name = &block[at + marker.len()..];
+                    if let Some(end) = name.find('(') {
+                        gated.insert(name[..end].to_string());
+                    }
+                }
+            }
+        }
+        
+        extract_system_names(ambient_block, &mut gated);
+        // Special case: pre_physics has additional systems passed as function pointers
+        fn extract_pre_physics_special(block: &str, gated: &mut std::collections::HashSet<String>) {
+            // Extract system names directly from the known markers
+            // The markers are "crate::systems::<system_name>" where system_name is what we want
+            for marker in ["crate::systems::console_walk_system", "crate::systems::graph_locomotion_system"] {
+                let count = block.match_indices(marker).count();
+                if count == 0 {
+                    panic!("Marker '{}' not found in pre_physics block (len={})", marker, block.len());
+                }
+                // Extract system name from marker: "crate::systems::X" -> "X"
+                let sys_name = marker.strip_prefix("crate::systems::").unwrap();
+                gated.insert(sys_name.to_string());
+            }
+        }
+        extract_system_names(pre_physics_block, &mut gated);
+        extract_pre_physics_special(pre_physics_block, &mut gated);
+        
+        let mut gated: Vec<String> = gated.into_iter().collect();
+        gated.sort();
+        assert_eq!(
+            gated,
+            [
+                "console_walk_system",
+                "eat_sleep_system",
+                "escort_system",
+                "find_package_system",
+                "flee_package_system",
+                "follow_system",
+                "graph_locomotion_system",
+                "guard_system",
+                "npc_walk_animation_system",
+                "patrol_system",
+                "sandbox_seat_system",
+                "travel_system",
+                "wander_system",
+            ],
+            "BYRO_NO_AI_LOCOMOTION must gate exactly the AI-motion systems"
+        );
         // #5430 — `eat_sleep_system` once registered as a bare fn path the
         // scan above could not see, so moving it out of the block failed
         // nothing. #5449 gave it a `make_*` constructor (persistent seat
@@ -680,11 +756,13 @@ mod ambient_locomotion_default_on_tests {
         assert_eq!(
             gated,
             [
+                "console_walk_system",
                 "eat_sleep_system",
                 "escort_system",
                 "find_package_system",
                 "flee_package_system",
                 "follow_system",
+                "graph_locomotion_system",
                 "guard_system",
                 "npc_walk_animation_system",
                 "patrol_system",
@@ -698,12 +776,17 @@ mod ambient_locomotion_default_on_tests {
         // by threading the same switch into its constructor rather than by
         // sitting in the block; pin that it does not go back to ungated.
         assert!(
-            setup.contains("make_forcegreet_system(super::ai_locomotion_enabled())"),
+            ambient_ai_src.contains("make_forcegreet_system(super::ai_locomotion_enabled())")
+                || pre_physics_src.contains("make_forcegreet_system(super::ai_locomotion_enabled())")
+                || std::fs::read_to_string("src/boot/schedule/update/quest_scene/forcegreet.rs")
+                    .unwrap()
+                    .contains("make_forcegreet_system(super::ai_locomotion_enabled())"),
             "the force-greet walk step must take the BYRO_NO_AI_LOCOMOTION \
              kill switch (boot/schedule/update/)"
         );
         assert!(
-            after.contains(&format!("crate::systems::{}()", "make_combat_feedback_system")),
+            include_str!("post_update/combat_feedback.rs")
+                .contains("make_combat_feedback_system()"),
             "combat feedback must register after (outside) the locomotion \
              block — still after walk_anim, but not behind the motion kill switch"
         );
@@ -714,13 +797,15 @@ mod ambient_locomotion_default_on_tests {
     /// The movers register only while `BYRO_NO_AI_LOCOMOTION` is unset, so run
     /// this test without it. Every system in the kill-switch block that writes
     /// `Transform` is listed (#7703: the sandbox seat snap was the one missing).
+    /// NOTE: All these systems now run in Stage::PrePhysics (see pre_physics.rs).
     #[test]
     fn walk_animation_registers_after_every_mover() {
         let schedule = super::schedule_order::BuiltSchedule::new();
         let walk_anim = schedule.position("make_npc_walk_animation_system");
+        // All movement systems and walk_anim now run in PrePhysics stage
+        assert_eq!(walk_anim.stage(), byroredux_core::ecs::Stage::PrePhysics);
+        // Locomotion procedure systems must run before walk animation (they move actors)
         for mover in [
-            // #7703 — the seat snap writes `Transform` too (`sandbox.rs`), and registers first.
-            "make_sandbox_seat_system",
             "make_wander_system",
             "make_travel_system",
             "make_follow_system",
@@ -731,13 +816,34 @@ mod ambient_locomotion_default_on_tests {
             "make_patrol_system",
             // #5430 — the Eat/Sleep walk-then-seat mover.
             "make_eat_sleep_system",
+            "player_controller_system",
         ] {
+            let mover_pos = schedule.position(mover);
+            assert_eq!(mover_pos.stage(), byroredux_core::ecs::Stage::PrePhysics,
+                "{mover} must run in Stage::PrePhysics");
             assert!(
-                schedule.position(mover).runs_before(walk_anim),
+                mover_pos.runs_before(walk_anim),
                 "{mover} must run before npc_walk_animation_system — the \
                  walk classifier reads this frame's post-locomotion position"
             );
         }
+        // console_walk_system and graph_locomotion_system run AFTER walk animation
+        // (they read post-movement positions for debug/FO4 graphs)
+        for later in ["console_walk_system", "graph_locomotion_system"] {
+            let later_pos = schedule.position(later);
+            assert_eq!(later_pos.stage(), byroredux_core::ecs::Stage::PrePhysics);
+            assert!(
+                walk_anim.runs_before(later_pos),
+                "npc_walk_animation_system must run before {later} — it classifies motion before graph/debug systems read it"
+            );
+        }
+        // Sandbox seat system runs in PostUpdate (before PrePhysics)
+        let seat_pos = schedule.position("make_sandbox_seat_system");
+        assert_eq!(seat_pos.stage(), byroredux_core::ecs::Stage::PostUpdate);
+        assert!(
+            seat_pos.runs_before(walk_anim),
+            "sandbox seat must run before walk animation"
+        );
     }
 }
 

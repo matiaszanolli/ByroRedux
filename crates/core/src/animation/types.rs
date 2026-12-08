@@ -328,6 +328,10 @@ pub struct AnimationClip {
     /// stays in the pose. Read through [`Self::root_yaw_delta`] into
     /// [`RootMotionYaw`](super::RootMotionYaw).
     pub root_yaw: Vec<(f32, f32)>,
+    /// MOT-DATA — derived motion record built at clip import time.
+    /// Contains plant windows, step phase, distance curve, capsule-driving spans,
+    /// and displacement source. Computed once at import by `build_derived_motion_record`.
+    pub derived_motion: Option<DerivedMotionRecord>,
 }
 
 impl AnimationClip {
@@ -411,6 +415,78 @@ mod fx_hash_guard_tests {
             src.contains("pub channels: FxHashMap<FixedString, TransformChannel>"),
             "AnimationClip.channels must stay FxHashMap (#3677)"
         );
+    }
+}
+/// MOT-DATA — derived motion record built at clip import time.
+///
+/// One per clip, computed at import and stored alongside the clip.
+/// Satisfies MOT-DATA-001 through -012.
+#[derive(Debug, Clone)]
+pub struct DerivedMotionRecord {
+    /// Per-leg plant windows (start sample, end sample) for cyclic clips.
+    /// MOT-DATA-001, -008.
+    pub plant_windows: FxHashMap<FixedString, Vec<(usize, usize)>>,
+    /// Step phase for cyclic clips: the normalized time within the cycle
+    /// where the primary foot touches down. MOT-DATA-008.
+    pub step_phase: Option<f32>,
+    /// Distance curve: cumulative horizontal displacement at each sample.
+    /// Only present when the clip has a readable displacement source.
+    /// MOT-DATA-009.
+    pub distance_curve: Option<Vec<f32>>,
+    /// Capsule-driving spans with their source.
+    /// MOT-DATA-010.
+    pub capsule_driving_spans: Vec<CapsuleDrivingSpan>,
+    /// Whether displacement comes from an authored source the engine can read.
+    /// MOT-DATA-004, -011.
+    pub displacement_source: DisplacementSource,
+    /// Total number of samples the clip was sampled at for derivation.
+    pub sample_count: usize,
+}
+
+/// Source of the clip's horizontal displacement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DisplacementSource {
+    /// Accumulation root channel (KF clips with accum root).
+    #[default]
+    AccumulationRoot,
+    /// Extracted motion from HKX/Havok graph.
+    ExtractedMotion,
+    /// Root or COM track displacement.
+    RootOrComTrack,
+    /// No readable displacement source.
+    None,
+}
+
+/// One span where the clip drives the capsule.
+#[derive(Debug, Clone)]
+pub struct CapsuleDrivingSpan {
+    pub start_sample: usize,
+    pub end_sample: usize,
+    /// Source of the capsule-driving designation.
+    pub source: CapsuleDrivingSource,
+}
+
+/// Where the capsule-driving span comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CapsuleDrivingSource {
+    /// Authored graph transition.
+    AuthoredGraph,
+    /// Authored label in the clip (e.g., "walk").
+    AuthoredLabel,
+    /// Engine choice (no authored source).
+    EngineChoice,
+}
+
+impl Default for DerivedMotionRecord {
+    fn default() -> Self {
+        Self {
+            plant_windows: FxHashMap::default(),
+            step_phase: None,
+            distance_curve: None,
+            capsule_driving_spans: Vec::new(),
+            displacement_source: DisplacementSource::None,
+            sample_count: 0,
+        }
     }
 }
 

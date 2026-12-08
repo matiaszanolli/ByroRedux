@@ -719,3 +719,111 @@ once" for Escort, "v0 is walk to a post and hold it, returning if
 displaced" for Guard. Anyone building on this pipeline should treat
 package selection and procedure dispatch as a proof of concept, not a
 general AI system.
+
+---
+
+## Package-Driven Door Passage (AIP-DOOR-002..006)
+
+This section designs how package movers (Travel, Follow, Escort, Guard, Wander, Patrol, Find, Eat, Sleep) open and pass through in-cell doors. It builds on the [Door Runtime](../engine/door-runtime.md) contract (DRT-STATE-001, DRT-ACT-001, DRT-ACT-003, DRT-MOVE-001, DRT-MOVE-002, DRT-MOVE-004) and is the implementation of AIP-DOOR-002 through AIP-DOOR-006 from the [AI Packages Completion PRD](../prd/ai-packages-completion.md).
+
+### 12.1 What the Sources Settle
+
+| Question | Source | Answer |
+|---|---|---|
+| What activating a door does | CS *Activate* | The default activation of a door "Opens" |
+| That a door animates | CS and GECK *Door* | "Animating doors run their animation when activated. Usually this means swinging open" |
+| The state numbers | CS and GECK *GetOpenState* | 0 none (not a door), 1 open, 2 opening, 3 closed, 4 closing; `SetOpenState` takes 0 closed and 1 open, "NOT the same values" |
+| Script open of unanimated door | CS *SetOpenState* | "Will animate open/closed if the door is loaded. Calling this to open on certain doors, possibly ones without animations, causes the game to lock up" |
+| The default state | CS *GetDoorDefaultOpen*, CS and GECK *Reference* | The state a door reverts to when its cell is unloaded and re-entered; `Open by Default` sets it |
+| `Minimal Use` | CS and GECK *Door* | NPCs do not use the door when path finding through the cell |
+| Find a door | CS *Find Package* | "Open it. Go through for load doors." |
+| Locks and actors | CK *Locking and Unlocking Doors* | For load doors: an actor must own the door, be in the owning faction or carry the key, "otherwise their AI package will not start" |
+
+**Unsourced (Phase 0 verify items, AIP-DOOR-005):**
+- How an actor passes an in-cell door that is locked (owner/faction/key rules for in-cell doors)
+- Whether an actor closes an in-cell door behind it
+- How long an actor waits for the door swing animation
+- What an actor does at a locked door on its route
+
+### 12.2 Census: In-Cell Doors by Game
+
+Measured 2026-11-22 over vanilla masters (interior cells only, `DOOR` placements with no teleport):
+
+| Master | Interior `DOOR` refs | Load doors | In-cell doors | Of them locked | Cells with in-cell door | Of those with `PGRD`/`NAVM` |
+|---|---|---|---|---|---|---|
+| Oblivion | 5,480 | 3,324 | 2,156 | 561 | 807 of 1,855 | 741 (`PGRD`) |
+| Fallout 3 | 2,773 | 723 | 2,050 | 158 | 241 of 421 | 0 (navmesh) |
+| Fallout New Vegas | 2,095 | 617 | 1,478 | 162 | 203 of 388 | 0 (navmesh) |
+| Skyrim SE | 2,557 | 973 | 1,584 | 464 | 334 of 590 | 0 (navmesh) |
+
+Locked = reference's `XLOC` lock data present.
+
+### 12.3 Door Runtime Contract (Dependency)
+
+The [Door Runtime design](../engine/door-runtime.md) delivers:
+- **DRT-STATE-001**: `TwoStateActivator` component on every in-cell door at spawn (`is_open`, `is_animating`)
+- **DRT-ACT-001**: `door_activation_verdicts` system consumes `ActivateEvent` for in-cell doors, flips `is_open`, starts motion, queues sound
+- **DRT-ACT-003**: Lock verdict — activation refused when door is `Locked` and activator has no key (player's key/pick settled at press; actor's key admits without unlocking for others)
+- **DRT-MOVE-001**: `door_motion_system` plays `Open`/`Close` clips from `DoorData`, sets `is_animating` for clip length
+- **DRT-MOVE-002**: Snap fallback for unanimated doors (labelled `Snap` pose about hinge) — *open in #7059*
+- **DRT-MOVE-004**: Keyframed collision follows moving node via existing `push_kinematic` path
+- **DRT-MOVE-005**: Obstructed close — capsule overlap test while `closing` — *open in #7059*
+
+Package-driven passage waits for DRT-STATE-001, DRT-ACT-001, DRT-ACT-003, DRT-MOVE-001, DRT-MOVE-002, DRT-MOVE-004.
+
+### 12.4 Locomotion Integration: Detecting a Blocking Door
+
+**AIP-DOOR-002**: A walking mover MUST identify the collider that blocked its step from the movement sweep's hits (`PhysicsWorld::move_character_observing` → `CharacterSweepHit`). When that collider is a closed, unlocked in-cell door within arm's reach (decided by door's size and distance, not by a navmesh flag), the mover MUST raise one `ActivateEvent` on it with the actor as activator and resume the walk once the door is open, at most once per door per blocked leg.
+
+**Implementation:**
+1. In `locomotion::step_toward_detailed` / `cached_walk_step`, when `CharacterMoveResult` indicates blocked (`translation` gained < 25% of requested), inspect the sweep hits from `move_character_observing`
+2. For each hit, check if the collider entity has `TwoStateActivator` + `DoorData` and `!is_open` and `!Locked` (lock verdict from `door_activation_verdicts`)
+3. Check distance: door's collision bounds intersect the mover's path within `DOOR_ACTIVATION_REACH` (≈ 128 units, the door's width + actor radius)
+4. If matched, raise `ActivateEvent` on the door entity with the actor as activator
+5. Mark this door as "activated this leg" in a per-actor scratch map to prevent re-activation
+6. On next tick, the door's `is_animating` will be true; wait until `!is_animating && is_open` then resume pathing
+
+**Observable test:** `systems::locomotion` test with a door across the route, plus the openable-door smoke case in PRD §7.2.
+
+### 12.5 Locked Door & Give-Up Path
+
+**AIP-DOOR-003**: A mover MUST keep the give-up path (`cannot reach`) when the door denies the actor access. The locked-door smoke case uses vanilla `TempleMothCatacombs02` door `00094D23` and priest `TG08MothPriestBossMale01` (lacks key `0009DAC6`).
+
+**Implementation:**
+1. When `ActivateEvent` is raised but `door_activation_verdicts` returns `Refused` (locked, no key), the locomotion system records this door as "access denied"
+2. The mover drops the current target and re-picks (like an unreachable target)
+3. The path cache (`NavPath`) is cleared for this goal
+4. If no alternative path exists, the package reports `cannot reach` and the actor idles at its current position
+
+**Owner/faction/key rules for in-cell locks (Phase 0 verify):** The CK source covers load doors. For in-cell doors, the same rules are assumed until sourced otherwise.
+
+### 12.6 Minimal Use Flag
+
+**AIP-DOOR-004**: The `Minimal Use` door flag (decoded under DRT-REC-001, CS: "NPCs will not use this door when path finding through the cell") MUST keep a route from choosing that door as a shortcut once a router can choose between doors. Today's single-grid walk has no such choice, so until then the requirement is a test that the flag is readable where the walk decides to open a door.
+
+**Implementation:** `DoorData` carries the flag. When a router (future cross-tile NAVM or PGRD inter-cell links) evaluates multiple door candidates, it filters out `Minimal Use` doors unless no alternative exists.
+
+### 12.7 Unsourced Behaviours (Deferred)
+
+**AIP-DOOR-005**: The unsourced behaviours (locked in-cell door rules, closing behind actor, swing wait, locked door on route) MUST be settled from a CS/GECK/CK/UESP page or original-game observation before they are built. Until then, the runtime does the least that unblocks the walk: the mover opens an unlocked door, leaves it open, and resumes once the doorway is passable.
+
+**Current stand-in behaviour:**
+- Opens unlocked door via `ActivateEvent`
+- Does NOT close door behind actor (door stays open)
+- Does NOT wait for swing animation beyond `is_animating` clearing
+- At locked door: drops target, re-picks (give-up path)
+
+### 12.8 Oblivion Find Through Door
+
+**AIP-DOOR-006**: An Oblivion Find package whose `PTDT` object type is Doors (7 in xEdit TES4) SHOULD, once AIP-DOOR-001 and -002 hold, install and activate the nearest in-cell door (and for a load door, go through it by the cross-space route), replacing today's `unsupported-object-type` decline.
+
+**Observable:** A `find_package` fixture with both a door and a container raises one `ActivateEvent` on the door for type 7. The same fixture with type 6 selects the container as specified by AIP-FIND-007.
+
+### 12.9 Acceptance Scenarios (from PRD §7.2)
+
+| Scenario | Data | Passes When |
+|---|---|---|
+| Oblivion Find through openable door | Oblivion + local test override clearing lock on `00094D23` | Priest activates door as package mover, crosses it, emits container `ActivateEvent` |
+| Oblivion Find at locked door | Oblivion (vanilla `TempleMothCatacombs02`) | Priest's Find selects container, reaches door, door stays closed, route reports `cannot reach` |
+
+These scenarios are implemented in `docs/smoke-tests/m42-oblivion-packages.sh` extensions.

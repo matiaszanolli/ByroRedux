@@ -1630,7 +1630,7 @@ mod animation_system_e2e_tests {
                 priority: 0,
             },
         );
-        AnimationClip {
+        AnimationClip { derived_motion: None,
             name: "rot_test".to_string(),
             duration: 1.0,
             cycle_type: CycleType::Loop,
@@ -1678,7 +1678,7 @@ mod animation_system_e2e_tests {
     #[test]
     fn cart_com_absolute_pose_becomes_per_frame_horizontal_delta() {
         let channel = cart_com_channel();
-        let clip = AnimationClip {
+        let clip = AnimationClip { derived_motion: None,
             name: "cart exit".into(),
             duration: 1.0,
             cycle_type: CycleType::Clamp,
@@ -1759,7 +1759,7 @@ mod animation_system_e2e_tests {
         channels.insert(bone_name, cart_com_channel());
         let handle = world
             .resource_mut::<AnimationClipRegistry>()
-            .add(AnimationClip {
+            .add(AnimationClip { derived_motion: None,
                 name: "cart exit".into(),
                 duration: 1.0,
                 cycle_type: CycleType::Clamp,
@@ -1815,7 +1815,7 @@ mod animation_system_e2e_tests {
             scale_type: KeyType::Linear,
             priority: 0,
         };
-        let mut clip = AnimationClip {
+        let mut clip = AnimationClip { derived_motion: None,
             name: "turn".into(),
             duration: 1.0,
             cycle_type: CycleType::Clamp,
@@ -1871,7 +1871,7 @@ mod animation_system_e2e_tests {
             };
             let mut channels = FxHashMap::default();
             channels.insert(bone_sym, channel);
-            world.resource_mut::<AnimationClipRegistry>().add(AnimationClip {
+            world.resource_mut::<AnimationClipRegistry>().add(AnimationClip { derived_motion: None,
                 name: format!("travel {speed}"),
                 duration: 1.0,
                 cycle_type: CycleType::Clamp,
@@ -1978,7 +1978,7 @@ mod animation_system_e2e_tests {
         channels.insert(bone_sym, channel);
         let handle = world
             .resource_mut::<AnimationClipRegistry>()
-            .add(AnimationClip {
+            .add(AnimationClip { derived_motion: None,
                 name: "stack accum root".into(),
                 duration: 1.0,
                 cycle_type: CycleType::Clamp,

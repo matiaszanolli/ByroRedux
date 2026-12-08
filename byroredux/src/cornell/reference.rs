@@ -694,7 +694,7 @@ fn spawn_skinned_proxy(world: &mut World, builder: &mut MeshBuilder, neutral: Te
     let bone_name = world.resource_mut::<byroredux_core::string::StringPool>().intern(PROXY_BONE);
     let mut channels = rustc_hash::FxHashMap::default();
     channels.insert(bone_name, channel);
-    let handle = world.resource_mut::<AnimationClipRegistry>().add(AnimationClip {
+    let handle = world.resource_mut::<AnimationClipRegistry>().add(AnimationClip { derived_motion: None,
         name: "m-light proxy sway".into(),
         duration: 2.0,
         cycle_type: CycleType::Loop,

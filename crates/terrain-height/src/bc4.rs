@@ -47,6 +47,22 @@ pub fn encode_block(values: &[f32; 16]) -> [u8; 8] {
     out
 }
 
+/// Payload bytes of a BC4 chain of at most `levels` mips from `width` ×
+/// `height`: 8 bytes per 4×4 block, ending at 1×1. Saturates, since a caller
+/// may pass a file's own header.
+pub fn chain_bytes(mut width: u64, mut height: u64, levels: usize) -> u64 {
+    let mut bytes = 0u64;
+    for _ in 0..levels {
+        let blocks = width.div_ceil(4).saturating_mul(height.div_ceil(4));
+        bytes = bytes.saturating_add(blocks.saturating_mul(8));
+        if width <= 1 && height <= 1 {
+            break;
+        }
+        (width, height) = ((width / 2).max(1), (height / 2).max(1));
+    }
+    bytes
+}
+
 /// BC4 payload for one mip level. Blocks overhanging the edge of a level
 /// smaller than 4 texels repeat its texels with wrap addressing.
 pub fn encode_level(level: &HeightField) -> Vec<u8> {
@@ -147,5 +163,7 @@ mod tests {
         assert_eq!(u32::from_le_bytes(dds[128..132].try_into().unwrap()), 80);
         // 8×4 → 2 blocks, 4×2 / 2×1 / 1×1 → 1 block each.
         assert_eq!(dds.len(), 148 + (2 + 1 + 1 + 1) * 8);
+        assert_eq!(chain_bytes(8, 4, mips.len()), dds.len() as u64 - 148);
+        assert_eq!(chain_bytes(8, 4, usize::MAX), chain_bytes(8, 4, mips.len()));
     }
 }

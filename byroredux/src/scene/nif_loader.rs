@@ -858,7 +858,7 @@ mod tests {
     #[test]
     fn embedded_clip_registration_dedupes_by_label_across_repeated_spawns() {
         fn empty_clip() -> byroredux_core::animation::AnimationClip {
-            byroredux_core::animation::AnimationClip {
+            byroredux_core::animation::AnimationClip { derived_motion: None,
                 name: String::new(),
                 duration: 0.0,
                 cycle_type: byroredux_core::animation::CycleType::Loop,

@@ -144,16 +144,7 @@ fn footprint(normal_dds: &[u8]) -> u64 {
 /// the file's own, so the arithmetic saturates.
 fn derived_bytes(normal_dds: &[u8]) -> u64 {
     let dim = |at| u64::from(byroredux_core::bytes::le_u32_at(normal_dds, at).unwrap_or(0));
-    let (mut height, mut width) = (dim(12), dim(16));
-    let mut bytes = 0u64;
-    for _ in 0..dds_mip_count(normal_dds) {
-        bytes = bytes.saturating_add(width.div_ceil(4).saturating_mul(height.div_ceil(4)).saturating_mul(8));
-        if width <= 1 && height <= 1 {
-            break;
-        }
-        (width, height) = ((width / 2).max(1), (height / 2).max(1));
-    }
-    bytes.saturating_mul(2)
+    byroredux_terrain_height::bc4::chain_bytes(dim(16), dim(12), dds_mip_count(normal_dds)).saturating_mul(2)
 }
 
 /// One finished derivation: the derived-map key it ran for and what it found. `maps` is `None`
