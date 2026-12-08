@@ -36,7 +36,7 @@ pub use stack::{
 pub use text_events::{collect_text_key_events, visit_text_key_events};
 pub use types::{
     AnimBoolKey, AnimColorKey, AnimFloatKey, AnimationClip, BoolChannel, ColorChannel, ColorTarget,
-    CycleType, FloatChannel, FloatTarget, KeyType, RotationKey, ScaleKey, TextureFlipChannel,
+    CycleType, DerivedMotionRecord, DisplacementSource, FloatChannel, FloatTarget, KeyType, RotationKey, ScaleKey, TextureFlipChannel,
     TransformChannel, TranslationKey,
 };
 
@@ -442,6 +442,7 @@ mod tests {
             texture_flip_channels: Vec::new(),
             text_keys: Vec::new(),
             root_yaw: Vec::new(),
+            derived_motion: None,
         };
         let mut player = AnimationPlayer::new(0);
         advance_time(&mut player, &clip, 0.6);
@@ -474,6 +475,7 @@ mod tests {
                     texture_flip_channels: Vec::new(),
                     text_keys: Vec::new(),
                     root_yaw: Vec::new(),
+                    derived_motion: None,
                 };
                 let mut player = AnimationPlayer::new(0);
                 player.local_time = 0.25;
@@ -512,6 +514,7 @@ mod tests {
             texture_flip_channels: Vec::new(),
             text_keys: Vec::new(),
             root_yaw: Vec::new(),
+            derived_motion: None,
         };
         let mut registry = AnimationClipRegistry::new();
         let handle = registry.add(clip);
@@ -543,6 +546,7 @@ mod tests {
             texture_flip_channels: Vec::new(),
             text_keys: Vec::new(),
             root_yaw: Vec::new(),
+            derived_motion: None,
         }
     }
 
@@ -697,6 +701,7 @@ mod tests {
             texture_flip_channels: Vec::new(),
             text_keys: Vec::new(),
             root_yaw: Vec::new(),
+            derived_motion: None,
         };
         let mut player = AnimationPlayer::new(0);
         advance_time(&mut player, &clip, 2.0);
@@ -720,6 +725,7 @@ mod tests {
             texture_flip_channels: Vec::new(),
             text_keys: Vec::new(),
             root_yaw: Vec::new(),
+            derived_motion: None,
         };
         let mut player = AnimationPlayer::new(0);
         advance_time(&mut player, &clip, 0.8);
@@ -753,6 +759,7 @@ mod tests {
             texture_flip_channels: Vec::new(),
             text_keys: Vec::new(),
             root_yaw: Vec::new(),
+            derived_motion: None,
         };
         let mut player = AnimationPlayer::new(0);
         // dt=0.55 → delta=0.55, far beyond 2*duration=0.2.
@@ -783,6 +790,7 @@ mod tests {
             texture_flip_channels: Vec::new(),
             text_keys: Vec::new(),
             root_yaw: Vec::new(),
+            derived_motion: None,
         };
         let handle = reg.add(clip);
         assert_eq!(handle, 0);
@@ -813,6 +821,7 @@ mod tests {
                 (1.5, pool.intern("end")),
             ],
             root_yaw: Vec::new(),
+            derived_motion: None,
         };
 
         // Cross the first key.
@@ -847,6 +856,7 @@ mod tests {
             texture_flip_channels: Vec::new(),
             text_keys: vec![(0.2, pool.intern("start")), (1.8, pool.intern("end"))],
             root_yaw: Vec::new(),
+            derived_motion: None,
         };
 
         // Loop wrap: prev=1.7, curr=0.3 → fires "end" (>1.7) and "start" (<=0.3).
@@ -881,6 +891,7 @@ mod tests {
             texture_flip_channels: Vec::new(),
             text_keys: vec![(0.5, pool.intern("hit")), (1.8, pool.intern("end"))],
             root_yaw: Vec::new(),
+            derived_motion: None,
         };
 
         // A whole period (2.0s) elapsed and the loop landed exactly back at
@@ -926,6 +937,7 @@ mod tests {
             texture_flip_channels: Vec::new(),
             text_keys: vec![(0.2, pool.intern("a")), (0.45, pool.intern("b"))],
             root_yaw: Vec::new(),
+            derived_motion: None,
         };
 
         let events = collect_text_key_events(&clip, &pool, 0.1, 0.4, false, 1.3f32);
@@ -976,6 +988,7 @@ mod tests {
             texture_flip_channels: Vec::new(),
             text_keys: vec![(0.5, pool.intern("hit")), (1.8, pool.intern("end"))],
             root_yaw: Vec::new(),
+            derived_motion: None,
         };
 
         // Identical (prev, curr) to `text_key_full_period_advance_fires_every_key_once`
@@ -1035,6 +1048,7 @@ mod tests {
             texture_flip_channels: Vec::new(),
             text_keys: vec![(0.5, pool.intern("hit")), (1.8, pool.intern("end"))],
             root_yaw: Vec::new(),
+            derived_motion: None,
         };
 
         let mut player = AnimationPlayer::new(0);
@@ -1083,6 +1097,7 @@ mod tests {
             texture_flip_channels: Vec::new(),
             text_keys: vec![(1.0, pool.intern("end"))],
             root_yaw: Vec::new(),
+            derived_motion: None,
         };
         // Clamp saturated at `duration`: the playhead genuinely stopped, so
         // the applied delta is whatever the caller supplied but the arm is
@@ -1120,6 +1135,7 @@ mod tests {
                 (1.5, pool.intern("end")),
             ],
             root_yaw: Vec::new(),
+            derived_motion: None,
         };
 
         // Backward leg 1.2 → 0.4 crosses "hit" (0.5) and "swing" (1.0), NOT
@@ -1159,6 +1175,7 @@ mod tests {
             texture_flip_channels: Vec::new(),
             text_keys: Vec::new(),
             root_yaw: Vec::new(),
+            derived_motion: None,
         };
         let events = collect_text_key_events(&clip, &pool, 0.0, 1.0, false, 1.0f32);
         assert!(events.is_empty());
@@ -1187,6 +1204,7 @@ mod tests {
                 (1.8, pool.intern("end")),
             ],
             root_yaw: Vec::new(),
+            derived_motion: None,
         };
         let mut player = AnimationPlayer::new(0);
 
@@ -1247,6 +1265,7 @@ mod tests {
             texture_flip_channels: Vec::new(),
             text_keys: vec![(1.0, pool.intern("ExitCartEnd"))],
             root_yaw: Vec::new(),
+            derived_motion: None,
         };
         let mut player = AnimationPlayer::new(0);
 
@@ -1355,6 +1374,7 @@ mod tests {
                 texture_flip_channels: Vec::new(),
                 text_keys: Vec::new(),
                 root_yaw: Vec::new(),
+                derived_motion: None,
             }
         };
 
@@ -1429,6 +1449,7 @@ mod tests {
                 texture_flip_channels: Vec::new(),
                 text_keys: Vec::new(),
                 root_yaw: Vec::new(),
+                derived_motion: None,
             }
         };
 
@@ -1499,6 +1520,7 @@ mod tests {
                 texture_flip_channels: Vec::new(),
                 text_keys: Vec::new(),
                 root_yaw: Vec::new(),
+                derived_motion: None,
             }
         };
 
@@ -1571,6 +1593,7 @@ mod tests {
                 texture_flip_channels: Vec::new(),
                 text_keys: Vec::new(),
                 root_yaw: Vec::new(),
+                derived_motion: None,
             }
         };
         let mut registry = AnimationClipRegistry::new();
@@ -1671,6 +1694,7 @@ mod tests {
                 texture_flip_channels: Vec::new(),
                 text_keys: Vec::new(),
                 root_yaw: Vec::new(),
+                derived_motion: None,
             }
         };
 
@@ -1761,6 +1785,7 @@ mod tests {
             texture_flip_channels: Vec::new(),
             text_keys: Vec::new(),
             root_yaw: Vec::new(),
+            derived_motion: None,
         };
 
         let mut registry = AnimationClipRegistry::new();
@@ -1814,6 +1839,7 @@ mod tests {
             texture_flip_channels: Vec::new(),
             text_keys: Vec::new(),
             root_yaw: Vec::new(),
+            derived_motion: None,
         };
 
         let mut registry = AnimationClipRegistry::new();
