@@ -1,8 +1,6 @@
 # Texture Streaming — Product Requirements
 
-**Status**: ACTIVE (2026-12-07). Revision 24 gives each of A11's judged
-runs its own noise seed, approved by the owner; revision 25 records that A11
-then passed. Revision 26 records the default for BA2 DX10 sources (Q6). The
+**Status**: ACTIVE (2026-12-08). Revision 27 folds in review round 7. The
 history of every revision is in §12.
 Statements about how an original engine, a file format, a tool or an
 external specification behaves cite an external source; a claim that could
@@ -159,15 +157,21 @@ texture in its prior state.
 
 ### 3.2 Texture classes
 
-| Class | Streamable | Why |
-|---|---|---|
-| 2D DDS with a mip chain above the floor (diffuse, normal, gloss, glow, detail, …) | yes | the case M39 exists for |
-| 2D DDS whose whole chain fits inside the floor | no, **whole** | nothing to stream |
-| Single-mip DDS | no, **whole** | no coarser level exists. The CS wiki, writing about Oblivion menu textures, says some exporters "write a mipmap count of 1 when it should be 0", which "causes the textures to display corrupted pixels if the player's texture quality isn't at the maximum setting" (*Oblivion XML Reference*, local dump `cs-uesp-wiki/(main)/Oblivion XML Reference.wiki`); `parse_dds` already treats a count of 0 as 1. Redux uploads them whole and counts them against the budget |
-| Cubemap DDS (six layers, `TextureViewKind::Cube`) | no, **whole** | environment maps are sampled by direction, not by on-screen texel density |
-| RGBA uploads (`register_rgba`, `update_rgba`, `DynamicRgbaUploads`: Scaleform, MenuXml HUD, egui) | no, **whole** | engine-generated, single-mip |
-| Fallback and neutral-fallback handles | no, **whole** | the targets of every redirect |
-| Terrain per-layer height maps (#6195) | no, **whole** | engine-generated and already capped ([Memory Budget § Terrain height maps](../engine/memory-budget.md#terrain-per-layer-height-maps-6195-6314)) |
+| Class | Streamable | `tex.residency` bucket | Why |
+|---|---|---|---|
+| 2D DDS with a mip chain above the floor (diffuse, normal, gloss, glow, detail, …) | yes | `floor`, `partial` or `full` by state (§3.1); `whole: chain` while it is not streamed (setting `off`, or the next row) | the case M39 exists for |
+| 2D DDS with a mip chain above the floor, read from a BSA or loose file while `render.texture_streaming` is `auto` | no, **whole** | `whole: chain` | Q6: those sources stream from Phase 4's exit |
+| 2D DDS whose whole chain fits inside the floor | no, **whole** | `whole: chain` | nothing to stream |
+| Single-mip DDS | no, **whole** | `whole: single level` | no coarser level exists. The CS wiki, writing about Oblivion menu textures, says some exporters "write a mipmap count of 1 when it should be 0", which "causes the textures to display corrupted pixels if the player's texture quality isn't at the maximum setting" (*Oblivion XML Reference*, local dump `cs-uesp-wiki/(main)/Oblivion XML Reference.wiki`); `parse_dds` already treats a count of 0 as 1. Redux uploads them whole and counts them against the budget |
+| Cubemap DDS (six layers, `TextureViewKind::Cube`) | no, **whole** | `whole: cubemap` | environment maps are sampled by direction, not by on-screen texel density |
+| RGBA uploads (`register_rgba`, `update_rgba`, `DynamicRgbaUploads`: Scaleform, MenuXml HUD, egui) | no, **whole** | `whole: single level` | engine-generated, single-mip |
+| Fallback and neutral-fallback handles | no, **whole** | `whole: single level`; the cube fallback `whole: cubemap` | the targets of every redirect |
+| Terrain per-layer height maps (#6195) | no, **whole** | `whole: chain` | engine-generated BC4 with mips, queued as an unstable source, and already capped ([Memory Budget § Terrain height maps](../engine/memory-budget.md#terrain-per-layer-height-maps-6195-6314)) |
+
+`tex.residency` reports **whole** textures by image shape, not by class: a
+cube view is `whole: cubemap`, an image of one level `whole: single level`,
+any other `whole: chain` (the residency telemetry sample in
+`texture_registry/streaming.rs`). The third column is where each class lands.
 
 ### 3.3 Inventory at HEAD
 
@@ -177,7 +181,8 @@ which is in this file's history. It is hand-written and describes code, not
 a running session: `tex.residency` (TXS-TEL-001) is the source for
 residency states and byte counts, and the
 [Memory Budget](../engine/memory-budget.md) ledger remains the home of the
-constants. "Streaming" means `render.texture_streaming` is on. Rows name
+constants. "Streaming" means the texture's first upload streams: the
+setting is `on`, or `auto` and the texture came from a BA2 DX10 record. Rows name
 files and symbols, not line numbers, which drift; every symbol below was
 re-checked to exist at HEAD on 2026-12-04 (`4695315f2`), while the
 behaviour each row describes is as of the dates given.
@@ -190,14 +195,14 @@ behaviour each row describes is as of the dates given.
 | 4 | Batched flush | `TextureRegistry::enqueue_dds_with_clamp*` reserves the slot with a fallback descriptor and `flush_pending_uploads` drains the queue in sub-batches of at most `MAX_UPLOAD_BATCH_BYTES` (`crates/renderer/src/texture_registry/upload.rs`, `mod.rs`). During a load the queue is also bounded: each successful enqueue calls `bound_upload_queue`, which flushes through `flush_queued_texture_uploads` once queued bytes reach `MAX_UPLOAD_BATCH_BYTES` (`byroredux/src/asset_provider/texture.rs`; [Memory Residency PRD](memory-residency.md), MRS-UPL-001). Residency changes queue apart and `flush_pending_promotions` applies them under the per-frame caps in `texture_registry/budget.rs` |
 | 5 | Holders and release | `TextureEntry::ref_count`; the last `drop_texture` / `drop_textures` moves the image to the entry's `pending_destroy` ring, redirects the slot to the fallback, purges the path cache and cancels the handle's queued upload and residency changes (`texture_registry/release.rs`); cell unload calls `drop_textures` (`byroredux/src/cell_loader/unload.rs`) |
 | 6 | Slot space | grow-only: a dropped slot's index is never reused (`release.rs` module doc, #372). #2030 closed with the slot telemetry only (`live_slot_count` / `dead_slot_count`); the free-list is tracked as tech debt ([Memory Budget § Texture Registry](../engine/memory-budget.md#texture-registry)) |
-| 7 | Texture budget | with streaming, `derive_budget` (`texture_registry/budget.rs`) takes a fraction of the live `VK_EXT_memory_budget` DEVICE_LOCAL budget, or of the smallest DEVICE_LOCAL heap, less a measured non-texture reserve, or takes the `render.texture_budget_mib` override; `refresh_texture_budget` (`vulkan/context/telemetry.rs`) re-derives it. With streaming off no budget is derived. The allocator also warns once at 80% of the smallest DEVICE_LOCAL heap (`allocator::approaching_oom_line`); static BLAS has `MAX_BLAS_BUDGET_BYTES` (`acceleration/constants.rs`) |
+| 7 | Texture budget | with streaming, `derive_budget` (`texture_registry/budget.rs`) takes a fraction of the live `VK_EXT_memory_budget` DEVICE_LOCAL budget, or of the smallest DEVICE_LOCAL heap, less a measured non-texture reserve, or takes the `render.texture_budget_mib` override; `refresh_texture_budget` (`vulkan/context/telemetry.rs`) re-derives it. With the setting at `off` no budget is derived; at `auto` or `on` one is derived on every game (`prepare_texture_streaming`, same file), including a BSA game under `auto` where no texture streams. The allocator also warns once at 80% of the smallest DEVICE_LOCAL heap (`allocator::approaching_oom_line`); static BLAS has `MAX_BLAS_BUDGET_BYTES` (`acceleration/constants.rs`) |
 | 8 | Eviction | with streaming, `apply_wanted` (`texture_registry/streaming.rs`) queues demotions after the hysteresis window and, through `spend_budget`, budget evictions and declines. At HEAD on 2026-11-26 (`612bb68a8`, #7417; the rest of this table is not re-measured) its order and its choice of victims follow TXS-BUD-003 and TXS-BUD-004. Static BLAS has `AccelerationManager::evict_unused_blas` (`acceleration/blas_static.rs`) |
 | 9 | Sampling clamp | the material samplers are shared per clamp mode with `min_lod(0.0)` / `max_lod(16.0)` (`material_sampler_info`, `texture_registry/mod.rs`), so there is no per-texture sampler clamp; each image view spans only its image's levels. Explicit full-chain levels pass through `residentLod` (`shaders/include/bindings.glsl`) with a per-slot first-level table (TXS-RES-009) |
 | 10 | BA2 DX10 chunks | `Ba2Archive::extract` assembles every chunk; `extract_dx10_mips` (`crates/bsa/src/ba2.rs`) reads only the chunks that reach a first level, and `dx10_layout` exposes each chunk's range |
 | 11 | BSA and loose | `Archive::extract` (`byroredux/src/asset_provider/archive.rs`) returns the whole file. `extract_texture_floor_or_warn` reads only the last chunk of a multi-chunk 2D BA2 record and everything else whole; `extract_texture_from_or_warn` reads a BA2 DX10 record from a level down and everything else whole |
 | 12 | CPU prefetch | `PrefetchStore` stages DDS bytes on the stream pool under `STAGED_BYTE_CAP` (`byroredux/src/asset_provider/texture_prefetch.rs`); with streaming it stages floor reads |
 | 13 | Per-texture derived data | `average_rgb` reads the smallest mip, and `average_rgb_levels` does so for a payload that starts at a later level (`dds.rs`); `has_alpha` comes from the format (`format_has_alpha`) |
-| 14 | Telemetry | `tex.loaded` / `tex.missing` count entities and paths, and `tex.residency` prints states, classes, bytes, the budget and one texture's state (`byroredux/src/commands/assets.rs`); the `bench:` line's `textures=` (`byroredux/src/app_events/harness.rs`) is `TextureRegistry::len()`, dead slots included, sampled into `DebugStats::texture_count` (`byroredux/src/app_events/telemetry.rs`); `ownership_sample.rs` samples `texture_live_slots` and `texture_resident_bytes` |
+| 14 | Telemetry | `tex.loaded` / `tex.missing` count entities and paths, and `tex.residency` prints states, the **whole** shape buckets (§3.2), bytes, the budget and one texture's state (`byroredux/src/commands/assets.rs`); the `bench:` line's `textures=` (`byroredux/src/app_events/harness.rs`) is `TextureRegistry::len()`, dead slots included, sampled into `DebugStats::texture_count` (`byroredux/src/app_events/telemetry.rs`); `ownership_sample.rs` samples `texture_live_slots` and `texture_resident_bytes` |
 | 15 | Image replacement under a held handle | `TextureRegistry::update_rgba` (`texture_registry/mod.rs`) replaces an RGBA handle's image when extent or format changes; with streaming, promotions and demotions replace a DDS image. Both retire the old image through `pending_destroy` |
 
 ---
@@ -249,7 +254,7 @@ behaviour each row describes is as of the dates given.
 
 ## 5. Requirements by area
 
-**State at HEAD on 2026-12-05 (`d852f5651`).** *Met*: a named test or
+**State at HEAD on 2026-12-08 (`dcef344e6`).** *Met*: a named test or
 the named code shows it. *Built*: the code exists and a live gate in §7.2
 judges it; that gate's runs and results are in the design's
 [§12](../engine/texture-streaming.md#12-measured-results-2026-11-04), not
@@ -271,7 +276,7 @@ next review re-checks it.
 | TXS-RES-002 | met | `promotion_keeps_handle_and_slot_count` |
 | TXS-RES-003 | met | `slot_view_covers_only_resident_range` (`texture_registry/residency.rs`) |
 | TXS-RES-004 | built | retirement through `pending_destroy` (`texture_registry/release.rs`); `texture_pending_destroy_count` is on the `rt-integrity` line; A9 |
-| TXS-RES-005 | met | `tex.residency` prints each **whole** class (`commands/assets.rs`) |
+| TXS-RES-005 | met | `tex.residency` prints the three **whole** shape buckets (`commands/assets.rs`), tallied in `texture_registry/streaming.rs` |
 | TXS-RES-006 | met | `average_rgb_from_floor_matches_full_chain` (`vulkan/dds.rs`) |
 | TXS-RES-007 | met | `last_drop_cancels_queued_promotion` |
 | TXS-RES-008 | met | `render.texture_streaming` (`core::settings::builtin`): `off` is the control; default `auto`, which streams BA2 DX10 sources (Q6) |
@@ -349,9 +354,12 @@ next review re-checks it.
   part (b), fixes what a later promotion of a BSA texture reads.
 - **TXS-SRC-003.** Per-game and per-archive differences MUST stay in
   `crates/bsa` and `Archive` (`byroredux/src/asset_provider/archive.rs`).
-  The renderer's upload API receives DDS metadata, a mip range and bytes,
-  and `crates/renderer/Cargo.toml` MUST NOT gain a `byroredux-bsa`
-  dependency. At HEAD on 2026-12-04 it has none.
+  The renderer's upload API receives DDS metadata, a mip range, bytes, and
+  whether the bytes came from a BA2 DX10 record (Q6;
+  `TextureRegistry::mark_queued_dx10_record`, `texture_registry/upload.rs`);
+  it MUST NOT branch on game or archive version, and
+  `crates/renderer/Cargo.toml` MUST NOT gain a `byroredux-bsa`
+  dependency. At HEAD on 2026-12-08 it has none.
 - **TXS-SRC-004.** A DX10 record whose chunk layout does not allow a floor
   read (a single chunk, or a last chunk finer than the floor rule) MUST
   fall back to a whole-file read and be counted under its own
@@ -390,7 +398,9 @@ next review re-checks it.
   `texture_pending_destroy_count` on the `rt-integrity` line MUST return to
   zero after settle.
 - **TXS-RES-005.** The classes in §3.2 marked **whole** MUST be uploaded
-  whole, and `tex.residency` MUST print the count and bytes of each class.
+  whole, and `tex.residency` MUST print the count and bytes of each shape
+  bucket (`whole: cubemap`, `whole: single level`, `whole: chain`); §3.2
+  gives the bucket of each class.
 - **TXS-RES-006.** `avg_rgb` and `has_alpha` MUST be available from the
   floor upload and MUST NOT change on promotion. A `dds.rs` unit test
   (`average_rgb_from_floor_matches_full_chain`) checks that the average
@@ -512,7 +522,8 @@ next review re-checks it.
 
 - **TXS-TEL-001.** The console command `tex.residency`
   (`byroredux/src/commands/assets.rs`) MUST print the
-  count and bytes per residency state (§3.1) and per class (§3.2), the
+  count and bytes per residency state (§3.1) and per **whole** shape bucket
+  (§3.2), the
   current and session-peak resident bytes, the retiring-image bytes, the
   budget, the floor bytes, the deficit count and the decline count; with a
   path argument it MUST print that texture's state, resident range, wanted
@@ -573,6 +584,7 @@ temporary timers that are not checked in.
 | 5 | Engine-internal: RT hits sample explicit LODs, some at level 0 (`ray_hit.glsl`) | Off-screen surfaces seen by rays may hold coarser mips than raster would | — | Blurrier reflections or alpha-tested shadow cutouts of off-screen objects → TXS-WANT-002 and the Phase 2 reflection A/B |
 | 6 | Engine-internal: with streaming off, a held DDS texture's image is not replaced; only `update_rgba` replaces a held image, for engine-generated RGBA (§3.3 row 15) | DDS images are replaced on promotion and demotion, on the same `pending_destroy` path `update_rgba` uses | — | Use-after-free of a retiring image → deferred destroy ring and validation-clean soak (TXS-RES-004, A9); VRAM held by retiring images → counted and printed apart (TXS-TEL-001) |
 | 7 | Engine-internal: shaders count some explicit levels from the full chain (reflection blur, refraction floor, glass blurs) | A streamed image starts at its first resident level | — | The same level number reads a coarser chain level than on the fully resident texture → TXS-RES-009 |
+| 8 | Engine-internal: one setting decides streaming for every source | Under the default `auto`, BA2 DX10 textures stream; BSA and loose textures upload whole under the same derived budget (Q6) | — | An FO4 or Starfield load order with loose texture overrides, or any BSA game, holds full chains the budget counts but cannot demote, so the floors-plus-whole warning, not eviction, is what the user sees → TXS-BUD-002, Q6, Phase 4 |
 
 ---
 
@@ -838,6 +850,12 @@ published, and streaming is on by default for BSA and loose sources (Q6).
    **Decided** (2026-11-03): the recommendation — two registered settings,
    the budget override (default: Q4's derivation) and the streaming switch,
    with the shipped presets leaving both at their defaults.
+   **Amended** (2026-12-07, owner): the switch is a choice of `off`, `auto`
+   and `on`. `auto`, the default, streams BA2 DX10 sources (Q6); `on`
+   streams every source, BSA and loose included, ahead of Phase 4's exit;
+   a settings file holding the earlier `true` reads as `on`
+   ([design §12.9](../engine/texture-streaming.md#129-the-default-auto-2026-12-07)).
+   The rest of the decision stands.
 6. **Q6 — When streaming defaults on for BA2 DX10 sources.** The
    [Memory Residency PRD](memory-residency.md) hands this question over
    (MRS-NG-001) from the superseded Starfield draft
@@ -913,3 +931,5 @@ published, and streaming is on by default for BSA and loose sources (Q6).
 | 24 | 2026-12-07 | A11: every judged run takes its own `--rt-test-seed-offset`, the mask captures share one, and the design records the seeds with the pose. Owner approved the per-run seed on 2026-12-07 after revision 23's null control; the statistic and the pass condition are unchanged | owner: approved |
 | 25 | 2026-12-07 | A11 passed on FO4 under revision 24's runs (#6629): §7.2 and TXS-RES-009's row say so. No requirement changed | — |
 | 26 | 2026-12-07 | Q6 applied with Phase 2's exit met (#6629): `render.texture_streaming` is now Auto / On / Off, defaulting to Auto, which streams BA2 DX10 sources (design §8, §12.9). The owner asked for that form on 2026-12-07. §1's HEAD note and TXS-RES-008's row updated; no requirement changed | — |
+| 27 | 2026-12-08 | Review round 7 folded in: TXS-RES-005 and TXS-TEL-001 reworded to `tex.residency`'s three **whole** shape buckets (the owner's choice on 2026-12-08), with a bucket column in §3.2; §3.2 row for BSA and loose sources under `auto`; Q5 amended for Off / Auto / On; §3.3 intro and rows 7 and 14 under `auto`; the §5 table re-dated at `dcef344e6`; §6 row 8 for Q6's source-dependent default; TXS-SRC-003 names the DX10-record flag; status line cut to the current revision | claude: revise |
+| 28 | 2026-12-08 | Revision 27's text approved: TXS-RES-005 and TXS-TEL-001 on the three **whole** shape buckets with §3.2's bucket column, §3.2's row for BSA and loose sources under `auto`, Q5's Off / Auto / On amendment, TXS-SRC-003's DX10-record flag and its MUST NOT on game or archive branches, §3.3 under `auto`, §6 row 8 | owner: approved |
