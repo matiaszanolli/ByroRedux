@@ -20,7 +20,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use byroredux_core::ecs::components::{CellFormId, CellRoot, FindProgress, FormIdComponent, Traveled};
+use byroredux_core::ecs::components::{CellFormId, CellRoot, FindProgress, FormIdComponent, GlobalTransform, Traveled};
 use byroredux_core::ecs::resource::Resource;
 use byroredux_core::ecs::storage::EntityId;
 use byroredux_core::ecs::World;
@@ -191,22 +191,20 @@ fn player_in_actors_cell(world: &World, actor: EntityId) -> bool {
     if crate::systems::PlayerEntity::get(world).is_none() {
         return false;
     }
-    let cell_at_root = |root| {
-        world.get::<CellFormId>(root).map(|cell| cell.0)
-    };
-    let actor_root = world.get::<CellRoot>(actor).map_or(actor, |root| root.0);
-    let Some(actor_cell) = cell_at_root(actor_root) else { return false };
-
     // The player survives cell teardown and has no CellRoot component.
     if let Some(root) = world.try_resource::<crate::cell_loader::CurrentCellRoot>().and_then(|root| root.0) {
-        return cell_at_root(root) == Some(actor_cell);
+        let cell_at_root = |root| world.get::<CellFormId>(root).map(|cell| cell.0);
+        let actor_root = world.get::<CellRoot>(actor).map_or(actor, |root| root.0);
+        let actor_cell = cell_at_root(actor_root);
+        return actor_cell.is_some() && cell_at_root(root) == actor_cell;
     }
-    let Some(index) = world.try_resource::<crate::components::LoadedCellIndex>().map(|index| index.0.clone())
+    // Outdoors the cell is the grid square the actor's position falls in. Its `CellRoot` cannot say: an
+    // actor from the persistent CELL hangs off a root carrying that CELL's id, which is no grid cell's (#7862).
+    let Some(player_grid) = world.try_resource::<crate::components::CurrentExteriorContext>().map(|c| c.grid)
         else { return false };
-    let Some(exterior) = world.try_resource::<crate::components::CurrentExteriorContext>() else { return false };
-    index.cells.exterior_cells.get(&exterior.worldspace_key)
-        .and_then(|grid| grid.get(&exterior.grid))
-        .is_some_and(|cell| cell.form_id == actor_cell)
+    world.get::<GlobalTransform>(actor).is_some_and(|at| {
+        crate::streaming::world_pos_to_grid(at.translation.x, at.translation.z) == player_grid
+    })
 }
 
 /// Game hours since the runtime began, for the Once Per Day block.
@@ -460,28 +458,29 @@ mod tests {
         assert_eq!(winner(&world, actor, 14.0, Some(1), &packages), Some(1), "the player is in the cell");
     }
 
+    /// #7862 -- outdoors the actor's grid square comes from where it stands, whatever its `CellRoot` is: the
+    /// persistent root carries the persistent CELL's id, which no grid cell has.
     #[test]
     fn continue_if_pc_near_uses_the_live_exterior_grid() {
-        use byroredux_plugin::esm::{CellData, EsmIndex};
-        use crate::components::{CurrentExteriorContext, LoadedCellIndex};
+        use crate::components::CurrentExteriorContext;
         let (mut world, actor) = world_at(0, 14.0);
         let player = world.spawn();
         world.insert_resource(crate::systems::PlayerEntity(Some(player)));
-        let cell = world.spawn();
-        world.insert(cell, CellFormId(0xA));
-        world.insert(actor, CellRoot(cell));
-        let mut index = EsmIndex::default();
-        index.cells.exterior_cells.entry("wasteland".into()).or_default()
-            .insert((3, 4), CellData { form_id: 0xA, ..Default::default() });
-        world.insert_resource(LoadedCellIndex(std::sync::Arc::new(index)));
+        let persistent_root = world.spawn();
+        world.insert(persistent_root, CellFormId(0x846EA));
+        world.insert(actor, CellRoot(persistent_root));
+        // Authored (Z-up) square (3, 4), in the engine's Y-up frame.
+        let units = byroredux_core::math::coord::EXTERIOR_CELL_UNITS;
+        let position = byroredux_core::math::Vec3::new(3.5 * units, 0.0, -4.5 * units);
+        world.insert(actor, GlobalTransform::new(position, byroredux_core::math::Quat::IDENTITY, 1.0));
         world.insert_resource(CurrentExteriorContext {
             worldspace_key: "wasteland".into(), esm_path: String::new(), masters: vec![],
             grid: (3, 4), radius_load: 1, radius_unload: 2,
         });
         let packages = [morning(1, PKDT_CONTINUE_IF_PC_NEAR), always(2)];
-        assert_eq!(winner(&world, actor, 14.0, Some(1), &packages), Some(1));
+        assert_eq!(winner(&world, actor, 14.0, Some(1), &packages), Some(1), "the same square");
         world.resource_mut::<CurrentExteriorContext>().grid = (3, 5);
-        assert_eq!(winner(&world, actor, 14.0, Some(1), &packages), Some(2));
+        assert_eq!(winner(&world, actor, 14.0, Some(1), &packages), Some(2), "the next square");
     }
 
     /// AIP-FLG-001 -- a Once Per Day package cannot win again within 24 game hours of its first selection, but
