@@ -396,9 +396,10 @@ fn player_info(world: &World, player: EntityId, total_weight: f32, rows: &[Row])
             number(crate::combat::attack_damage(world, player)),
         ),
     ];
-    if let (Some(names), Some(values)) = (
-        world.try_resource::<byroredux_scripting::ActorValueNames>(),
+    // `ActorValues` before `ActorValueNames`: the settled order (`docs/engine/ecs.md`, #7872).
+    if let (Some(values), Some(names)) = (
         world.get::<ActorValues>(player),
+        world.try_resource::<byroredux_scripting::ActorValueNames>(),
     ) {
         for (av, current, maximum) in [
             ("Health", "health", "maxHealth"),
@@ -960,5 +961,36 @@ impl crate::App {
 impl ItemsMovie {
     pub(crate) fn is_barter(&self) -> bool {
         self.barter
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use byroredux_plugin::esm::records::{AvifRecord, EsmIndex};
+
+    /// #7872 — the vitals gather held `ActorValueNames` while it took `ActorValues`, against the
+    /// settled order (`docs/engine/ecs.md`). That order is recorded first, so the gather closes a
+    /// cycle in CI's `BYRO_LOCK_ORDER_CHECK` lane if it is reversed again.
+    #[test]
+    fn player_info_takes_actor_values_before_their_names() {
+        let mut index = EsmIndex::default();
+        index.actor_values.insert(0x3E8, AvifRecord { form_id: 0x3E8, editor_id: "AVHealth".into(), ..Default::default() });
+        let mut world = World::new();
+        byroredux_scripting::install_actor_value_names(&mut world, &index);
+        let player = world.spawn();
+        let mut values = ActorValues::new();
+        values.set_base(0x3E8, 80.0);
+        world.insert(player, values);
+        {
+            let _values = world.get::<ActorValues>(player);
+            let _names = world.resource::<byroredux_scripting::ActorValueNames>();
+        }
+
+        let Value::Object(info) = player_info(&world, player, 0.0, &[]) else {
+            panic!("player info is an object");
+        };
+        assert_eq!(info.get("health"), Some(&number(80.0)));
+        assert_eq!(info.get("maxHealth"), Some(&number(80.0)));
     }
 }
