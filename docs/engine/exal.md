@@ -478,7 +478,8 @@ The authored fog power shapes the linear ramp as
 * **Scope:** every authored ramp that reaches `FogMedium`, in every game. A power of 1, and every
   Oblivion record (no power field), is the linear ramp exactly (VLM-HF-002).
 * **Open:** whether the original engine matches, settled by original-engine captures that vary the power,
-  the far and the near distance one at a time (#7428).
+  the far and the near distance one at a time (#7428). The [capture kit](fnv-fog-capture-kit.md) produces
+  and reads them.
 * **Observability:** `env.health` prints `fog_curve=ramp-pow fog_distance=view-space` on its
   `engine_choices` line.
 
