@@ -1599,7 +1599,7 @@ mod tests {
             (1, 45.0), (2, 0.0), (3, 999.0), (4, 50.0), (5, 40.0), (6, 50.0), (7, 30.0), (8, 30.0),
         ]);
         assert_eq!(rules.player_only_output_avifs(), vec![1, 2, 3]);
-        assert!((1..=3).all(|pool| rules.is_player_derived_pool(pool)));
+        assert!((1..=3).all(|pool| rules.player_base_write(pool) == crate::character::PlayerBaseWrite::OnTop));
         assert!(rules.refresh_player_only_bases(&mut values, 5));
         assert_eq!(values.current(1), 80.0, "Health = 2 x Endurance replaces the authored 45");
         assert_eq!(values.current(2), 100.0, "Magicka = 2 x Intelligence");

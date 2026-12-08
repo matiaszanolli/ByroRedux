@@ -23,9 +23,10 @@ pub(crate) fn skill_room(current: f32) -> u32 {
     (100.0 - current).max(0.0).floor() as u32
 }
 
+/// Spent points go to the `stored` layer: the base of a Fallout skill is
+/// re-derived from SPECIAL and would drop them (#7805).
 pub(crate) fn increase_skill(values: &mut ActorValues, avif: u32, spend: u32) {
-    let base = values.get_base(avif).map_or(0.0, |value| value.base);
-    values.set_base(avif, base + spend as f32);
+    values.add_stored(avif, spend as f32);
 }
 
 pub(crate) fn apply_perk(owned: &mut Perks, take: PerkTake) -> Result<(), String> {

@@ -36,7 +36,7 @@
 //! values. FO4/FO76 genuinely have no skills, so they keep the empty roster.
 
 use super::gmst::finite_or;
-use super::attribute::AttributeSet;
+use super::attribute::{Attribute, AttributeSet};
 use super::derived::{DerivedInput, DerivedStatFormula};
 use super::leveling::LevelingModel;
 use super::resistance::Affliction;
@@ -50,6 +50,36 @@ fn av(form_id: u32) -> DerivedInput {
 }
 
 const LEVEL: DerivedInput = DerivedInput::LEVEL;
+
+// The FO3 / FNV skill rule, `2 + 2·governing + ceil(Luck / 2)`: one source for
+// the NPC auto-calc and the player's refreshed skills (#7805).
+//
+// #3173 — GMST authoring: the base is per-skill in vanilla
+// (`fAVDSkill<DisplayName>Base`, keyed on the *display* name, all `2.0`) and is
+// collapsed into the one constant here. `fAVDSkillPrimaryBonusMult` and
+// `fAVDSkillLuckBonusMult` are geckwiki-documented but authored by neither
+// `Fallout3.esm` nor `FalloutNV.esm`, so the two multipliers stay constants.
+const SKILL_BASE: f32 = 2.0;
+const SKILL_ATTR_MULT: f32 = 2.0;
+const SKILL_LUCK_MULT: f32 = 0.5;
+
+/// A skill's FO3 / FNV base for a governing SPECIAL and Luck.
+pub fn fnv_fo3_base_skill(governing: f32, luck: f32) -> f32 {
+    (SKILL_BASE + SKILL_ATTR_MULT * governing + SKILL_LUCK_MULT * luck).ceil()
+}
+
+/// [`fnv_fo3_base_skill`] as a derived row over the two actor values.
+fn skill_formula(governing: u32, luck: u32) -> DerivedStatFormula {
+    DerivedStatFormula::bilinear(
+        av(governing),
+        SKILL_ATTR_MULT,
+        av(luck),
+        SKILL_LUCK_MULT,
+        0.0,
+        SKILL_BASE,
+    )
+    .ceiled()
+}
 
 /// FO3/FNV player Health: `100 + fAVDHealthEnduranceMult·END +
 /// fAVDHealthLevelMult·(Level − 1)`, folded into one bilinear row whose bias is
@@ -86,6 +116,20 @@ fn add_fnv_fo3_shared<F: Fn(&str) -> Option<u32>, G: Fn(&str) -> Option<f32>>(
     resolve: &F,
     gmst: &G,
 ) {
+    // The player's skills follow SPECIAL (#7805). NPC skills are written once,
+    // by the population path, from the same rule.
+    if let Some(luck) = resolve(Attribute::Luck.editor_id()) {
+        for skill in rs.skills.skills() {
+            let Some(governing) = skill.governing else {
+                continue;
+            };
+            if let (Some(out), Some(governing)) =
+                (resolve(skill.editor_id), resolve(governing.editor_id()))
+            {
+                rs.push_player_skill(out, skill_formula(governing, luck));
+            }
+        }
+    }
     let strength = resolve("Strength");
     // Carry Weight = fAVDCarryWeightsBase + fAVDCarryWeightMult·STR (150 + 10·STR).
     // #6756 — the masters spell the base `fAVDCarryWeightsBase` (with an `s`);
@@ -541,8 +585,9 @@ mod tests {
     fn fnv_and_fo3_share_skill_stats_but_differ_on_health_ap() {
         let fnv = falloutnv_ruleset(full);
         let fo3 = fallout3_ruleset(full);
-        assert_eq!(fnv.derived_row_len(), 8);
-        assert_eq!(fo3.derived_row_len(), 8);
+        // Six shared stats, Health, AP and the one skill the fixture resolves.
+        assert_eq!(fnv.derived_row_len(), 9);
+        assert_eq!(fo3.derived_row_len(), 9);
         let avs = ActorValues::from_pairs([
             (0x07, 5.0),  // END
             (0x0A, 5.0),  // AGI

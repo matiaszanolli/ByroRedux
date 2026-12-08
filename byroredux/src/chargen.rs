@@ -350,6 +350,8 @@ pub(crate) fn apply(world: &mut World, choice: ChargenChoice) -> bool {
                         actor_values.set_base(form, value);
                     }
                 }
+            // The next screen shows skills and pools, so they follow now (#7805).
+            crate::systems::player_derived_stats_system(world, 0.0);
             false
         }
         ChargenChoice::TagSkills(skills) => {
@@ -433,6 +435,42 @@ mod tests {
         assert_ne!(session.open.unwrap().1, first);
         session.close();
         assert!(!session.open_next());
+    }
+
+    /// #7805 — the Vit-o-matic moves SPECIAL, and the player's skills follow it in the same
+    /// frame, with the points spent at level-up kept.
+    #[test]
+    fn a_special_choice_moves_the_skills_it_governs() {
+        use byroredux_core::character::{falloutnv_ruleset, CharacterLevel};
+        use byroredux_core::ecs::components::ActorValues;
+        use byroredux_plugin::esm::records::AvifRecord;
+
+        const SPECIAL: [&str; 7] = ["Strength", "Perception", "Endurance", "Charisma", "Intelligence", "Agility", "Luck"];
+        let mut index = EsmIndex::default();
+        for (code, name) in SPECIAL_CODES.zip(SPECIAL).chain([(32, "Barter"), (43, "Speech")]) {
+            index.actor_values.insert(code, AvifRecord { form_id: code, editor_id: name.to_string(), ..Default::default() });
+        }
+        let ruleset = falloutnv_ruleset(|id| index.actor_value_form_id(id));
+        let mut world = World::new();
+        let player = world.spawn();
+        let mut values = ActorValues::from_pairs(SPECIAL_CODES.map(|code| (code, 5.0)));
+        ruleset.refresh_player_only_bases(&mut values, 1);
+        assert_eq!((values.current(32), values.current(43)), (15.0, 15.0));
+        crate::level_up::increase_skill(&mut values, 43, 4);
+        world.insert(player, values);
+        world.insert(player, CharacterLevel { level: 1, ..Default::default() });
+        world.insert_resource(ruleset);
+        world.insert_resource(byroredux_scripting::ScriptGame(byroredux_plugin::esm::reader::GameKind::Fallout3NV));
+        world.insert_resource(byroredux_scripting::ActorValueNames::from_index(&index));
+        world.insert_resource(crate::components::LoadedCellIndex(std::sync::Arc::new(index)));
+        world.insert_resource(crate::components::PlayerEntity(Some(player)));
+
+        const CHARISMA: u32 = 8;
+        apply(&mut world, ChargenChoice::Special(vec![(CHARISMA, 8)]));
+
+        let values = world.get::<ActorValues>(player).unwrap();
+        assert_eq!(values.current(32), 21.0, "Barter follows Charisma");
+        assert_eq!(values.current(43), 25.0, "Speech follows it and keeps the spent points");
     }
 }
 

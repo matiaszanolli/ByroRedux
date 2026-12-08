@@ -93,15 +93,14 @@ mod real_ruleset_falsifiability {
             return;
         };
         let rs = fallout3_ruleset(|id| index.actor_value_form_id(id));
-        // Health + AP + the 6 add_fnv_fo3_shared rows (Carry Weight, Melee
-        // Damage, Critical Chance, Unarmed Damage, Radiation + Poison
-        // Resistance) — matches the synthetic fixture's expected count in
-        // byroredux-core's own `fnv_and_fo3_share_skill_stats_but_differ_on_health_ap`.
-        // A roster EditorID that doesn't resolve against the real AVIF
-        // table silently drops a row and this count falls below 8.
+        // Health + AP + the 6 shared stats (Carry Weight, Melee Damage,
+        // Critical Chance, Unarmed Damage, Radiation + Poison Resistance) +
+        // the 13 player skill rows (#7805). A roster EditorID that doesn't
+        // resolve against the real AVIF table silently drops a row and this
+        // count falls below 21.
         assert_eq!(
             rs.derived_row_len(),
-            8,
+            21,
             "one or more Fallout3.esm AVIF EditorIDs failed to resolve"
         );
     }
@@ -118,7 +117,7 @@ mod real_ruleset_falsifiability {
         let rs = falloutnv_ruleset(|id| index.actor_value_form_id(id));
         assert_eq!(
             rs.derived_row_len(),
-            8,
+            21,
             "one or more FalloutNV.esm AVIF EditorIDs failed to resolve"
         );
     }

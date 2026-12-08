@@ -298,15 +298,20 @@ pub(super) fn actor_reference_form_id(
     })
 }
 
-/// Set `actor`'s `avif`, creating `ActorValues` if it has none. A player's
-/// player-only derived pool is an override over its ruleset formula; writing
-/// its base would be lost on the next derived-stat refresh. Read the player
-/// and ruleset resources before taking the `ActorValues` write guard (#3441).
+/// Set `actor`'s `avif`, creating `ActorValues` if it has none. A value the
+/// player's ruleset refreshes is not written to its base
+/// ([`CharacterRuleset::player_base_write`](byroredux_core::character::CharacterRuleset::player_base_write)).
+/// Read the player and ruleset resources before taking the `ActorValues` write
+/// guard (#3441).
 pub(super) fn set_actor_value_base(world: &World, actor: EntityId, avif: u32, value: f32) {
-    let is_player_derived_pool = crate::papyrus_demo::PapyrusPlayerEntity::get(world) == Some(actor)
-        && world
+    let write = if crate::papyrus_demo::PapyrusPlayerEntity::get(world) == Some(actor) {
+        world
             .try_resource::<byroredux_core::character::CharacterRuleset>()
-            .is_some_and(|ruleset| ruleset.is_player_derived_pool(avif));
+            .map(|ruleset| ruleset.player_base_write(avif))
+            .unwrap_or_default()
+    } else {
+        Default::default()
+    };
     let Some(mut values) = world.query_mut::<byroredux_core::ecs::components::ActorValues>()
     else {
         return;
@@ -315,11 +320,7 @@ pub(super) fn set_actor_value_base(world: &World, actor: EntityId, avif: u32, va
         values.insert(actor, byroredux_core::ecs::components::ActorValues::new());
     }
     let values = values.get_mut(actor).expect("present or inserted");
-    if is_player_derived_pool {
-        values.set_override(avif, value);
-    } else {
-        values.set_base(avif, value);
-    }
+    write.apply(values, avif, value);
 }
 
 /// Read `value` with no quest guard held by the caller (M47.3: an ObScript

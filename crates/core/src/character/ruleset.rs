@@ -13,6 +13,35 @@ use super::skill::SkillSet;
 use crate::ecs::components::ActorValues;
 use crate::ecs::resource::Resource;
 
+/// How a `SetBase` is written ([`CharacterRuleset::player_base_write`]).
+/// The default is any value the ruleset does not refresh.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PlayerBaseWrite {
+    /// Into the base layer.
+    #[default]
+    Base,
+    /// A derived pool: into `set_override`, on top of the formula (#5412 —
+    /// the Oblivion CS note's "base untouched, value on top" reading; the
+    /// FO4 CK's `SetValue` agrees on "any modifiers are left intact").
+    OnTop,
+    /// A derived skill: `set_override` takes the difference, so the base view
+    /// reads the written value and still moves with later SPECIAL changes.
+    ReadBack,
+}
+
+impl PlayerBaseWrite {
+    pub fn apply(self, avs: &mut ActorValues, avif: u32, value: f32) {
+        match self {
+            Self::Base => avs.set_base(avif, value),
+            Self::OnTop => avs.set_override(avif, value),
+            Self::ReadBack => {
+                let kept = avs.get_base(avif).map_or(0.0, |entry| entry.base + entry.stored);
+                avs.set_override(avif, value - kept);
+            }
+        }
+    }
+}
+
 /// The per-game character ruleset: the derived-stat formula table + the
 /// leveling model.
 ///
@@ -32,6 +61,8 @@ pub struct CharacterRuleset {
     /// `(output AVIF FormID, formula)` — the stat each formula produces and
     /// how to compute it from base AVs + level.
     derived: Vec<(u32, DerivedStatFormula)>,
+    /// The `derived` outputs that are skills ([`Self::push_player_skill`]).
+    player_skills: Vec<u32>,
     /// XP curve + per-level reward.
     pub leveling: LevelingModel,
 }
@@ -45,6 +76,7 @@ impl CharacterRuleset {
             attributes: AttributeSet::default(),
             skills: SkillSet::default(),
             derived: Vec::new(),
+            player_skills: Vec::new(),
             leveling,
         }
     }
@@ -87,6 +119,14 @@ impl CharacterRuleset {
     /// to the total.
     pub fn push_derived(&mut self, output_avif: u32, formula: DerivedStatFormula) {
         self.derived.push((output_avif, formula));
+    }
+
+    /// Register the player's refreshed base for the skill `output_avif`
+    /// (FO3/FNV, #7805). A player-only row like the pools, except for where a
+    /// `SetBase` on it lands — see [`Self::player_base_write`].
+    pub fn push_player_skill(&mut self, output_avif: u32, formula: DerivedStatFormula) {
+        self.player_skills.push(output_avif);
+        self.push_derived(output_avif, formula.player_only());
     }
 
     /// The **first** formula row producing `output_avif`, if this game derives
@@ -172,20 +212,19 @@ impl CharacterRuleset {
         base + layers
     }
 
-    /// #5239 — whether `avif` is one of this game's `PlayerOnly` +
-    /// `Absolute` outputs (FO3/FNV/FO4 Health + AP, …): the stats
-    /// [`Self::refresh_player_only_bases`] re-stamps every frame. A plain
-    /// `set_base` on such a key, on the player, is silently reverted one
-    /// tick later, so the write sites ask this before writing and route
-    /// into the `set_override` layer instead (#5412 — the Oblivion CS
-    /// note's "base untouched, value on top" reading; the FO4 CK's
-    /// `SetValue` agrees on the half that matters here, "any modifiers
-    /// are left intact", which the old permanent_mod destination
-    /// violated by overwriting the constant-spell sum).
-    pub fn is_player_derived_pool(&self, avif: u32) -> bool {
-        self.derived_formula(avif).is_some_and(|formula| {
+    /// Where a deliberate `SetBase` on the **player's** `avif` must land.
+    /// [`Self::refresh_player_only_bases`] re-stamps the base of every
+    /// `PlayerOnly` + `Absolute` output each frame, so a plain `set_base` on
+    /// one would be reverted a tick later (#5239).
+    pub fn player_base_write(&self, avif: u32) -> PlayerBaseWrite {
+        let refreshed = self.derived_formula(avif).is_some_and(|formula| {
             formula.scope == DerivedScope::PlayerOnly && formula.kind == DerivedOutput::Absolute
-        })
+        });
+        match refreshed {
+            false => PlayerBaseWrite::Base,
+            true if self.player_skills.contains(&avif) => PlayerBaseWrite::ReadBack,
+            true => PlayerBaseWrite::OnTop,
+        }
     }
 
     /// #5039 — re-evaluate every `PlayerOnly` + `Absolute` stat (FO3/FNV/FO4
@@ -231,21 +270,6 @@ impl CharacterRuleset {
         changed
     }
 
-    /// #2934 — DOCTRINE GAP (recorded, not fixed here). CHARAL's spec gives
-    /// this struct a `skill_calc: SkillDerivation { base, attr_mult, luck_mult }`
-    /// field so the FNV/FO3 auto-calc *rule* (`skill = 2 + 2·governing +
-    /// ceil(Luck/2)`) lives with the other per-game rules. That field does not
-    /// exist workspace-wide; the coefficients currently sit in
-    /// `crates/plugin/src/esm/records/actor_value_derive.rs`, i.e. in a
-    /// consumer rather than in the ruleset. The attribute-roster half of the
-    /// duplication is closed (that module now reads `AttributeSet::FALLOUT`).
-    /// The rule half is only partly GMST-sourceable (#3173): `base` is
-    /// per-skill and authored (`fAVDSkill<DisplayName>Base`, 13 FNV GMSTs,
-    /// keyed by display name — the inverse of the `AVIF` record-identity
-    /// convention); `attr_mult` and `luck_mult` are geckwiki-documented but
-    /// authored by neither `Fallout3.esm` nor `FalloutNV.esm` — they stay
-    /// engine constants when this field lands, not a GMST read.
-    ///
     /// Number of derived-stat formula **rows** — not the number of distinct
     /// stats.
     ///
@@ -274,6 +298,7 @@ mod tests {
     const AV_HEALTH: u32 = 0x2C9;
     const AV_AP: u32 = 0x2D0;
     const AV_CARRY: u32 = 0x2D1;
+    const AV_SKILL: u32 = 0x2E0;
 
     fn av(id: u32) -> DerivedInput {
         DerivedInput::actor_value(id)
@@ -408,13 +433,13 @@ mod tests {
         assert!(avs.get(AV_CARRY).is_none());
     }
 
-    /// #5239 — the predicate the write sites route on: only `PlayerOnly` +
-    /// `Absolute` outputs (the stats the refresh re-stamps every frame)
-    /// count as player pools. A `Multiplier` row or an actor-general row
-    /// does not, and neither does an input key like Endurance.
+    /// #5239 — only the outputs the refresh re-stamps every frame leave the
+    /// base layer: a `PlayerOnly` + `Absolute` pool goes on top, a skill
+    /// reads back. A `Multiplier` row, an unregistered key and a formula input
+    /// are plain base writes.
     #[test]
-    fn is_player_derived_pool_covers_only_player_only_absolute_outputs() {
-        let rs = CharacterRuleset::new(LevelingModel::FO4)
+    fn player_base_write_leaves_the_base_only_for_refreshed_outputs() {
+        let mut rs = CharacterRuleset::new(LevelingModel::FO4)
             .with_derived(
                 AV_HEALTH,
                 DerivedStatFormula::bilinear(av(END), 4.5, DerivedInput::LEVEL, 2.5, 0.5, 77.5)
@@ -422,10 +447,23 @@ mod tests {
                     .player_only(),
             )
             .with_derived(AV_AP, DerivedStatFormula::affine(av(AGI), 0.1, 1.0).as_multiplier());
-        assert!(rs.is_player_derived_pool(AV_HEALTH));
-        assert!(!rs.is_player_derived_pool(AV_AP), "Multiplier row");
-        assert!(!rs.is_player_derived_pool(AV_CARRY), "unregistered");
-        assert!(!rs.is_player_derived_pool(END), "a formula input, not an output");
+        rs.push_player_skill(AV_SKILL, DerivedStatFormula::affine(av(AGI), 2.0, 2.0));
+        assert_eq!(rs.player_base_write(AV_HEALTH), PlayerBaseWrite::OnTop);
+        assert_eq!(rs.player_base_write(AV_SKILL), PlayerBaseWrite::ReadBack);
+        assert_eq!(rs.player_base_write(AV_AP), PlayerBaseWrite::Base, "Multiplier row");
+        assert_eq!(rs.player_base_write(AV_CARRY), PlayerBaseWrite::Base, "unregistered");
+        assert_eq!(rs.player_base_write(END), PlayerBaseWrite::Base, "a formula input");
+
+        // #7805 — a written skill reads back, keeps its level-up points apart
+        // and still follows its governing attribute.
+        let mut avs = ActorValues::from_pairs([(AGI, 5.0)]);
+        rs.refresh_player_only_bases(&mut avs, 1);
+        avs.add_stored(AV_SKILL, 10.0);
+        rs.player_base_write(AV_SKILL).apply(&mut avs, AV_SKILL, 50.0);
+        assert_eq!(avs.current(AV_SKILL), 50.0);
+        avs.set_base(AGI, 7.0);
+        rs.refresh_player_only_bases(&mut avs, 1);
+        assert_eq!(avs.current(AV_SKILL), 54.0);
     }
 
     /// #5239/#5412 — a routed `SetBase` lands in the `set_override` layer

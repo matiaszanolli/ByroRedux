@@ -61,6 +61,11 @@ the scripting/condition layer consumes it — same boundary as Karma/Reputation 
 Three components stack into a player skill value:
 
 **1. Base (chargen)** — `2 + 2·governing + ceil(Luck/2)` from SPECIAL (BUILT, above).
+It follows SPECIAL for as long as the character lives (#7805): the FO3/FNV rulesets
+carry each skill as a player-only derived row, refreshed like Health and AP. Level-up
+points sit in the saved `stored` layer, apart from that base. A `SetActorValue` on a
+player skill reads back the value written and still moves with later SPECIAL changes
+(an engine choice).
 
 **2. Tag skills** — pick **3**; each gets a flat **+15** (FO3 *and* FNV — the Skill
 Rate page: FO3 "no longer increase twice as fast, instead a 15 point increase"; FNV

@@ -84,16 +84,18 @@ fn edit_av(world: &World, args: &str, cmd: &str, edit: AvEdit) -> CommandOutput 
         return CommandOutput::error(format!("{cmd}: bad value `{val_tok}`"));
     };
 
-    // #5239/#5412 — a SetBase on the player's derived pools routes into
-    // the set_override layer, or the per-frame refresh reverts it one
-    // tick later. The redirect facts are read BEFORE the ActorValues
-    // write query, in the canonical `CharacterRuleset` → `ActorValues`
-    // order (#3441), so no guard is held across the write.
-    let player_pool = crate::systems::PlayerEntity::get(world)
-        .is_some_and(|player| player == entity)
-        && world
+    // #5239/#5412/#7805 — a SetBase on a value the player's ruleset refreshes
+    // does not go to the base, or the refresh reverts it one tick later. Read
+    // BEFORE the ActorValues write query, in the canonical `CharacterRuleset`
+    // → `ActorValues` order (#3441), so no guard is held across the write.
+    let write = if crate::systems::PlayerEntity::get(world).is_some_and(|player| player == entity) {
+        world
             .try_resource::<byroredux_core::character::CharacterRuleset>()
-            .is_some_and(|ruleset| ruleset.is_player_derived_pool(av));
+            .map(|ruleset| ruleset.player_base_write(av))
+            .unwrap_or_default()
+    } else {
+        Default::default()
+    };
 
     // The edit and the #5728 death commit are two critical sections: the
     // commit re-reads `ActorValues` through the shared detector-guarded
@@ -110,13 +112,7 @@ fn edit_av(world: &World, args: &str, cmd: &str, edit: AvEdit) -> CommandOutput 
 
         let before = avs.current(av);
         match edit {
-            AvEdit::SetBase => {
-                if player_pool {
-                    avs.set_override(av, value);
-                } else {
-                    avs.set_base(av, value);
-                }
-            }
+            AvEdit::SetBase => write.apply(avs, av, value),
             AvEdit::ModPermanent => avs.mod_permanent(av, value),
         }
         (before, avs.current(av))

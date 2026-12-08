@@ -1132,9 +1132,9 @@ mod level_up_tests {
         let (science_base, science_permanent) = {
             let values = world.get::<ActorValues>(player).unwrap();
             let science = values.get(SCIENCE).unwrap();
-            (science.base, science.permanent_mod)
+            (science.base_view(), science.permanent_mod)
         };
-        assert_eq!(science_base, 100.0, "spent points are part of the AV base");
+        assert_eq!(science_base, 100.0, "spent points are part of the base value");
         assert_eq!(science_permanent, 0.0, "skill points are not perk modifiers");
         assert_eq!(world.get::<LevelUpPoints>(player).unwrap().skill_points, 28);
         let _ = LevelUpCommand.execute(&world, "perk 1234");

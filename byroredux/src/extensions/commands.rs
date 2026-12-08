@@ -589,7 +589,7 @@ fn stage_actor_values(
     // flagged. Both guards drop when this stage returns, so neither
     // overlaps the `query_mut::<ActorValues>()` write in
     // `commit_actor_values`.
-    // #5239/#5412 — `SetBase` on the player's `PlayerOnly` pools
+    // #5239/#5412 — `SetBase` on a value the player's ruleset refreshes
     // routes into the set_override layer (GECK SetActorValue: the
     // player's base health is never modified); a plain base write
     // there is reverted by `player_derived_stats_system` one frame
@@ -620,20 +620,15 @@ fn stage_actor_values(
         };
         match command.operation {
             ActorValueOperation::SetBase => {
-                if player == Some(command.entity)
-                    && ruleset
-                        .as_ref()
-                        .is_some_and(|ruleset| ruleset.is_player_derived_pool(actor_value))
-                {
-                    // #5412 — the override layer, not permanent_mod:
-                    // the magic runtime sums constant spells there, and
-                    // an overwrite discarded every active ability bonus
-                    // on the pool ("modifiers are left intact", FO4 CK
-                    // SetValue).
-                    actor_values.set_override(actor_value, command.value);
-                } else {
-                    actor_values.set_base(actor_value, command.value);
-                }
+                // #5412/#7805 — a value the player's ruleset refreshes is
+                // not written to its base, and the permanent layer (the
+                // constant-spell sum) is left intact.
+                ruleset
+                    .as_ref()
+                    .filter(|_| player == Some(command.entity))
+                    .map(|ruleset| ruleset.player_base_write(actor_value))
+                    .unwrap_or_default()
+                    .apply(actor_values, actor_value, command.value);
             }
             ActorValueOperation::ModifyPermanent => {
                 actor_values.mod_permanent(actor_value, command.value)

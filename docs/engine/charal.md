@@ -300,7 +300,7 @@ pub struct CharacterRuleset {
     attributes: AttributeSet,           // 7 SPECIAL | 8 TES attrs | none  (shipped)
     skills:     SkillSet,               // roster + governing-attr map  (shipped; Oblivion 21)
     derived:    Vec<DerivedStatFormula>,// Health / AP / CarryWeight / Magicka / … = f(attrs, level)
-    skill_calc: SkillDerivation,        // base / attr-mult / luck-mult  (from GMST)
+    skill_calc: SkillDerivation,        // base / attr-mult / luck-mult  (from GMST); built for FO3/FNV as player skill rows (#7805)
     leveling:   LevelingModel,          // XpCurve { … } | SkillUse { … } | SkillXp { … }
 }
 ```

@@ -929,7 +929,9 @@ fn saved_type_shape_changes_require_format_major_bump() {
     // #7658 — refreshed WITH a major bump (v156 -> v157): `ItemInstance` gained the required `mods` list.
     // #7775 — refreshed WITH a major bump (v157 -> v158): `Material` gained the required `hair` class.
     // #7811 — refreshed WITH a major bump (v158 -> v159): the new saved `LeveledActorPicks`.
-    const BASELINE_MAJOR: u16 = 159;
+    // #7805 — v160 is a semantic bump with no shape change: level-up points moved from a skill's `base`
+    // (now re-derived from SPECIAL) to its `stored` layer.
+    const BASELINE_MAJOR: u16 = 160;
     // #4465 — refreshed WITH a major bump (v24 -> v25). `ReferenceState`
     // gained the required `picked_up` tombstone field (the durable half of
     // the P3 `PickedUp` marker, carried through the registered

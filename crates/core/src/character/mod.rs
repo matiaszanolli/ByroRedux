@@ -144,6 +144,7 @@ pub use limb_effects::{arm_condition, LimbEffectModel};
 pub use vats::{VatsHitInput, VatsModel};
 pub use derived::{DerivedInput, DerivedOutput, DerivedScope, DerivedStatFormula, RoundMode};
 pub use fallout::{
+    fnv_fo3_base_skill,
     fallout3_ruleset, fallout3_ruleset_with_gmst, fallout4_ruleset, fallout4_ruleset_with_gmst,
     falloutnv_ruleset, falloutnv_ruleset_with_gmst, melee_damage_config, MeleeDamageConfig,
 };
@@ -163,7 +164,7 @@ pub use reputation::{
     REPUTATION_BUMP_POINTS,
 };
 pub use resistance::{damage_multiplier, Affliction};
-pub use ruleset::CharacterRuleset;
+pub use ruleset::{CharacterRuleset, PlayerBaseWrite};
 pub use fall::{FallModel, FallTracker};
 pub use armor_rating::{weapon_resistance_factor, ArmorRatingModel};
 pub use block::{BlockGuard, BlockModel};

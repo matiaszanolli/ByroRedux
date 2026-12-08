@@ -742,7 +742,11 @@ pub const FORMAT_MAGIC: &[u8; 8] = b"BYRSAVE\0";
 ///
 /// v158 -> v159 (#7811): a new resource column, `LeveledActorPicks` (the actor each placed leveled-actor reference
 /// generated, stable FormIDs). Without it a reload picks again at the player's current level.
-pub const FORMAT_MAJOR: u16 = 159;
+///
+/// v159 -> v160 (#7805): the Fallout 3 / New Vegas player's skill base is now re-derived from SPECIAL every
+/// frame, and level-up points live in the `stored` layer. A v159 save holds them in `base`, where the first
+/// refresh would erase them.
+pub const FORMAT_MAJOR: u16 = 160;
 /// Additive-format version. Bumped when fields are added compatibly.
 pub const FORMAT_MINOR: u16 = 0;
 
