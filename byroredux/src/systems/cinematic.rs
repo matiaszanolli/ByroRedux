@@ -951,12 +951,28 @@ pub(crate) fn retry_cinematic_readoption(
     world: &mut World,
     loaded: &std::collections::HashMap<(i32, i32), crate::streaming::LoadedCell>,
 ) -> usize {
-    let Some(pending) = world.try_resource::<CinematicReAdoption>() else {
+    let Some(pending) = world
+        .try_resource::<CinematicReAdoption>()
+        .map(|queue| queue.pending.clone())
+    else {
         return 0;
     };
-    if pending.pending.is_empty() {
+    if pending.is_empty() {
         return 0;
     }
+
+    // #5379 — the process-lifetime player is never cell-owned, no matter
+    // who queued it: a `CellRoot` stamp here would make the next streaming
+    // unload / save-load teardown despawn the player. Members of the
+    // player's subtree are consumed (dropped from the pending list), not
+    // adopted. #7945 — `collect_subtree` reads `Children`, so it is only
+    // called while no storage guard is held.
+    let player_subtree = match crate::systems::character::PlayerEntity::get(world) {
+        Some(player) => byroredux_core::ecs::collect_subtree(world, player)
+            .into_iter()
+            .collect::<std::collections::HashSet<EntityId>>(),
+        None => std::collections::HashSet::new(),
+    };
 
     // Read pass — partition into adopted / alive-still-pending / dead.
     // All storage guards are read-only here and drop before the writes
@@ -970,25 +986,13 @@ pub(crate) fn retry_cinematic_readoption(
     // their root and survive its cell's unload. A parented node now
     // rides with its root: the root's adoption stamps the whole
     // `Children` subtree with the same `CellRoot`.
-    let mut adoptions: Vec<(EntityId, EntityId, Vec<EntityId>)> = Vec::new();
+    let mut homes: Vec<(EntityId, EntityId)> = Vec::new();
     let mut still_pending: Vec<EntityId> = Vec::new();
     {
         let transforms = world.query::<Transform>();
         let roots = world.query::<CellRoot>();
         let parents = world.query::<Parent>();
-        // #5379 — the process-lifetime player is never cell-owned, no
-        // matter who queued it: a `CellRoot` stamp here would make the
-        // next streaming unload / save-load teardown despawn the player.
-        // Members of the player's subtree are consumed (dropped from the
-        // pending list), not adopted.
-        let player = crate::systems::character::PlayerEntity::get(world);
-        let player_subtree = match player {
-            Some(player) => byroredux_core::ecs::collect_subtree(world, player)
-                .into_iter()
-                .collect::<std::collections::HashSet<EntityId>>(),
-            None => std::collections::HashSet::new(),
-        };
-        for &entity in &pending.pending {
+        for &entity in &pending {
             if player_subtree.contains(&entity) {
                 continue;
             }
@@ -1013,33 +1017,31 @@ pub(crate) fn retry_cinematic_readoption(
             }
             let (gx, gy) = crate::streaming::world_pos_to_grid(gt.translation.x, gt.translation.z);
             match loaded.get(&(gx, gy)) {
-                Some(cell) => {
-                    // The root's whole Children subtree lands with it.
-                    // #5513 — the shared guarded collector (visited set +
-                    // budget). The player-subtree filter is equivalent to
-                    // the old stop-descent check: every descendant of a
-                    // player-subtree node is itself a player-subtree
-                    // member, so excluding members excludes their
-                    // subtrees too.
-                    let subtree = byroredux_core::ecs::collect_subtree(world, entity)
-                        .into_iter()
-                        .filter(|member| !player_subtree.contains(member))
-                        .collect::<Vec<EntityId>>();
-                    adoptions.push((entity, cell.cell_root, subtree));
-                }
+                Some(cell) => homes.push((entity, cell.cell_root)),
                 None => still_pending.push(entity),
             }
         }
     }
+    // The root's whole Children subtree lands with it.
+    // #5513 — the shared guarded collector (visited set + budget). The
+    // player-subtree filter is equivalent to the old stop-descent check:
+    // every descendant of a player-subtree node is itself a player-subtree
+    // member, so excluding members excludes their subtrees too.
+    let adoptions: Vec<(EntityId, Vec<EntityId>)> = homes
+        .into_iter()
+        .map(|(entity, cell_root)| {
+            let subtree = byroredux_core::ecs::collect_subtree(world, entity)
+                .into_iter()
+                .filter(|member| !player_subtree.contains(member))
+                .collect();
+            (cell_root, subtree)
+        })
+        .collect();
     let adopted = adoptions.len();
-    let dropped = pending
-        .pending
-        .len()
-        .saturating_sub(adopted + still_pending.len());
-    drop(pending);
+    let dropped = pending.len().saturating_sub(adopted + still_pending.len());
 
     let mut adopted_entities = 0usize;
-    for (_root_entity, root, subtree) in &adoptions {
+    for (root, subtree) in &adoptions {
         for member in subtree {
             world.insert(*member, CellRoot(*root));
             if let Some(mut idx) = world.try_resource_mut::<CellRootIndex>() {
