@@ -113,9 +113,11 @@ pub struct VolumetricsParams {
     pub volume_params: [f32; 4],
     /// #markarth-precision — xyz = camera-relative render origin; the inject
     /// shader adds it to the `inv_view_proj`-reconstructed far point so froxel
-    /// world positions (and their TLAS shadow rays) are absolute. w = 1.0 for
-    /// an exterior or a Show Sky interior, 0.0 for a sealed interior —
-    /// selects the inject shader's shadow-ray strategy: open sky keeps the
+    /// world positions (and their TLAS shadow rays) are absolute. w =
+    /// `VOLUMETRIC_SKY_*`: open (1) for an exterior or a Show Sky interior,
+    /// closed (0) for a sealed interior, backdrop (2) for an interior wrapped
+    /// in a daylight-backdrop shell, whose sun follows the alpha-aware ray.
+    /// Selects the inject shader's shadow-ray strategy: open sky keeps the
     /// single opaque-mask query (no-hit = lit, real open sky). Sealed
     /// interiors require a bounded architectural-glass hit or a clear sun
     /// ray through an authored LightShaft source ring after the opaque ray
@@ -968,7 +970,8 @@ impl VolumetricsPipeline {
                 // #4792 — mirrors the shader: `localSkyAperture` runs only when
                 // `render_origin.w` does not permit open-sky misses, and its visibility only
                 // scales `sun_color.rgb`.
-                let sealed_interior = frame_params.render_origin[3] <= 0.5;
+                let sealed_interior = frame_params.render_origin[3]
+                    != crate::shader_constants::VOLUMETRIC_SKY_OPEN as f32;
                 let sun_radiates = frame_params.sun_color[..3].iter().any(|c| *c > 0.0);
                 let build = build_fog_volume_clusters(
                     fog_volumes,
@@ -4750,14 +4753,16 @@ mod memory_budget_ledger_tests {
     }
 
     /// VLM-INT-007 / #6727 — the interior shaft dust is earned only by a ray PROVEN to pass through an
-    /// authored aperture, rides the SUN term alone, and is the one place the shaft gain is applied.
+    /// authored aperture or the modeled openings of a backdrop-shell interior, rides the SUN term alone,
+    /// and is the one place the shaft gain is applied.
     #[test]
     fn interior_shaft_dust_is_earned_by_an_aperture_and_rides_the_sun_term_only() {
         let shader = include_str!("../../shaders/volumetrics_inject.comp");
         assert!(shader.contains("viaAuthoredAperture = visibility > 0.5;"), "the opaque-hit aperture arm");
         assert!(shader.contains("viaAuthoredAperture = authoredAperture;"), "the clear-ray aperture arm");
-        // The declaration plus exactly the two aperture arms: open sky, glass and the rim probes never earn it.
-        assert_eq!(shader.matches("viaAuthoredAperture = ").count(), 3);
+        assert!(shader.contains("viaAuthoredAperture = visibility > 0.0;"), "the backdrop-openings arm");
+        // The declaration plus exactly those three arms: open sky, glass and the rim probes never earn it.
+        assert_eq!(shader.matches("viaAuthoredAperture = ").count(), 4);
         assert!(shader.contains(
             "INTERIOR_SHAFT_DUST_ALBEDO * INTERIOR_SHAFT_DUST_PER_METER / WORLD_UNITS_PER_METER"
         ));

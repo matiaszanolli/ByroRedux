@@ -566,50 +566,23 @@ impl CachedNifImport {
         }
     }
 
-    /// Try multiple fog volume generators and concatenate all results.
-    fn try_all_generators(
-        model_path: Option<&str>,
-        mesh: &byroredux_nif::import::ImportedMesh,
-    ) -> Option<Vec<byroredux_core::ecs::FogVolume>> {
-        let mut volumes = Vec::new();
-
-        // Nellis hangar light beams (returns multiple volumes per panel).
-        if let Some(v) = crate::fog::fnv_nellis_hangar_beam_volumes_from_mesh(model_path, mesh) {
-            volumes.extend(v);
-        }
-
-        // Nellis hangar architecture window panes (SkyAperture from glass).
-        if let Some(v) = crate::fog::fnv_nellis_hangar_window_volumes_from_mesh(model_path, mesh) {
-            volumes.push(v);
-        }
-
-        // Other generators (each returns at most one volume).
-        if volumes.is_empty() {
-            if let Some(v) = crate::fog::window_beam_volume_from_mesh(model_path, mesh) {
-                volumes.push(v);
-            } else if let Some(v) = crate::fog::oblivion_dungeon_beam_volume_from_mesh(model_path, mesh) {
-                volumes.push(v);
-            } else if let Some(v) = crate::fog::authored_cone_beam_volume_from_mesh(model_path, mesh) {
-                volumes.push(v);
-            } else if let Some(v) = crate::fog::fnv_superwide_beam_volume_from_mesh(model_path, mesh) {
-                volumes.push(v);
-            } else if let Some(v) = crate::fog::vault_window_beam_volume_from_mesh(model_path, mesh) {
-                volumes.push(v);
-            } else if let Some(v) = crate::fog::fo4_ambient_lamp_beam_volume_from_mesh(model_path, mesh) {
-                volumes.push(v);
-            }
-        }
-
-        if volumes.is_empty() { None } else { Some(volumes) }
-    }
-
     pub(super) fn beam_volumes(
         &self,
         model_path: Option<&str>,
     ) -> &[Option<Arc<[byroredux_core::ecs::FogVolume]>>] {
         self.beam_volumes.get_or_init(|| {
             self.meshes.iter().map(|mesh| {
-                Self::try_all_generators(model_path, mesh).map(Arc::from)
+                crate::fog::fnv_nellis_hangar_beam_volumes_from_mesh(model_path, mesh)
+                    .or_else(|| {
+                        crate::fog::window_beam_volume_from_mesh(model_path, mesh)
+                            .or_else(|| crate::fog::oblivion_dungeon_beam_volume_from_mesh(model_path, mesh))
+                            .or_else(|| crate::fog::authored_cone_beam_volume_from_mesh(model_path, mesh))
+                            .or_else(|| crate::fog::fnv_superwide_beam_volume_from_mesh(model_path, mesh))
+                            .or_else(|| crate::fog::vault_window_beam_volume_from_mesh(model_path, mesh))
+                            .or_else(|| crate::fog::fo4_ambient_lamp_beam_volume_from_mesh(model_path, mesh))
+                            .map(|volume| vec![volume])
+                    })
+                    .map(Arc::from)
             }).collect()
         })
     }
@@ -1137,7 +1110,7 @@ impl Resource for NifImportRegistry {}
 #[cfg(test)]
 mod beam_chain_doc_pin_tests {
     /// #5285 — nifal.md's declared mesh→medium inventory must name every
-    /// converter `try_all_generators` (behind `beam_volumes`) actually runs. #5102's list said
+    /// converter the `beam_volumes` chain actually runs. #5102's list said
     /// six while the chain had a seventh (`fo4_ambient_lamp_beam_volume_
     /// from_mesh`, FO4's ambient lamp shafts), so the inventory
     /// under-reported which titles lose drawn submeshes on the cell path.
@@ -1154,9 +1127,9 @@ mod beam_chain_doc_pin_tests {
             "nif_import_registry.rs"
         ));
         let chain = registry
-            .split_once("fn try_all_generators(")
-            .and_then(|(_, rest)| rest.split_once("fn beam_volumes("))
-            .expect("try_all_generators must stay directly ahead of beam_volumes")
+            .split_once("beam_volumes.get_or_init")
+            .and_then(|(_, rest)| rest.split_once(".collect()"))
+            .expect("the beam_volumes chain must keep its get_or_init…collect shape")
             .0;
         let arm_prefix = format!("{}{}", "crate::fog::", "");
         let mut chain_arms: Vec<String> = Vec::new();
@@ -1165,12 +1138,14 @@ mod beam_chain_doc_pin_tests {
                 .chars()
                 .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
                 .collect();
-            if name.ends_with("_volume_from_mesh") || name.ends_with("_volumes_from_mesh") {
+            if name.ends_with("_beam_volume_from_mesh")
+                || name.ends_with("_beam_volumes_from_mesh")
+            {
                 chain_arms.push(name);
             }
         }
         assert!(
-            chain_arms.len() >= 8,
+            chain_arms.len() >= 7,
             "the chain-scan found only {} arms — the parse broke, not the doc",
             chain_arms.len()
         );
@@ -1189,7 +1164,7 @@ mod beam_chain_doc_pin_tests {
             .skip(1)
             .step_by(2)
             .filter(|t| {
-                t.ends_with("_volume_from_mesh") || t.ends_with("_volumes_from_mesh")
+                t.ends_with("_beam_volume_from_mesh") || t.ends_with("_beam_volumes_from_mesh")
             })
             .map(str::to_owned)
             .collect();

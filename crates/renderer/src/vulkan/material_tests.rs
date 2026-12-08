@@ -2154,6 +2154,7 @@ fn gpu_material_word_constants_match_the_host_struct() {
     use std::mem::{offset_of, size_of};
     let word = |bytes: usize| (bytes / 4) as u32;
     assert_eq!(GPU_MATERIAL_STRIDE_WORDS, word(size_of::<GpuMaterial>()));
+    assert_eq!(MATERIAL_FLAGS_WORD, word(offset_of!(GpuMaterial, material_flags)));
     assert_eq!(MATERIAL_ALPHA_THRESHOLD_WORD, word(offset_of!(GpuMaterial, alpha_threshold)));
     assert_eq!(MATERIAL_ALPHA_TEST_FUNC_WORD, word(offset_of!(GpuMaterial, alpha_test_func)));
     assert_eq!(MATERIAL_KIND_WORD, word(offset_of!(GpuMaterial, material_kind)));

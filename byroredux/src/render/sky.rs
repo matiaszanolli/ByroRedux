@@ -222,6 +222,7 @@ fn outdoor_sky_params(
         portal_sun_radiance: [0.0; 3],
         portal_sun_direction: [0.0, -1.0, 0.0],
         interior_show_sky: false,
+        interior_daylight_backdrop: false,
         horizon_color: dome_colour_radiance(sky_res.horizon_color),
         lower_color: dome_colour_radiance(sky_res.lower_color),
         sun_direction: sky_res.sun_direction,

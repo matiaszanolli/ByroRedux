@@ -340,6 +340,8 @@ pub const GPU_MATERIAL_STRIDE_WORDS: u32 = 112;
 // The roughness floor of the CPU resolve (`PbrMaterial::MIN_ROUGHNESS`, pinned by
 // `the_shader_roughness_floor_is_the_resolve_floor`), which a roughness map obeys too.
 pub const MATERIAL_MIN_ROUGHNESS: f32 = 0.04;
+/// `GpuMaterial::material_flags`, the `MAT_FLAG_*` word.
+pub const MATERIAL_FLAGS_WORD: u32 = 3;
 pub const MATERIAL_ALPHA_THRESHOLD_WORD: u32 = 11;
 pub const MATERIAL_OPACITY_MAP_WORD: u32 = 108;
 pub const MATERIAL_ALPHA_TEST_FUNC_WORD: u32 = 20;
@@ -1987,6 +1989,10 @@ pub const MAT_FLAG_BACK_LIGHTING: u32 = 1 << 15;
 pub const MAT_FLAG_LAMBERTIAN_REFERENCE: u32 = 1 << 24;
 /// M57 — hair-class material. See `material_flag::HAIR`.
 pub const MAT_FLAG_HAIR: u32 = 1 << 25;
+/// An authored shell that stands for the daylight outside an interior (what
+/// shows through its broken windows). The froxel sun ray passes through it.
+/// See `material_flag::DAYLIGHT_BACKDROP`.
+pub const MAT_FLAG_DAYLIGHT_BACKDROP: u32 = 1 << 26;
 /// M57 — coverage below which the hair debug views cut a card's texel: the
 /// design's core threshold, 90 / 255.
 pub const HAIR_VIEW_MIN_COVERAGE: f32 = 90.0 / 255.0;
@@ -2458,6 +2464,14 @@ pub const INTERIOR_SKY_SHOW_SKY: u32 = 1;
 // An interior with an outdoor palette, whose sky shows only through marked openings (a sealed room is this mode with
 // none).
 pub const INTERIOR_SKY_BOUNDED: u32 = 2;
+// How the froxel sun leaves the room, as `VolumetricsParams.render_origin.w` (host:
+// `volumetric_open_sky_flag`). Closed: through authored apertures, architectural glass or a rimmed
+// opening. Open: an exterior or a Show Sky interior, where a missed ray is lit. Backdrop: an
+// interior wrapped in a `MAT_FLAG_DAYLIGHT_BACKDROP` shell, lit wherever the alpha-aware ray gets
+// out past the room's own geometry.
+pub const VOLUMETRIC_SKY_CLOSED: u32 = 0;
+pub const VOLUMETRIC_SKY_OPEN: u32 = 1;
+pub const VOLUMETRIC_SKY_BACKDROP: u32 = 2;
 
 // Debug-viz bit flags packed into `jitter.z` by the renderer
 // (`parse_render_debug_flags_env` + `GpuCamera` upload). Runtime-set
@@ -3030,6 +3044,7 @@ pub const SHADER_DEFINES: &[HeaderLine] = &[
     shader_define!(Uint VERTEX_BONE_WEIGHTS_OFFSET_FLOATS),
     HeaderLine::Comment("GpuMaterial as a flat word array (volumetrics_inject.comp's alpha-aware sun trace)."),
     shader_define!(Uint GPU_MATERIAL_STRIDE_WORDS),
+    shader_define!(Uint MATERIAL_FLAGS_WORD),
     shader_define!(Uint MATERIAL_ALPHA_THRESHOLD_WORD),
     shader_define!(Uint MATERIAL_ALPHA_TEST_FUNC_WORD),
     shader_define!(Uint MATERIAL_OPACITY_MAP_WORD),
@@ -3464,6 +3479,7 @@ pub const SHADER_DEFINES: &[HeaderLine] = &[
     shader_define!(Uint MAT_FLAG_BACK_LIGHTING),
     shader_define!(Uint MAT_FLAG_LAMBERTIAN_REFERENCE),
     shader_define!(Uint MAT_FLAG_HAIR),
+    shader_define!(Uint MAT_FLAG_DAYLIGHT_BACKDROP),
     shader_define!(Float HAIR_VIEW_MIN_COVERAGE),
     shader_define!(Uint MAT_FLAG_MSN_HAS_AUTHORED_Z),
     shader_define!(Uint MAT_FLAG_EFFECT_LI_SHIFT),
@@ -3623,6 +3639,9 @@ pub const SHADER_DEFINES: &[HeaderLine] = &[
     shader_define!(Uint INTERIOR_SKY_NONE),
     shader_define!(Uint INTERIOR_SKY_SHOW_SKY),
     shader_define!(Uint INTERIOR_SKY_BOUNDED),
+    shader_define!(Uint VOLUMETRIC_SKY_CLOSED),
+    shader_define!(Uint VOLUMETRIC_SKY_OPEN),
+    shader_define!(Uint VOLUMETRIC_SKY_BACKDROP),
     shader_define!(Uint RENDER_DEBUG_LEGACY_FLAGS),
     HeaderLine::Blank,
     HeaderLine::Comment("Debug-viz bit flags (set via console for renderer bisects)."),

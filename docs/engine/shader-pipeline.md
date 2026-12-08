@@ -1005,12 +1005,15 @@ Four inject inputs carry more than their binding type suggests:
   (`SkyParams::portal_sun_direction` / `portal_sun_radiance`) in an interior,
   so interior surface and composite lighting stay cell-authored while the
   medium still sees the outdoor sun (`post_passes.rs::volumetric_sun`).
-- **`render_origin.w` is the sky-access bit.** 1.0 for an exterior or a
-  Show Sky interior, 0.0 for a sealed interior
-  (`post_passes.rs::volumetric_open_sky_flag`). It selects the sun
+- **`render_origin.w` is the sky-access mode** (`VOLUMETRIC_SKY_*`,
+  `post_passes.rs::volumetric_open_sky_flag`): 1 for an exterior or a Show Sky
+  interior, 0 for a sealed interior, 2 for an interior wrapped in a
+  daylight-backdrop shell (`MAT_FLAG_DAYLIGHT_BACKDROP`). It selects the sun
   shadow-ray strategy: open sky keeps the single opaque-mask query (no hit =
-  lit), while a sealed interior needs a bounded architectural-glass hit or a
-  clear ray through an authored aperture. It is not the FSR bit that
+  lit); a sealed interior needs a bounded architectural-glass hit or a clear
+  ray through an authored aperture; a backdrop interior follows the
+  alpha-aware ray out through its own openings, window cut-outs included, and
+  the shell itself does not block it. It is not the FSR bit that
   `GpuCamera.render_origin.w` carries (#1928).
 - **Per-cluster fog index budget.** Bindings 8/9 index a camera-centred
   `FOG_VOLUME_CLUSTER_DIM`³ (16³) grid. Each cluster has

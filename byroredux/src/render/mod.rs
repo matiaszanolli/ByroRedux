@@ -1493,7 +1493,8 @@ pub(crate) fn build_render_data<'a>(
             })
             // #4799 — answered by the static walk that already read both
             // fields, not by rescanning the sorted list every frame.
-            || static_summary.saw_architecture_glass);
+            || static_summary.saw_architecture_glass
+            || static_summary.saw_daylight_backdrop);
     // Diagnostic overrides deliberately bypass the load-time table. Keep the
     // normal hot path conversion-free; only an explicitly enabled override
     // pays the fit here.
@@ -1533,7 +1534,8 @@ pub(crate) fn build_render_data<'a>(
 
     // Sky params (TOD palette + cloud scroll + sun + DALC cube) — see
     // `render::sky::build_sky_params`.
-    let sky = sky::build_sky_params(world);
+    let mut sky = sky::build_sky_params(world);
+    sky.interior_daylight_backdrop = static_summary.saw_daylight_backdrop;
 
     // Water-plane re-emit — see `render::water::reemit_water_planes`.
     // MUST run after the sort above and before the renderer consumes

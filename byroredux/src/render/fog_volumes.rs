@@ -203,17 +203,7 @@ fn gpu_volume_from_ecs_with_explosion_age(
             half_extents.x,
             half_extents.y,
             half_extents.z,
-            // SkyAperture volumes are ceiling aperture markers for the
-            // portal sweep / sun-ray test (localSkyAperture). They must not
-            // contribute participating-media density to the froxel grid, or
-            // they create "rectangular holes" in the ceiling fog. Zero the
-            // extinction here; the profile_params.w == 1.0 flag below still
-            // identifies them for the portal sweep.
-            if volume.profile == FogProfile::SkyAperture {
-                0.0
-            } else {
-                volume.extinction_per_meter / WORLD_UNITS_PER_METER
-            },
+            volume.extinction_per_meter / WORLD_UNITS_PER_METER,
         ],
         inverse_rotation: inverse_rotation.to_array(),
         albedo_edge: [
@@ -344,9 +334,7 @@ mod tests {
         let gpu = gpu_volume_from_ecs(aperture, GlobalTransform::default()).unwrap();
         assert_eq!(gpu.profile_params[0], FOG_VOLUME_PROFILE_LIGHT_SHAFT);
         assert_eq!(gpu.profile_params[3], 1.0);
-        // A marked aperture only authorises the sun path: it uploads no density,
-        // whatever the ECS volume carries.
-        assert_eq!(gpu.half_extents_extinction[3], 0.0);
+        assert!((gpu.half_extents_extinction[3] * WORLD_UNITS_PER_METER - 0.011).abs() < 1.0e-6);
     }
 
     #[test]

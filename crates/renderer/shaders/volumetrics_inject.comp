@@ -74,6 +74,9 @@ bool sunHitIsSolid(uint instanceIndex, uint primitiveIndex, vec2 barycentrics, o
     float alphaThreshold = materialWordFloat(materialId, MATERIAL_ALPHA_THRESHOLD_WORD);
     uint instanceFlags = boundaryInstances[instanceIndex].flags;
     bool alphaBlend = (instanceFlags & INSTANCE_FLAG_ALPHA_BLEND) != 0u;
+    // The shell that stands for the outdoors is where the sun comes from, not something in its way.
+    if ((materialWords[materialId * GPU_MATERIAL_STRIDE_WORDS + MATERIAL_FLAGS_WORD]
+            & MAT_FLAG_DAYLIGHT_BACKDROP) != 0u) return false;
     if (alphaThreshold <= 0.0 && !alphaBlend) return true;
 
     uint vertexOffset = boundaryInstances[instanceIndex].vertexOffset;
@@ -1110,8 +1113,10 @@ void main() {
     // warp-uniform; a froxel with no scattering medium skips on its own.
     bool sunTermLive = any(greaterThan(params.sun_color.rgb, vec3(0.0)))
         && (any(greaterThan(scattering_coef, vec3(0.0))) || needsLightField);
+    // `render_origin.w` is a VOLUMETRIC_SKY_* mode.
+    bool hasOpenSky = abs(params.render_origin.w - float(VOLUMETRIC_SKY_OPEN)) < 0.5;
+    bool hasDaylightBackdrop = params.render_origin.w > float(VOLUMETRIC_SKY_BACKDROP) - 0.5;
     if (sunTermLive) {
-        bool hasOpenSky = params.render_origin.w > 0.5;
         bool opaqueHit = traceShadowBinary(
             ray_origin,
             ray_dir,
@@ -1135,7 +1140,13 @@ void main() {
         float nearestWindowReach = DIRECTIONAL_SHADOW_TRACE_DISTANCE + 1.0;
         bool authoredAperture = !hasOpenSky
             && localSkyAperture(ray_origin, ray_dir, nearestWindowReach);
-        if (opaqueHit) {
+        if (opaqueHit && hasDaylightBackdrop) {
+            // The backdrop shell means the room's openings are modeled: the sun reaches this froxel
+            // exactly as far as its ray gets out past them, window cut-outs included. No marked plane
+            // or rim guess is involved.
+            visibility = sunRayVisibilityAlphaAware(ray_origin, ray_dir, DIRECTIONAL_SHADOW_TRACE_DISTANCE);
+            viaAuthoredAperture = visibility > 0.0;
+        } else if (opaqueHit) {
             // A bounded authored window plane can stand in for legacy roof/wall
             // geometry whose baked beam represented a hole. Keep every blocker
             // between the froxel and the plane; only the opaque shell beyond its
@@ -1198,7 +1209,7 @@ void main() {
         : vec3(0.0);
     // Experiment (`BYRO_SUN_DUST`, 0 = off): the same sun-term-only dust under open sky, so a shaft's air
     // brightens where the sun reaches it and the shadowed air, the ambient and the extinction do not move.
-    vec3 openSkySunDust = params.render_origin.w > 0.5
+    vec3 openSkySunDust = hasOpenSky
         ? vec3(INTERIOR_SHAFT_DUST_ALBEDO * params.wind_gust.w / WORLD_UNITS_PER_METER)
             * (1.0 - smoothstep(SUN_DUST_FULL_BELOW_SUN_SIN, SUN_DUST_ZERO_ABOVE_SUN_SIN, params.sun_dir.y))
         : vec3(0.0);

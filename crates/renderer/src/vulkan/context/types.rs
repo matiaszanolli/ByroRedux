@@ -698,6 +698,10 @@ pub struct SkyParams {
     /// pixels with no surface display the outdoor sky while room lighting
     /// remains interior.
     pub interior_show_sky: bool,
+    /// The interior is wrapped in a daylight-backdrop shell
+    /// (`material_flag::DAYLIGHT_BACKDROP`), so its openings are modeled and
+    /// the froxel sun follows them ([`crate::shader_constants::VOLUMETRIC_SKY_BACKDROP`]).
+    pub interior_daylight_backdrop: bool,
     /// Horizon color, raw monitor-space per 0e8efc6.
     pub horizon_color: [f32; 3],
     /// Below-horizon ground / lower-hemisphere color from WTHR's
@@ -871,6 +875,7 @@ impl OutdoorSkyParams {
             portal_sun_radiance: self.portal_sun_radiance,
             portal_sun_direction: self.portal_sun_direction,
             interior_show_sky: self.interior_show_sky,
+            interior_daylight_backdrop: false,
             horizon_color: self.horizon_color,
             lower_color: self.lower_color,
             sun_direction: self.sun_direction,
@@ -966,6 +971,7 @@ impl Default for SkyParams {
             portal_sun_radiance: [0.0; 3],
             portal_sun_direction: [0.0, -1.0, 0.0],
             interior_show_sky: false,
+            interior_daylight_backdrop: false,
             horizon_color: [0.5, 0.5, 0.45],
             // Pre-#541 fake `horizon * 0.3` baseline preserved as the
             // default; real WTHR-driven exterior cells overwrite from

@@ -281,6 +281,9 @@ pub(crate) struct StaticMeshSummary {
     /// walking the whole post-sort list (~480 B per `DrawCommand`, every
     /// interior frame). The push site already holds both fields.
     pub saw_architecture_glass: bool,
+    /// At least one pushed draw is a daylight-backdrop shell
+    /// (`material_flag::DAYLIGHT_BACKDROP`).
+    pub saw_daylight_backdrop: bool,
 }
 
 /// A window-like draw: architecture-layer glass. An interior with one has a
@@ -1398,6 +1401,7 @@ pub(super) fn collect_static_mesh_draws(
 ) -> StaticMeshSummary {
     let mut tlas_policy = TlasPolicyCounts::default();
     let mut saw_architecture_glass = false;
+    let mut saw_daylight_backdrop = false;
     let queries = StaticDrawQueries::new(scene.world);
     if let (Some(tq), Some(mq)) = (queries.tq.as_ref(), queries.mq.as_ref()) {
         for (entity, mesh) in mq.iter() {
@@ -1531,6 +1535,9 @@ pub(super) fn collect_static_mesh_draws(
                 None => {
                     saw_architecture_glass |=
                         is_architecture_glass(cmd.material_kind, cmd.render_layer);
+                    saw_daylight_backdrop |= cmd.effect_shader_flags
+                        & byroredux_renderer::vulkan::material::material_flag::DAYLIGHT_BACKDROP
+                        != 0;
                     draw_commands.push(cmd);
                 }
             }
@@ -1539,6 +1546,7 @@ pub(super) fn collect_static_mesh_draws(
     StaticMeshSummary {
         tlas_policy,
         saw_architecture_glass,
+        saw_daylight_backdrop,
     }
 }
 
@@ -2076,6 +2084,26 @@ mod tests {
         let (summary, draw_commands) = collect_summary(&world);
         assert_eq!(draw_commands.len(), 4);
         assert!(summary.saw_architecture_glass);
+    }
+
+    /// One backdrop shell among plain draws switches the froxel sun to the
+    /// modeled-openings path; a scene without one must read false.
+    #[test]
+    fn saw_daylight_backdrop_is_an_or_over_the_scene() {
+        let mut world = World::new();
+        spawn_mesh_entity(&mut world);
+        assert!(!collect_summary(&world).0.saw_daylight_backdrop);
+
+        let shell = spawn_mesh_entity(&mut world);
+        world.insert(
+            shell,
+            Material {
+                effect_shader_flags:
+                    byroredux_renderer::vulkan::material::material_flag::DAYLIGHT_BACKDROP,
+                ..Default::default()
+            },
+        );
+        assert!(collect_summary(&world).0.saw_daylight_backdrop);
     }
 
     /// A mesh with NO animated sinks must read the static `Material`

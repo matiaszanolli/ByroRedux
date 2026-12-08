@@ -1164,12 +1164,14 @@ pub(super) fn spawn_mesh_instance(
     // #4290 — every raw-material read below sees the swap target's merged
     // material when a REFR material swap fired for this shape.
     let source_material = paths.material(mesh);
-    // The cell path contributes the REFR-overlay model-space-normals bit to the
-    // canonical translation; everything else is shared with the loose-NIF path.
+    // The cell path contributes the REFR-overlay model-space-normals bit and the
+    // daylight-backdrop shell bit to the canonical translation; everything else
+    // is shared with the loose-NIF path.
     let extra_material_flags = refr_overlay
         .filter(|o| o.model_space_normals)
         .map(|_| byroredux_renderer::vulkan::material::material_flag::MODEL_SPACE_NORMALS)
-        .unwrap_or(0);
+        .unwrap_or(0)
+        | crate::fog::daylight_backdrop_material_flags(pc.mesh_cache_key, mesh);
 
     // #544 — mesh entities now sit in the NIF-local frame and
     // descend from the placement root. The transform-propagation

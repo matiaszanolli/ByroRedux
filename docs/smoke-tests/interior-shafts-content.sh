@@ -30,8 +30,8 @@
 # Reading a FAIL means no sampled pose showed a sun-driven change in the medium. For a cell whose volumes
 # are all fixture-beam cones beside local lights (the inventory
 # line shows only `Homogeneous` volumes, Show Sky off) that is the authored content, not an engine fault: those
-# beams have no sun path to follow (docs/engine/interior-shaft-openings.md). A cell with no volume at all fails
-# its shaft run by construction.
+# beams have no sun path to follow (docs/engine/interior-shaft-openings.md). A shaft cell with no volume at all
+# (the Nellis hangars, whose sun comes through modeled openings) is aimed at the entities nearest its spawn.
 #
 # VLM-INT-004 (the same pass reached through an exterior-to-interior door) is `BYRO_INTERIOR_ROUTE=door`: after the
 # direct boot the run takes the cell's own exit door out (`door.teleport`, the console frontend of the E-key
@@ -123,14 +123,15 @@ DOOR_SETTLE_S = 30           # let the exterior's loading cover lift and its str
 
 # (game key, `--game` profile, cell, role, short name). The list comes from the sun-path census
 # (`interior_sun_path_census`, docs/engine/interior-shaft-openings.md). A `shaft` cell is one the census predicts
-# can show a sun-driven shaft: it has a marked SkyAperture plane, or LightShaft volumes in a Show Sky cell (an
-# opening the sun can cross). A `sealed` control has no such path: passive fixture beams, no medium, or LightShaft
+# can show a sun-driven shaft: it has a marked SkyAperture plane, LightShaft volumes in a Show Sky cell (an
+# opening the sun can cross), or a daylight-backdrop shell, whose openings are the room's own geometry (no
+# volume to aim at, so the poses are the entities nearest the spawn). A `sealed` control has no such path: passive fixture beams, no medium, or LightShaft
 # volumes with Show Sky off and no marked aperture, which measured as sun-independent. A `gap` cell has an
 # authored sun and no volume to carry it. FO3, Skyrim and Starfield have no `shaft` cell in the census.
 CELLS = [
-    ("fnv", "fnv", "NellisHangar1", "shaft", "Nellis hangar: 32 SkyAperture planes"),
-    ("fnv", "fnv", "NellisHangar1b", "shaft", "Nellis hangar (b): 32 SkyAperture planes"),
-    ("fnv", "fnv", "NellisHangar2", "shaft", "Nellis mess hall and munitions: 32 SkyAperture planes"),
+    ("fnv", "fnv", "NellisHangar1", "shaft", "Nellis hangar: modeled openings, daylight backdrop"),
+    ("fnv", "fnv", "NellisHangar1b", "shaft", "Nellis hangar (b): modeled openings, daylight backdrop"),
+    ("fnv", "fnv", "NellisHangar2", "shaft", "Nellis mess hall and munitions: modeled openings, daylight backdrop"),
     ("fo4", "fo4", "ConcordMuseum01", "shaft", "Museum of Freedom: 10 LightShaft, Show Sky"),
     ("fo4", "fo4", "DBTechHighSchool01", "shaft", "DB Technical High School: 76 LightShaft, Show Sky"),
     ("fo4", "fo4", "TrinityTower01", "shaft", "Trinity Tower: 12 LightShaft, Show Sky"),
@@ -444,6 +445,8 @@ def run_cell(i, game, profile, cell, role, note):
             rec["status"] = "inventory"; return rec
         if role in ("shaft", "gap"):
             targets = pick_targets(inv)
+            if not targets and role == "shaft":
+                targets = nearby_targets(port, set())
             if not targets:
                 rec["status"] = "GAP-OPEN" if role == "gap" else "FAIL"
                 rec["why"] = "no fog volume or sky aperture in the cell"; return rec

@@ -2205,6 +2205,7 @@ mod tests {
             material_flag::MSN_HAS_AUTHORED_Z
         );
         assert_eq!(MAT_FLAG_HAIR, material_flag::HAIR);
+        assert_eq!(MAT_FLAG_DAYLIGHT_BACKDROP, material_flag::DAYLIGHT_BACKDROP);
         // Lighting-influence shift — a byte-field offset, not a single-bit flag.
         assert_eq!(MAT_FLAG_EFFECT_LI_SHIFT, material_flag::EFFECT_LI_SHIFT);
         // BGSM_AUTHORED intentionally NOT mirrored to GLSL — see build.rs.

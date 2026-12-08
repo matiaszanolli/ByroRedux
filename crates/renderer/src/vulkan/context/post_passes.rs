@@ -105,11 +105,16 @@ fn volumetric_sun(
 }
 
 fn volumetric_open_sky_flag(sky: &SkyParams) -> f32 {
-    if sky.froxel_open_sky() {
-        1.0
+    use crate::shader_constants::{
+        VOLUMETRIC_SKY_BACKDROP, VOLUMETRIC_SKY_CLOSED, VOLUMETRIC_SKY_OPEN,
+    };
+    (if sky.froxel_open_sky() {
+        VOLUMETRIC_SKY_OPEN
+    } else if sky.interior_daylight_backdrop {
+        VOLUMETRIC_SKY_BACKDROP
     } else {
-        0.0
-    }
+        VOLUMETRIC_SKY_CLOSED
+    }) as f32
 }
 
 fn volumetric_sun_trace_mode(sky: &SkyParams, occlusion: bool, alpha: bool) -> f32 {
@@ -1936,6 +1941,19 @@ mod tests {
             ..SkyParams::default()
         };
         assert_eq!(volumetric_open_sky_flag(&exterior), 1.0);
+
+        // A backdrop shell is its own mode, and never outranks open sky.
+        let backdrop = SkyParams {
+            interior_daylight_backdrop: true,
+            ..SkyParams::default()
+        };
+        assert_eq!(volumetric_open_sky_flag(&backdrop), 2.0);
+        let open_backdrop = SkyParams {
+            interior_daylight_backdrop: true,
+            interior_show_sky: true,
+            ..SkyParams::default()
+        };
+        assert_eq!(volumetric_open_sky_flag(&open_backdrop), 1.0);
     }
 
     #[test]

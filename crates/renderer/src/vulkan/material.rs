@@ -771,6 +771,12 @@ pub mod material_flag {
     /// views read it until the fibre model lands.
     pub const HAIR: u32 = 1 << 25;
 
+    /// An authored shell standing for the daylight outside an interior. Set at
+    /// spawn by the asset translation, never from a file bit. The froxel sun
+    /// ray passes through it; every other ray and the raster draw treat it as
+    /// the surface it is.
+    pub const DAYLIGHT_BACKDROP: u32 = 1 << 26;
+
     /// Bit-shift for the 8-bit `BSEffectShaderProperty.lighting_influence`
     /// byte packed into `material_flags` bits 16–23. Extract in GLSL as
     /// `float((materialFlags >> MAT_FLAG_EFFECT_LI_SHIFT) & 0xFFu) / 255.0`.

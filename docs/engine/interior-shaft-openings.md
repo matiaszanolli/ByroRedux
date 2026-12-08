@@ -197,6 +197,36 @@ placement) and `RepLightBeams.nif` (5 `LightShaft` cones), Oblivion `Dungeons\Mi
 The census only says what the engine would build. A sun-capable volume is not sun-lit: the loader's design needs a
 clear geometry ray through a real opening (see the handoff). The measurement below finds the split.
 
+## Nellis hangars: sun through modeled openings, 2026-12-08
+
+The 96 marked planes below are gone. The owner reported them as rectangles of
+sky across the roof and window walls: composite paints sky wherever a view ray
+crosses a marked plane before the surface behind it, and these planes came from
+the painted beam cards, not from openings.
+
+What replaced them:
+
+- `fnv_nellis_hangar_beam_volumes_from_mesh` claims the beam cards and emits
+  nothing.
+- `daylight_backdrop_material_flags` marks `NVNellisHangarInteriorLight.NIF`
+  (`Box01:15`, the unlit box around the shell). In a cell holding one, the
+  froxel sun follows the alpha-aware ray: window cut-outs and holes pass it,
+  the box does not block it, and that sun earns the interior shaft dust.
+
+Measured on `NellisHangar1`, `volumetric_radiance`, 1280x720, `time.pause`,
+`exposure fixed 1.0`, share of pixels more than 3 levels brighter than at hour
+0. Poses are `cam.pos` / `input.look`:
+
+| View | Pose | Hour 8 | Hour 12 | Hour 17 |
+|---|---|---:|---:|---:|
+| End wall | `-18 200 -400`, `0 20` | 17.6 % | 0.8 % | 0.0 % |
+| Side A | `900 200 300`, `90 10` | 0.3 % | 6.6 % | 21.8 % |
+| Side B | `-900 200 300`, `270 10` | 57.5 % | 44.9 % | 39.6 % |
+
+The volumetric pass median stayed at 0.4 ms. The A9 content gate scores noon
+only, from poses near the spawn when a cell has no volume, and the three
+hangars fail it: their earlier pass came from the marked-plane exception.
+
 ## Nellis hangar aperture geometry, 2026-11-29
 
 The [per-aperture inventory](interior-shaft-opening-inventory.csv) covers

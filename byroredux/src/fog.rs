@@ -1297,210 +1297,50 @@ pub(crate) fn authored_cone_beam_volume_from_mesh(
     })
 }
 
-/// New Vegas's Nellis hangar asset packs four long beam cards and one short
-/// source cap into its final ten triangles. The four long cards' lit upper
-/// edges identify separate window patches. Keep their media and patches
-/// separate so a sunlit opening does not turn the entire hangar into one
-/// broad beam. A clear sun ray must cross one of those upper edges to enter.
+/// New Vegas's Nellis hangar beam asset is painted light: cards drawn where a
+/// shaft should appear, not where the shell has an opening. Returning an empty
+/// list claims the mesh, so it is neither drawn nor turned into fog. The
+/// hangar's shafts come from the froxel sun passing the real window cut-outs
+/// (see [`daylight_backdrop_material_flags`]).
 pub(crate) fn fnv_nellis_hangar_beam_volumes_from_mesh(
     model_path: Option<&str>,
     mesh: &byroredux_nif::import::ImportedMesh,
 ) -> Option<Vec<FogVolume>> {
     let mut parts = model_path?.rsplit(['/', '\\']);
-    if !parts
+    (parts
         .next()?
         .eq_ignore_ascii_case("NVNellisHangarInteriorLightBeam.nif")
-        || !parts.next()?.eq_ignore_ascii_case("effects")
-        || mesh.material.material_kind != byroredux_renderer::MATERIAL_KIND_NO_LIGHTING
-        || !mesh.material.has_alpha
-        || !mesh.material.mat_alpha.is_finite()
-        || mesh.positions.len() != 110
-        || mesh.colors.len() != 110
-        || mesh.indices.len() != 120
-    {
-        return None;
-    }
-
-    let mut volumes = Vec::with_capacity(8);
-    for panel in [0, 2, 3, 4] {
-        let first_index = 90 + panel * 4;
-        let positions = &mesh.positions[first_index..first_index + 4];
-        let colors = &mesh.colors[first_index..first_index + 4];
-        let panel_indices = &mesh.indices[90 + panel * 6..96 + panel * 6];
-        if panel_indices
-            .iter()
-            .any(|&index| (index as usize) < first_index || (index as usize) >= first_index + 4)
-        {
-            return None;
-        }
-        let points = [
-            Vec3::from_array(positions[0]),
-            Vec3::from_array(positions[1]),
-            Vec3::from_array(positions[2]),
-            Vec3::from_array(positions[3]),
-        ];
-        if !points.iter().all(|point| point.is_finite())
-            || !colors
-                .iter()
-                .all(|color| color.iter().all(|channel| channel.is_finite()))
-        {
-            return None;
-        }
-        let top_center = (points[0] + points[1]) * 0.5;
-        let bottom_center = (points[2] + points[3]) * 0.5;
-        let top_span = points[1] - points[0];
-        let span_horizontal = Vec3::new(top_span.x, 0.0, top_span.z);
-        let span_length = span_horizontal.length();
-        let height = top_center.y - bottom_center.y;
-        let effective_alpha =
-            (colors[0][3].max(colors[1][3]) * mesh.material.mat_alpha).clamp(0.0, 0.95);
-        if span_length < 500.0
-            || height < 1000.0
-            || (points[0].y - points[1].y).abs() > 1.0
-            || (points[2].y - points[3].y).abs() > 1.0
-            || effective_alpha <= 1.0e-4
-            || colors[2][3] > 1.0e-3
-            || colors[3][3] > 1.0e-3
-        {
-            return None;
-        }
-        let axis = span_horizontal / span_length;
-        let across = Vec3::new(-axis.z, 0.0, axis.x);
-        let center = (top_center + bottom_center) * 0.5;
-        let half_length = points
-            .iter()
-            .map(|point| (*point - center).dot(axis).abs())
-            .fold(0.0f32, f32::max);
-        // The authored cards have zero thickness. Eighty Bethesda units give
-        // the dusty beam a finite scattering path without filling the hangar.
-        let half_width = points
-            .iter()
-            .map(|point| (*point - center).dot(across).abs())
-            .fold(80.0f32, f32::max);
-        let yaw = (-axis.z).atan2(axis.x);
-        let albedo = [colors[0][0], colors[0][1], colors[0][2]]
-            .map(|channel| (channel * 0.9).clamp(0.0, 1.0));
-        volumes.push(FogVolume {
-            bounds: Some(FogBounds {
-                center,
-                rotation: Quat::from_rotation_y(yaw),
-                half_extents: Vec3::new(half_length, height * 0.5, half_width),
-                shape: FogShape::Box,
-            }),
-            extinction_per_meter: (-(1.0 - effective_alpha).ln()
-                / (height / WORLD_UNITS_PER_METER))
-                .clamp(0.001, 0.3),
-            single_scatter_albedo: albedo,
-            edge_softness: 0.45,
-            profile: FogProfile::Homogeneous,
-            emissive_radiance: [0.0; 3],
-            emission_temperature_k: 0.0,
-            source: FogSource::AuthoredMesh,
-        });
-        volumes.push(FogVolume {
-            bounds: Some(FogBounds {
-                center: top_center,
-                // Local +Z becomes the asset's upper-edge normal (+Y).
-                rotation: Quat::from_rotation_y(yaw)
-                    * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2),
-                half_extents: Vec3::new(span_length * 0.5, half_width, 8.0),
-                shape: FogShape::Box,
-            }),
-            extinction_per_meter: 0.005,
-            single_scatter_albedo: albedo,
-            edge_softness: 0.2,
-            profile: FogProfile::SkyAperture,
-            emissive_radiance: [0.0; 3],
-            emission_temperature_k: 0.0,
-            source: FogSource::AuthoredMesh,
-        });
-    }
-    Some(volumes)
+        && parts.next()?.eq_ignore_ascii_case("effects")
+        && mesh.material.material_kind == byroredux_renderer::MATERIAL_KIND_NO_LIGHTING
+        && mesh.material.has_alpha)
+        .then(Vec::new)
 }
 
-/// Create SkyAperture volumes from Nellis hangar architecture window panes.
-/// The hangar architecture meshes (Center, Left, Right, and extensions) contain
-/// separate thin submeshes for window glass with NiAlphaProperty. These are
-/// the actual glass panes that should authorize sunlight — not the light beam
-/// effect top edges. This function identifies those window submeshes and
-/// creates SkyAperture volumes from them.
-pub(crate) fn fnv_nellis_hangar_window_volumes_from_mesh(
+/// The Nellis hangar interiors are wrapped in one unlit box that stands for
+/// the daylight outside; it is what shows through their broken windows. A sun
+/// ray has to pass through it, or no sunlight can reach the room. Returns the
+/// canonical material flag for that shell and 0 for every other mesh.
+pub(crate) fn daylight_backdrop_material_flags(
     model_path: Option<&str>,
     mesh: &byroredux_nif::import::ImportedMesh,
-) -> Option<FogVolume> {
-    let path = model_path?.replace('/', "\\").to_ascii_lowercase();
-    // Match Nellis hangar architecture meshes: Center, Left, Right, and extensions.
-    let is_hangar_arch = path.contains("architecture\\nellis afb\\nvnellishangarinterior")
-        && (path.contains("center")
-            || path.contains("left")
-            || path.contains("right"))
-        && path.ends_with(".nif");
-    if !is_hangar_arch {
-        return None;
+) -> u32 {
+    let Some(path) = model_path else {
+        return 0;
+    };
+    let mut parts = path.rsplit(['/', '\\']);
+    let is_shell = parts
+        .next()
+        .is_some_and(|name| name.eq_ignore_ascii_case("NVNellisHangarInteriorLight.nif"))
+        && parts
+            .next()
+            .is_some_and(|dir| dir.eq_ignore_ascii_case("Nellis AFB"))
+        && mesh.material.material_kind == byroredux_renderer::MATERIAL_KIND_NO_LIGHTING
+        && !mesh.material.has_alpha;
+    if is_shell {
+        byroredux_renderer::vulkan::material::material_flag::DAYLIGHT_BACKDROP
+    } else {
+        0
     }
-
-    // Window submeshes are thin vertical panels with alpha test transparency.
-    // Criteria: has alpha_test (cutout transparency), thin in X or Z (glass thickness), tall in Y (window height).
-    if !mesh.material.alpha_test || mesh.positions.is_empty() {
-        return None;
-    }
-
-    let mut min = Vec3::new(f32::INFINITY, f32::INFINITY, f32::INFINITY);
-    let mut max = Vec3::new(f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
-    for pos in &mesh.positions {
-        let p = Vec3::from_array(*pos);
-        if !p.is_finite() {
-            return None;
-        }
-        min = min.min(p);
-        max = max.max(p);
-    }
-    let size = max - min;
-    let thickness = size.x.min(size.z);
-    let height = size.y;
-    let width = size.x.max(size.z);
-
-    // Window glass: thin (≤ 20 units), tall (≥ 200 units), wide (≥ 100 units)
-    if thickness > 20.0 || height < 200.0 || width < 100.0 {
-        return None;
-    }
-
-    // Verify this looks like a vertical window pane (not a horizontal trim).
-    // The thin axis should be X or Z (wall plane normal), not Y.
-    if size.y <= size.x && size.y <= size.z {
-        return None; // horizontal slab, not a window
-    }
-
-    // Use vertex alpha to estimate glass opacity.
-    let peak_alpha = mesh
-        .colors
-        .iter()
-        .map(|c| c[3])
-        .fold(0.0f32, f32::max);
-    let effective_alpha = (peak_alpha * mesh.material.mat_alpha).clamp(0.0, 0.95);
-    if effective_alpha <= 0.01 {
-        return None; // not transparent enough to be glass
-    }
-
-    let center = (min + max) * 0.5;
-    let half_extents = size * 0.5;
-
-    Some(FogVolume {
-        bounds: Some(FogBounds {
-            center,
-            rotation: Quat::IDENTITY,
-            half_extents,
-            shape: FogShape::Box,
-        }),
-        // Low extinction: just marks the aperture for the portal sweep.
-        extinction_per_meter: 0.005,
-        single_scatter_albedo: [0.9; 3],
-        edge_softness: 0.1,
-        profile: FogProfile::SkyAperture,
-        emissive_radiance: [0.0; 3],
-        emission_temperature_k: 0.0,
-        source: FogSource::AuthoredMesh,
-    })
 }
 
 /// FNV's SuperWide effect is a broad, faded mesh placed chiefly beside LIGH
@@ -2799,52 +2639,40 @@ mod tests {
         }));
     }
 
+    /// The hangar's beam cards are painted light: claimed, and replaced by no
+    /// fog and no sky aperture. Its backdrop box is the one mesh the sun ray
+    /// passes through.
     #[test]
-    fn shipped_nellis_hangar_fans_have_four_bounded_window_apertures() {
+    fn shipped_nellis_hangar_drops_its_painted_beam_and_marks_its_backdrop() {
+        use byroredux_renderer::vulkan::material::material_flag::DAYLIGHT_BACKDROP;
         let Some(archive_path) = std::env::var_os("BYRO_FNV_MESHES_BSA") else {
             return;
         };
         let archive = byroredux_bsa::BsaArchive::open(archive_path).unwrap();
-        let path = "meshes/effects/NVNellisHangarInteriorLightBeam.nif";
-        let bytes = archive.extract(path).unwrap();
-        let scene = byroredux_nif::parse_nif(&bytes).unwrap();
-        let mut pool = byroredux_core::string::StringPool::new();
-        let meshes = byroredux_nif::import::import_nif(&scene, &mut pool);
-        assert_eq!(meshes.len(), 1);
-        let volumes = fnv_nellis_hangar_beam_volumes_from_mesh(Some(path), &meshes[0]).unwrap();
-        assert_eq!(volumes.len(), 8);
-        for (panel, pair) in [0, 2, 3, 4].into_iter().zip(volumes.as_chunks::<2>().0) {
-            let medium = pair[0];
-            let aperture = pair[1];
-            assert_eq!(medium.profile, FogProfile::Homogeneous);
-            assert_eq!(aperture.profile, FogProfile::SkyAperture);
-            let medium_bounds = medium.bounds.unwrap();
-            let aperture_bounds = aperture.bounds.unwrap();
-            assert_eq!(medium_bounds.shape, FogShape::Box);
-            assert_eq!(aperture_bounds.shape, FogShape::Box);
-            assert!(medium_bounds.half_extents.y > aperture_bounds.half_extents.z);
-            for (corner, &position) in meshes[0].positions[90 + panel * 4..94 + panel * 4]
-                .iter()
-                .enumerate()
-            {
-                let point = Vec3::from_array(position);
-                let local = medium_bounds.rotation.inverse() * (point - medium_bounds.center);
-                assert!(
-                    (local.abs() - medium_bounds.half_extents).max_element() <= 0.1,
-                    "panel {panel} corner {corner} lies outside its scattering medium"
-                );
-                if corner < 2 {
-                    let local =
-                        aperture_bounds.rotation.inverse() * (point - aperture_bounds.center);
-                    assert!(
-                        (local.abs() - aperture_bounds.half_extents).max_element() <= 0.1,
-                        "panel {panel} source edge lies outside its sky aperture"
-                    );
-                }
-            }
-            assert_eq!(medium.emissive_radiance, [0.0; 3]);
-            assert_eq!(aperture.emissive_radiance, [0.0; 3]);
-        }
+        let load = |path: &str| {
+            let bytes = archive.extract(path).unwrap();
+            let scene = byroredux_nif::parse_nif(&bytes).unwrap();
+            let mut pool = byroredux_core::string::StringPool::new();
+            byroredux_nif::import::import_nif(&scene, &mut pool)
+        };
+
+        let beam_path = "meshes/effects/NVNellisHangarInteriorLightBeam.nif";
+        let beam = load(beam_path);
+        assert_eq!(beam.len(), 1);
+        assert_eq!(
+            fnv_nellis_hangar_beam_volumes_from_mesh(Some(beam_path), &beam[0]).map(|v| v.len()),
+            Some(0)
+        );
+        assert_eq!(daylight_backdrop_material_flags(Some(beam_path), &beam[0]), 0);
+
+        let shell_path = "meshes/architecture/Nellis AFB/NVNellisHangarInteriorLight.nif";
+        let shell = load(shell_path);
+        assert_eq!(shell.len(), 1);
+        assert_eq!(
+            daylight_backdrop_material_flags(Some(shell_path), &shell[0]),
+            DAYLIGHT_BACKDROP
+        );
+        assert_eq!(daylight_backdrop_material_flags(None, &shell[0]), 0);
     }
 }
 

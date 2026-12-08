@@ -39,8 +39,13 @@ on the files named below before trusting a detail here.
   cover Oblivion dungeon cards, common FO3/FNV cone fans, Repcon cones, Nellis
   hangar fans, FO4 ambient lamp/window beams, and selected passive effects.
   These are asset-specific conversions, not a general claim about every beam.
-- Nellis's `NVNellisHangarInteriorLightBeam.nif` is split into four media and
-  four bounded `SkyAperture` source planes per placed asset. FO4's
+- Nellis's `NVNellisHangarInteriorLightBeam.nif` is painted light and is
+  replaced by nothing: no medium and no `SkyAperture` plane (2026-12-08; the
+  planes derived from its upper edges painted sky over solid roof). The
+  hangars' sun instead follows their own openings, because
+  `NVNellisHangarInteriorLight.nif`, an unlit box standing for the daylight
+  outside, is marked `MAT_FLAG_DAYLIGHT_BACKDROP`
+  ([record](interior-shaft-openings.md#nellis-hangars-sun-through-modeled-openings-2026-12-08)). FO4's
   `WindowLightBeam.nif` remains an **unmarked** scattering box: its 264-vertex,
   zero-thickness painted card spans the effect, not a proven opening plane.
 
