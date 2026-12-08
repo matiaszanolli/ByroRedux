@@ -726,16 +726,16 @@ const ROWS: &[Row] = &[
     Row { func: ConditionFunction::CanPayCrimeGoldFaction, indices: &[497], name: "CanPayCrimeGoldFaction", first_param_form_id: true, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
 ];
 
+/// FO3 / FNV's VATS area checks (518-521) and visibility checks (525-528), which later games reuse for other
+/// functions (xEdit `wbDefinitionsTES5.pas`, `wbDefinitionsFO4.pas`).
+const VATS_SIDE_INDICES: [u32; 8] = [518, 519, 520, 521, 525, 526, 527, 528];
+
 /// The CTDA indices whose meaning is Oblivion's own, with the function each
 /// names there. They are the same numbers as other functions in the later
 /// games (116 `GetMinorCrimeCount`, 127 `HasBeenEaten`, 249
 /// `IsInDialogueWithPlayer`, 329 `IsFleeing`), so [`ROWS`] cannot hold them:
 /// [`ConditionFunction::from_index_in`] consults this table first when the
 /// loaded game is Oblivion.
-/// FO3 / FNV's VATS area checks (518-521) and visibility checks (525-528), which later games reuse for other
-/// functions (xEdit `wbDefinitionsTES5.pas`, `wbDefinitionsFO4.pas`).
-const VATS_SIDE_INDICES: [u32; 8] = [518, 519, 520, 521, 525, 526, 527, 528];
-
 const OBLIVION_DIALECT: &[(u32, ConditionFunction)] = &[
     (116, ConditionFunction::GetCrimeGold),
     (127, ConditionFunction::CanPayCrimeGold),

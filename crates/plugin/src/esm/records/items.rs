@@ -13,9 +13,8 @@ use super::common::{read_lstring_field, remap_efid, remap_fid, CommonItemFields}
 use crate::esm::reader::{FormIdRemap, GameKind, SubRecord};
 use crate::esm::sub_reader::SubReader;
 
-/// FO3 / FNV `WEAP` `DNAM` offsets (xEdit `wbDefinitionsFNV.pas` WEAP): Min Spread (f32), Base VATS To-Hit
-/// (u8, percent), Override Action Points (f32) and Skill (i32 actor value). Read forward through one
-/// `SubReader`, a short record leaving the defaults.
+// FO3 / FNV `WEAP` `DNAM` byte offsets (xEdit `wbDefinitionsFNV.pas` WEAP), read forward through one
+// `SubReader`, a short record leaving the defaults. `WeaponAttack`'s fields say what most of them hold.
 const WEAP_DNAM_ANIM_MULT: usize = 4;
 const WEAP_DNAM_FLAGS1: usize = 12;
 const WEAP_DNAM_MIN_SPREAD: usize = 16;
