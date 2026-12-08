@@ -183,7 +183,9 @@ fn begin_flight_as(world: &World, actor: EntityId, flight: Flight) {
     if let Some(mut combat) = world.query_mut::<AiCombatState>() {
         combat.remove(actor);
     }
-    crate::npc_spawn::ai_package::clear_ambient_behavior(world, actor);
+    // Forgets the running package too (#7864): a flight that ends before the ambient pass has seen it, as one
+    // to a marker the actor already stands on does, would otherwise leave an unchanged winner installing nothing.
+    crate::npc_spawn::ai_package::suspend_ambient_behavior_for_combat(world, actor);
     if let Some(mut flights) = world.query_mut::<FleeState>() {
         flights.insert(actor, FleeState { flight, blocked: 0.0, headway: Headway::default() });
     }
@@ -353,6 +355,37 @@ mod tests {
         world.query_mut::<Transform>().unwrap().get_mut(actor).unwrap().translation = Vec3::new(400.0, 0.0, 0.0);
         flee_system(&world, 0.1);
         assert!(!world.has::<FleeState>(actor) && !world.has::<AiSuspended>(actor), "arrived: the AI takes the actor back");
+    }
+
+    /// #7864 — a flight to a marker the actor already stands on ends in the frame it starts. The package it
+    /// interrupted must be forgotten, so the next ambient pass installs it again.
+    #[test]
+    fn a_flight_that_ends_at_once_leaves_the_package_to_be_reinstalled() {
+        use crate::components::AmbientPackageRuntime;
+        let mut world = World::new();
+        byroredux_scripting::register(&mut world);
+        world.register::<Transform>();
+        world.register::<GlobalTransform>();
+        world.register::<FleeState>();
+        world.register::<AmbientPackageRuntime>();
+        let marker = world.spawn();
+        world.insert(marker, GlobalTransform::new(Vec3::new(MARKER_ARRIVAL * 0.5, 0.0, 0.0), byroredux_core::math::Quat::IDENTITY, 1.0));
+        let actor = world.spawn();
+        world.insert(actor, Transform::from_translation(Vec3::ZERO));
+        world.insert(actor, GlobalTransform::new(Vec3::ZERO, byroredux_core::math::Quat::IDENTITY, 1.0));
+        world.insert(actor, AmbientPackageRuntime {
+            actor_form_id: 0x1,
+            package_candidates: vec![0x100],
+            active_package_form_id: Some(0x100),
+            last_evaluated_game_minute: Some(7),
+            suspended_package: None,
+        });
+        world.insert(actor, FleeRequest { destination: Some(marker) });
+        flee_system(&world, 0.1);
+        assert!(!world.has::<FleeState>(actor) && !world.has::<AiSuspended>(actor), "over in one call");
+        let runtime = world.get::<AmbientPackageRuntime>(actor).unwrap();
+        assert_eq!((runtime.active_package_form_id, runtime.last_evaluated_game_minute), (None, None));
+        assert_eq!(runtime.suspended_package, Some(0x100), "resumed past its own Once Per Day block (#7696)");
     }
 
     /// #7705 — a flight is not started on an actor that is unconscious, bleeding out, knocked down or
