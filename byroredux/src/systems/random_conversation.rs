@@ -629,7 +629,8 @@ fn conversation_hold_inner(world: &World, dt: f32, walk_enabled: bool, stuck_sec
                     if flat <= settings.trigger_distance || !walk_enabled {
                         return HoldStep::Arrived;
                     }
-                    if elapsed >= MAX_APPROACH_SECS {
+                    // A restrained initiator cannot close the distance (#7863).
+                    if elapsed >= MAX_APPROACH_SECS || crate::systems::flee::is_restrained(world, initiator) {
                         return HoldStep::Release;
                     }
                     let speed = crate::limbs::actor_walk_speed(world, initiator);
@@ -1112,6 +1113,18 @@ mod tests {
         // No scene starts: after fAISocialTimerToWaitForEvent (0.5 s) both are released.
         conversation_hold_system(&world, 1.0);
         assert!(world.get::<ConversationHold>(a).is_none() && world.get::<ConversationHold>(b).is_none());
+    }
+
+    /// #7863 — a restrained initiator out of range does not walk over: the pair is released.
+    #[test]
+    fn a_restrained_initiator_does_not_walk_to_its_partner() {
+        let (world, [a, b, _]) = pair_world();
+        world.query_mut::<GlobalTransform>().unwrap().get_mut(b).unwrap().translation = Vec3::new(1000.0, 0.0, 0.0);
+        byroredux_scripting::update_actor_control(&world, a, |state| state.restrained = true);
+        begin_conversation(&world, a, b);
+        conversation_hold_system(&world, 0.1);
+        assert_eq!(world.get::<Transform>(a).unwrap().translation, Vec3::ZERO, "no walk step");
+        assert!(held(&world, a).is_none() && held(&world, b).is_none(), "both are freed");
     }
 
     fn pair_world() -> (World, [EntityId; 3]) {

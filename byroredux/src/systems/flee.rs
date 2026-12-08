@@ -76,13 +76,22 @@ impl Component for FleeState {
     type Storage = SparseSetStorage<Self>;
 }
 
-/// Whether something other than a flight holds `actor` out of the AI or off its feet: unconscious or
-/// bleeding out, switched off by `SetActorsAI 0` (`ai_disabled`), or knocked down by a push (#7705).
-/// [`AiSuspended`] is no signal here, as a flight holds it too. Such an actor neither starts a flight
+/// Whether `actor` is restrained (`SetRestrained`): it "will not move from their current position" (GECK),
+/// though it still talks. Every walk outside the package pass asks (#7690, #7863).
+pub(crate) fn is_restrained(world: &World, actor: EntityId) -> bool {
+    world.get::<byroredux_scripting::ActorControlState>(actor).is_some_and(|state| state.restrained)
+}
+
+/// Whether something other than a flight holds `actor` out of the AI, off its feet or in place: unconscious or
+/// bleeding out, restrained (#7863), switched off by `SetActorsAI 0` (`ai_disabled`), or knocked down by a
+/// push (#7705). [`AiSuspended`] is no signal here, as a flight holds it too. Such an actor neither starts a flight
 /// nor goes on with one: it would slide on `Transform` while down, and the flight's end would hand a
 /// package back to an actor still lying under its ragdoll.
 fn held_by_another(world: &World, actor: EntityId, ai_disabled: &[EntityId]) -> bool {
-    world.has::<KnockedDown>(actor) || byroredux_scripting::is_unconscious(world, actor) || ai_disabled.contains(&actor)
+    world.has::<KnockedDown>(actor)
+        || byroredux_scripting::is_unconscious(world, actor)
+        || is_restrained(world, actor)
+        || ai_disabled.contains(&actor)
 }
 
 /// Whether an ambient package (flee, find) may drive `actor` this tick: not
@@ -146,7 +155,7 @@ fn start_flights(world: &World) {
             continue;
         }
         if held_by_another(world, actor, &ai_disabled) {
-            log::info!("ForceFlee: actor {actor} is down or switched off and stays");
+            log::info!("ForceFlee: actor {actor} is down, restrained or switched off and stays");
             continue;
         }
         // A named marker is the destination whether or not anything threatens the actor.
@@ -348,7 +357,7 @@ mod tests {
 
     /// #7705 — a flight is not started on an actor that is unconscious, bleeding out, knocked down or
     /// switched off, and one in progress ends when the actor goes down, leaving a push's suspension
-    /// for its get-up to remove.
+    /// for its get-up to remove. A restrained actor (#7863) does not run either.
     #[test]
     fn a_downed_actor_neither_starts_nor_keeps_a_flight() {
         use byroredux_scripting::ActorControlState;
@@ -376,6 +385,7 @@ mod tests {
         for (label, put_down) in [
             ("unconscious", (|w: &mut World, a| w.insert(a, ActorControlState { unconscious: true, ..Default::default() })) as fn(&mut World, EntityId)),
             ("knocked down", |w: &mut World, a| w.insert(a, KnockedDown { rested: 0.0, fighting: None, ambient: false })),
+            ("restrained", |w: &mut World, a| w.insert(a, ActorControlState { restrained: true, ..Default::default() })),
         ] {
             let (mut world, actor, marker) = build();
             put_down(&mut world, actor);
@@ -392,6 +402,15 @@ mod tests {
         world.insert(actor, unconscious);
         flee_system(&world, 0.1);
         assert!(!world.has::<FleeState>(actor) && !world.has::<AiSuspended>(actor), "unconscious: the flight ends clean");
+
+        let (mut world, actor, marker) = build();
+        world.insert(actor, FleeRequest { destination: Some(marker) });
+        flee_system(&world, 0.1);
+        world.insert(actor, ActorControlState { restrained: true, ..Default::default() });
+        let held_at = world.get::<Transform>(actor).unwrap().translation;
+        flee_system(&world, 0.1);
+        assert!(!world.has::<FleeState>(actor) && !world.has::<AiSuspended>(actor), "restrained: the flight ends clean");
+        assert_eq!(world.get::<Transform>(actor).unwrap().translation, held_at, "and it takes no further step");
 
         let (mut world, actor, marker) = build();
         world.insert(actor, FleeRequest { destination: Some(marker) });

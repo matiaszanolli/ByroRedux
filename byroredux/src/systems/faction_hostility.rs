@@ -417,9 +417,7 @@ pub(crate) fn provoke(world: &World, victim: EntityId, aggressor: EntityId) -> P
         || world.has::<AiCombatState>(victim)
         || byroredux_scripting::is_ghost(world, victim)
         || byroredux_scripting::is_incapacitated(world, victim)
-        || world
-            .get::<byroredux_scripting::ActorControlState>(victim)
-            .is_some_and(|state| state.restrained)
+        || super::flee::is_restrained(world, victim)
     {
         return Provocation::Ignored;
     }

@@ -321,8 +321,9 @@ fn forcegreet_system_inner(
         let flat = Vec3::new(player_pos.x - current.x, 0.0, player_pos.z - current.z);
         if flat.length() > directive.radius {
             // #5430 — kill switch: the directive stays pending, the NPC
-            // stands still.
-            if !walk_enabled {
+            // stands still. So does a restrained greeter (#7863): it talks
+            // only once the player is in reach of where it stands.
+            if !walk_enabled || crate::systems::flee::is_restrained(world, npc) {
                 continue;
             }
             // Still approaching: one walk step toward the player.
@@ -685,6 +686,29 @@ mod tests {
             },
         );
         (world, player, npc)
+    }
+
+    /// #7863 — a restrained greeter does not walk to the player: out of reach it holds the directive where it
+    /// stands, and in reach it greets (restraint is no bar to talking).
+    #[test]
+    fn a_restrained_greeter_greets_only_from_where_it_stands() {
+        let restrain = |world: &mut World, npc| {
+            world.register::<byroredux_scripting::ActorControlState>();
+            world.insert(npc, byroredux_scripting::ActorControlState { restrained: true, ..Default::default() });
+        };
+        let (mut world, _player, npc) = in_radius_greeter();
+        restrain(&mut world, npc);
+        let far = Vec3::new(FORCE_GREET_RADIUS * 4.0, 0.0, 0.0);
+        world.insert(npc, GlobalTransform { translation: far, ..Default::default() });
+        world.insert(npc, Transform::from_translation(far));
+        forcegreet_system(&world, 0.5);
+        assert_eq!(world.get::<Transform>(npc).unwrap().translation, far, "no walk step");
+        assert!(world.get::<ForceGreetDirective>(npc).is_some(), "the greeting is still owed");
+
+        let (mut world, _player, npc) = in_radius_greeter();
+        restrain(&mut world, npc);
+        forcegreet_system(&world, 0.5);
+        assert!(world.get::<ForceGreetDirective>(npc).is_none(), "in reach: the greeting is spent");
     }
 
     /// #5392 — a dead player is never force-greeted, and the directive is

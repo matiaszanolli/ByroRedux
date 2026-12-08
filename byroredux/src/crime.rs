@@ -167,7 +167,12 @@ fn raise_alarm(world: &World, model: CrimeModel, player: EntityId, kind: CrimeKi
         })
         .filter_map(|actor| {
             let here = position(actor)?;
-            heard_from.iter().any(|w| w.distance(here) <= model.alarm_distance).then_some((here.distance(at_player), actor))
+            let away = here.distance(at_player);
+            // A restrained guard cannot come, so it answers only if it can speak from where it stands (#7863).
+            if away > FORCE_GREET_RADIUS && crate::systems::flee::is_restrained(world, actor) {
+                return None;
+            }
+            heard_from.iter().any(|w| w.distance(here) <= model.alarm_distance).then_some((away, actor))
         })
         .collect();
     guards.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -676,6 +681,16 @@ mod alarm_tests {
         report_theft(&town.world, town.player, OWNER, &[(0x5678, 3)]);
         assert!(knows(&town, town.witness, CrimeKind::Steal));
         assert!(!summoned(&town, town.nearer_guard), "the downed guard is not a responder");
+        assert!(summoned(&town, town.near_guard), "the next guard in earshot takes the slot");
+    }
+
+    /// #7863 — a restrained guard cannot walk over, so one out of speaking reach leaves its slot to the next.
+    #[test]
+    fn a_restrained_guard_out_of_reach_leaves_its_slot_to_the_next() {
+        let town = town(Some(CrimeModel { guards_responding: 1, ..CrimeModel::OBLIVION }));
+        byroredux_scripting::update_actor_control(&town.world, town.nearer_guard, |state| state.restrained = true);
+        report_theft(&town.world, town.player, OWNER, &[(0x5678, 3)]);
+        assert!(!summoned(&town, town.nearer_guard), "500 away and held there");
         assert!(summoned(&town, town.near_guard), "the next guard in earshot takes the slot");
     }
 
