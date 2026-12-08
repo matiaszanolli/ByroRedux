@@ -1,0 +1,38 @@
+name: CodeQL
+
+# Replaces GitHub's "default setup", which can only run every language on the
+# same triggers. The Rust analysis takes 20+ minutes, so it runs weekly (and on
+# demand); the other three take about a minute and still run on every change.
+# Default setup must stay off: GitHub rejects this workflow's uploads while it
+# is on.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '23 6 * * 1' # Mondays 06:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["actions","c-cpp","python","rust"]' || '["actions","c-cpp","python"]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}
