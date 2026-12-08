@@ -1713,6 +1713,7 @@ mod tests {
             texture_flip_channels: Vec::new(),
             text_keys: Vec::new(),
             root_yaw: Vec::new(),
+            derived_motion: None,
         });
         world.insert_resource(clips);
         let mut catalog = IdleClipCatalog::default();
@@ -1796,7 +1797,7 @@ mod tests {
             name: name.into(), duration: 2.0, cycle_type, frequency: 1.0, phase: 0.0, weight: 1.0,
             accum_root_name: Some(root_name), channels, float_channels: Vec::new(),
             color_channels: Vec::new(), bool_channels: Vec::new(), texture_flip_channels: Vec::new(),
-            text_keys: Vec::new(), root_yaw: Vec::new(),
+            text_keys: Vec::new(), root_yaw: Vec::new(), derived_motion: None,
         };
         let mut clips = AnimationClipRegistry::new();
         let base = clips.add(clip("base", CycleType::Loop, [

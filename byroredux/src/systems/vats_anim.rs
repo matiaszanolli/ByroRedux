@@ -391,6 +391,7 @@ mod tests {
             text_keys: Vec::new(),
             phase: 0.0,
             root_yaw: Vec::new(),
+            derived_motion: None,
         }
     }
 

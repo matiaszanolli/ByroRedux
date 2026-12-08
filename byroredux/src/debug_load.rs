@@ -645,6 +645,7 @@ mod tests {
                 texture_flip_channels: Vec::new(),
                 text_keys: Vec::new(),
                 root_yaw: Vec::new(),
+                derived_motion: None,
             });
         world.resource_mut::<NifImportRegistry>().set_clip_handle("meshes\\door.nif".into(), handle);
         world.resource_mut::<SceneImportCache>().insert("meshes\\skeleton.nif".into(), None);

@@ -132,6 +132,7 @@ fn cancel_releases_the_reference_jobs_staged_clip_handles() {
             texture_flip_channels: Vec::new(),
             text_keys: Vec::new(),
             root_yaw: Vec::new(),
+            derived_motion: None,
         })
     };
     assert!(

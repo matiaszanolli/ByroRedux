@@ -672,6 +672,7 @@ pub(crate) fn convert_nif_clip(
         texture_flip_channels,
         text_keys,
         root_yaw: Vec::new(),
+        derived_motion: None,
     }
 }
 

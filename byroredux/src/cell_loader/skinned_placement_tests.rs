@@ -327,6 +327,7 @@ fn a_placed_accumulation_root_keeps_its_pose_under_a_clip_that_leaves_its_child_
             texture_flip_channels: Vec::new(),
             text_keys: Vec::new(),
             root_yaw: Vec::new(),
+            derived_motion: None,
         });
         let player = world.spawn();
         world.insert(player, AnimationPlayer::new(handle).with_root(placement));
@@ -402,6 +403,7 @@ fn a_placement_player_moves_the_skinned_vertices_and_counts_what_it_cannot_find(
         texture_flip_channels: Vec::new(),
         text_keys: Vec::new(),
         root_yaw: Vec::new(),
+        derived_motion: None,
     });
     super::super::spawn::spawn_placement_player(&mut world, root, handle);
 

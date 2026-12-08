@@ -709,6 +709,7 @@ fn spawn_skinned_proxy(world: &mut World, builder: &mut MeshBuilder, neutral: Te
         texture_flip_channels: Vec::new(),
         text_keys: Vec::new(),
         root_yaw: Vec::new(),
+        derived_motion: None,
     });
     world.insert(bone, AnimationPlayer::new(handle).with_root(bone));
 }

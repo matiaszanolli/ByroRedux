@@ -483,6 +483,7 @@ fn play_group_starts_the_objects_sequence_and_is_anim_playing_reads_it_back() {
         texture_flip_channels: Vec::new(),
         text_keys: Vec::new(),
         root_yaw: Vec::new(),
+        derived_motion: None,
     };
     let mut registry = AnimationClipRegistry::new();
     let forward = registry.add(clip("Forward"));

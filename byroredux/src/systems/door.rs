@@ -247,6 +247,7 @@ mod tests {
             texture_flip_channels: Vec::new(),
             text_keys: Vec::new(),
             root_yaw: Vec::new(),
+            derived_motion: None,
         }
     }
 

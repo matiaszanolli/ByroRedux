@@ -89,7 +89,7 @@ impl crate::App {
                 crate::asset_provider::build_texture_provider(&crate::cli_args::effective_args());
             let (_, height) = document.extent();
             if let Some(spinner) = Spinner::load(&mut document.renderer, height, &assets) {
-                document.state = MenuState::Loading(spinner);
+                document.state = MenuState::Loading(Box::new(spinner));
                 log::info!("loading.screen: playing the installed pinwheel animation");
             }
         }

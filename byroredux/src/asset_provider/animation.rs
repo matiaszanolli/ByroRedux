@@ -770,6 +770,7 @@ pub(super) fn convert_hkx_clip(
         texture_flip_channels: Vec::new(),
         text_keys,
         root_yaw: animation.reference_frame.as_ref().map(reference_frame_yaw_keys).unwrap_or_default(),
+        derived_motion: None,
     }
 }
 

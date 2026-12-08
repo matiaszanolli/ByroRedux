@@ -40,8 +40,9 @@ pub(crate) enum MenuState {
     FalloutRecipe(RecipeInput),
     FalloutLevelUp(LevelUpMenu),
     FalloutVats(VatsMenu),
-    /// The loading cover's pinwheel, drawn over the raster each frame.
-    Loading(Spinner),
+    /// The loading cover's pinwheel, drawn over the raster each frame. Boxed: it owns a whole
+    /// `AnimationClip`, which would make every menu state that large.
+    Loading(Box<Spinner>),
 }
 
 impl MenuState {

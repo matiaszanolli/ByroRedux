@@ -1645,6 +1645,7 @@ mod animation_system_e2e_tests {
             texture_flip_channels: Vec::new(),
             text_keys: Vec::new(),
             root_yaw: Vec::new(),
+            derived_motion: None,
         }
     }
 
@@ -1693,6 +1694,7 @@ mod animation_system_e2e_tests {
             texture_flip_channels: Vec::new(),
             text_keys: Vec::new(),
             root_yaw: Vec::new(),
+            derived_motion: None,
         };
 
         assert_eq!(
@@ -1774,6 +1776,7 @@ mod animation_system_e2e_tests {
                 texture_flip_channels: Vec::new(),
                 text_keys: Vec::new(),
                 root_yaw: Vec::new(),
+                derived_motion: None,
             });
         world.insert(root, RootMotionDelta(Vec3::ZERO));
         world.insert(root, AnimationPlayer::new(handle).with_root(root));
@@ -1830,6 +1833,7 @@ mod animation_system_e2e_tests {
             texture_flip_channels: Vec::new(),
             text_keys: Vec::new(),
             root_yaw: Vec::new(),
+            derived_motion: None,
         };
         let straight = sampled_root_motion_delta(&clip, &channel, 0.5, 0.6);
         assert!((straight - Vec3::new(1.0, 0.0, 0.0)).length() < 1e-5, "no yaw keys: unchanged, {straight:?}");
@@ -1886,6 +1890,7 @@ mod animation_system_e2e_tests {
                 texture_flip_channels: Vec::new(),
                 text_keys: Vec::new(),
                 root_yaw: Vec::new(),
+                derived_motion: None,
             })
         };
         let (slow, fast) = (clip_with_speed(40.0), clip_with_speed(80.0));
@@ -1993,6 +1998,7 @@ mod animation_system_e2e_tests {
                 texture_flip_channels: Vec::new(),
                 text_keys: Vec::new(),
                 root_yaw: Vec::new(),
+                derived_motion: None,
             });
 
         let mut stack = AnimationStack::new();
