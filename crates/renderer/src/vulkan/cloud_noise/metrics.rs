@@ -1,0 +1,608 @@
+//! Cloud Styles PRD §8 (#7939): the deck's own numbers, measured on a headless
+//! device with the shipping shaders, the shipping noise volumes and the
+//! shipping `SkyDome` layout.
+//!
+//! * **Opaque and cloudy fraction** — `cloud_shadow.comp` with the sun at the
+//!   zenith, so each texel is one vertical column; the bake's uniform overcast
+//!   term is divided back out to leave the deck alone.
+//! * **Direct sun** — the same bake with the sun 60° up, averaged as it is.
+//! * **Edge width** — `view_alpha.comp`: pixels between nearly clear and nearly
+//!   opaque along each row and column of a 1280x720 view.
+//!
+//! Run:
+//! `cargo test -p byroredux-renderer --lib cloud_deck_metrics -- --ignored --nocapture`
+
+use super::CloudNoiseVolumes;
+use crate::shader_constants::{
+    CLOUD_OVERCAST_ONSET, CLOUD_OVERCAST_OPTICAL_DEPTH, CLOUD_SHADOW_EDGE_FADE,
+    CLOUD_SHADOW_MAP_SIZE, WORKGROUP_X, WORKGROUP_Y,
+};
+use crate::vulkan::allocator::SharedAllocator;
+use crate::vulkan::buffer::GpuBuffer;
+use crate::vulkan::descriptors::{
+    color_subresource_single_mip, compute_binding, image_barrier_undef_to_general, memory_barrier,
+    sampled_image_info, storage_image_info, whole_buffer, write_combined_image_sampler,
+    write_storage_buffer, write_storage_image, write_uniform_buffer,
+};
+use crate::vulkan::image::{GpuImage, GpuImageDesc};
+use crate::vulkan::sky_cube::SkyCubeParams;
+use crate::vulkan::volumetrics::noise::cloud_column_threshold;
+use anyhow::{Result, ensure};
+use ash::vk;
+
+const CLEAR: f32 = 0.1;
+const OPAQUE: f32 = 0.9;
+const VIEW: [u32; 2] = [1280, 720];
+const HORIZONTAL_FOV_DEG: f32 = 75.0;
+/// High enough that no pixel falls in the march's horizon fade.
+const PITCH_DEG: f32 = 35.0;
+const AZIMUTHS_DEG: [f32; 4] = [0.0, 90.0, 180.0, 270.0];
+/// Camera positions in the cloud field, metres.
+const ORIGINS: [[f32; 2]; 4] = [
+    [0.0, 0.0],
+    [13_700.0, 5_100.0],
+    [31_200.0, 22_800.0],
+    [44_900.0, 37_300.0],
+];
+
+/// A sky as `env_translate` packs it today: name, coverage
+/// (`fog_coverage_from_weather`), rain, snow, thunder.
+const CASES: [(&str, f32, f32, f32, f32); 6] = [
+    ("pleasant", 0.40, 0.0, 0.0, 0.0),
+    ("unclassified", 0.55, 0.0, 0.0, 0.0),
+    ("cloudy", 0.70, 0.0, 0.0, 0.0),
+    ("snow", 0.80, 0.0, 1.0, 0.0),
+    ("rain", 0.86, 1.0, 0.0, 0.0),
+    ("thunder", 0.86, 1.0, 0.0, 0.5),
+];
+
+fn dome(
+    coverage: f32,
+    rain: f32,
+    snow: f32,
+    thunder: f32,
+    origin: [f32; 2],
+    sun_up: f32,
+) -> SkyCubeParams {
+    let elevation = sun_up.to_radians();
+    SkyCubeParams {
+        sun_dir: [elevation.cos(), elevation.sin(), 0.0, 1.0],
+        // Opaque authored layers: the march scales its opacity by their alpha.
+        cloud_tint_0: [1.0; 4],
+        cloud_tint_1: [1.0; 4],
+        cloud_tint_2: [1.0; 4],
+        cloud_tint_3: [1.0; 4],
+        weather_params: [rain, snow, thunder, 0.0],
+        weather_wind: [1.0, 0.0, 0.0, 0.0],
+        weather_aurora: [0.0, 0.0, coverage, cloud_column_threshold(coverage)],
+        sun_illuminance: [1.0, 1.0, 1.0, 0.0],
+        cloud_origin: [origin[0], 0.0, origin[1], 0.0],
+        ..Default::default()
+    }
+}
+
+struct Pass {
+    pipeline: vk::Pipeline,
+    set: vk::DescriptorSet,
+    image: GpuImage,
+    size: [u32; 2],
+}
+
+struct Rig<'a> {
+    device: &'a ash::Device,
+    queue: vk::Queue,
+    cmd: vk::CommandBuffer,
+    fence: vk::Fence,
+    layout: vk::PipelineLayout,
+    texture_set: vk::DescriptorSet,
+    params: GpuBuffer,
+    readback: GpuBuffer,
+}
+
+impl Rig<'_> {
+    /// Dispatch one pass for `dome` and return its image as floats.
+    unsafe fn run(&mut self, pass: &Pass, dome: SkyCubeParams, push: &[f32]) -> Result<Vec<f32>> {
+        let device = self.device;
+        self.params.write_mapped(device, &[dome])?;
+        let [width, height] = pass.size;
+        // SAFETY: the one command buffer is idle (every run waits its fence),
+        // and all bound objects outlive the submission.
+        unsafe {
+            device.begin_command_buffer(self.cmd, &vk::CommandBufferBeginInfo::default())?;
+            device.cmd_pipeline_barrier(
+                self.cmd,
+                vk::PipelineStageFlags::NONE,
+                vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::DependencyFlags::empty(),
+                &[],
+                &[],
+                &[image_barrier_undef_to_general(pass.image.image)],
+            );
+            device.cmd_bind_pipeline(self.cmd, vk::PipelineBindPoint::COMPUTE, pass.pipeline);
+            device.cmd_bind_descriptor_sets(
+                self.cmd,
+                vk::PipelineBindPoint::COMPUTE,
+                self.layout,
+                0,
+                &[pass.set, self.texture_set],
+                &[],
+            );
+            if !push.is_empty() {
+                let bytes: Vec<u8> = push.iter().flat_map(|v| v.to_ne_bytes()).collect();
+                device.cmd_push_constants(
+                    self.cmd,
+                    self.layout,
+                    vk::ShaderStageFlags::COMPUTE,
+                    0,
+                    &bytes,
+                );
+            }
+            device.cmd_dispatch(
+                self.cmd,
+                width.div_ceil(WORKGROUP_X),
+                height.div_ceil(WORKGROUP_Y),
+                1,
+            );
+            device.cmd_pipeline_barrier(
+                self.cmd,
+                vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::DependencyFlags::empty(),
+                &[],
+                &[],
+                &[vk::ImageMemoryBarrier::default()
+                    .image(pass.image.image)
+                    .subresource_range(color_subresource_single_mip())
+                    .old_layout(vk::ImageLayout::GENERAL)
+                    .new_layout(vk::ImageLayout::TRANSFER_SRC_OPTIMAL)
+                    .src_access_mask(vk::AccessFlags::SHADER_WRITE)
+                    .dst_access_mask(vk::AccessFlags::TRANSFER_READ)],
+            );
+            device.cmd_copy_image_to_buffer(
+                self.cmd,
+                pass.image.image,
+                vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                self.readback.buffer,
+                &[vk::BufferImageCopy::default()
+                    .image_subresource(
+                        vk::ImageSubresourceLayers::default()
+                            .aspect_mask(vk::ImageAspectFlags::COLOR)
+                            .layer_count(1),
+                    )
+                    .image_extent(vk::Extent3D {
+                        width,
+                        height,
+                        depth: 1,
+                    })],
+            );
+            memory_barrier(
+                device,
+                self.cmd,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::AccessFlags::TRANSFER_WRITE,
+                vk::PipelineStageFlags::HOST,
+                vk::AccessFlags::HOST_READ,
+            );
+            device.end_command_buffer(self.cmd)?;
+            device.reset_fences(&[self.fence])?;
+            let cmds = [self.cmd];
+            device.queue_submit(
+                self.queue,
+                &[vk::SubmitInfo::default().command_buffers(&cmds)],
+                self.fence,
+            )?;
+            device.wait_for_fences(&[self.fence], true, u64::MAX)?;
+        }
+        self.readback.invalidate_if_needed(device)?;
+        let count = (width * height) as usize;
+        Ok(self.readback.mapped_slice_mut()?[..count * 2]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| half(u16::from_ne_bytes(*b)))
+            .collect())
+    }
+}
+
+fn half(bits: u16) -> f32 {
+    let exponent = i32::from((bits >> 10) & 31);
+    let mantissa = f32::from(bits & 1023);
+    if exponent == 0 {
+        mantissa * 2.0f32.powi(-24)
+    } else {
+        (1.0 + mantissa / 1024.0) * 2.0f32.powi(exponent - 15)
+    }
+}
+
+/// The map without its edge fade, where the bake mixes in the uniform term.
+fn inner(map: &[f32]) -> impl Iterator<Item = f32> + '_ {
+    let size = CLOUD_SHADOW_MAP_SIZE as usize;
+    let margin = (CLOUD_SHADOW_EDGE_FADE * size as f32).ceil() as usize + 1;
+    (margin..size - margin).flat_map(move |y| {
+        map[y * size + margin..y * size + size - margin]
+            .iter()
+            .copied()
+    })
+}
+
+/// Widths of every clear↔opaque crossing along one scan line.
+fn crossings(line: impl Iterator<Item = f32>, widths: &mut Vec<u32>) {
+    // The last pixel that was decidedly clear or decidedly opaque.
+    let mut last: Option<(usize, bool)> = None;
+    for (i, alpha) in line.enumerate() {
+        let opaque = alpha >= OPAQUE;
+        if opaque || alpha <= CLEAR {
+            if let Some((from, was_opaque)) = last
+                && was_opaque != opaque
+            {
+                widths.push((i - from) as u32);
+            }
+            last = Some((i, opaque));
+        }
+    }
+}
+
+#[derive(Default)]
+struct Edges {
+    widths: Vec<u32>,
+    cloudy: u64,
+    soft: u64,
+    pixels: u64,
+}
+
+impl Edges {
+    fn add(&mut self, alpha: &[f32]) {
+        let [w, h] = VIEW.map(|v| v as usize);
+        for row in alpha.chunks_exact(w) {
+            crossings(row.iter().copied(), &mut self.widths);
+        }
+        for x in 0..w {
+            crossings((0..h).map(|y| alpha[y * w + x]), &mut self.widths);
+        }
+        self.pixels += alpha.len() as u64;
+        self.cloudy += alpha.iter().filter(|a| **a > CLEAR).count() as u64;
+        self.soft += alpha.iter().filter(|a| **a > CLEAR && **a < OPAQUE).count() as u64;
+    }
+}
+
+fn view_push(azimuth: f32) -> [f32; 12] {
+    let (a, p) = (azimuth.to_radians(), PITCH_DEG.to_radians());
+    let tan_x = (HORIZONTAL_FOV_DEG.to_radians() / 2.0).tan();
+    let tan_y = tan_x * VIEW[1] as f32 / VIEW[0] as f32;
+    let forward = [a.cos() * p.cos(), p.sin(), a.sin() * p.cos()];
+    let right = [-a.sin() * tan_x, 0.0, a.cos() * tan_x];
+    let up = [
+        -a.cos() * p.sin() * tan_y,
+        p.cos() * tan_y,
+        -a.sin() * p.sin() * tan_y,
+    ];
+    [
+        forward[0], forward[1], forward[2], 0.0, right[0], right[1], right[2], 0.0, up[0], up[1],
+        up[2], 0.0,
+    ]
+}
+
+#[test]
+fn a_crossing_is_measured_from_the_last_clear_to_the_first_opaque_pixel() {
+    let mut widths = Vec::new();
+    crossings(
+        [0.0, 0.0, 0.5, 0.5, 0.95, 0.95, 0.5, 0.5, 0.05, 0.5, 0.05].into_iter(),
+        &mut widths,
+    );
+    // Up over three pixels, down over three; the half-opaque bump is no edge.
+    assert_eq!(widths, [3, 3]);
+}
+
+#[test]
+#[ignore = "requires a Vulkan device; run with --ignored --nocapture"]
+fn cloud_deck_metrics() -> Result<()> {
+    // SAFETY: this isolated test owns the instance and device; every
+    // submission is waited before readback or destruction.
+    unsafe {
+        let entry = ash::Entry::load()?;
+        let instance = entry.create_instance(
+            &vk::InstanceCreateInfo::default()
+                .application_info(&vk::ApplicationInfo::default().api_version(vk::API_VERSION_1_3)),
+            None,
+        )?;
+        let (physical, family) = instance
+            .enumerate_physical_devices()?
+            .into_iter()
+            .find_map(|p| {
+                instance
+                    .get_physical_device_queue_family_properties(p)
+                    .iter()
+                    .position(|q| {
+                        q.queue_flags
+                            .contains(vk::QueueFlags::GRAPHICS | vk::QueueFlags::COMPUTE)
+                    })
+                    .map(|i| (p, i as u32))
+            })
+            .expect("graphics+compute device");
+        println!(
+            "device: {:?}",
+            instance
+                .get_physical_device_properties(physical)
+                .device_name_as_c_str()?
+        );
+        let features =
+            vk::PhysicalDeviceFeatures::default().shader_storage_image_extended_formats(true);
+        // The sky include declares the engine's bindless texture array, and the
+        // noise upload records synchronization2 barriers.
+        let mut indexing = vk::PhysicalDeviceVulkan12Features::default()
+            .runtime_descriptor_array(true)
+            .shader_sampled_image_array_non_uniform_indexing(true)
+            .descriptor_binding_partially_bound(true);
+        let mut core13 = vk::PhysicalDeviceVulkan13Features::default().synchronization2(true);
+        let device = instance.create_device(
+            physical,
+            &vk::DeviceCreateInfo::default()
+                .enabled_features(&features)
+                .push_next(&mut indexing)
+                .push_next(&mut core13)
+                .queue_create_infos(&[vk::DeviceQueueCreateInfo::default()
+                    .queue_family_index(family)
+                    .queue_priorities(&[1.0])]),
+            None,
+        )?;
+        let allocator =
+            crate::vulkan::allocator::create_allocator(&instance, &device, physical, false)?;
+        let result = measure(&device, &allocator, family);
+        device.device_wait_idle()?;
+        drop(allocator);
+        device.destroy_device(None);
+        instance.destroy_instance(None);
+        result
+    }
+}
+
+unsafe fn measure(device: &ash::Device, allocator: &SharedAllocator, family: u32) -> Result<()> {
+    // SAFETY: the whole body of the `unsafe fn`, under the caller's contract.
+    unsafe {
+        let raw_queue = device.get_device_queue(family, 0);
+        let queue = std::sync::Mutex::new(raw_queue);
+        let pool = device.create_command_pool(
+            &vk::CommandPoolCreateInfo::default()
+                .queue_family_index(family)
+                .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER),
+            None,
+        )?;
+        let mut noise = CloudNoiseVolumes::new(device, allocator, &queue, pool)?;
+        let views = noise.views();
+
+        let kinds = [
+            vk::DescriptorType::STORAGE_IMAGE,
+            vk::DescriptorType::UNIFORM_BUFFER,
+            vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
+            vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
+            vk::DescriptorType::STORAGE_BUFFER,
+        ];
+        let bindings: Vec<_> = kinds
+            .iter()
+            .enumerate()
+            .map(|(i, kind)| compute_binding(i as u32, *kind))
+            .collect();
+        let set_layout = device.create_descriptor_set_layout(
+            &vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings),
+            None,
+        )?;
+        // Set 1 stays empty: no cloud layer is textured here, so it is bound
+        // for validity and never sampled.
+        let flags = [vk::DescriptorBindingFlags::PARTIALLY_BOUND];
+        let mut binding_flags =
+            vk::DescriptorSetLayoutBindingFlagsCreateInfo::default().binding_flags(&flags);
+        let texture_binding = [compute_binding(
+            0,
+            vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
+        )];
+        let texture_layout = device.create_descriptor_set_layout(
+            &vk::DescriptorSetLayoutCreateInfo::default()
+                .bindings(&texture_binding)
+                .push_next(&mut binding_flags),
+            None,
+        )?;
+        let set_layouts = [set_layout, set_layout, texture_layout];
+        let pipeline_sets = [set_layout, texture_layout];
+        let layout = device.create_pipeline_layout(
+            &vk::PipelineLayoutCreateInfo::default()
+                .set_layouts(&pipeline_sets)
+                .push_constant_ranges(&[vk::PushConstantRange::default()
+                    .stage_flags(vk::ShaderStageFlags::COMPUTE)
+                    .size(48)]),
+            None,
+        )?;
+        let sizes: Vec<_> = kinds
+            .iter()
+            // One spare of each covers the empty texture set's sampler.
+            .map(|kind| vk::DescriptorPoolSize {
+                ty: *kind,
+                descriptor_count: 3,
+            })
+            .collect();
+        let descriptors = device.create_descriptor_pool(
+            &vk::DescriptorPoolCreateInfo::default()
+                .max_sets(3)
+                .pool_sizes(&sizes),
+            None,
+        )?;
+        let sets = device.allocate_descriptor_sets(
+            &vk::DescriptorSetAllocateInfo::default()
+                .descriptor_pool(descriptors)
+                .set_layouts(&set_layouts),
+        )?;
+
+        let params = GpuBuffer::create_host_visible(
+            device,
+            allocator,
+            std::mem::size_of::<SkyCubeParams>() as vk::DeviceSize,
+            vk::BufferUsageFlags::UNIFORM_BUFFER,
+        )?;
+        let mut camera_column = GpuBuffer::create_host_visible(
+            device,
+            allocator,
+            4,
+            vk::BufferUsageFlags::STORAGE_BUFFER,
+        )?;
+        let readback = GpuBuffer::create_host_readback(
+            device,
+            allocator,
+            u64::from(VIEW[0] * VIEW[1]).max(u64::from(CLOUD_SHADOW_MAP_SIZE).pow(2)) * 2,
+            vk::BufferUsageFlags::TRANSFER_DST,
+        )?;
+
+        let make =
+            |name: &str, set: vk::DescriptorSet, spv: &[u8], size: [u32; 2]| -> Result<Pass> {
+                let pipeline = crate::vulkan::pipeline::create_compute_pipeline(
+                    device,
+                    vk::PipelineCache::null(),
+                    spv,
+                    layout,
+                    name,
+                )?;
+                let image = GpuImage::create(
+                    device,
+                    allocator,
+                    &GpuImageDesc::color_2d(
+                        name,
+                        size[0],
+                        size[1],
+                        vk::Format::R16_SFLOAT,
+                        vk::ImageUsageFlags::STORAGE | vk::ImageUsageFlags::TRANSFER_SRC,
+                    ),
+                )?;
+                let output = [storage_image_info(image.view)];
+                let uniform = [whole_buffer(params.buffer, vk::WHOLE_SIZE)];
+                let sampled = [views.base, views.detail]
+                    .map(|view| [sampled_image_info(views.sampler, view)]);
+                let storage = [whole_buffer(camera_column.buffer, vk::WHOLE_SIZE)];
+                device.update_descriptor_sets(
+                    &[
+                        write_storage_image(set, 0, &output),
+                        write_uniform_buffer(set, 1, &uniform),
+                        write_combined_image_sampler(set, 2, &sampled[0]),
+                        write_combined_image_sampler(set, 3, &sampled[1]),
+                        write_storage_buffer(set, 4, &storage),
+                    ],
+                    &[],
+                );
+                Ok(Pass {
+                    pipeline,
+                    set,
+                    image,
+                    size,
+                })
+            };
+
+        // The view shader is compiled here, from the tree's own includes.
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let spv_path =
+            std::env::temp_dir().join(format!("byro-view-alpha-{}.spv", std::process::id()));
+        let status = std::process::Command::new("glslangValidator")
+            .arg("-V")
+            .arg(format!("-I{}", manifest.join("shaders").display()))
+            .arg(manifest.join("src/vulkan/cloud_noise/view_alpha.comp"))
+            .arg("-o")
+            .arg(&spv_path)
+            .status()?;
+        ensure!(status.success(), "view_alpha.comp did not compile");
+        let view_spv = std::fs::read(&spv_path)?;
+        std::fs::remove_file(&spv_path)?;
+
+        let shadow = make(
+            "cloud shadow",
+            sets[0],
+            include_bytes!("../../../shaders/cloud_shadow.comp.spv"),
+            [CLOUD_SHADOW_MAP_SIZE; 2],
+        )?;
+        let view = make("view alpha", sets[1], &view_spv, VIEW)?;
+
+        let cmd = device.allocate_command_buffers(
+            &vk::CommandBufferAllocateInfo::default()
+                .command_pool(pool)
+                .command_buffer_count(1),
+        )?[0];
+        let mut rig = Rig {
+            device,
+            queue: raw_queue,
+            cmd,
+            fence: device.create_fence(&vk::FenceCreateInfo::default(), None)?,
+            layout,
+            texture_set: sets[2],
+            params,
+            readback,
+        };
+
+        // Control: no coverage means no cloud anywhere.
+        let empty = dome(0.0, 0.0, 0.0, 0.0, ORIGINS[0], 90.0);
+        ensure!(
+            rig.run(&shadow, empty, &[])?.iter().all(|t| *t == 1.0),
+            "an empty sky cast a shadow"
+        );
+        ensure!(
+            rig.run(&view, empty, &view_push(0.0))?
+                .iter()
+                .all(|a| *a == 0.0),
+            "an empty sky drew a cloud"
+        );
+
+        println!(
+            "| Sky | Coverage | Cloudy columns | Opaque columns | Direct sun | Cloud pixels | Soft share | Median edge px | Edges |\n|---|---|---|---|---|---|---|---|---|"
+        );
+        for (name, coverage, rain, snow, thunder) in CASES {
+            let overcast = (-CLOUD_OVERCAST_OPTICAL_DEPTH
+                * (coverage - CLOUD_OVERCAST_ONSET).max(0.0)
+                / (1.0 - CLOUD_OVERCAST_ONSET))
+                .exp();
+            let (mut cloudy, mut opaque, mut columns, mut sun, mut sun_count) =
+                (0u64, 0u64, 0u64, 0.0f64, 0u64);
+            let mut edges = Edges::default();
+            for origin in ORIGINS {
+                let sky = |sun_up| dome(coverage, rain, snow, thunder, origin, sun_up);
+                for t in inner(&rig.run(&shadow, sky(90.0), &[])?) {
+                    let deck = t / overcast;
+                    columns += 1;
+                    cloudy += u64::from(deck <= OPAQUE);
+                    opaque += u64::from(deck <= CLEAR);
+                }
+                for t in inner(&rig.run(&shadow, sky(60.0), &[])?) {
+                    sun += f64::from(t);
+                    sun_count += 1;
+                }
+                for azimuth in AZIMUTHS_DEG {
+                    edges.add(&rig.run(&view, sky(60.0), &view_push(azimuth))?);
+                }
+            }
+            edges.widths.sort_unstable();
+            let percent = |n: u64, d: u64| 100.0 * n as f64 / d.max(1) as f64;
+            println!(
+                "| {name} | {coverage:.2} | {:.1}% | {:.1}% | {:.3} | {:.1}% | {:.1}% | {} | {} |",
+                percent(cloudy, columns),
+                percent(opaque, columns),
+                sun / sun_count as f64,
+                percent(edges.cloudy, edges.pixels),
+                percent(edges.soft, edges.cloudy),
+                edges
+                    .widths
+                    .get(edges.widths.len() / 2)
+                    .map_or("-".into(), u32::to_string),
+                edges.widths.len(),
+            );
+        }
+
+        device.destroy_fence(rig.fence, None);
+        rig.params.destroy(device, allocator);
+        rig.readback.destroy(device, allocator);
+        camera_column.destroy(device, allocator);
+        for mut pass in [shadow, view] {
+            device.destroy_pipeline(pass.pipeline, None);
+            pass.image.destroy(device, allocator);
+        }
+        device.destroy_descriptor_pool(descriptors, None);
+        device.destroy_pipeline_layout(layout, None);
+        device.destroy_descriptor_set_layout(set_layout, None);
+        device.destroy_descriptor_set_layout(texture_layout, None);
+        noise.destroy(device, allocator);
+        device.destroy_command_pool(pool, None);
+    }
+    Ok(())
+}

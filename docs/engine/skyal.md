@@ -529,14 +529,192 @@ Measured on Skyrim at noon, direct-sun mean over the loaded terrain: pleasant
 blanket dimming). Cloud shadows themselves are confirmed on screen (FO4, and
 Skyrim under an experimental denser deck: large soft-edged patches). What is
 still missing is cloud *shape* variety at high coverage — a weather-map
-height/type channel — so a high-coverage sky is still sparse puffs over an
-authored overcast texture deck.
+height/type channel.
+
+*Superseded 2026-12-08:* this section described the deck before the
+`stratiform` blend of §2.4.1 filled it. Measured in §2.6.1, rain and snow skies
+are a complete sheet, and the uniform term still applies on top.
 
 The authored upper plane casts **no** shadow. It is sky art, not a measured
 medium: Skyrim draws one deck four times at different scrolls, and multiplying
 those opacities blacked out the ground under a clear sky. The deck's coverage
 already follows the weather classification, so overcast still shadows. The
 plane does still occlude the sun disc in the sky, as the 2D path did.
+
+### 2.6 Cloud styles: baseline, design and zone table (2026-12-08)
+
+Phase 0 of the [Cloud Styles PRD](../prd/cloud-styles.md) (#7939). Nothing here
+is implemented yet; §2.6.1 measures HEAD and the rest is what Phases 1-3 build.
+
+#### 2.6.1 Measurements and the HEAD baseline
+
+`cargo test -p byroredux-renderer --lib cloud_deck_metrics -- --ignored --nocapture`
+runs the shipped cloud shaders headless on the real noise volumes, with no game
+data and no engine. With coverage 0 it reports no cloud and no shadow.
+
+| Measure | Definition |
+|---|---|
+| Cloudy columns | Shadow-bake columns, sun overhead, uniform overcast term divided out, with transmittance ≤ 0.9 |
+| Opaque columns | The same with transmittance ≤ 0.1. This is the PRD's *opaque fraction* |
+| Direct sun | Mean cloud transmittance over the shadow map, sun at 60° elevation, overcast term included |
+| Edge width | Median pixels between alpha 0.1 and alpha 0.9 along rows and columns of a 1280×720 view (75° horizontal, 35° pitch, four headings, four field origins) |
+| Soft share | Cloud pixels (alpha > 0.1) below alpha 0.9 |
+
+RTX 4070 Ti:
+
+| Sky | Coverage | Cloudy columns | Opaque columns | Direct sun | Cloud pixels | Soft share | Edge px | Edges |
+|---|---|---|---|---|---|---|---|---|
+| pleasant | 0.40 | 1.1% | 0.6% | 0.990 | 3.8% | 58.0% | 11 | 10015 |
+| unclassified | 0.55 | 2.1% | 1.1% | 0.525 | 7.4% | 66.3% | 10 | 27368 |
+| cloudy | 0.70 | 79.8% | 67.2% | 0.067 | 89.9% | 11.8% | 28 | 33448 |
+| snow | 0.80 | 100% | 100% | 0.000 | 100% | 0% | - | 0 |
+| rain | 0.86 | 100% | 100% | 0.000 | 100% | 0% | - | 0 |
+| thunder | 0.86 | 100% | 100% | 0.000 | 100% | 0% | - | 0 |
+
+What the table says:
+
+* **Coverage is not the cloud amount.** A pleasant sky asks for 40% and draws
+  cloud over 1% of columns; 0.55 draws 2%; 0.70 draws 80%, because
+  `CLOUD_STRATIFORM_START` switches on between them. Fair skies are nearly empty
+  and the deck jumps to overcast.
+* **Rain, snow and thunder are one featureless sheet.** There is no edge to
+  measure.
+* **The cumulus edge limit** (CLD-SHAPE-010) is the pleasant sky's 11 px.
+* **Overcast ground is dimmed twice.** Under `cloudy` the deck alone passes
+  about 23% of the sun and the uniform term takes that to 6.7%.
+
+#### 2.6.2 Cloud GPU time
+
+Brackets from the engine's own GPU timers, in milliseconds, median / p95, RTX
+4070 Ti, 1280×720 with TAA, FNV `WastelandNV` looking up, headless. `composite`
+is the whole pass, cloud march included. `cloud_shadow` is nested inside
+`sky_cube`, so cloud time is `composite` + `sky_cube`. `main_render` draws no
+cloud and is listed for context; it does not follow the GPU clock closely enough
+to serve as a control. The log prints 0.1 ms steps.
+
+The baseline is the build of `d2a248a7f`, before the motion change of §2.4.
+"Motion" is that change on `ab5cc882b` (the commits between touch no rendering).
+The cloudy sky is weather `0000015E`, forced and locked.
+
+| Sky | Pair | Build | composite | sky_cube | cloud_shadow | main_render median |
+|---|---|---|---|---|---|---|
+| pleasant | — | baseline | 0.6 / 1.5 | 0.2 / 0.5 | 0.0 / 0.1 | 8.7 |
+| cloudy | 1 | baseline | 2.5 / 3.5 | 0.4 / 0.6 | 0.0 / 0.1 | 4.7 |
+| cloudy | 2 | baseline | 3.1 / 6.4 | 0.5 / 0.9 | 0.1 / 0.1 | 5.8 |
+| cloudy | 3 | baseline | 2.6 / 4.4 | 0.4 / 0.7 | 0.1 / 0.1 | 5.4 |
+| cloudy | 1 | motion | 3.6 / 7.7 | 0.6 / 1.0 | 0.1 / 0.1 | 6.3 |
+| cloudy | 2 | motion | 5.9 / 9.5 | 0.8 / 1.7 | 0.1 / 0.2 | 6.4 |
+| cloudy | 3 | motion | 3.9 / 9.7 | 0.6 / 1.3 | 0.1 / 0.2 | 5.5 |
+
+These milliseconds do not hold from run to run. The GPU clock ranged from 210 to
+2865 MHz during pairs 2 and 3, with utilisation near 35%, and the motion runs sat
+at lower median clocks (1260 and 1770 MHz) than the baseline runs (2280 and
+2392 MHz).
+
+The motion build read higher in all three pairs (`composite` 1.4–1.9×), so the
+march itself was timed (2026-12-08): the `d2a248a7f` and motion shaders in one
+command buffer, 1280×720, cloudy coverage, 20 samples each, order rotated.
+
+| Comparison | 16 states of the engine runs | 64 random states |
+|---|---|---|
+| Motion code ÷ baseline code, same field, no rise | 1.002 | 1.003 |
+| Field after motion ÷ field before, motion code | 0.93 (0.83–1.01) | 0.92 (0.50–1.54) |
+
+With no rise the two shader sets draw identical pixels. The motion change does
+not make the march dearer; the engine readings are put down to the clock, which
+is an inference. Which cloud is in view moves the cost of one view by half either
+way, so a CLD-PERF-001 check must average many field positions, and the engine
+brackets above cannot resolve a change of this size on their own.
+
+#### 2.6.3 Weather signals per master
+
+`cargo run --release -p byroredux-plugin --example weather_coverage_census -- <master.esm>...`.
+Classification bits can overlap, so a row can sum past its total. Thunder is the
+engine's rule (§3, *Weather-driven cloud morphology*).
+
+| Master | Weathers | Pleasant | Cloudy | Rain | Snow | None | Thunder | Wind byte median / max | Reference worldspace (climate) |
+|---|---|---|---|---|---|---|---|---|---|
+| FalloutNV | 63 | 45 | 13 | 0 | 0 | 5 | 0 | 50 / 130 | `WastelandNV` (`NVDefaultClimate`) |
+| Skyrim | 84 | 36 | 16 | 12 | 4 | 16 | 6 | 25 / 178 | `Tamriel` (`SkyrimClimate`) |
+| Fallout3 | 27 | 13 | 11 | 0 | 0 | 3 | 0 | 50 / 90 | `Wasteland` (`WastelandClimate`) |
+| Oblivion | 37 | 8 | 10 | 6 | 3 | 10 | 13 | 25 / 188 | `Tamriel` (none) |
+| Fallout4 | 71 | 36 | 7 | 8 | 6 | 14 | 7 | 115 / 255 | `Commonwealth` (`DefaultClimate`) |
+
+#### 2.6.4 Shape design
+
+References: Schneider & Vos, SIGGRAPH Advances 2015 and 2017 (slide numbers
+below).
+
+| Part | Design | Requirement |
+|---|---|---|
+| Base volume | A cloud-only 128³ RGBA8 volume: Perlin-Worley in R, three Worley frequencies in GBA (2015 slide 31). `CloudNoiseVolumes` stops uploading the fog's volumes and generates its own; `volumetrics/noise.rs` output for fog is untouched | CLD-SHAPE-001, -003 |
+| Base shape | `remap(R, worley_fbm(G, B, A), 1, 0, 1)` (2017 slide 36), then the column coverage as today | CLD-SHAPE-002 |
+| Detail volume | 32³ with three Worley frequencies (2015 slide 32), keeping the wispy-below, billowy-above inversion | CLD-SHAPE-004 |
+| Swirl | A 128² two-channel curl texture offsetting the detail lookup, strongest at the base (2015 slide 33) | CLD-SHAPE-006 |
+| Height profile | `bottom(h) * top(h)` over the layer's own 0-1, four breakpoints interpolated by type. Thickness carries depth, type carries shape | CLD-SHAPE-005 |
+| Lean | `position += height_fraction * wind_direction * lean_m` (2017 slide 45) | CLD-SHAPE-007 |
+| Anvil | `coverage = pow(coverage, remap(h, 0.7, 0.8, 1.0, mix(1.0, 0.5, anvil)))` (2017 slide 46) | CLD-SHAPE-008 |
+| Repetition | A second coverage lookup at 3/4 the base frequency. It repeats every 16.7 km against the base's 12.5 km, so the pair repeats every 50 km, which is `CLOUD_DECK_DRIFT_WRAP_M` and so adds no jump. `cloud_column_threshold` is recomputed for the combined values | CLD-SHAPE-009 |
+| Coverage meaning | Coverage is the cloudy-column fraction of §2.6.1, within 0.1, at every type. The step at `CLOUD_STRATIFORM_START` goes away: type, not coverage, makes a sheet | CLD-WX-003 |
+| Layer altitude | `CLOUD_LAYER_BOTTOM` / `TOP` become base and thickness in `SkyDome`, read by the march and the shadow bake. The fixed 1.5-5 km shell cannot express a low stratus | §3.2 of the PRD |
+
+Added video memory is about 8.2 MiB (8 MiB base, 128 KiB detail, 32 KiB curl),
+inside CLD-PERF-002's 16 MiB. Host generation time for the 128³ volume is
+unmeasured and is a Phase 1 check.
+
+Starting height breakpoints as (bottom start, bottom full, top start fading, top
+end). Cumulus is today's fair-weather curve; the other two are ours, to be tuned
+against the capture sheet. The 2017 deck publishes numbers for stratus only
+(slide 28), inside a fixed layer, which is a different parameterisation.
+
+| Type | Breakpoints |
+|---|---|
+| 0 stratus | 0.00, 0.05, 0.85, 1.00 |
+| 0.5 stratocumulus | 0.00, 0.10, 0.70, 1.00 |
+| 1 cumulus | 0.00, 0.15, 0.55, 1.00 |
+
+What the WMO Cloud Atlas adds beyond the PRD's three genera (§3.1):
+
+* Cumulus [mediocris](https://cloudatlas.wmo.int/en/species-cumulus-mediocris-cu-med.html),
+  moderate depth with small sprouts, is the fair-weather target.
+  [Congestus](https://cloudatlas.wmo.int/en/species-cumulus-congestus-cu-con.html),
+  sharp-edged cauliflower towers, is the deep case thunder moves toward.
+  [Fractus](https://cloudatlas.wmo.int/en/species-cumulus-fractus-cu-fra.html),
+  ragged and quickly changing, is what detail erosion and swirl should produce
+  at thin edges.
+* [Cirrus](https://cloudatlas.wmo.int/en/cirrus-ci.html),
+  [cirrostratus](https://cloudatlas.wmo.int/en/cirrostratus-cs.html) and
+  [cirrocumulus](https://cloudatlas.wmo.int/en/cirrocumulus-cc.html) are high
+  cloud, left to the authored upper plane (PRD Q2).
+* [Altocumulus](https://cloudatlas.wmo.int/en/altocumulus-ac.html) and
+  [altostratus](https://cloudatlas.wmo.int/en/altostratus-as.html) are middle
+  cloud. One deck draws one layer, so a middle sky is a raised base, not a second
+  layer.
+
+#### 2.6.5 Draft zone table
+
+The fair-weather sky of each place (CLD-ZONE-004). **Every number is art
+direction.** The sources support only which way a place differs: no game states
+a climate, and none of these worlds is a real location's weather record.
+
+| Game, worldspace | Coverage | Type | Base m | Thickness m | Why it differs |
+|---|---|---|---|---|---|
+| default | 0.40 | 1.0 | 1500 | 2000 | Today's pleasant coverage and shell base |
+| FNV `WastelandNV` | 0.20 | 1.0 | 2800 | 1200 | Desert: dry air raises the base [1] [2] |
+| FO3 `Wasteland` | 0.35 | 0.8 | 1500 | 1500 | Temperate, dry after the war |
+| Skyrim `Tamriel` | 0.45 | 0.5 | 1000 | 1200 | Cold: low, layered cloud [3] |
+| Oblivion `Tamriel` | 0.40 | 1.0 | 1500 | 2000 | Temperate fair-weather cumulus |
+| FO4 `Commonwealth` | 0.45 | 0.7 | 1200 | 1500 | Cool coast, more broken cover |
+
+1. [Lifting condensation level](https://en.wikipedia.org/wiki/Lifting_condensation_level):
+   base height ≈ 125 m × (temperature − dew point), so a spread of 22 °C gives
+   about 2.8 km.
+2. [Castellanus](https://en.wikipedia.org/wiki/Castellanus): bases in the
+   American West can reach 4 km.
+3. [Maillard et al., ACP 21, 4079 (2021)](https://acp.copernicus.org/articles/21/4079/2021/):
+   from buoys deployed at the North Pole, "the great majority of first layer
+   bases" were below 120 m. Skyrim is not the Arctic; the row takes the direction
+   only.
 
 ---
 

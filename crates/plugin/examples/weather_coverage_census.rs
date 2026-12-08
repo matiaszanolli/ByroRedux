@@ -11,14 +11,16 @@
 //! JNAM is a Skyrim+ sub-record; non-Skyrim masters carry the default
 //! 1.0 alphas and contribute nothing (the census reports them as such).
 //!
+//! It also counts what the Cloud Styles PRD §3.3 reads from each weather —
+//! rain, snow, thunder and wind — and lists every worldspace with its editor ID
+//! and climate, the key of that PRD's zone table.
+//!
 //! Usage:
 //!   cargo run --release -p byroredux-plugin --example weather_coverage_census -- <master.esm>...
 
 use std::collections::BTreeMap;
 
-use byroredux_plugin::esm::records::weather::{
-    WTHR_CLOUDY, WTHR_PLEASANT, WTHR_RAINY, WTHR_SNOW,
-};
+use byroredux_plugin::esm::records::weather::{WTHR_CLOUDY, WTHR_PLEASANT, WTHR_RAINY, WTHR_SNOW};
 
 fn class_name(classification: u8) -> String {
     let mut parts = Vec::new();
@@ -43,12 +45,52 @@ fn class_name(classification: u8) -> String {
 
 fn main() {
     let masters: Vec<String> = std::env::args().skip(1).collect();
-    assert!(!masters.is_empty(), "usage: weather_coverage_census <master.esm>...");
+    assert!(
+        !masters.is_empty(),
+        "usage: weather_coverage_census <master.esm>..."
+    );
 
     for path in &masters {
         let bytes = std::fs::read(path).expect("read master");
         let index = byroredux_plugin::esm::records::parse_esm(&bytes).expect("parse esm");
         println!("=== {path} ({} weathers) ===", index.weathers.len());
+
+        let weathers: Vec<_> = index.weathers.values().collect();
+        let count =
+            |f: &dyn Fn(u8) -> bool| weathers.iter().filter(|w| f(w.classification)).count();
+        // The engine's thunder rule: a Thunder-typed sound and a frequency byte
+        // of at least 15 (`env_translate::lightning_frequency`).
+        let thunder: Vec<_> = weathers
+            .iter()
+            .filter(|w| w.thunder_sound_authored && w.thunder_frequency >= 15)
+            .collect();
+        let mut wind: Vec<u8> = weathers.iter().map(|w| w.wind_speed).collect();
+        wind.sort_unstable();
+        println!(
+            "signals: pleasant {} cloudy {} rain {} snow {} none {} thunder {} | wind byte median {} max {}",
+            count(&|c| c & WTHR_PLEASANT != 0),
+            count(&|c| c & WTHR_CLOUDY != 0),
+            count(&|c| c & WTHR_RAINY != 0),
+            count(&|c| c & WTHR_SNOW != 0),
+            count(&|c| c & (WTHR_PLEASANT | WTHR_CLOUDY | WTHR_RAINY | WTHR_SNOW) == 0),
+            thunder.len(),
+            wind.get(wind.len() / 2).copied().unwrap_or(0),
+            wind.last().copied().unwrap_or(0),
+        );
+        let mut spaces: Vec<_> = index.cells.worldspaces.iter().collect();
+        spaces.sort_by(|a, b| a.0.cmp(b.0));
+        for (key, space) in spaces {
+            let climate = index
+                .cells
+                .worldspace_climates
+                .get(key)
+                .and_then(|id| index.climates.get(id))
+                .map_or("-", |c| c.editor_id.as_str());
+            println!(
+                "  worldspace {} climate {climate} parent {:08X?}",
+                space.editor_id, space.parent_worldspace
+            );
+        }
 
         // bucket -> (count, summed max-layer alpha, summed layer-0 alpha, jnam-authored count)
         let mut buckets: BTreeMap<String, (usize, f64, f64, usize)> = BTreeMap::new();

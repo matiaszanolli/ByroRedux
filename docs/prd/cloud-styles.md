@@ -1,7 +1,8 @@
 # Cloud Styles — Product Requirements
 
-**Status**: ACTIVE (2026-12-08). Revision 4 adds the tracking issues; the owner
-approved revision 3. Statements about how an
+**Status**: ACTIVE (2026-12-08). Revision 5 folds in the Phase 0 findings and
+corrects a wrong statement about the deck at high coverage; the owner approved
+revision 3. Statements about how an
 original engine, format or tool behaves cite external sources; a claim that
 could not be verified is marked **Phase 0: verify** instead of being stated
 as fact.
@@ -129,10 +130,10 @@ replaces it as the reference.
 | 5 | Density over height | One fair curve blended toward one storm curve (`cloud_height_gradient`) |
 | 6 | Cloud type | None; a storm / stratiform blend only (`cloud_morphology`) |
 | 7 | Altitude | Fixed shell (`CLOUD_LAYER_BOTTOM`, `CLOUD_LAYER_TOP`) |
-| 8 | Coverage | Five constants chosen by classification (`fog_coverage_from_weather`) |
-| 9 | Overcast shadow | A uniform extinction added in the shadow bake, because the deck stays sparse at high coverage ([SKYAL §2.5](../engine/skyal.md#25-cloud-coverage-per-column-and-cloud-shadows-2026-10-20)) |
+| 8 | Coverage | Five constants chosen by classification (`fog_coverage_from_weather`); not the cloud amount drawn ([SKYAL §2.6.1](../engine/skyal.md#261-measurements-and-the-head-baseline)) |
+| 9 | Overcast shadow | A uniform extinction added in the shadow bake. The deck it compensated for was sparse; the stratiform blend now fills it, and the term still applies on top ([SKYAL §2.6.1](../engine/skyal.md#261-measurements-and-the-head-baseline)) |
 | 10 | Zone | None; the climate chooses the weather only (`env_translate/climate.rs`) |
-| 11 | Motion | The deck drifts with the wind; its shape has no time term |
+| 11 | Motion | The deck drifts with the wind and the 3D noise rises through it, edges faster than bodies (`advance_deck_evolution`, landed under Q3); the weather map does not rise |
 
 ---
 
@@ -215,10 +216,11 @@ References: Schneider & Vos
 - **CLD-WX-002.** A weather cross-fade MUST interpolate every cloud state
   field, with no jump when the fade ends.
 - **CLD-WX-003.** At type 0, the fraction of columns the deck alone renders
-  opaque MUST be within 0.1 of coverage. Today the deck stays sparse (§3.4,
-  row 9).
+  opaque MUST be within 0.1 of coverage. Today rain and snow skies are opaque
+  in every column, above their coverage of 0.86 and 0.80.
 - **CLD-WX-004.** Once CLD-WX-003 holds, the shadow bake's uniform overcast
-  term MUST be removed or reduced so the ground is not dimmed twice.
+  term MUST be removed or reduced so the ground is not dimmed twice. Today it
+  is.
 - **CLD-WX-005.** A weather with thunder MUST resolve to a non-zero anvil.
 
 ### 5.4 Zones (`CLD-ZONE`)
@@ -254,7 +256,7 @@ References: Schneider & Vos
 |---|---|---|---|---|
 | 1 | Clouds are textured layers set per weather (CK wiki, *Weather*, Cloud Textures) | A procedural deck in front of the authored textures (CLD-SHAPE) | Cloud-shape texture replacers, for the deck | An author's sky art is covered; the upper plane keeps it, and §10 Q2 limits the deck to low and middle cloud |
 | 2 | A climate is a list of weathers with chances (GECK wiki, *Climate*) | A zone profile also shapes the sky (CLD-ZONE) | None | A mod's worldspace has no profile → CLD-ZONE-003 |
-| 3 | Weather affects what is drawn, not how much sun reaches the ground through a moving cloud (**Phase 0: verify** against the original games) | Cloud shadows follow the deck | None | More cloud darkens outdoor scenes → CLD-WX-004 and the direct-sun metric |
+| 3 | Skyrim without mods casts no moving cloud shadow: a community mod is what [adds them](https://wccftech.com/skyrim-gets-dynamic-cloud-shadows-thanks-to-new-mod/). No source was found either way for the other titles | Cloud shadows follow the deck | None | More cloud darkens outdoor scenes → CLD-WX-004 and the direct-sun metric |
 | 4 | — | Better shapes cost more noise lookups | None | Frame time → CLD-PERF-001 |
 
 One further risk: SKYAL records three failed attempts to make coverage fill the
@@ -279,8 +281,8 @@ Phase 2 tries again with a type-dependent profile, and CLD-G-001 is its judge.
 | Starfield | no | Gets the default profile; its weather sounds carry no type yet ([SKYAL](../engine/skyal.md#weather-driven-cloud-morphology-2026-09-14)), and planetary skies are a different problem |
 
 Reference worldspaces: `WastelandNV`, Skyrim `Tamriel`, `Wasteland`, Oblivion
-`Tamriel`, `Commonwealth`. **Phase 0: verify** the last four editor IDs
-against the installed masters.
+`Tamriel`, `Commonwealth`. All five are in the installed masters
+([SKYAL §2.6.3](../engine/skyal.md#263-weather-signals-per-master)).
 
 ### 7.2 Acceptance
 
@@ -310,9 +312,9 @@ added on approval.
 | Edge width | Median pixels across a cloud boundary between nearly clear and nearly opaque, fixed seed and view | Per type |
 | Opaque fraction | Opaque columns of the deck alone ÷ all columns, against coverage | Per type and coverage |
 | Shape change | Image difference over a minute ÷ same-time difference, wind stopped | Per type |
-| Cloud GPU time | Sum of the composite, sky cube and cloud shadow brackets, worst view | Per phase |
+| Cloud GPU time | Sum of the composite and sky cube brackets, worst view. The cloud shadow bracket is nested inside sky cube | Per phase |
 | Added memory | Bytes of new cloud textures | Per phase |
-| Direct sun | Mean direct sun over loaded terrain, before and after | Per reference worldspace |
+| Direct sun | Mean cloud transmittance of the sun over the cloud shadow map, before and after | Per sky |
 
 ---
 
@@ -321,8 +323,7 @@ added on approval.
 **Phase 0 — Baselines and evidence (no engine code).** Define the edge-width
 and opaque-fraction measurements and record them at HEAD with GPU time and
 direct sun. Read the sources not yet covered: the WMO species and high-cloud
-pages, and one on cloud bases in desert and cold climates (**Phase 0:
-verify**; no such source has been read). Census the weather signals of each
+pages, and sources on cloud bases in desert and cold climates. Census the weather signals of each
 in-scope master. Draft the zone table. Write the shape design in SKYAL. Take
 the §10 decisions. Exit: a checked-in baseline table, and a zone table in
 which every row cites a source or says "art direction".
@@ -393,3 +394,4 @@ CLD-WX-003 passes and the owner accepts the capture sheet of all types.
 | 2 | 2026-12-08 | Owner decided Q1–Q4, each as recommended | — |
 | 3 | 2026-12-08 | PROPOSED → APPROVED | owner: approved |
 | 4 | 2026-12-08 | APPROVED → ACTIVE: #7938–#7942 filed; the Phase 0 verify items are in #7939 | — |
+| 5 | 2026-12-08 | Phase 0 findings. Correction: §3.4 row 9 and CLD-WX-003 said the deck stays sparse at high coverage; measured, it is a full sheet. Direct sun is now measured on the cloud shadow map, not on loaded terrain. Cloud GPU time no longer adds the nested shadow bracket. Verify items closed. §3.4 row 11 records the motion change landed under Q3 | — |

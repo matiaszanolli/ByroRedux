@@ -1,0 +1,39 @@
+// Cloud Styles PRD §8, edge width: the opacity `cloud_march` gives each pixel
+// of a pinhole view, with no sky, upper plane or aerial perspective. Compiled
+// by `metrics.rs` when it runs; never shipped.
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_nonuniform_qualifier : require
+
+#include "include/shader_constants.glsl"
+#include "include/sky.glsl"
+
+layout(local_size_x = WORKGROUP_X, local_size_y = WORKGROUP_Y, local_size_z = 1) in;
+
+layout(set = 0, binding = 0, r16f) uniform writeonly image2D viewAlpha;
+layout(set = 0, binding = 1) uniform SkyCubeParams {
+    SkyDome dome;
+} params;
+layout(set = 0, binding = 2) uniform sampler3D cloudBaseNoise;
+layout(set = 0, binding = 3) uniform sampler3D cloudDetailNoise;
+
+// `right` and `up` are scaled by the tangent of the half field of view.
+layout(push_constant) uniform View {
+    vec4 forward;
+    vec4 right;
+    vec4 up;
+} view;
+
+void main() {
+    ivec2 coord = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(viewAlpha);
+    if (coord.x >= size.x || coord.y >= size.y) {
+        return;
+    }
+    vec2 ndc = (vec2(coord) + 0.5) / vec2(size) * 2.0 - 1.0;
+    vec3 dir = normalize(view.forward.xyz + ndc.x * view.right.xyz - ndc.y * view.up.xyz);
+    float mean_distance;
+    vec4 cloud = cloud_march(
+        params.dome, dir, cloudBaseNoise, cloudDetailNoise, 0.5, mean_distance);
+    imageStore(viewAlpha, coord, vec4(cloud.a, 0.0, 0.0, 0.0));
+}
