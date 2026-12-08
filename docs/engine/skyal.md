@@ -394,6 +394,11 @@ The Creation Kit documents wind speed only as a unitless 0-1, so the mapping is
 this calibration, not a decoded unit. Two more defects in the same term were
 fixed with it:
 
+(The heading itself, #7808: `WTHR DATA[17]` is a byte over the whole circle, so
+the translation scales it by 360/256. Skyrim and Fallout 4 author it; the other
+games keep the worldspace-name fallback. Which world axis 0° names is not
+established.)
+
 * **Direction.** The offset was *added* to the lookup, which moves the pattern
   toward `-direction`, upwind of the grass, trees and water that follow
   `WindField::direction` (#4729). `cloud_field_xz` now subtracts it.

@@ -338,10 +338,11 @@ pub struct WeatherRecord {
     pub lightning_color: [u8; 3],
     /// Skyrim visual-effect window from DATA.
     pub visual_effect_window: [u8; 2],
-    /// Skyrim wind direction and directional spread from DATA.
+    /// Skyrim / Fallout 4 wind direction and directional spread from DATA, as
+    /// stored: xEdit scales the byte over 0..360° and the range over 0..180°.
     pub wind_direction: u8,
     pub wind_direction_range: u8,
-    /// Whether the record actually carried the Skyrim directional-wind tail.
+    /// Whether the record actually carried the directional-wind tail.
     /// This must remain separate from `wind_direction`: zero is a valid north
     /// direction, while legacy records use zero as an absent/default value.
     pub wind_direction_authored: bool,
@@ -1284,14 +1285,17 @@ fn parse_wthr_creation(
             // day/night fog power + max.
             b"FNAM" => read_creation_fnam(&mut record, &sub.data, game),
 
-            // DATA — 19 bytes. Decode the exact shared prefix plus Skyrim's
+            // DATA — 19 bytes. Decode the exact shared prefix plus the
             // visual-effect and directional-wind tail. The classification
             // flag is byte 11; byte 14 is the blue lightning channel.
-            // FO4 / FO76 / Starfield ship 19..21 bytes and keep the common-prefix
-            // decode without the Skyrim directional-wind flag.
+            // FO4 / FO76 / Starfield ship 19..21 bytes. FO4 authors the wind
+            // direction at Skyrim's offset (#7808); FO76 and Starfield keep
+            // the fallback heading.
             b"DATA" if sub.data.len() >= if skyrim { SKYRIM_DATA_SIZE } else { 15 } => {
                 parse_weather_data(&mut record, &sub.data);
-                record.wind_direction_authored = skyrim;
+                record.wind_direction_authored =
+                    matches!(game, GameKind::Skyrim | GameKind::Fallout4)
+                        && sub.data.len() >= SKYRIM_DATA_SIZE;
             }
 
             // SNAM — one typed sound per entry (`wbWeatherSounds`). Starfield
@@ -1453,6 +1457,21 @@ mod tests {
         );
         let fo4 = parse_wthr(1, &subs, GameKind::Fallout4, &None);
         assert_eq!(fo4.image_space_modifiers, [None; SKY_TIME_SLOTS]);
+    }
+
+    /// #7808 — Fallout 4 authors its wind direction at Skyrim's offset; a DATA
+    /// too short to carry it, and FO76, keep the fallback heading.
+    #[test]
+    fn parse_wthr_reads_the_fallout4_wind_direction() {
+        let mut data = vec![0u8; SKYRIM_DATA_SIZE];
+        data[WTHR_WIND_DIRECTION_OFFSET] = 191;
+        let wind = |data: &[u8], game| {
+            let w = parse_wthr(1, &[sub(b"DATA", data)], game, &None);
+            (w.wind_direction, w.wind_direction_authored)
+        };
+        assert_eq!(wind(&data, GameKind::Fallout4), (191, true));
+        assert_eq!(wind(&data[..15], GameKind::Fallout4), (0, false));
+        assert!(!wind(&data, GameKind::Fallout76).1);
     }
 
     #[test]

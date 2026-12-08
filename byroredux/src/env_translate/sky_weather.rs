@@ -348,7 +348,8 @@ fn weather_sky_state(wthr: &WeatherRecord, tod_slot: usize) -> WeatherSkyState {
     };
     let aurora_always = wthr.classification & WTHR_AURORA_ALWAYS_VISIBLE != 0;
     let aurora_follows_sun = wthr.classification & WTHR_AURORA_FOLLOWS_SUN != 0;
-    let angle = (wthr.wind_direction as f32).to_radians();
+    // #7808 — the byte covers the whole circle, not degrees.
+    let angle = f32::from(wthr.wind_direction) * (std::f32::consts::TAU / 256.0);
 
     WeatherSkyState {
         // The same WTHR classification that controls atmospheric occupancy
@@ -1183,7 +1184,7 @@ mod tests {
         w.thunder_frequency = 64;
         w.thunder_sound_authored = true;
         w.lightning_color = [10, 20, 30];
-        w.wind_direction = 90;
+        w.wind_direction = 64; // a quarter turn
         w.cloud_layer_velocities[0] = [32, 16];
         w.cloud_layer_velocities_authored[0] = true;
         w.cloud_layer_colors[0][1] = SkyColor {
@@ -1231,6 +1232,11 @@ mod tests {
         );
         assert!(wd.weather.wind_direction[0].abs() < 1e-6);
         assert!((wd.weather.wind_direction[1] - 1.0).abs() < 1e-6);
+        // #7808 — headings past 255 degrees are expressible: 192 is 270°.
+        w.wind_direction = 192;
+        let back = translate_weather(&w, None, &ImageSpaceSources::empty()).weather;
+        assert!(back.wind_direction[0].abs() < 1e-6);
+        assert!((back.wind_direction[1] + 1.0).abs() < 1e-6);
         assert_eq!(wd.weather.aurora_intensity, 1.0);
         // No climate → the validated `climate_tod_hours` fallback.
         assert_eq!(wd.tod_hours, [6.0, 10.0, 18.0, 22.0]);
