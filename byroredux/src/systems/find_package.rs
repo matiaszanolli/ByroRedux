@@ -386,7 +386,10 @@ fn drive_find_packages(
             }
             continue;
         }
-        scratch.stuck.remove(&actor);
+        // The seat step may have a walk of its own, which keeps its stuck time.
+        if !matches!(on_arrival, Arrival::Seat) {
+            scratch.stuck.remove(&actor);
+        }
         match on_arrival {
             Arrival::Take => {
                 if crate::inventory::take_placed_item(world, actor, target, false) {
@@ -448,6 +451,12 @@ fn drive_find_packages(
                     let speed = crate::limbs::actor_walk_speed(world, actor);
                     let step = cached_walk_step(world, actor, current, rotation, marker, 0.0, dt, speed);
                     apply_walk_step(world, [(actor, step.position, step.rotation)]);
+                    let stuck = scratch.stuck.entry(actor).or_insert(0.0);
+                    if advance_stuck_repick(stuck, step.blocked, dt) {
+                        log::info!("Find package: actor {actor} cannot reach a seat of {target} and drops it");
+                        scratch.unreachable.insert((actor, target), UNREACHABLE_SECS);
+                        progress.target = None;
+                    }
                 }
                 // No usable seat here (taken, or no sit-enter clip, or a creature): try another piece.
                 super::eat_sleep::SeatAttempt::Retry => {
@@ -966,6 +975,43 @@ mod tests {
         let seated_on = world.get::<Seated>(actor).map(|seated| seated.furniture);
         assert_eq!(seated_on, Some(free), "it sits on the free chair");
         assert_eq!(world.get::<FindProgress>(actor).and_then(|p| p.target), Some(free), "which is the piece it found");
+    }
+
+    /// #7851 -- the last steps to a seat are a walk too: a piece whose marker the
+    /// actor cannot get to is dropped, not walked at forever.
+    #[test]
+    fn a_seat_marker_behind_a_wall_is_given_up() {
+        use crate::components::{SandboxSitClip, SeatReservations};
+        use byroredux_core::ecs::components::{Furniture, FurnitureMarker, FurnitureMarkerKind, Seated};
+        use byroredux_plugin::RecordType;
+
+        let mut world = world_with_statics(&[(0x8002, RecordType::FURN)]);
+        world.register::<Seated>();
+        world.register::<Furniture>();
+        world.register::<byroredux_core::animation::AnimationPlayer>();
+        world.insert_resource(SeatReservations::default());
+        world.insert_resource(SandboxSitClip(Some((3, 1.0))));
+        world.insert_resource(crate::systems::navmesh_path::test_tiles::walled_physics());
+        // The piece is in reach on the actor's side of the wall; its marker is past it.
+        let chair = place(&mut world, 0x8002, 0x601, Vec3::new(-40.0, 0.0, 0.0));
+        let marker = FurnitureMarker { local_offset: [140.0, 0.0, 0.0], heading_z_radians: None, animation_type: 1, kind: FurnitureMarkerKind::Sit };
+        world.insert(chair, Furniture { markers: vec![marker] });
+        let actor = finder(
+            &mut world,
+            FindPackageBehavior {
+                target: FindTarget::Kind(FindItemKind::Furniture),
+                count: 1,
+                area: EatSleepLocation::NearCurrentLocation,
+                area_radius: 1000.0,
+            },
+        );
+        let start = Vec3::new(-60.0, 0.0, 0.0);
+        world.insert(actor, Transform::from_translation(start));
+        world.insert(actor, GlobalTransform::new(start, Quat::IDENTITY, 1.0));
+
+        run(&world, 30);
+        assert!(!world.has::<Seated>(actor));
+        assert_eq!(world.get::<FindProgress>(actor).and_then(|p| p.target), None, "the piece is dropped");
     }
 
     /// A target the actor cannot reach is dropped, and tried again once the

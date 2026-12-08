@@ -165,8 +165,11 @@ counts, see §8 on when that stops being true), test each candidate
 triangle's XZ projection with a standard barycentric/sign test, and prefer
 the vertically-closest match when a point could plausibly belong to more
 than one triangle at different heights (multi-story interiors, a bridge
-over a navmesh below). A point that matches no triangle at all is the
-"target isn't on a navmesh" case from §4 — not an error, a `None`.
+over a navmesh below). A surface more than 128 units above or below the point
+is no match at all: the navmesh is cut away round furniture, so the only
+triangle over such a point can be a balcony's, and taking it sent an actor
+upstairs to stand over a chair (#7851). A point that matches no triangle is
+the "target isn't on a navmesh" case from §4 — not an error, a `None`.
 
 ## 6. Consumer integration
 

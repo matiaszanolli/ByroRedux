@@ -79,6 +79,14 @@ use std::collections::HashMap;
 /// otherwise both reject a point sitting exactly on the border.
 const BARYCENTRIC_EPSILON: f32 = 1.0e-3;
 
+/// The farthest a point may be above or below a triangle's surface and still
+/// be on it. A navmesh is cut away round furniture, so a point there can lie
+/// under a balcony's triangle only: without a limit an actor was routed
+/// upstairs to stand over a chair on the ground floor (#7851). In FO3, FNV and
+/// Skyrim SE, placed furniture is either within 64 units of a surface or well
+/// past 160 from every one.
+const MAX_SURFACE_GAP: f32 = 128.0;
+
 fn vertex_yup(navm: &NavmRecord, idx: u16) -> Option<Vec3> {
     navm.vertices
         .get(idx as usize)
@@ -116,7 +124,8 @@ fn barycentric_xz(p: Vec3, v0: Vec3, v1: Vec3, v2: Vec3) -> Option<(f32, f32, f3
 /// Locate the triangle whose XZ projection contains `point`, per
 /// design-doc §5. When more than one tile-triangle plausibly contains it
 /// (multi-story interiors, a bridge over a lower navmesh), the one whose
-/// interpolated surface height is closest to `point.y` wins.
+/// interpolated surface height is closest to `point.y` wins. A surface more
+/// than [`MAX_SURFACE_GAP`] away does not contain it.
 pub(crate) fn find_containing_triangle(navm: &NavmRecord, point: Vec3) -> Option<usize> {
     let mut best: Option<(usize, f32)> = None;
     for tri_idx in 0..navm.triangles.len() {
@@ -131,6 +140,9 @@ pub(crate) fn find_containing_triangle(navm: &NavmRecord, point: Vec3) -> Option
         }
         let height = u * v[0].y + vv * v[1].y + w * v[2].y;
         let diff = (height - point.y).abs();
+        if diff > MAX_SURFACE_GAP {
+            continue;
+        }
         if best.is_none_or(|(_, best_diff)| diff < best_diff) {
             best = Some((tri_idx, diff));
         }
@@ -1342,6 +1354,21 @@ mod tests {
             find_containing_triangle(&navm, Vec3::new(2.0, 0.0, 8.0)),
             Some(1)
         );
+    }
+
+    /// #7851 -- a point the mesh is cut away from, with a balcony above it, is on
+    /// no triangle; it must not be routed to the floor overhead.
+    #[test]
+    fn a_surface_on_another_floor_does_not_contain_the_point() {
+        let navm = two_triangle_quad();
+        let at = |y| find_containing_triangle(&navm, Vec3::new(8.0, y, 2.0));
+        for near in [-60.0, 25.0, MAX_SURFACE_GAP] {
+            assert_eq!(at(near), Some(0), "{near} from the surface is on it");
+        }
+        for floor_away in [-320.0, -MAX_SURFACE_GAP - 1.0, 295.0] {
+            assert_eq!(at(floor_away), None, "{floor_away} from the surface is not");
+        }
+        assert_eq!(find_path_within_tile(&navm, Vec3::new(2.0, 0.0, 8.0), Vec3::new(8.0, -295.0, 2.0)), None);
     }
 
     #[test]
