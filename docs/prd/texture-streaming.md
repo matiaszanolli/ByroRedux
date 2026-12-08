@@ -191,7 +191,7 @@ behaviour each row describes is as of the dates given.
 | 5 | Holders and release | `TextureEntry::ref_count`; the last `drop_texture` / `drop_textures` moves the image to the entry's `pending_destroy` ring, redirects the slot to the fallback, purges the path cache and cancels the handle's queued upload and residency changes (`texture_registry/release.rs`); cell unload calls `drop_textures` (`byroredux/src/cell_loader/unload.rs`) |
 | 6 | Slot space | grow-only: a dropped slot's index is never reused (`release.rs` module doc, #372). #2030 closed with the slot telemetry only (`live_slot_count` / `dead_slot_count`); the free-list is tracked as tech debt ([Memory Budget § Texture Registry](../engine/memory-budget.md#texture-registry)) |
 | 7 | Texture budget | with streaming, `derive_budget` (`texture_registry/budget.rs`) takes a fraction of the live `VK_EXT_memory_budget` DEVICE_LOCAL budget, or of the smallest DEVICE_LOCAL heap, less a measured non-texture reserve, or takes the `render.texture_budget_mib` override; `refresh_texture_budget` (`vulkan/context/telemetry.rs`) re-derives it. With streaming off no budget is derived. The allocator also warns once at 80% of the smallest DEVICE_LOCAL heap (`allocator::approaching_oom_line`); static BLAS has `MAX_BLAS_BUDGET_BYTES` (`acceleration/constants.rs`) |
-| 8 | Eviction | with streaming, `apply_wanted` (`texture_registry/upload.rs`) queues demotions after the hysteresis window and, through `spend_budget`, budget evictions and declines. At HEAD on 2026-11-26 (`612bb68a8`, #7417; the rest of this table is not re-measured) its order and its choice of victims follow TXS-BUD-003 and TXS-BUD-004. Static BLAS has `AccelerationManager::evict_unused_blas` (`acceleration/blas_static.rs`) |
+| 8 | Eviction | with streaming, `apply_wanted` (`texture_registry/streaming.rs`) queues demotions after the hysteresis window and, through `spend_budget`, budget evictions and declines. At HEAD on 2026-11-26 (`612bb68a8`, #7417; the rest of this table is not re-measured) its order and its choice of victims follow TXS-BUD-003 and TXS-BUD-004. Static BLAS has `AccelerationManager::evict_unused_blas` (`acceleration/blas_static.rs`) |
 | 9 | Sampling clamp | the material samplers are shared per clamp mode with `min_lod(0.0)` / `max_lod(16.0)` (`material_sampler_info`, `texture_registry/mod.rs`), so there is no per-texture sampler clamp; each image view spans only its image's levels. Explicit full-chain levels pass through `residentLod` (`shaders/include/bindings.glsl`) with a per-slot first-level table (TXS-RES-009) |
 | 10 | BA2 DX10 chunks | `Ba2Archive::extract` assembles every chunk; `extract_dx10_mips` (`crates/bsa/src/ba2.rs`) reads only the chunks that reach a first level, and `dx10_layout` exposes each chunk's range |
 | 11 | BSA and loose | `Archive::extract` (`byroredux/src/asset_provider/archive.rs`) returns the whole file. `extract_texture_floor_or_warn` reads only the last chunk of a multi-chunk 2D BA2 record and everything else whole; `extract_texture_from_or_warn` reads a BA2 DX10 record from a level down and everything else whole |
@@ -283,8 +283,8 @@ next review re-checks it.
 | TXS-WANT-005 | built | A7 (zero churn at settle) |
 | TXS-BUD-001 | built | `refresh_texture_budget` (`vulkan/context/telemetry.rs`); A8 |
 | TXS-BUD-002 | built | the floors-over-budget warning is tested (`a_budget_below_the_wanted_set_demotes_to_the_floors_and_no_further`, `texture_registry_tests.rs`); the 1.03 limit is A8 and A10 |
-| TXS-BUD-003 | met | `EvictionCursor` (`texture_registry/upload.rs`), #7417 |
-| TXS-BUD-004 | met | `FundingPool` (`texture_registry/upload.rs`), #7417 |
+| TXS-BUD-003 | met | `EvictionCursor` (`texture_registry/streaming.rs`), #7417 |
+| TXS-BUD-004 | met | `FundingPool` (`texture_registry/streaming.rs`), #7417 |
 | TXS-BUD-005 | met | `render.texture_budget_mib` (`core::settings::builtin`); the shipped presets set neither texture setting |
 | TXS-BUD-006 | met | `MAX_PROMOTION_UPLOAD_BYTES_PER_FRAME` (`texture_registry/budget.rs`) with its ledger test |
 | TXS-BUD-007 | built | a failed promotion allocation backs off (`StreamSource::retry_after_frame`) and is counted in `declines` (`texture_registry/mod.rs`); no test makes an allocation fail |
@@ -467,7 +467,7 @@ next review re-checks it.
   gets under budget", with the rule "Drop mips that are not visible,
   dropping the last recently seen first" (Epic Games, *Texture Streaming
   Overview*). Met at HEAD on 2026-11-26 (#7417): `EvictionCursor`
-  (`texture_registry/upload.rs`) takes one level at a time in this order. A
+  (`texture_registry/streaming.rs`) takes one level at a time in this order. A
   texture with a change queued or a read in flight is not moved until the
   change lands, so the order holds among the others (design §7.2).
 - **TXS-BUD-004.** A promotion that would exceed the budget MUST first
@@ -476,7 +476,7 @@ next review re-checks it.
   TXS-WANT-005's window. It MUST be declined when that cannot make room: a
   declined promotion evicts nothing, leaves the texture in its state and is
   counted. Met at HEAD on 2026-11-26 (#7417): a promotion takes only from
-  `FundingPool` (`texture_registry/upload.rs`), the textures outside the
+  `FundingPool` (`texture_registry/streaming.rs`), the textures outside the
   window that were last wanted strictly before it.
 - **TXS-BUD-005.** The budget MUST be overridable through one registered
   setting in `SettingsRegistry` (`crates/core/src/settings/`), so the
@@ -502,7 +502,7 @@ next review re-checks it.
   the read fails or the texture is released, so that a landing read adds no
   bytes the budget pass has not counted. Met at HEAD on 2026-11-26 (#7417):
   the registry holds each handed-off read in `reads_in_flight`
-  (`texture_registry/upload.rs`), and the host sets the budget before the
+  (`texture_registry/streaming.rs`), and the host sets the budget before the
   first wanted pass (`prepare_texture_streaming`, `byroredux/src/app_frame.rs`).
   A Vulkan-free registry test
   (`promotion_read_in_flight_counts_against_budget`) checks it, including the

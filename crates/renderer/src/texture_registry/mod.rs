@@ -40,6 +40,7 @@ pub(crate) use residency::ResidencyChange;
 pub use residency::{WantedCase, WantedMip};
 mod dynamic_rgba;
 mod release;
+mod streaming;
 mod upload;
 
 const SAMPLER_ADDRESS_MODES: [(vk::SamplerAddressMode, vk::SamplerAddressMode); 4] = [
@@ -538,7 +539,7 @@ pub struct TextureRegistry {
     /// logged once per episode.
     budget_floor_warned: bool,
     /// Reused by the budget pass so the steady state allocates nothing.
-    budget_scratch: Vec<upload::BudgetRow>,
+    budget_scratch: Vec<streaming::BudgetRow>,
     /// M39 TXS-TEL-002 — cell loads timed by `record_cell_load_ready`, and
     /// the last one's floor-ready time.
     cell_loads_timed: u64,
@@ -2037,13 +2038,14 @@ mod bindless_descriptor_reflection_tests;
 /// of its four assertions are *negative* — "this field has not come back
 /// as a hash map keyed by `TextureHandle`" — so a guard left pointing at
 /// `mod.rs` alone would go on passing while the shape it forbids
-/// reappeared in `lookup.rs` or `upload.rs`. A negative assertion over a
+/// reappeared in `lookup.rs`, `streaming.rs` or `upload.rs`. A negative assertion over a
 /// corpus that just shrank is the "passes by not looking" failure, so the
 /// guard reads this instead of one file.
 #[cfg(test)]
 pub(crate) const SOURCES: &str = concat!(
     include_str!("lookup.rs"),
     include_str!("release.rs"),
+    include_str!("streaming.rs"),
     include_str!("upload.rs"),
     // LAST, and load-bearing: this is the only module here carrying a
     // `#[cfg(test)]` item, and a consumer that strips test text by brace
