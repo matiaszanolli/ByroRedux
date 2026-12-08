@@ -22,7 +22,7 @@ pub(super) fn dispatch_item_group(
     if label == b"OMOD" {
         // The post-walk pass promotes the linked loose MISC to ItemKind::Mod.
         return extract_records(reader, end, b"OMOD", &mut |fid, subs| {
-            index.object_mods.insert(fid, parse_omod(subs, &remap));
+            index.object_mods.insert(fid, parse_omod(subs, game, &remap));
         });
     }
 

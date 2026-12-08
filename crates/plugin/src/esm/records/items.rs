@@ -1254,13 +1254,14 @@ pub fn parse_misc(
     }
 }
 
-/// A Fallout 4 / 76 object modification (`OMOD`): what it attaches to, which items it fits, and the loose item the
+/// A Fallout 4 / 76 / Starfield object modification (`OMOD`): what it attaches to, which items it fits, and the loose item the
 /// player holds it as. The properties it changes are not read here: the selector and the transaction need only
 /// identity (crafting-support PRD CRFT-GATE-005, CRFT-TXN-006).
 ///
 /// Layout: xEdit `wbDefinitionsFO4.pas`, `wbRecord(OMOD …)`. `DATA` is `{include count u32, property count u32, 2
 /// bool, form type sig, max rank u8, tier u8, attach point form, …}`; `MNAM` is the Target Mod Association
-/// keywords an item must all carry; `LNAM` is the optional Loose Mod.
+/// keywords an item must all carry; `LNAM` is the optional Loose Mod. Starfield's `DATA` differs from the item class
+/// on, and only its class and attach point are read: its slots and property rows stay empty.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ObjectModRecord {
     /// `EDID` / `FULL`, for a menu row and a diagnostic.
@@ -1329,6 +1330,8 @@ const OMOD_FUNCTION_MUL_ADD: u8 = 1;
 
 /// `DATA` leading bytes an [`ObjectModRecord`] reads: through the attach point.
 const OMOD_DATA_HEAD_LEN: usize = 20;
+/// `DATA` offset of the item class, after the two counts and two flag bytes.
+const OMOD_FORM_TYPE_AT: usize = 10;
 /// A `DATA` include row (`Mod` form, minimum level, optional, don't-use-all) and property row, in bytes.
 const OMOD_INCLUDE_LEN: usize = 7;
 const OMOD_PROPERTY_LEN: usize = 24;
@@ -1374,15 +1377,43 @@ fn omod_data_tail(data: &[u8], remap: &Option<FormIdRemap>, out: &mut ObjectModR
     }
 }
 
-/// Decode a Fallout 4 / 76 `OMOD`. The linked loose MISC is promoted to [`ItemKind::Mod`] after the complete plugin
-/// has been walked, because inventory stacks hold that loose object, never the `OMOD` itself.
-pub fn parse_omod(subs: &[SubRecord], remap: &Option<FormIdRemap>) -> ObjectModRecord {
+/// The item class and the unremapped attach point of a Starfield `OMOD` `DATA`. It has no form-type signature: a
+/// length-prefixed, zero-terminated instance-data class name sits at that offset instead, so the attach point moves
+/// with the name (xEdit `wbDefinitionsSF1.pas`, `wbRecord(OMOD …)`). The class comes back as the signature Fallout 4
+/// authors; `Spaceship_InstanceData` names no item record and stays zero. `None` on a truncated body.
+fn starfield_omod_head(data: &[u8]) -> Option<([u8; 4], u32)> {
+    let mut reader = SubReader::new(data.get(OMOD_FORM_TYPE_AT..)?);
+    let class = match reader.counted(1).ok()?.strip_suffix(b"\0")? {
+        b"TESObjectWEAP_InstanceData" => *b"WEAP",
+        b"TESObjectARMOR_InstanceData" => *b"ARMO",
+        b"TESNPC_InstanceData" => *b"NPC_",
+        b"TESFlora_InstanceData" => *b"FLOR",
+        b"TESFurniture_InstanceData" => *b"FURN",
+        b"Container_InstanceData" => *b"CONT",
+        // `Starfield.esm` spells it with a leading space.
+        b" NONE" | b"NONE" => *b"NONE",
+        _ => [0; 4],
+    };
+    reader.skip(2).ok()?; // max rank, level tier offset
+    Some((class, reader.u32().ok()?))
+}
+
+/// Decode an `OMOD`. The linked loose MISC is promoted to [`ItemKind::Mod`] after the complete plugin has been
+/// walked, because inventory stacks hold that loose object, never the `OMOD` itself.
+pub fn parse_omod(subs: &[SubRecord], game: GameKind, remap: &Option<FormIdRemap>) -> ObjectModRecord {
     let named = super::common::CommonNamedFields::from_subs_with_remap(subs, remap);
     let mut out = ObjectModRecord { editor_id: named.editor_id, full_name: named.full_name, ..Default::default() };
     for sub in subs {
         match &sub.sub_type {
+            // Only the head: Starfield numbers its property rows itself, so the Fallout 4 tail is not run on them.
+            b"DATA" if game == GameKind::Starfield => {
+                if let Some((form_type, attach_point)) = starfield_omod_head(&sub.data) {
+                    out.form_type = form_type;
+                    out.attach_point = remap_fid(attach_point, remap);
+                }
+            }
             b"DATA" if sub.data.len() >= OMOD_DATA_HEAD_LEN => {
-                out.form_type = [sub.data[10], sub.data[11], sub.data[12], sub.data[13]];
+                out.form_type.copy_from_slice(&sub.data[OMOD_FORM_TYPE_AT..OMOD_FORM_TYPE_AT + 4]);
                 out.attach_point = remap_fid(SubReader::new(&sub.data[16..]).u32_or_default(), remap);
                 omod_data_tail(&sub.data, remap, &mut out);
             }
@@ -2609,8 +2640,8 @@ mod tests {
         let subs = vec![sub(b"LNAM", 0x0100_1234u32.to_le_bytes())];
         let remap = Some(FormIdRemap::regular(2, vec![0]));
 
-        assert_eq!(parse_omod(&subs, &remap).loose_item, 0x0200_1234);
-        assert_eq!(parse_omod(&[], &remap).loose_item, 0);
+        assert_eq!(parse_omod(&subs, GameKind::Fallout4, &remap).loose_item, 0x0200_1234);
+        assert_eq!(parse_omod(&[], GameKind::Fallout4, &remap).loose_item, 0);
     }
 
     /// An `OMOD` names the item class it fits, the slot it fills and the keywords an item must carry (xEdit
@@ -2630,13 +2661,13 @@ mod tests {
             sub(b"LNAM", 0x0100_0BBBu32.to_le_bytes()),
         ];
         let remap = Some(FormIdRemap::regular(2, vec![0]));
-        let omod = parse_omod(&subs, &remap);
+        let omod = parse_omod(&subs, GameKind::Fallout4, &remap);
         assert_eq!(omod.editor_id, "mod_Test");
         assert_eq!(&omod.form_type, b"WEAP");
         assert_eq!(omod.attach_point, 0x0200_0AAA);
         assert_eq!(omod.target_keywords, vec![0x0200_0001, 0x0200_0002]);
         assert_eq!(omod.loose_item, 0x0200_0BBB);
-        let bare = parse_omod(&[sub(b"EDID", b"mod_Bare\0")], &remap);
+        let bare = parse_omod(&[sub(b"EDID", b"mod_Bare\0")], GameKind::Fallout4, &remap);
         assert_eq!((bare.form_type, bare.attach_point, bare.loose_item), ([0; 4], 0, 0));
         assert!(bare.target_keywords.is_empty());
     }
@@ -2666,15 +2697,50 @@ mod tests {
         data.extend(row(4, 1, 31, 0x0100_0D02)); // weapon Keywords REM
         data.extend(row(1, 0, 3, 0x3f80_0000)); // a float property: not a keyword edit
         let remap = Some(FormIdRemap::regular(2, vec![0]));
-        let omod = parse_omod(&[sub(b"DATA", data.clone())], &remap);
+        let omod = parse_omod(&[sub(b"DATA", data.clone())], GameKind::Fallout4, &remap);
         assert_eq!(omod.attach_parent_slots, vec![0x0200_0C01]);
         assert_eq!(omod.added_keywords, vec![0x0200_0D01]);
         assert_eq!(omod.removed_keywords, vec![0x0200_0D02]);
         // A body whose arrays do not add up to its length is misread, so it invents nothing.
         data.push(0);
-        let ragged = parse_omod(&[sub(b"DATA", data)], &remap);
+        let ragged = parse_omod(&[sub(b"DATA", data)], GameKind::Fallout4, &remap);
         assert!(ragged.attach_parent_slots.is_empty() && ragged.added_keywords.is_empty());
         assert_eq!(ragged.attach_point, 0x0200_0AAA, "the fixed head is still read");
+    }
+
+    /// #7873 — Starfield puts a class name where Fallout 4 puts the form-type signature, so the attach point's offset
+    /// moves with the name. Read at the Fallout 4 offsets, the attach point was four characters of the name.
+    #[test]
+    fn starfield_omod_data_reads_the_class_name_and_the_attach_point_after_it() {
+        let body = |name: &[u8]| {
+            let mut data = vec![0u8; 10];
+            data.extend_from_slice(&(name.len() as u32).to_le_bytes());
+            data.extend_from_slice(name);
+            data.extend_from_slice(&[1, 0]); // max rank, level tier offset
+            data.extend_from_slice(&0x0100_0AAAu32.to_le_bytes());
+            data.extend_from_slice(&1u32.to_le_bytes()); // one parent slot
+            data.extend_from_slice(&0x0100_0C01u32.to_le_bytes());
+            data.extend_from_slice(&0u32.to_le_bytes());
+            data
+        };
+        let remap = Some(FormIdRemap::regular(2, vec![0]));
+        let parse = |data: Vec<u8>| parse_omod(&[sub(b"DATA", data)], GameKind::Starfield, &remap);
+        for (name, class) in [
+            (&b"TESObjectWEAP_InstanceData\0"[..], b"WEAP"),
+            (b"TESObjectARMOR_InstanceData\0", b"ARMO"),
+            (b"TESNPC_InstanceData\0", b"NPC_"),
+            (b" NONE\0", b"NONE"),
+            (b"Spaceship_InstanceData\0", &[0; 4]),
+        ] {
+            let omod = parse(body(name));
+            assert_eq!((&omod.form_type, omod.attach_point), (class, 0x0200_0AAA), "{}", String::from_utf8_lossy(name));
+            assert!(omod.attach_parent_slots.is_empty(), "the tail is not read");
+        }
+        // Cut inside the attach point: neither field is half read.
+        let mut short = body(b"TESObjectWEAP_InstanceData\0");
+        short.truncate(10 + 4 + 27 + 2 + 3);
+        let omod = parse(short);
+        assert_eq!((omod.form_type, omod.attach_point), ([0; 4], 0));
     }
 
     /// A weapon's `Attack Damage` (property 28) and an armor's `Weight` (property 4): float MUL+ADD rows with
@@ -2696,7 +2762,7 @@ mod tests {
                 row[16..20].copy_from_slice(&two.to_le_bytes());
                 data.extend(row);
             }
-            let omod = parse_omod(&[sub(b"DATA", data)], &None);
+            let omod = parse_omod(&[sub(b"DATA", data)], GameKind::Fallout4, &None);
             (omod.attack_damage, omod.armor_weight)
         };
         // 1 = float, function 1 = MUL+ADD, 2 = ADD, 0 = SET.
