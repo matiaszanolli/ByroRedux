@@ -1354,6 +1354,7 @@ mod script_kill_tests {
     ) -> byroredux_plugin::esm::cell::PlacedRef {
         use byroredux_plugin::esm::cell::{LinkedRef, PlacedRef};
         PlacedRef {
+            level_offset: 0,
             form_id,
             base_form_id,
             merchant_container: None,

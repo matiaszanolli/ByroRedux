@@ -7424,7 +7424,7 @@ fn oblivion_placed_leveled_references_pick_actors() {
                     state = state.wrapping_mul(0x5851_F42D_4C95_7F2D).wrapping_add(1);
                     state >> 33
                 })
-                .is_some_and(|actor| index.actor(actor).is_some())
+                .is_some_and(|(actor, _)| index.actor(actor).is_some())
             })
             .count();
         (lists.len(), spawned)
@@ -7446,4 +7446,26 @@ fn oblivion_placed_leveled_references_pick_actors() {
     eprintln!("[Oblivion] {}/{} leveled references give an actor at level 1", total.1, total.0);
     assert!(total.0 >= 7_000, "{total:?}");
     assert!(total.1 * 2 > total.0, "{total:?}");
+
+    // #7935 — the reference's level offset, the list's creature template and the
+    // entry counts all decode.
+    let references: Vec<_> = index
+        .cells
+        .cells
+        .values()
+        .chain(index.cells.exterior_cells.values().flat_map(|world| world.values()))
+        .flat_map(|cell| cell.references.iter())
+        .filter(|r| is_leveled_actor_list(r.base_form_id, &index))
+        .collect();
+    let offset = references.iter().filter(|r| r.level_offset != 0).count();
+    let templated = references
+        .iter()
+        .filter(|r| index.leveled_creatures.get(&r.base_form_id).is_some_and(|list| list.creature_template.is_some()))
+        .count();
+    let counted: Vec<u16> = index.leveled_creatures.values().flat_map(|list| &list.entries).map(|e| e.count).filter(|&c| c > 1).collect();
+    eprintln!("[Oblivion] {offset} offset, {templated} templated, {} counted entries", counted.len());
+    assert!(offset >= 200, "{offset}");
+    assert!(templated >= 400, "{templated}");
+    assert_eq!(counted.len(), 8);
+    assert!(index.leveled_creatures.values().filter_map(|list| list.creature_template).all(|id| index.actor(id).is_some()));
 }

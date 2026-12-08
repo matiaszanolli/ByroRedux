@@ -4012,6 +4012,7 @@ fn prebaked_equip_state_reads_outfit_and_level_from_tplt_terminals() {
     index.leveled_items.insert(
         LVL_GEAR,
         LeveledList {
+            creature_template: None,
             form_id: LVL_GEAR,
             editor_id: String::new(),
             chance_none: 0,
@@ -4072,6 +4073,7 @@ fn cnto_leveled_counts_match_the_container_path() {
     index.leveled_items.insert(
         LVL_A,
         LeveledList {
+            creature_template: None,
             form_id: LVL_A,
             editor_id: String::new(),
             chance_none: 0,
@@ -4087,6 +4089,7 @@ fn cnto_leveled_counts_match_the_container_path() {
     index.leveled_items.insert(
         LVL_B,
         LeveledList {
+            creature_template: None,
             form_id: LVL_B,
             editor_id: String::new(),
             chance_none: 0,

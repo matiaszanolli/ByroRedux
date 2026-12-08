@@ -16,6 +16,7 @@ use super::super::*;
 
 fn placed_ref(form_id: u32) -> PlacedRef {
     PlacedRef {
+        level_offset: 0,
         form_id,
         base_form_id: 0,
         merchant_container: None,

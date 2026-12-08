@@ -1072,14 +1072,38 @@ pub fn expand_leveled_form_id(
     expand_leveled_inner(form_id, actor_level, index, out, 0);
 }
 
+/// The most actors one placed leveled reference generates, so a mod's `u16`
+/// count cannot fill a cell. The vanilla maximum is 3.
+pub const MAX_LEVELED_ACTORS: u16 = 32;
+
 /// Whether `form_id` is a list a placed reference generates an actor from
 /// (`LVLC` / `LVLN`).
 pub fn is_leveled_actor_list(form_id: u32, index: &EsmIndex) -> bool {
     index.leveled_creatures.contains_key(&form_id) || index.leveled_npcs.contains_key(&form_id)
 }
 
-/// The base actor a placed leveled-actor reference generates at `player_level`,
-/// or `None` when the list gives nothing (#7811).
+/// The creature template `list` puts on `actor`: the outermost list on the way
+/// from `list` down to the actor that authors one (#7935). The nesting order is
+/// an engine choice; no `Oblivion.esm` list gives one actor two answers.
+pub fn leveled_actor_template(list: u32, actor: u32, index: &EsmIndex) -> Option<u32> {
+    fn walk(list: u32, actor: u32, index: &EsmIndex, depth: u32) -> Option<Option<u32>> {
+        let list = index.leveled_creatures.get(&list).or_else(|| index.leveled_npcs.get(&list))?;
+        list.entries.iter().find_map(|entry| {
+            let below = if entry.form_id == actor {
+                None
+            } else if depth + 1 < LVLI_MAX_DEPTH {
+                walk(entry.form_id, actor, index, depth + 1)?
+            } else {
+                return None;
+            };
+            Some(list.creature_template.or(below))
+        })
+    }
+    walk(list, actor, index, 0).flatten()
+}
+
+/// The base actor a placed leveled-actor reference generates at `player_level`
+/// and how many of it, or `None` when the list gives nothing (#7811).
 ///
 /// * Chance None is rolled on every list the walk enters.
 /// * The top entry level is the highest one not above the player's.
@@ -1089,8 +1113,10 @@ pub fn is_leveled_actor_list(form_id: u32, index: &EsmIndex) -> bool {
 ///   Each candidate is equally likely (UESP *Oblivion:Leveled Lists*, whose
 ///   `LL1MythicEnemy100` table is an all-levels list).
 ///
-/// Not applied: an entry's count above one, the list's creature template and
-/// marker script, and the reference's level offset.
+/// The count is the picked entries' counts multiplied down the nesting, capped
+/// at [`MAX_LEVELED_ACTORS`]; a nested list is rolled once for all of them
+/// (no `Oblivion.esm` entry above one names a list). `player_level` is the
+/// level after the reference's offset. Not applied: the list's marker script.
 ///
 /// Unlike [`expand_leveled_form_id`], which dresses actors deterministically,
 /// this rolls: `roll` supplies one uniform value per decision.
@@ -1099,11 +1125,12 @@ pub fn pick_leveled_actor(
     player_level: u16,
     index: &EsmIndex,
     roll: &mut impl FnMut() -> u64,
-) -> Option<u32> {
+) -> Option<(u32, u16)> {
     let mut current = form_id;
+    let mut count = 1u16;
     for _ in 0..LVLI_MAX_DEPTH {
         if index.actor(current).is_some() {
-            return Some(current);
+            return Some((current, count.min(MAX_LEVELED_ACTORS)));
         }
         let list = index.leveled_creatures.get(&current).or_else(|| index.leveled_npcs.get(&current))?;
         if list.chance_none > 0 && roll() % 100 < u64::from(list.chance_none) {
@@ -1117,13 +1144,10 @@ pub fn pick_leveled_actor(
                 .game_setting_float("iLevCreaLevelDifferenceMax")
                 .map_or(0, |window| top.saturating_sub(window.max(0.0) as u16))
         };
-        let candidates: Vec<u32> = list
-            .entries
-            .iter()
-            .filter(|entry| (floor..=top).contains(&entry.level))
-            .map(|entry| entry.form_id)
-            .collect();
-        current = candidates[(roll() % candidates.len() as u64) as usize];
+        let candidates: Vec<_> = list.entries.iter().filter(|entry| (floor..=top).contains(&entry.level)).collect();
+        let picked = candidates[(roll() % candidates.len() as u64) as usize];
+        current = picked.form_id;
+        count = count.saturating_mul(picked.count.max(1));
     }
     log::debug!("pick_leveled_actor: list nesting cap ({LVLI_MAX_DEPTH}) hit from {form_id:08X}");
     None
@@ -1951,6 +1975,7 @@ mod tests {
         idx.leveled_items.insert(
             fid,
             LeveledList {
+                creature_template: None,
                 form_id: fid,
                 editor_id: String::new(),
                 chance_none: 0,
@@ -2505,6 +2530,7 @@ mod tests {
         idx.leveled_npcs.insert(
             0x0010_0021,
             crate::esm::records::container::LeveledList {
+                creature_template: None,
                 form_id: 0x0010_0021,
                 editor_id: String::new(),
                 chance_none: 0,
@@ -2551,6 +2577,7 @@ mod tests {
         idx.leveled_npcs.insert(
             0x0010_0071,
             LeveledList {
+                creature_template: None,
                 form_id: 0x0010_0071,
                 editor_id: String::new(),
                 chance_none: 0,
@@ -2590,6 +2617,7 @@ mod tests {
         idx.leveled_npcs.insert(
             0x0010_0081,
             LeveledList {
+                creature_template: None,
                 form_id: 0x0010_0081,
                 editor_id: String::new(),
                 chance_none: 0,

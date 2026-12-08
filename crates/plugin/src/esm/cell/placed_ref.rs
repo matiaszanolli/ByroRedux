@@ -281,6 +281,11 @@ pub struct PlacedRef {
     /// with an encounter zone of its own); `None` falls back to its cell's
     /// [`CellData::encounter_zone_form`](crate::esm::cell::CellData::encounter_zone_form). `CalculateEncounterLevel` reads it.
     pub encounter_zone_form: Option<u32>,
+    /// Oblivion `XLCM` (s32, xEdit `wbDefinitionsTES4.pas`) — added to the
+    /// player's level before a leveled-creature reference generates its actor
+    /// (CS wiki *Reference*, #7935). `0` when absent, and on every other game:
+    /// FO3/FNV's `XLCM` is a difficulty enum, not an offset.
+    pub level_offset: i32,
 }
 
 impl PlacedRef {
@@ -335,6 +340,7 @@ impl PlacedRef {
             map_marker: None,
             audio_marker: None,
             encounter_zone_form: None,
+            level_offset: 0,
         }
     }
 }

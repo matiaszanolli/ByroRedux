@@ -545,6 +545,7 @@ mod leveled_add_tests {
         world.register::<Inventory>();
         world.register::<byroredux_core::character::CharacterLevel>();
         let list = LeveledList {
+            creature_template: None,
             form_id: LIST,
             entries: vec![
                 LeveledEntry { level: 1, form_id: PISTOL, count: 1, condition: None },

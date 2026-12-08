@@ -169,6 +169,16 @@ fn refr_xwcu_rejects_partial_entries() {
     assert_eq!(refr.water_velocity, None);
 }
 
+/// #7935 — Oblivion's `XLCM` is a signed level offset; FO3/FNV reuse the code
+/// for a difficulty enum, which must not shift a level.
+#[test]
+fn refr_xlcm_is_a_level_offset_on_oblivion_only() {
+    use crate::esm::reader::GameKind;
+    let record = build_refr_with_subs(0x100, &[(b"XLCM", &(-4i32).to_le_bytes())]);
+    assert_eq!(parse_one_refr_for_game(&record, GameKind::Oblivion).level_offset, -4);
+    assert_eq!(parse_one_refr_for_game(&record, GameKind::Fallout3NV).level_offset, 0);
+}
+
 /// #4706 — `XCNT` is the placed stack size of an item REFR. A stack of 12
 /// (FO3's common ammo placement) must survive the parse; absent means a
 /// single item, and a non-positive count never fabricates a stack.

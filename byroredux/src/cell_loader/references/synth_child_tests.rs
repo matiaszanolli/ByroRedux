@@ -10,6 +10,7 @@ use super::*;
 
 fn actor_placement_fixture() -> esm::cell::PlacedRef {
     esm::cell::PlacedRef {
+        level_offset: 0,
         form_id: 0x100,
         base_form_id: 0x200,
         merchant_container: None,
@@ -520,6 +521,7 @@ fn is_primary_synth_gates_every_identity_stamp_call_site() {
     let mut world = World::new();
     world.insert_resource(byroredux_core::form_id::FormIdPool::new());
     let placed_ref = esm::cell::PlacedRef {
+        level_offset: 0,
         form_id: 0x00AA_0001,
         base_form_id: 0x00AA_0002,
         merchant_container: None,
@@ -714,6 +716,7 @@ fn logical_quest_reference_spawns_identity_and_attaches_scripts() {
     );
 
     let placed = esm::cell::PlacedRef {
+        level_offset: 0,
         form_id: REFR,
         base_form_id: BASE,
         merchant_container: None,

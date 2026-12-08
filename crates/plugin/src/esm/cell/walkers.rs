@@ -666,6 +666,7 @@ fn parse_refr_group_inner(
             // #6882 — `MMRK` opens the New Vegas audio-marker block.
             let mut audio_marker: Option<AudioMarker> = None;
             let mut encounter_zone_form: Option<u32> = None;
+            let mut level_offset = 0i32;
             // SCR-D7-01 / #1737 — the REFR's own `VMAD` (Skyrim+
             // objectReference override scripts), decoded so the cell loader
             // can attach them additively with the base record's scripts.
@@ -940,6 +941,8 @@ fn parse_refr_group_inner(
                     b"XRGD" => {
                         ragdoll_pose = super::helpers::decode_ragdoll_pose(&sub.data);
                     }
+                    // #7935 — see `PlacedRef::level_offset`.
+                    b"XLCM" if game == GameKind::Oblivion => level_offset = r.i32().unwrap_or(0),
                     b"XEZN" => {
                         encounter_zone_form = r.u32().ok().map(|fid| reader.remap_form_id(fid));
                     }
@@ -1027,6 +1030,7 @@ fn parse_refr_group_inner(
                     map_marker,
                     audio_marker,
                     encounter_zone_form,
+                    level_offset,
                 });
             }
         } else if &header.record_type == b"LAND" {

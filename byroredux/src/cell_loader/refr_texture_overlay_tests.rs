@@ -23,6 +23,7 @@ fn resolved(pool: &StringPool, sym: Option<FixedString>) -> Option<&str> {
 
 pub(crate) fn empty_placed_ref(base_form_id: u32) -> PlacedRef {
     PlacedRef {
+        level_offset: 0,
         form_id: 0,
         base_form_id,
         merchant_container: None,

@@ -2083,6 +2083,7 @@ mod tests {
         index.leveled_creatures.insert(
             0x4000,
             LeveledList {
+                creature_template: None,
                 form_id: 0x4000,
                 editor_id: "LvlRadscorpion".to_owned(),
                 chance_none: 0,

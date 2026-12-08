@@ -291,7 +291,8 @@ macro_rules! list_record {
 }
 
 list_record!(LeveledList, lists [entries: "entry"],
-    fields [editor_id: "editor ID", chance_none: "chance none", flags: "flags"],
+    fields [editor_id: "editor ID", chance_none: "chance none", flags: "flags",
+            creature_template: "creature template"],
     maps [LeveledItems => leveled_items, LeveledNpcs => leveled_npcs, LeveledCreatures => leveled_creatures,
           LeveledSpells => leveled_spells]);
 list_record!(FlstRecord, lists [entries: "entry"], fields [editor_id: "editor ID"], maps [FormList => form_lists]);

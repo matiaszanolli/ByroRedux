@@ -86,6 +86,10 @@ pub struct LeveledList {
     /// for each item, bit 2: use all eligible entries).
     pub flags: u8,
     pub entries: Vec<LeveledEntry>,
+    /// Oblivion `LVLC` `TNAM` — the actor whose script and AI packages replace
+    /// those of every actor the list generates (CS wiki *Leveled Creature*,
+    /// #7935). `None` on other games and other list types.
+    pub creature_template: Option<u32>,
 }
 
 /// `remap` promotes every embedded FormID (`CNTO.item_form_id`, `SNAM`,
@@ -214,6 +218,7 @@ pub fn parse_leveled_list_for_game(
         chance_none: 0,
         flags: 0,
         entries: Vec::new(),
+        creature_template: None,
     };
     let mut split_entry = None;
     // #4638 — bit 7 of `LVLD` seen on this record (post-loop it is OR'd
@@ -243,6 +248,9 @@ pub fn parse_leveled_list_for_game(
                 lvld_all_levels_bit |= chance & 0x80 != 0;
             }
             b"LVLF" if !sub.data.is_empty() => record.flags = sub.data[0],
+            b"TNAM" if game == GameKind::Oblivion && sub.data.len() == 4 => {
+                record.creature_template = Some(remap_fid(SubReader::new(&sub.data).u32_or_default(), remap)).filter(|&id| id != 0);
+            }
             b"LVLO" if game == GameKind::Fallout76 && sub.data.len() == 4 => {
                 split_entry = Some(record.entries.len());
                 record.entries.push(LeveledEntry {
@@ -633,5 +641,14 @@ mod tests {
 
         assert_eq!(r.entries[0].form_id, master_ref);
         assert_eq!(r.entries[1].form_id, (2u32 << 24) | 0x0000_1234);
+    }
+
+    /// #7935 — `LVLC` `TNAM` is Oblivion's creature template.
+    #[test]
+    fn leveled_creature_template_decodes_on_oblivion_only() {
+        let subs = vec![sub(b"TNAM", 0x0001_2345u32.to_le_bytes())];
+        let template = |game| parse_leveled_list_for_game(1, &subs, &None, game).creature_template;
+        assert_eq!(template(GameKind::Oblivion), Some(0x0001_2345));
+        assert_eq!(template(GameKind::Fallout3NV), None);
     }
 }

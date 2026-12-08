@@ -106,6 +106,7 @@ fn child_records_still_inherit_from_the_base() {
 /// which "version" of the ref this is, so an override can be detected).
 fn placed(form_id: u32, base_form_id: u32) -> PlacedRef {
     PlacedRef {
+        level_offset: 0,
         form_id,
         base_form_id,
         merchant_container: None,

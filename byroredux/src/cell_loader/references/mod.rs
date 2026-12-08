@@ -646,9 +646,11 @@ pub(super) fn load_references_budgeted(
             };
 
             // #7811 — a reference to a leveled list loads as the actor it generated.
-            let child_form_id = super::leveled_actor::actor_base(world, record_index, placed_ref.form_id, child_form_id);
+            let spawn = super::leveled_actor::actor_spawn(world, record_index, placed_ref, child_form_id, !placement_disabled);
+            let child_form_id = spawn.base;
 
             if let Some(npc) = record_index.actor(child_form_id) {
+                let (record, script_base) = spawn.with_template(record_index, npc);
                 match advance_actor_synth(
                     &mut job,
                     world,
@@ -662,8 +664,9 @@ pub(super) fn load_references_budgeted(
                     &script_killed_corpses,
                     budget,
                     placed_ref,
-                    npc,
+                    &record,
                     child_form_id,
+                    script_base,
                     ref_pos,
                     ref_rot,
                     ref_scale,
@@ -765,6 +768,8 @@ fn advance_actor_synth(
     placed_ref: &esm::cell::PlacedRef,
     npc: &byroredux_plugin::esm::records::NpcRecord,
     child_form_id: u32,
+    // The record whose script the actor runs: itself, or its list's template.
+    script_base: u32,
     ref_pos: Vec3,
     ref_rot: Quat,
     ref_scale: f32,
@@ -794,7 +799,7 @@ fn advance_actor_synth(
             attach_identity_reference_script(
                 world,
                 entity,
-                child_form_id,
+                script_base,
                 record_index,
                 refr_script_instance_for_synth_child(
                     synth_idx,
@@ -943,7 +948,7 @@ fn advance_actor_synth(
                 attach_quest_reference_script(
                     world,
                     root,
-                    child_form_id,
+                    script_base,
                     record_index,
                     refr_script_instance_for_synth_child(
                         synth_idx,

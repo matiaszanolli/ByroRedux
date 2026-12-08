@@ -120,7 +120,7 @@ fn optional_data(r: &PlacedRef) -> Vec<&'static str> {
         ragdoll_pose,
         map_marker,
         audio_marker,
-        encounter_zone_form,
+        encounter_zone_form, level_offset: _,
     } = r;
     let mut present = Vec::new();
     macro_rules! note {
