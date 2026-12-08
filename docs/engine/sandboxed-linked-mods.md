@@ -179,8 +179,11 @@ engine-owned `SandboxRuntime` abstraction.
 
 ### 6.1 Implemented foundation (updated 2026-08-31)
 
-The first vertical slice implements the narrow `byro:mod-host@0.1.0` WIT
-world in [`host.wit`](../../crates/mod-runtime/wit/host.wit):
+The first vertical slice implements the narrow `byro:mod-host` WIT world in
+[`host.wit`](../../crates/mod-runtime/wit/host.wit), now at `0.2.0`: `0.2.0`
+widened `inventory-entry.biped-slots` to `u64` for Starfield's spacesuit slots
+32-63 (#6938). A component built for `0.1` must be rebuilt, and a manifest
+asking for `world_version = "^0.1"` is refused. It provides:
 
 - one separately compiled and instantiated WebAssembly Component per
   principal/store;

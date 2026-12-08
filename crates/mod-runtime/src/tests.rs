@@ -46,16 +46,16 @@ use byroredux_sdk::storage::{
 use semver::{Version, VersionReq};
 
 const IMPORTS: &str = r#"
-    (import "byro:mod-host/logging@0.1.0" (instance $logging
+    (import "byro:mod-host/logging@0.2.0" (instance $logging
         (type $level-shape (enum "debug" "info" "warn" "error"))
         (export "level" (type $level (eq $level-shape)))
         (export "log" (func (param "level" $level) (param "message" string)))
     ))
-    (import "byro:mod-host/context@0.1.0" (instance $context
+    (import "byro:mod-host/context@0.2.0" (instance $context
         (export "principal-id" (func (result string)))
         (export "has-capability" (func (param "capability" string) (result bool)))
     ))
-    (import "byro:mod-host/state@0.1.0" (instance $state
+    (import "byro:mod-host/state@0.2.0" (instance $state
         (type $entity-ref-shape (record
             (field "world-generation" u64)
             (field "object" u64)))
@@ -210,7 +210,7 @@ fn custom_event_publisher_component() -> String {
     format!(
         r#"(component
             {IMPORTS}
-            (import "byro:mod-host/events@0.1.0" (instance $events
+            (import "byro:mod-host/events@0.2.0" (instance $events
                 (export "publish" (func
                     (param "event" string)
                     (param "payload" (list u8))))
@@ -282,7 +282,7 @@ fn persistent_collections_component() -> String {
     format!(
         r#"(component
             {IMPORTS}
-            (import "byro:mod-host/storage@0.1.0" (instance $storage
+            (import "byro:mod-host/storage@0.2.0" (instance $storage
                 (type $value-shape (variant
                     (case "boolean" bool)
                     (case "signed" s64)
@@ -374,7 +374,7 @@ fn console_component() -> String {
     format!(
         r#"(component
             {IMPORTS}
-            (import "byro:mod-host/console@0.1.0" (instance $console
+            (import "byro:mod-host/console@0.2.0" (instance $console
                 (export "args-len" (func (result u32)))
                 (export "write-line" (func (param "message" string)))
             ))
@@ -449,7 +449,7 @@ fn script_function_component() -> String {
     format!(
         r#"(component
             {IMPORTS}
-            (import "byro:mod-host/script-functions@0.1.0" (instance $functions
+            (import "byro:mod-host/script-functions@0.2.0" (instance $functions
                 (export "set-result-integer" (func (param "value" s64)))
             ))
             (alias export $functions "set-result-integer" (func $set-result))
@@ -521,7 +521,7 @@ fn string_array_result_component(elements: usize, string_bytes: usize) -> String
     format!(
         r#"(component
             {IMPORTS}
-            (import "byro:mod-host/script-functions@0.1.0" (instance $functions
+            (import "byro:mod-host/script-functions@0.2.0" (instance $functions
                 (export "set-result-string-array" (func (param "value" (list string))))
             ))
             (alias export $functions "set-result-string-array" (func $set-result))
@@ -624,7 +624,7 @@ fn manifest_with_log(required: bool) -> ExtensionManifest {
             id: ComponentId::new("runtime").unwrap(),
             path: "runtime.wasm".to_owned(),
             world: ServiceId::new("byro.mod-host.extension").unwrap(),
-            world_version: VersionReq::parse("^0.1").unwrap(),
+            world_version: VersionReq::parse("^0.2").unwrap(),
         }],
         capabilities: vec![CapabilityRequest {
             id: CapabilityId::new(LOG_CAPABILITY).unwrap(),
@@ -768,7 +768,7 @@ fn principal_storage_manifest() -> ExtensionManifest {
 
 fn principal_storage_increment_component() -> String {
     r#"(component
-            (import "byro:mod-host/state@0.1.0" (instance $state
+            (import "byro:mod-host/state@0.2.0" (instance $state
                 (type $entity-ref-shape (record
                     (field "world-generation" u64)
                     (field "object" u64)))
@@ -795,7 +795,7 @@ fn principal_storage_increment_component() -> String {
                 (type $session-phase-shape (enum "new-game" "save-complete" "load-complete"))
                 (export "session-phase" (type $session-phase-in (eq $session-phase-shape)))
             ))
-            (import "byro:mod-host/storage@0.1.0" (instance $storage
+            (import "byro:mod-host/storage@0.2.0" (instance $storage
                 (export "queue-increment-i64" (func
                     (param "key" string)
                     (param "delta" s64)))
@@ -943,7 +943,7 @@ fn entity_projection_component() -> String {
             (type $entity-ref-shape (record
                 (field "world-generation" u64)
                 (field "object" u64)))
-            (import "byro:mod-host/state@0.1.0" (instance $state
+            (import "byro:mod-host/state@0.2.0" (instance $state
                 (export "entity-ref" (type $entity-ref-in (eq $entity-ref-shape)))
                 (type $form-ref-shape (record
                     (field "source-high" u64)
@@ -967,7 +967,7 @@ fn entity_projection_component() -> String {
                 (type $session-phase-shape (enum "new-game" "save-complete" "load-complete"))
                 (export "session-phase" (type $session-phase-in (eq $session-phase-shape)))
             ))
-            (import "byro:mod-host/world-state@0.1.0" (instance $world
+            (import "byro:mod-host/world-state@0.2.0" (instance $world
                 (export "entity-ref" (type $entity-ref-world (eq $entity-ref-shape)))
                 (export "contains-entity" (func
                     (param "entity" $entity-ref-world)
@@ -1966,6 +1966,23 @@ fn runtime_catalog_exposes_versioned_services_and_enforceable_capabilities() {
     assert!(runtime
         .catalog()
         .supports_capability(PACKAGES_EVALUATE_CAPABILITY));
+}
+
+/// #6938: the runtime reports the world at `host.wit`'s package version, so a component built for an earlier
+/// one is refused by its manifest rather than by a missing import.
+#[test]
+fn an_earlier_world_is_rejected_before_component_bytes_are_compiled() {
+    let runtime = runtime(SandboxConfig::default());
+    let world = runtime.catalog().service_version("byro.mod-host.extension").unwrap();
+    assert!(include_str!("../wit/host.wit").starts_with(&format!("package byro:mod-host@{world};")));
+
+    let mut earlier = manifest();
+    earlier.components[0].world_version = VersionReq::parse("^0.1").unwrap();
+    let error = runtime.compile(&earlier, &component_id(), b"not wasm").unwrap_err();
+    assert!(matches!(
+        error,
+        SandboxError::ExtensionContract(CompatibilityError::UnsupportedServiceVersion { .. })
+    ));
 }
 
 #[test]

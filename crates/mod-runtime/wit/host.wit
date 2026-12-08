@@ -1,4 +1,4 @@
-package byro:mod-host@0.1.0;
+package byro:mod-host@0.2.0;
 
 /// Attributed, bounded diagnostics emitted by an executable mod.
 interface logging {
@@ -325,7 +325,8 @@ interface inventory {
     record inventory-entry {
         item: form-ref,
         count: u64,
-        biped-slots: u32,
+        /// The biped slots the item is worn on, one bit each; 32-63 are Starfield's spacesuit layer.
+        biped-slots: u64,
         weapon-equipped: bool,
         metadata: option<item-metadata>,
     }

@@ -30,7 +30,7 @@ use byroredux_sdk::storage::{PrincipalStorageCommand, PrincipalStorageValue};
 
 const COMPONENT: &str = r#"
 (component
-  (import "byro:mod-host/state@0.1.0" (instance $state
+  (import "byro:mod-host/state@0.2.0" (instance $state
     (type $entity-ref-shape (record
       (field "world-generation" u64)
       (field "object" u64)))
@@ -164,7 +164,7 @@ const COMPONENT: &str = r#"
 
 const STORAGE_COMPONENT: &str = r#"
 (component
-  (import "byro:mod-host/state@0.1.0" (instance $state
+  (import "byro:mod-host/state@0.2.0" (instance $state
     (type $entity-ref-shape (record
       (field "world-generation" u64)
       (field "object" u64)))
@@ -191,7 +191,7 @@ const STORAGE_COMPONENT: &str = r#"
     (type $session-phase-shape (enum "new-game" "save-complete" "load-complete"))
     (export "session-phase" (type $session-phase-in (eq $session-phase-shape)))
   ))
-  (import "byro:mod-host/storage@0.1.0" (instance $storage
+  (import "byro:mod-host/storage@0.2.0" (instance $storage
     (export "queue-increment-i64" (func
       (param "key" string)
       (param "delta" s64)))
@@ -340,8 +340,8 @@ const STORAGE_COMPONENT: &str = r#"
 fn script_function_component() -> String {
     STORAGE_COMPONENT
             .replace(
-                "(component\n  (import \"byro:mod-host/state@0.1.0\"",
-                "(component\n  (import \"byro:mod-host/script-functions@0.1.0\" (instance $functions\n    (export \"set-result-integer\" (func (param \"value\" s64)))\n  ))\n  (import \"byro:mod-host/state@0.1.0\"",
+                "(component\n  (import \"byro:mod-host/state@0.2.0\"",
+                "(component\n  (import \"byro:mod-host/script-functions@0.2.0\" (instance $functions\n    (export \"set-result-integer\" (func (param \"value\" s64)))\n  ))\n  (import \"byro:mod-host/state@0.2.0\"",
             )
             .replace(
                 "  (alias export $state \"entity-ref\" (type $entity-ref))",
@@ -366,7 +366,7 @@ const PROJECTION_COMPONENT: &str = r#"
   (type $entity-ref-shape (record
     (field "world-generation" u64)
     (field "object" u64)))
-  (import "byro:mod-host/state@0.1.0" (instance $state
+  (import "byro:mod-host/state@0.2.0" (instance $state
     (export "entity-ref" (type $entity-ref-in (eq $entity-ref-shape)))
     (type $form-ref-shape (record
       (field "source-high" u64)
@@ -390,7 +390,7 @@ const PROJECTION_COMPONENT: &str = r#"
     (type $session-phase-shape (enum "new-game" "save-complete" "load-complete"))
     (export "session-phase" (type $session-phase-in (eq $session-phase-shape)))
   ))
-  (import "byro:mod-host/world-state@0.1.0" (instance $world
+  (import "byro:mod-host/world-state@0.2.0" (instance $world
     (export "entity-ref" (type $entity-ref-world (eq $entity-ref-shape)))
     (export "contains-entity" (func
       (param "entity" $entity-ref-world)
@@ -498,7 +498,7 @@ fn manifest(id: &str) -> ExtensionManifest {
             id: ComponentId::new("runtime").unwrap(),
             path: "runtime.wasm".to_owned(),
             world: ServiceId::new(EXTENSION_WORLD_SERVICE).unwrap(),
-            world_version: VersionReq::parse("^0.1").unwrap(),
+            world_version: VersionReq::parse("^0.2").unwrap(),
         }],
         capabilities: vec![
             CapabilityRequest {
@@ -5233,7 +5233,7 @@ sdk = "^0.1"
 id = "runtime"
 path = "runtime.wasm"
 world = "byro.mod-host.extension"
-world_version = "^0.1"
+world_version = "^0.2"
 
 [[capabilities]]
 id = "byro.events.subscribe"

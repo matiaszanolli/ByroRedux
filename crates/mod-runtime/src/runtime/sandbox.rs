@@ -119,6 +119,10 @@ const CAPABILITY_DESCRIPTORS: &[(&str, &str)] = &[
     ),
 ];
 
+/// The extension world is `wit/host.wit`'s package, so its version is the package's: a manifest asking for an
+/// older world is refused before its component is compiled (#6938). The services behind it version on their own.
+const EXTENSION_WORLD_VERSION: Version = Version::new(0, 2, 0);
+
 /// Every service the catalog advertises, in registration order, paired with
 /// the capability a principal must hold to reach it (`None` = ungated).
 ///
@@ -226,7 +230,11 @@ impl SandboxRuntime {
                 .register_service(ServiceDescriptor {
                     id: ServiceId::new(service)
                         .map_err(|error| SandboxError::Link(error.to_string()))?,
-                    version: Version::new(0, 1, 0),
+                    version: if service == EXTENSION_WORLD_SERVICE {
+                        EXTENSION_WORLD_VERSION
+                    } else {
+                        Version::new(0, 1, 0)
+                    },
                     required_capability,
                 })
                 .map_err(|error| SandboxError::Link(error.to_string()))?;
