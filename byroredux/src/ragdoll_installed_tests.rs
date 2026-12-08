@@ -784,7 +784,9 @@ fn installed_skeleton(env: &str, data: &str, archive: &str, mesh: &str) -> byror
 }
 
 /// #7936 — Oblivion's beast ragdoll dropped on a floor: its thin tail segments
-/// and sheathed weapon must not be spun to the angular velocity cap.
+/// and sheathed weapon must not be spun hard by the landing.
+/// #7946 — nor may a higher drop, up to 1,200 BU, trip the velocity clamp,
+/// which tore the rig apart: its joints came off from a 300 BU fall.
 #[test]
 #[ignore = "requires installed Oblivion mesh archive"]
 fn oblivion_beast_ragdoll_lands_without_spinning_its_thin_bodies() {
@@ -794,26 +796,30 @@ fn oblivion_beast_ragdoll_lands_without_spinning_its_thin_bodies() {
         "Oblivion - Meshes.bsa",
         r"meshes\characters\_male\skeletonbeast.nif",
     );
-    let mut capped = Vec::new();
-    for step_of_turn in 0..8 {
-        let (world, rag, names) = drop_on_floor(&imported, 70.0, step_of_turn as f32 * std::f32::consts::FRAC_PI_4);
-        assert_eq!(rag.bodies.len(), 22);
-        let mut physics = world.resource_mut::<PhysicsWorld>();
-        let mut spun = std::collections::BTreeSet::new();
-        for _ in 0..600 {
-            physics.step(byroredux_physics::world::PHYSICS_DT);
-            for (bone, handle, _) in &rag.bodies {
-                // The recovery clamps at 100 rad/s.
-                if physics.bodies[*handle].angvel().length() >= 99.0 {
-                    spun.insert(names[bone].clone());
+    let mut failures = Vec::new();
+    for floor_depth in [70.0, 150.0, 300.0, 600.0, 1_200.0] {
+        for step_of_turn in 0..8 {
+            let (world, rag, names) = drop_on_floor(&imported, floor_depth, step_of_turn as f32 * std::f32::consts::FRAC_PI_4);
+            assert_eq!(rag.bodies.len(), 22);
+            let mut physics = world.resource_mut::<PhysicsWorld>();
+            let mut spun = std::collections::BTreeSet::new();
+            for _ in 0..600 {
+                physics.step(byroredux_physics::world::PHYSICS_DT);
+                for (bone, handle, _) in &rag.bodies {
+                    // Without the #7936 floor a 70 BU landing spins them past this.
+                    if floor_depth == 70.0 && physics.bodies[*handle].angvel().length() >= 99.0 {
+                        spun.insert(names[bone].clone());
+                    }
                 }
             }
-        }
-        if !spun.is_empty() {
-            capped.push((step_of_turn, spun));
+            let live = rag.joints.iter().filter(|jh| physics.multibody_joints.get(**jh).is_some()).count();
+            let clamps = physics.velocity_clamps_total();
+            if !spun.is_empty() || clamps != 0 || live != rag.joints.len() {
+                failures.push((floor_depth, step_of_turn, clamps, live, spun));
+            }
         }
     }
-    assert!(capped.is_empty(), "{capped:?}");
+    assert!(failures.is_empty(), "(depth, heading, clamps, live joints, spun): {failures:?}");
 }
 
 /// #7943 — the Fallout human rig falls without tripping the velocity clamp.

@@ -317,11 +317,17 @@ Centralised in `crates/physics/src/config.rs::ContactConfig`, so the
   the centre of mass always does.
 - **Thin-body inertia floor** (#7936): a body whose weakest axis is under 0.1 of
   its strongest *and* has a radius of gyration under 1 BU (Oblivion beast tail
-  capsules, the human `SideWeapon` rod) has its weak axes raised to 0.5 of the
-  strongest, with no added mass. Without it a flat-floor contact spins the body
-  to the 100 rad/s sanity cap. These are engine choices measured on installed
+  capsules, the human `SideWeapon` rod) has its weak axes raised to the
+  strongest (1.0 since #7946; 0.5 left the beast rig coming apart in 7 of 80
+  drops), with no added mass. Without it a flat-floor contact spins the body
+  past 100 rad/s. These are engine choices measured on installed
   rigs, not Havok values; the narrow second condition keeps forearms and calves
   unchanged.
+- **Angular sanity caps** (#7946): body spin and joint velocities are clamped
+  at 1,000 rad/s, a guard against solver blow-ups (1e10 and up), not a limit on
+  motion. At 100 an ordinary landing tripped them, and the clamp, park and
+  detach steps tore the Oblivion beast rig apart. Keep them well above what a
+  fall produces.
 - Motors stay **off** for the ragdoll slice (the `Motor A/B` + `bhkConstraintMotor`
   data is captured at parse for a future active-ragdoll slice).
 

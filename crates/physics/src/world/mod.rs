@@ -118,8 +118,10 @@ pub const IN_STEP_LINEAR_SPEED_CAP_BU_PER_S: f32 = 28_000.0;
 /// their reduced-coordinate DOF velocities (`Multibody::velocities`)
 /// through forward kinematics BEFORE the body-level clamp can matter, so
 /// an exploding DOF teleports its links out of the world in one step even
-/// with every rigid body capped. Non-finite DOFs are zeroed.
-pub(crate) const ARTICULATION_DOF_SANITY_CAP: f32 = 100.0;
+/// with every rigid body capped. Non-finite DOFs are zeroed. #7946: 100 was
+/// inside the range a hard landing reaches, and the clamp itself broke the
+/// rig; see `ANGULAR_VELOCITY_SANITY_CAP_RAD_PER_S`.
+pub(crate) const ARTICULATION_DOF_SANITY_CAP: f32 = 1_000.0;
 
 
 /// Collision-group bit reserved for a **live actor's keyframed ragdoll-bone**

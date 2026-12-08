@@ -21,8 +21,15 @@ use super::{PhysicsWorld, ARTICULATION_DOF_SANITY_CAP, VELOCITY_SANITY_CAP_BU_PE
 /// contact.
 pub(super) const MAX_DYNAMIC_SUBSTEP_DISPLACEMENT: f32 = 2_048.0;
 
-/// #5161 — sanity cap on angular speed (≈16 rev/s); explosions reach 1e10+.
-const ANGULAR_VELOCITY_SANITY_CAP_RAD_PER_S: f32 = 100.0;
+/// #5161 — sanity cap on angular speed (≈160 rev/s); explosions reach 1e10+.
+///
+/// #7946 — this and [`ARTICULATION_DOF_SANITY_CAP`] must sit above what a
+/// landing legitimately produces. At 100 rad/s the Oblivion beast ragdoll's
+/// ordinary landing from 150 BU up tripped them, and clamping a live
+/// articulation, then parking and detaching it, is what tore the rig apart:
+/// the same falls settle whole when nothing intervenes, peaking at 83 to 344
+/// rad/s up to a 600 BU drop.
+const ANGULAR_VELOCITY_SANITY_CAP_RAD_PER_S: f32 = 1_000.0;
 
 /// DOF count of a dynamic multibody root: rapier's free joint, linear
 /// DOFs first then angular (#5353).

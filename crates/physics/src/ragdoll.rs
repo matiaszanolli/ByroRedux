@@ -659,9 +659,14 @@ fn apply_body_inertia(
 /// ways each: 16 and 8 runs hit the cap without it, none with it. It touches
 /// 103 of the 3,546 ragdoll bodies on Oblivion/FO3/FNV/Skyrim SE skeletons. The
 /// ratio alone would reach 622 of them, ordinary forearms and calves included.
+///
+/// #7946 — the floor is the full strongest axis (a round body), not half of
+/// it. Measured on 188 installed rigs, 16 headings at each of five floor depths
+/// from 70 to 1,200 BU: at 0.5 the beast rig still lost its articulation in 7
+/// runs, at 1.0 in none, and no other rig moved by more than 3 runs.
 const THIN_BODY_INERTIA_RATIO: f32 = 0.1;
 const THIN_BODY_GYRATION_RADIUS_BU: f32 = 1.0;
-const THIN_BODY_INERTIA_FLOOR: f32 = 0.5;
+const THIN_BODY_INERTIA_FLOOR: f32 = 1.0;
 
 /// The massless inertia to add to a thin body; `None` for any other.
 fn thin_body_inertia_top_up(mprops: &MassProperties) -> Option<MassProperties> {
@@ -750,7 +755,8 @@ fn prismatic_locked() -> JointAxesMask {
 /// softness is 1e6 Hz with ζ = 1 (`SpringCoefficients::joint_defaults`),
 /// which corrects a limit violation in a single substep: a bind pose a
 /// fraction of a radian outside the enforced range produced 617 BU/s and
-/// 100 rad/s at tick 0 on the FO3 skeleton, tripping the DOF clamp and
+/// 100 rad/s at tick 0 on the FO3 skeleton, tripping the DOF clamp (then
+/// 100 rad/s) and
 /// starting the recovery→detach ladder that tore the rig apart within 30
 /// ticks. 30 Hz with ζ = 1 (rapier's own contact-default frequency,
 /// critically damped) pulls a violating seed in over frames instead —
@@ -2508,8 +2514,8 @@ mod tests {
 
         // Inject an explosive generalized velocity straight into the
         // multibody state — the same state forward kinematics integrates.
-        // ONE DOF (the leaf joint's last axis) at 600 rad/s: over the DOF
-        // cap, and finite through the step. Writing 600 rad/s into EVERY
+        // ONE DOF (the leaf joint's last axis) at 600 rad/s: finite through the
+        // step, and the solve amplifies it past the DOF cap. Writing it into EVERY
         // DOF of this chain is a different case under rapier 0.36 — its
         // multibody solve goes non-finite inside the step and the bodies are
         // quarantined, which the restore path owns
@@ -2532,21 +2538,15 @@ mod tests {
             w.velocity_clamps_total() >= 1,
             "the exploding DOF must be clamped (and counted)"
         );
-        let pre: Vec<Vec3> = rag
-            .bodies
-            .iter()
-            .filter_map(|&(_, h, _)| body_translation(&w, h))
-            .collect();
-        w.step(PHYSICS_DT);
-        for (i, &(_, h, _)) in rag.bodies.iter().enumerate() {
-            let post = body_translation(&w, h).expect("live link");
-            let moved = (post - pre[i]).length();
-            let bound = 200.0; // 50-BU limb radius × 100 rad/s × dt ≈ 83; 200 is headroom.
-            let pre_dbg = pre[i];
-            assert!(
-                moved <= bound,
-                "link {i} must not teleport under a capped DOF: {pre_dbg:?} → {post:?}"
-            );
-        }
+        // The velocity itself, not a link's displacement: past a half turn per
+        // substep a link on its circle cannot move further than its diameter,
+        // capped or not.
+        let (multibody, _) = w.multibody_joints.get(rag.joints[0]).expect("live joint");
+        // The root's first three DOFs are linear, under the body speed cap.
+        let fastest = multibody.generalized_velocity().iter().skip(3).fold(0.0_f32, |m, v| m.max(v.abs()));
+        assert!(
+            fastest <= crate::world::ARTICULATION_DOF_SANITY_CAP,
+            "the DOF must be left at or under the cap, got {fastest}"
+        );
     }
 }
