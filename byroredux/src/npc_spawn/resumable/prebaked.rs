@@ -121,21 +121,35 @@ impl HeadSpeech {
 
 impl SpeechTarget {
     fn bind(&self, world: &mut World, ctx: &VulkanContext, root: EntityId, speaker: EntityId) {
-        let mesh = {
-            let Some(names) = world.query::<Name>() else { return };
-            let pool = world.resource::<StringPool>();
-            byroredux_core::ecs::hierarchy::collect_subtree(world, root).into_iter().find(|&entity| {
-                ctx.skin.morph_slots.get(&entity).is_some_and(|slot| {
-                    slot.target_count() as usize == byroredux_facegen::lip::PHONEMES.len()
-                }) && self.0.as_deref().is_none_or(|expected| {
-                    names.get(entity).and_then(|name| pool.resolve(name.0))
-                        .is_some_and(|name| name.eq_ignore_ascii_case(expected))
-                })
+        let mesh = self.mesh_in(world, root, |entity| {
+            ctx.skin.morph_slots.get(&entity).is_some_and(|slot| {
+                slot.target_count() as usize == byroredux_facegen::lip::PHONEMES.len()
             })
-        };
+        });
         if let Some(mesh) = mesh {
             crate::systems::dialogue_face::bind(world, mesh, speaker);
         }
+    }
+
+    /// The mesh under `root` that this names, among those `has_targets` accepts.
+    /// The subtree is collected before `Name` and the pool are taken: `Children`
+    /// comes first in the order the subtree name map records (#7806, #7470).
+    fn mesh_in(
+        &self,
+        world: &World,
+        root: EntityId,
+        has_targets: impl Fn(EntityId) -> bool,
+    ) -> Option<EntityId> {
+        let subtree = byroredux_core::ecs::collect_subtree(world, root);
+        let names = world.query::<Name>()?;
+        let pool = world.resource::<StringPool>();
+        subtree.into_iter().find(|&entity| {
+            has_targets(entity)
+                && self.0.as_deref().is_none_or(|expected| {
+                    names.get(entity).and_then(|name| pool.resolve(name.0))
+                        .is_some_and(|name| name.eq_ignore_ascii_case(expected))
+                })
+        })
     }
 }
 
@@ -639,5 +653,24 @@ mod speech_tests {
             Some(SpeechTarget(Some("femaleheadnord".into()))),
         );
         assert!(baked[0].morph_targets.is_none());
+    }
+
+    /// #7806 — the speech mesh is looked up in the lock order the subtree name map records
+    /// (`Children`, then `Name`). With `BYRO_LOCK_ORDER_CHECK=1` the reverse aborts here.
+    #[test]
+    fn the_speech_mesh_is_found_in_the_name_map_lock_order() {
+        let mut world = World::new();
+        let mut pool = StringPool::new();
+        let (root, brows, face) = (world.spawn(), world.spawn(), world.spawn());
+        world.insert(brows, Name(pool.intern("Brows")));
+        world.insert(face, Name(pool.intern("FemaleHead")));
+        world.insert(root, byroredux_core::ecs::Children(vec![brows, face]));
+        world.insert_resource(pool);
+        crate::anim_convert::build_subtree_name_map(&world, root);
+
+        let named = SpeechTarget(Some("femalehead".into()));
+        assert_eq!(named.mesh_in(&world, root, |_| true), Some(face));
+        assert_eq!(named.mesh_in(&world, root, |entity| entity != face), None);
+        assert_eq!(SpeechTarget(None).mesh_in(&world, root, |entity| entity == brows), Some(brows));
     }
 }

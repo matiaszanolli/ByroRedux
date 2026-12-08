@@ -875,15 +875,17 @@ pub(super) fn apply_placed_water_type(
         return 0;
     }
     let targets: Vec<(EntityId, WaterPlane, Option<WaterFlow>)> = {
-        let Some(planes) = world.query::<WaterPlane>() else {
-            return 0;
-        };
         // #4572 / #5713 — the shared cycle-safe collector carries the
         // visited set + traversal budget; a corrupt save that links a
         // cycle (validate_hierarchy checks Parent/Children agreement,
-        // not acyclicity) cannot loop this walk.
+        // not acyclicity) cannot loop this walk. Collected before the water
+        // guards, as it takes `Children` itself (#5954).
+        let subtree = byroredux_core::ecs::collect_subtree(world, placement_root);
+        let Some(planes) = world.query::<WaterPlane>() else {
+            return 0;
+        };
         let flows = world.query::<WaterFlow>();
-        byroredux_core::ecs::collect_subtree(world, placement_root)
+        subtree
             .into_iter()
             .filter_map(|entity| {
                 let plane = planes.get(entity)?;
