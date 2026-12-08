@@ -1189,6 +1189,43 @@ fn r8_a_write_ending_a_block_does_not_hide_later_assignments() {
     assert!(assigns_b(stmts[2]), "{stmts:?}");
 }
 
+/// #7813 — `r = GetLinkedRef()` / `If r: r = r.GetLinkedRef()` is an `if` that
+/// advances a reference, not `r = a && b`: only a Bool can hold that result.
+#[test]
+fn r8_only_a_bool_variable_takes_a_value_merge() {
+    let advance = |ty: &str| {
+        let f = func(
+            "Run",
+            vec![
+                call(OpCode::CallMethod, vec![id("GetLinkedRef"), id("self"), id("r")], vec![]),
+                ins(OpCode::JmpF, vec![id("r"), int(2)]),
+                call(OpCode::CallMethod, vec![id("GetLinkedRef"), id("r"), id("r")], vec![]),
+                call(OpCode::CallMethod, vec![id("Activate"), id("r"), id("::NoneVar")], vec![]),
+            ],
+        )
+        .local("r", ty)
+        .local("::NoneVar", "None");
+        ok(&Spec::with(vec![f]))
+    };
+    for ty in ["ObjectReference", "Int"] {
+        let script = advance(ty);
+        let stmts = stmts_of(&script);
+        assert!(
+            matches!(stmts[..], [Stmt::Assign { .. }, Stmt::If { .. }, Stmt::ExprStmt(_)]),
+            "{ty}: {stmts:?}"
+        );
+    }
+    // The same code on a Bool is the compiler's `&&`, and `Bool` is matched
+    // without regard to case.
+    let script = advance("BOOL");
+    let stmts = stmts_of(&script);
+    assert!(
+        matches!(stmts[..], [Stmt::Assign { value, .. }, Stmt::ExprStmt(_)]
+            if matches!(value.node, Expr::BinaryOp { op: BinaryOp::And, .. })),
+        "{stmts:?}"
+    );
+}
+
 // ── R9: user flags ───────────────────────────────────────────────────
 
 fn flag_table(entries: &[(&str, u8)]) -> Vec<(String, u8)> {

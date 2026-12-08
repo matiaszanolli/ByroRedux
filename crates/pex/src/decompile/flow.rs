@@ -222,12 +222,18 @@ impl<'a> FnCx<'a> {
     ///
     /// Bounded by [`Self::limit`] like the fold in `short_circuit`: a mark
     /// that no fold consumes would hide every later write to `v` (#7812).
+    ///
+    /// Only a Bool can hold the result. The compiler also jumps straight on
+    /// object and number variables, so `r = x; if r; r = r.next()` has the
+    /// same shape and is an ordinary `if` (#7813).
     pub(super) fn merge_ahead(&self, ip: usize, lc: &str) -> bool {
-        self.merge_target(ip + 1, self.limit, lc).is_some_and(|tgt| {
-            // Other jumps into the join point make it an `if`, not a merge.
-            let end = self.region_end(ip + 1, tgt);
-            self.incoming[tgt] == 1 + (tgt - end) as u32
-        })
+        let is_bool = self.syms.get(lc).is_some_and(|s| s.raw.eq_ignore_ascii_case("bool"));
+        is_bool
+            && self.merge_target(ip + 1, self.limit, lc).is_some_and(|tgt| {
+                // Other jumps into the join point make it an `if`, not a merge.
+                let end = self.region_end(ip + 1, tgt);
+                self.incoming[tgt] == 1 + (tgt - end) as u32
+            })
     }
 
     /// `jmpf t L` / `jmpt t L` where the code up to `L` only recomputes `t`
