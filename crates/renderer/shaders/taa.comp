@@ -315,8 +315,10 @@ void main() {
     // Luma-weighted blend reduces flicker on bright highlights.
     // Fixed bounded history weight. Monte-Carlo convergence belongs to the
     // surface-validated SVGF/ReSTIR histories; TAA must stay responsive.
-    // A partially reactive pixel (ground-cover blend transitions write 0.9)
-    // leans on the current frame in proportion, as FSR does with the mask.
+    // A partially reactive pixel leans on the current frame in proportion, as
+    // FSR does with the mask. Every ground-cover blade pixel is one: it writes
+    // BLADE_TAA_REACTIVE (0.8, vulkan/groundcover.rs) while this pass resolves
+    // the frame, and 0 under FSR (`blade_temporal_reactive`).
     // Velocity-adaptive weight: every reprojection resamples history through a
     // (Catmull-Rom) filter, so at a constant 10% current weight moving content
     // blurs (Skyrim orbit: whole-frame Laplacian variance 569 → 299 vs the
