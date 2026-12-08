@@ -188,6 +188,7 @@ fn outdoor_sky_params(
         wind_direction: sky_res.weather.wind_direction,
         wind_speed: sky_res.weather.wind_speed,
         cloud_drift: clouds.as_ref().map_or([0.0; 2], |c| [c.deck_drift_m[0] as f32, c.deck_drift_m[1] as f32]),
+        cloud_evolution: clouds.as_ref().map_or(0.0, |c| c.deck_evolution_m as f32),
         precipitation_motion: clouds.as_ref().map_or([0.0; 4], |c| {
             let m = c.precipitation;
             [

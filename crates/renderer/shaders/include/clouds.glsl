@@ -204,6 +204,18 @@ vec2 cloud_wind_offset(SkyDome dome) {
     return vec2(dome.weather_wind.w, dome.cloud_origin.w);
 }
 
+// How far the noise has risen through the deck, metres: what makes a cloud
+// change shape rather than only slide. The weather map stays put under the
+// wind, so a cloud keeps its place and footprint while the 3D noise that
+// carves it passes upward through it — the base at this rate and the fray at
+// three times it, so edges churn faster than bodies. Vertical only: a
+// horizontal difference in speed slides the edges through the body.
+// Host-integrated and wrapped like the drift (`advance_deck_evolution`), where
+// both rates are a whole number of noise periods.
+float cloud_evolution(SkyDome dome) {
+    return dome.sun_illuminance.w;
+}
+
 // The horizontal coordinate every noise lookup reads for a field-space
 // `position`, in metres of the fair-weather field. The weather map, the base
 // shape and the erosion each scale this one coordinate by their own
@@ -262,6 +274,7 @@ float cloud_base_shape(
     float height_fraction,
     float coverage,
     vec2 wind_offset,
+    float evolution,
     vec4 morphology,
     sampler3D base_noise
 ) {
@@ -269,7 +282,7 @@ float cloud_base_shape(
     // lookup; wind advects the whole field horizontally.
     vec3 base_uvw = vec3(
         cloud_field_xz(position, wind_offset, morphology) * CLOUD_BASE_NOISE_FREQUENCY,
-        position.y * CLOUD_BASE_NOISE_FREQUENCY
+        (position.y - evolution) * CLOUD_BASE_NOISE_FREQUENCY
     );
     float base = texture(base_noise, base_uvw).r;
 
@@ -289,12 +302,13 @@ float cloud_density(
     float height_fraction,
     float coverage,
     vec2 wind_offset,
+    float evolution,
     vec4 morphology,
     sampler3D base_noise,
     sampler3D detail_noise
 ) {
     float shaped = cloud_base_shape(
-        position, height_fraction, coverage, wind_offset, morphology, base_noise
+        position, height_fraction, coverage, wind_offset, evolution, morphology, base_noise
     );
     if (shaped <= 0.0) {
         return 0.0;
@@ -305,7 +319,7 @@ float cloud_density(
     // without punching holes through cloud cores.
     vec3 detail_uvw = vec3(
         cloud_field_xz(position, wind_offset, morphology) * CLOUD_DETAIL_NOISE_FREQUENCY,
-        position.y * CLOUD_DETAIL_NOISE_FREQUENCY
+        (position.y - 3.0 * evolution) * CLOUD_DETAIL_NOISE_FREQUENCY
     );
     float detail = texture(detail_noise, detail_uvw).r;
     float erosion = mix(detail, 1.0 - detail, clamp(height_fraction * 5.0, 0.0, 1.0));
@@ -429,6 +443,7 @@ vec4 cloud_march(
     vec3 ambient = cloud_ambient_radiance(dome);
 
     vec2 wind = cloud_wind_offset(dome);
+    float evolution = cloud_evolution(dome);
     vec4 morphology = cloud_morphology(dome);
     vec3 field_origin = cloud_field_origin(dome);
     float column_threshold = dome.weather_aurora.w;
@@ -481,7 +496,7 @@ vec4 cloud_march(
 
         if (!full_mode) {
             float base_shape =
-                cloud_base_shape(field_position, height_fraction, column, wind, morphology, base_noise);
+                cloud_base_shape(field_position, height_fraction, column, wind, evolution, morphology, base_noise);
             if (base_shape > 0.0) {
                 full_mode = true;
                 t = max(t - cheap_step, marched_until);
@@ -493,7 +508,7 @@ vec4 cloud_march(
 
         float density =
             cloud_density(
-                field_position, height_fraction, column, wind, morphology, base_noise, detail_noise
+                field_position, height_fraction, column, wind, evolution, morphology, base_noise, detail_noise
             );
         float step_size = density > 0.0
             ? min(mean_free_path / density, cheap_step)
@@ -546,7 +561,7 @@ vec4 cloud_march(
                 cloud_density(
                     light_field, lh,
                     cloud_column_coverage(light_field, column_threshold, wind, morphology, base_noise),
-                    wind, morphology, base_noise, detail_noise
+                    wind, evolution, morphology, base_noise, detail_noise
                 )
                 * (light_distance - light_previous);
             light_previous = light_distance;

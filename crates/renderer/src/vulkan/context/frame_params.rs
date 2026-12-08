@@ -1193,7 +1193,7 @@ fn pack_sky_dome(
             sky.sun_illuminance[0],
             sky.sun_illuminance[1],
             sky.sun_illuminance[2],
-            0.0,
+            sky.weather.cloud_evolution,
         ],
         // SKYAL — the absolute camera position in metres anchors the cloud
         // field to the world (`SkyDome::cloud_origin`); w carries the deck's

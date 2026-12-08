@@ -77,6 +77,7 @@ float cloud_shadow_column(SkyDome dome, vec2 base_xz) {
         float step_length = (CLOUD_LAYER_TOP - CLOUD_LAYER_BOTTOM) / rise
             / float(CLOUD_SHADOW_STEPS);
         vec2 wind = cloud_wind_offset(dome);
+        float evolution = cloud_evolution(dome);
         vec4 morphology = cloud_morphology(dome);
         float threshold = dome.weather_aurora.w;
         float density_sum = 0.0;
@@ -89,7 +90,7 @@ float cloud_shadow_column(SkyDome dome, vec2 base_xz) {
             float column = cloud_column_coverage(
                 position, threshold, wind, morphology, cloudBaseNoise);
             density_sum += cloud_density(
-                position, height_fraction, column, wind, morphology,
+                position, height_fraction, column, wind, evolution, morphology,
                 cloudBaseNoise, cloudDetailNoise);
         }
         transmittance *= exp(-density_sum * step_length * CLOUD_EXTINCTION_PER_METER);

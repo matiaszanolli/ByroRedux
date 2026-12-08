@@ -997,6 +997,9 @@ pub(crate) struct CloudSimState {
     /// (`systems::weather::advance_deck_drift`). f64 so a calm wind's
     /// per-frame step (millimetres) is not lost to the accumulator's ulp.
     pub(crate) deck_drift_m: [f64; 2],
+    /// How far the cloud noise has risen through the deck, metres, wrapped
+    /// with the drift (`systems::weather::advance_deck_evolution`).
+    pub(crate) deck_evolution_m: f64,
     /// #7566 — how far the screen-space precipitation overlay has moved
     /// (`systems::weather::advance_precipitation_motion`).
     pub(crate) precipitation: PrecipitationMotion,

@@ -1222,7 +1222,7 @@ mod tests {
         let clouds = include_str!("../../shaders/include/clouds.glsl");
         for (term, why) in [
             (
-                "cloud_base_shape(field_position, height_fraction, column, wind, morphology, base_noise)",
+                "cloud_base_shape(field_position, height_fraction, column, wind, evolution, morphology, base_noise)",
                 "cheap base-shape-only samples until the iso-surface (Schneider slides 74-77)",
             ),
             (
@@ -1416,6 +1416,7 @@ mod tests {
         assert!(bindings.contains("cloud_shadow_map_centre(viewer.xz)"));
         for term in [
             "cloud_wind_offset(dome)",
+            "cloud_evolution(dome)",
             "cloud_morphology(dome)",
             "cloud_column_coverage(",
             "cloud_density(",

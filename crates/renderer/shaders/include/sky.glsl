@@ -49,8 +49,8 @@ struct SkyDome {
     // x = is_exterior — the only lane the dome reads, but carried as the
     // full `vec4` its source field is so each builder stays a plain copy.
     vec4 depth_params;
-    // xyz = the directional light above the clouds, w unused. The cloud body
-    // is lit by this; surfaces receive it through the cloud-shadow map.
+    // xyz = the directional light above the clouds, w = how far the cloud noise
+    // has risen, metres (`cloud_evolution`). The cloud body is lit by xyz; surfaces receive it through the cloud-shadow map.
     vec4 sun_illuminance;
     // xyz = the camera's world position in metres (renderer Y-up), w = the
     // cloud deck's wind drift along Z in metres (`cloud_wind_offset`, #6939).

@@ -539,6 +539,24 @@ pub(crate) fn cap_cloud_layer_drift(vectors: &mut [[f32; 2]; 4], tile_scales: [f
 /// tile. Pinned by `deck_drift_wrap_is_whole_noise_periods`.
 pub(crate) const CLOUD_DECK_DRIFT_WRAP_M: f64 = 50_000.0;
 
+/// Cloud-altitude drift in calm surface weather, m/s.
+const CLOUD_DECK_CALM_DRIFT_M_PER_S: f32 = 10.0;
+/// How fast the base cloud noise rises through the deck, m/s; `clouds.glsl`
+/// raises the edge fray at three times it. An engine
+/// choice for a change that is visible within half a minute, not a measured
+/// updraft.
+const CLOUD_DECK_EVOLUTION_M_PER_S: f32 = 2.0;
+
+/// Advance the deck's shape change. Independent of the wind: a calm sky's
+/// clouds still boil. Wraps with the drift, where each of the shader's
+/// multiples is a whole number of noise periods.
+pub(crate) fn advance_deck_evolution(evolution: &mut f64, dt: f32) {
+    let step = f64::from(CLOUD_DECK_EVOLUTION_M_PER_S) * f64::from(dt);
+    if step.is_finite() {
+        *evolution = (*evolution + step).rem_euclid(CLOUD_DECK_DRIFT_WRAP_M);
+    }
+}
+
 /// #6939 — advance the volumetric cloud deck by this frame's wind: `direction`
 /// (the way it blows toward) and the WTHR speed, with a gentle cloud-altitude
 /// drift even when surface wind is calm. Integrated, so a change of wind changes how fast the
@@ -547,8 +565,9 @@ pub(crate) const CLOUD_DECK_DRIFT_WRAP_M: f64 = 50_000.0;
 /// (and its shadow) about 14 km.
 pub(crate) fn advance_deck_drift(drift: &mut [f64; 2], direction: [f32; 2], speed: f32, dt: f32) {
     // Ground-level calm does not imply still air at cloud altitude. Keep a
-    // gentle 3 m/s drift there, rising with the authored surface wind.
-    let cloud_speed = 3.0 + speed.clamp(0.0, 1.0) * (CLOUD_LAYER_MAX_DRIFT_M_PER_S - 3.0);
+    // visible drift there, rising with the authored surface wind.
+    let cloud_speed = CLOUD_DECK_CALM_DRIFT_M_PER_S
+        + speed.clamp(0.0, 1.0) * (CLOUD_LAYER_MAX_DRIFT_M_PER_S - CLOUD_DECK_CALM_DRIFT_M_PER_S);
     let step = f64::from(cloud_speed) * f64::from(dt);
     if !step.is_finite() {
         return;
@@ -1121,6 +1140,7 @@ pub(crate) fn weather_system(world: &World, dt: f32) {
         // The volumetric deck uses the resolved wind, including the worldspace
         // fallback when the weather has no authored direction.
         advance_deck_drift(&mut clouds.deck_drift_m, wind_direction, weather.wind_speed, dt);
+        advance_deck_evolution(&mut clouds.deck_evolution_m, dt);
         advance_precipitation_motion(
             &mut clouds.precipitation,
             // The overlay's slant uses the heading the dome is handed.
@@ -3185,20 +3205,20 @@ mod deck_drift_tests {
             advance_deck_drift(&mut drift, east, 0.1, dt);
         }
         let full_speed = f64::from(CLOUD_LAYER_MAX_DRIFT_M_PER_S);
-        let travelled = (3.0 + 0.1 * (full_speed - 3.0)) * 1800.0;
+        let travelled = (10.0 + 0.1 * (full_speed - 10.0)) * 1800.0;
         assert!((drift[0] - travelled.rem_euclid(CLOUD_DECK_DRIFT_WRAP_M)).abs() < 0.5, "{drift:?} vs {travelled}");
         assert_eq!(drift[1], 0.0);
 
         let before = drift;
         advance_deck_drift(&mut drift, east, 0.5, dt);
         let step = drift[0] - before[0];
-        assert!((step - (3.0 + 0.5 * (full_speed - 3.0)) * f64::from(dt)).abs() < 1e-6, "one frame at the new speed: {step} m");
+        assert!((step - (10.0 + 0.5 * (full_speed - 10.0)) * f64::from(dt)).abs() < 1e-6, "one frame at the new speed: {step} m");
 
         // A turn of the wind bends the path from where the deck is.
         let before = drift;
         advance_deck_drift(&mut drift, [0.0, 1.0], 0.5, dt);
         assert_eq!(drift[0], before[0]);
-        assert!((drift[1] - before[1] - (3.0 + 0.5 * (full_speed - 3.0)) * f64::from(dt)).abs() < 1e-6);
+        assert!((drift[1] - before[1] - (10.0 + 0.5 * (full_speed - 10.0)) * f64::from(dt)).abs() < 1e-6);
     }
 
     /// A calm wind still moves the deck: the per-frame step (a few millimetres) survives the
@@ -3215,6 +3235,24 @@ mod deck_drift_tests {
     fn calm_surface_weather_still_advects_the_deck() {
         let mut drift = [0.0; 2];
         advance_deck_drift(&mut drift, [0.0, 1.0], 0.0, 10.0);
-        assert_eq!(drift, [0.0, 30.0]);
+        assert_eq!(drift, [0.0, 100.0]);
+    }
+
+    /// The shape keeps changing with no wind at all, and every rate the shader
+    /// derives from it wraps on whole noise periods.
+    #[test]
+    fn the_deck_evolves_and_wraps_on_whole_periods() {
+        let mut evolution = CLOUD_DECK_DRIFT_WRAP_M - 1.0;
+        advance_deck_evolution(&mut evolution, 1.0);
+        assert!((evolution - 1.0).abs() < 1e-6, "{evolution}");
+        advance_deck_evolution(&mut evolution, f32::NAN);
+        assert!((evolution - 1.0).abs() < 1e-6);
+        for (multiple, frequency) in [
+            (1.0, CLOUD_BASE_NOISE_FREQUENCY),
+            (3.0, CLOUD_DETAIL_NOISE_FREQUENCY),
+        ] {
+            let periods = multiple * CLOUD_DECK_DRIFT_WRAP_M * f64::from(frequency);
+            assert!((periods - periods.round()).abs() < 1e-3, "{periods} periods of {frequency}");
+        }
     }
 }

@@ -620,6 +620,9 @@ pub struct SkyWeatherParams {
     /// along world X / Z, integrated on the host and wrapped where the cloud
     /// noise tiles. Packed into `weather_wind.w` / `cloud_origin.w`.
     pub cloud_drift: [f32; 2],
+    /// How far the cloud noise has risen through the deck, metres, integrated
+    /// and wrapped like `cloud_drift`. Packed into `sun_illuminance.w`.
+    pub cloud_evolution: f32,
     /// #7566 — the screen precipitation overlay's motion, integrated on the
     /// host: `[rain grid x, rain grid y, snow sideways, lightning bursts]`.
     /// Packed into `CompositeParams::precipitation_motion`.
@@ -648,6 +651,7 @@ impl Default for SkyWeatherParams {
             wind_direction: [1.0, 0.0],
             wind_speed: 0.0,
             cloud_drift: [0.0; 2],
+            cloud_evolution: 0.0,
             precipitation_motion: [0.0; 4],
             surface_wetness: 0.0,
             surface_snow: 0.0,

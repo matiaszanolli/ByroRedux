@@ -89,7 +89,7 @@ layout(set = 0, binding = 3) uniform CompositeParams {
     // contribution instead of contributing zero. yzw reserved. #2508.
     vec4 caustic_flags;
     // SKYAL — xyz = the directional light above the clouds
-    // (`SkyParams::sun_illuminance`), w unused. Lights the volumetric clouds.
+    // (`SkyParams::sun_illuminance`); w = the cloud noise's rise in metres.
     vec4 sun_illuminance;
     // SKYAL — xyz = camera world position in metres; anchors the cloud field.
     // w = the cloud deck's wind drift along Z in metres (#6939).

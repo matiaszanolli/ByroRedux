@@ -424,10 +424,24 @@ Pinned by `deck_drift_tests` and `sky_dome::tests::wind_consumers_match_the_host
 The deck starts at a session-seeded position in that periodic field, rather
 than always showing the same formation at a given location. Set
 `BYRO_CLOUD_SEED` to an unsigned integer for repeatable captures. The state
-survives cell transitions. Cloud-altitude drift is 3 m/s in calm surface
+survives cell transitions. Cloud-altitude drift is 10 m/s in calm surface
 weather, rising linearly to 20 m/s at full authored wind; it follows the
 resolved worldspace wind direction, including the legacy fallback. This is an
-engine choice, not a measurement of the game's authored upper-air wind.
+engine choice, not a measurement of the game's authored upper-air wind. The
+floor was 3 m/s until 2026-12-08, when the owner reported the sky as having no
+motion; the 11 November paragraph above gives the figures from before either
+floor.
+
+**The deck changes shape (2026-12-08).** Drift alone slides a rigid field. The
+3D noise now also rises through it: the base shape at 2 m/s and the edge
+erosion at three times that, so edges churn faster than bodies. The weather
+map does not rise, so a cloud keeps its place and footprint (as in Schneider &
+Vos 2017, slide 45, where only the detail animates). The rise is vertical only,
+so it cannot slide edges through the body, and is integrated on the host
+(`advance_deck_evolution`, `CloudSimState::deck_evolution_m`), wrapped with the
+drift. It reaches the shaders in `sun_illuminance.w`, so the march, the sky
+probe and the shadow bake all see it. Both rates are engine choices, not
+measured updrafts.
 
 ### 2.4.1 The game's temperature and mood are the base (2026-10-20)
 

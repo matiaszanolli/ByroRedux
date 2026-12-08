@@ -339,6 +339,11 @@ mod tests {
                 "`{function}` applies the wind on its own again"
             );
         }
+        // Shape change rises through the deck and never slides across it, and
+        // the weather map that places the clouds does not take it at all.
+        assert!(!body("float cloud_column_coverage").contains("evolution"));
+        assert!(body("float cloud_base_shape").contains("(position.y - evolution)"));
+        assert!(body("float cloud_density").contains("(position.y - 3.0 * evolution)"));
         assert!(
             !clouds.contains("0.00008") && !clouds.contains("0.0009"),
             "the noise frequencies must come from shader_constants.glsl, so the \
