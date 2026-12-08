@@ -63,6 +63,12 @@ pub(super) fn register_combat_input_systems(scheduler: &mut Scheduler) {
             .reads::<byroredux_core::ecs::components::Awareness>()
             .reads::<byroredux_core::ecs::components::SleepBehavior>()
             .reads::<byroredux_scripting::AiCombatState>()
+            // #7865 — an unconscious, downed or switched-off target is unaware; a fleeing one is not.
+            .reads::<byroredux_scripting::ActorControlState>()
+            .reads::<byroredux_scripting::AiSuspended>()
+            .reads::<byroredux_scripting::Bleedout>()
+            .reads::<crate::systems::flee::FleeState>()
+            .reads_resource::<byroredux_scripting::obscript_ledger::ObScriptLedger>()
             // #7319 — a gun's shot (`fire_player_gun`) queues the projectile and spends the ammo.
             .writes_resource::<crate::systems::projectiles::ActiveProjectiles>()
             .writes::<byroredux_core::ecs::components::Inventory>()

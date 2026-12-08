@@ -8,6 +8,7 @@
 //! this frame's levels.
 
 use super::{light, light_level_at, sight};
+use crate::systems::flee::FleeState;
 use byroredux_core::character::CharacterLevel;
 use byroredux_core::ecs::components::{ActorValues, Awareness, GlobalTransform, SleepBehavior, Sneaking};
 use byroredux_core::ecs::resource::Resource;
@@ -129,17 +130,48 @@ pub(crate) fn detects(world: &World, observer: EntityId, target: EntityId) -> bo
     }
 }
 
+/// Whether `actor` takes nothing in: unconscious, knocked down or switched off. A fleeing actor is held out of
+/// the AI too ([`is_incapacitated`](byroredux_scripting::is_incapacitated)), but it is awake and keeps what it saw.
+fn senseless(world: &World, actor: EntityId) -> bool {
+    byroredux_scripting::is_incapacitated(world, actor) && !world.has::<FleeState>(actor)
+}
+
+/// #7865 — an actor that is no longer a detector forgets what it had noticed: its stored [`Awareness`] would
+/// otherwise stand as it was when it went down, for `GetDetected` and the strike to read. `acting` is the tick's
+/// roster; a fleeing actor is outside it and keeps its record.
+fn forget_the_senseless(world: &World, acting: &[EntityId]) {
+    let Some(mut gone) = world.query::<Awareness>().map(|all| {
+        all.iter().map(|(actor, _)| actor).filter(|actor| !acting.contains(actor)).collect::<Vec<_>>()
+    }) else {
+        return;
+    };
+    if let Some(flights) = world.query::<FleeState>() {
+        gone.retain(|&actor| flights.get(actor).is_none());
+    }
+    if !gone.is_empty()
+        && let Some(mut all) = world.query_mut::<Awareness>()
+    {
+        for actor in gone {
+            all.remove(actor);
+        }
+    }
+}
+
 /// SNK-ATK-001 — whether `target` is unaware of the player at this moment, by the
 /// row's bar (V12). FO3 / FNV re-run the value now, as `Fallout3.exe` does at
 /// the strike (`0x845580` calls the per-pair routine afresh); Oblivion and
 /// Skyrim read the target's stored value (`Oblivion.exe` `0x5ff23a`,
 /// `SkyrimSE.exe` `0x1406a2520`), and Oblivion holds a target fighting the
 /// player to `iAICombatMinDetection`. A sight-only row, or no rules installed,
-/// answers from the sight test.
+/// answers from the sight test. A [`senseless`] target is unaware whatever the
+/// row (#7865).
 pub(crate) fn unaware_of_player(world: &World, target: EntityId) -> bool {
     let Some(player) = crate::systems::PlayerEntity::get(world) else {
         return false;
     };
+    if senseless(world, target) {
+        return true;
+    }
     let rules = world.try_resource::<StealthRules>().map(|r| *r);
     let Some(rules) = rules.filter(|rules| rules.kind != StealthKind::SightOnly) else {
         return !sight::sees(world, target, player);
@@ -181,7 +213,9 @@ pub(crate) fn detection_tick_system(world: &World, dt: f32) {
     let mut summary = PlayerDetection::default();
     let mut hostile_values = HostileValues::default();
     // #7691 — an incapacitated actor does not react to what it detects, so it is no detector.
-    for detector in crate::systems::faction_hostility::acting_actors(world) {
+    let acting = crate::systems::faction_hostility::acting_actors(world);
+    forget_the_senseless(world, &acting);
+    for detector in acting {
         if detector == player {
             continue;
         }
@@ -607,6 +641,33 @@ mod tests {
         byroredux_scripting::update_actor_control(&world, detector, |state| state.set_unconscious(false));
         detection_tick_system(&world, 0.016);
         assert_eq!(world.get::<Awareness>(detector).map(|a| a.level), Some(DetectionLevel::Seen));
+    }
+
+    /// #7865 — an actor knocked out after it saw the player forgets it, and is struck as unaware on every row,
+    /// including FO3 / FNV, which re-run the value at the strike. A fleeing one is awake and keeps its record.
+    #[test]
+    fn knocking_out_an_aware_detector_clears_its_awareness_but_fleeing_does_not() {
+        for kind in [StealthKind::Oblivion, StealthKind::Skyrim, StealthKind::FalloutNv, StealthKind::SightOnly] {
+            let (mut world, _player, detector) = scene(kind);
+            world.register::<byroredux_scripting::ActorControlState>();
+            world.register::<byroredux_scripting::AiSuspended>();
+            world.register::<FleeState>();
+            detection_tick_system(&world, 0.016);
+            assert!(world.get::<Awareness>(detector).is_some(), "{kind:?}: evaluated while awake");
+
+            world.insert(detector, byroredux_scripting::AiSuspended);
+            world.insert(detector, FleeState { flight: crate::systems::flee::Flight::To(detector), blocked: 0.0, headway: Default::default() });
+            detection_tick_system(&world, 0.016);
+            assert!(world.get::<Awareness>(detector).is_some(), "{kind:?}: a fleeing actor remembers");
+            world.remove::<byroredux_scripting::AiSuspended>(detector);
+            world.remove::<FleeState>(detector);
+
+            byroredux_scripting::update_actor_control(&world, detector, |state| state.set_unconscious(true));
+            assert!(unaware_of_player(&world, detector), "{kind:?}: unaware before the tick runs");
+            detection_tick_system(&world, 0.016);
+            assert!(world.get::<Awareness>(detector).is_none(), "{kind:?}: forgotten");
+            assert!(!player_seen_by(&world, detector));
+        }
     }
 
     #[test]

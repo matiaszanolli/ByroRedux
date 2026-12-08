@@ -54,6 +54,8 @@ pub(super) fn register_detection(scheduler: &mut Scheduler) {
             // (`collect_unconscious`: unconscious, `AiSuspended`, bleedout, `SetActorsAI 0`).
             .reads::<byroredux_scripting::AiSuspended>()
             .reads::<byroredux_scripting::Bleedout>()
+            // #7865 — the tick forgets the senseless; a fleeing actor is not one of them.
+            .reads::<crate::systems::flee::FleeState>()
             .reads::<crate::systems::CombatDisposition>()
             .reads::<byroredux_physics::RapierHandles>()
             .reads::<byroredux_core::ecs::components::Awareness>()
