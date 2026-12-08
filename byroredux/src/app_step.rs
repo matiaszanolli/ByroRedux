@@ -1782,6 +1782,14 @@ impl App {
     }
 }
 
+/// Use the same full-detail radius as cold exterior startup. An explicit
+/// boot-time override still wins for traversal smokes and constrained hosts.
+fn exterior_transition_radius(args: &[String]) -> i32 {
+    crate::cli_args::parse_string_arg(args, "--radius")
+        .map(|value| crate::scene::parse_exterior_radius(&value))
+        .unwrap_or(crate::scene::DEFAULT_EXTERIOR_RADIUS)
+}
+
 /// Run `f` with the archives kept for work outside a streaming session
 /// ([`ActorClipProvider`](crate::asset_provider::ActorClipProvider)), opening them from the command
 /// line on first need. The provider is out of the world while `f` runs, because `f` uses the world too.
@@ -1797,14 +1805,6 @@ fn with_actor_clip_provider(
         });
     f(world, &provider.0);
     world.insert_resource(provider);
-}
-
-/// Use the same full-detail radius as cold exterior startup. An explicit
-/// boot-time override still wins for traversal smokes and constrained hosts.
-fn exterior_transition_radius(args: &[String]) -> i32 {
-    crate::cli_args::parse_string_arg(args, "--radius")
-        .map(|value| crate::scene::parse_exterior_radius(&value))
-        .unwrap_or(crate::scene::DEFAULT_EXTERIOR_RADIUS)
 }
 
 fn streaming_position(world: &byroredux_core::ecs::World) -> Option<byroredux_core::math::Vec3> {
