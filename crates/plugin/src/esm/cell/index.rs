@@ -1042,7 +1042,11 @@ impl EsmCellIndex {
             .iter()
             .map(|(key, cell)| (cell.form_id, key.clone()))
             .collect();
-        for (key, mut over_cell) in other_cells {
+        // #7875 — a fixed order, never the map's: the cell `other` already keys by its own name goes first, so it is
+        // the one that holds the name here too, and the rest follow by FormID.
+        let mut incoming: Vec<(String, CellData)> = other_cells.into_iter().collect();
+        incoming.sort_by_cached_key(|(key, cell)| (!key.eq_ignore_ascii_case(&cell.editor_id), cell.form_id));
+        for (key, mut over_cell) in incoming {
             let previous_key = interior_keys_by_form.get(&over_cell.form_id).cloned();
             let base = previous_key
                 .as_ref()

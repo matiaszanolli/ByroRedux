@@ -1250,6 +1250,29 @@ fn a_later_cell_sharing_an_editor_id_does_not_replace_the_earlier_cell() {
     assert_eq!(robot.cells["testtony"].form_id, 0x0100_2623);
 }
 
+/// #7875 — the engine folds even the first plugin through `merge_from`, so the cell the walker gave a shared name must
+/// still hold it afterwards. Merged in hash order, whichever same-named cell came out first took the name, and `--cell`,
+/// `coc` and a save reload opened a different one from run to run. The holder here has the higher FormID, so it is the
+/// walker's key that decides, not the FormID.
+#[test]
+fn the_walkers_name_holder_keeps_the_name_through_a_merge() {
+    // Every `HashMap` is seeded anew, so one round could pass by chance.
+    for _ in 0..64 {
+        let mut plugin = EsmCellIndex::default();
+        for (key, form_id) in [("twin", 0x200_u32), ("cell_00000100", 0x100), ("cell_00000300", 0x300)] {
+            let mut cell = cell_with_refs("Twin", vec![placed(form_id + 1, 0xAA)]);
+            cell.form_id = form_id;
+            plugin.cells.insert(key.into(), cell);
+        }
+        let mut merged = EsmCellIndex::default();
+        merged.merge_from(plugin);
+
+        let mut keys: Vec<_> = merged.cells.iter().map(|(key, cell)| (key.as_str(), cell.form_id)).collect();
+        keys.sort_unstable();
+        assert_eq!(keys, [("cell_00000100", 0x100), ("cell_00000300", 0x300), ("twin", 0x200)]);
+    }
+}
+
 /// A baked interior: `0x200` and `0x201` are absorbed into bake `0xB1`; `0x300` (a door) is not.
 fn baked_cell() -> CellData {
     let mut cell = cell_with_refs(
