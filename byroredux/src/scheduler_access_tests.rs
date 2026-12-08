@@ -1299,6 +1299,7 @@ fn per_frame_driver_functions_stay_within_their_size_pins() {
     const UPDATE_SCRIPT_RS: &str = include_str!("boot/schedule/update/script_runtime.rs");
     const UPDATE_PLAYER_RS: &str = include_str!("boot/schedule/update/player_animation.rs");
     const LATE_RS: &str = include_str!("boot/schedule/late.rs");
+    const SKYRIM_ITEMS_RS: &str = include_str!("scaleform_items.rs");
     for (source, declaration, pin) in [
         // about_to_wait was 822 when #4342 was filed and 1044 by #5096;
         // #6143 moved the bench summary, the screenshot state machine and the
@@ -1329,6 +1330,13 @@ fn per_frame_driver_functions_stay_within_their_size_pins() {
         (UPDATE_SCRIPT_RS, "fn register_script_runtime(", 16),
         (UPDATE_PLAYER_RS, "fn register_player_and_animation(", 14),
         (LATE_RS, "fn register_late_systems(", 16),
+        // #7919 — 366 lines before the callback dispatch and the movie feed were
+        // taken out of the step; a new callback is a `RowRequest` arm.
+        (SKYRIM_ITEMS_RS, "fn step_skyrim_items(", 16),
+        (SKYRIM_ITEMS_RS, "fn run_skyrim_item_requests(", 41),
+        (SKYRIM_ITEMS_RS, "fn row_request(", 67),
+        (SKYRIM_ITEMS_RS, "fn run_row_request(", 53),
+        (SKYRIM_ITEMS_RS, "fn feed_skyrim_items(", 47),
     ] {
         let measured = byroredux_core::source_scan::function_line_count(source, declaration);
         assert!(

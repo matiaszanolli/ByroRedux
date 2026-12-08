@@ -5,7 +5,9 @@ use byroredux_core::ecs::{
     EntityId, World,
     components::{ActorValues, Inventory, InventoryIndex, ItemStack, Locked},
 };
-use byroredux_native_ui::{BarterItemView, InventoryAction, InventoryItemView, InventorySnapshot};
+use byroredux_native_ui::{
+    BarterItemView, BarterSnapshot, InventoryAction, InventoryItemView, InventorySnapshot,
+};
 use byroredux_ui::{
     PathOp, PathOutcome, ScaleformHostCall, ScaleformValue as Value, UiInputEvent, UiLayer,
     UiLogicalKey, UiNamedKey, WhenAbsent,
@@ -475,6 +477,327 @@ fn trade_selected(
     }
 }
 
+/// What one callback from the movie asks for, before any row is looked up.
+#[derive(Debug, PartialEq)]
+enum MenuRequest {
+    Close,
+    TakeAll(EntityId),
+    QuantitySlider(bool),
+    /// About the highlighted row; [`row_request`] says what.
+    Row,
+    Ignore,
+}
+
+fn menu_request(
+    request: &ScaleformHostCall,
+    barter: bool,
+    source: Option<EntityId>,
+) -> MenuRequest {
+    match request.method.as_str() {
+        "CloseMenu" | "CloseTweenMenu" | "ShowTweenMenu" => MenuRequest::Close,
+        "TakeAllItems" => match source {
+            Some(source) if !barter => MenuRequest::TakeAll(source),
+            _ => MenuRequest::Ignore,
+        },
+        "QuantitySliderOpen" => {
+            MenuRequest::QuantitySlider(request.arguments.first() == Some(&Value::Bool(true)))
+        }
+        _ => MenuRequest::Row,
+    }
+}
+
+/// What a callback about the highlighted row asks the engine to do with it.
+#[derive(Debug, PartialEq)]
+enum RowRequest {
+    ShowCard,
+    Trade,
+    WarnRawDeal { amount: u64 },
+    AttemptEquip { hand: f64 },
+    Take { source: EntityId, count: u32 },
+    Deposit { source: EntityId, count: u32 },
+    Apply { action: InventoryAction, close: bool },
+    Ignore,
+}
+
+fn row_request(
+    request: &ScaleformHostCall,
+    row: &Row,
+    barter: bool,
+    source: Option<EntityId>,
+    player: EntityId,
+) -> RowRequest {
+    let method = request.method.as_str();
+    let first = request.arguments.first();
+    if method == "RequestItemCardInfo" {
+        return RowRequest::ShowCard;
+    }
+    if barter {
+        return match method {
+            "ItemSelect" => RowRequest::Trade,
+            "GetRawDealWarningString" => RowRequest::WarnRawDeal {
+                amount: match first {
+                    Some(Value::Number(value)) => *value as u64,
+                    _ => 0,
+                },
+            },
+            _ => RowRequest::Ignore,
+        };
+    }
+    let item = &row.view;
+    match method {
+        "CheckForMouseEquip" => match first {
+            Some(Value::Number(hand)) => RowRequest::AttemptEquip { hand: *hand },
+            _ => RowRequest::Ignore,
+        },
+        "ItemTransfer" => match (source, quantity(request, 0, row.stack.count)) {
+            (Some(source), Some(count)) if row.entity == source => {
+                RowRequest::Take { source, count }
+            }
+            (Some(source), Some(count)) => RowRequest::Deposit { source, count },
+            _ => RowRequest::Ignore,
+        },
+        "ItemSelect" | "EquipItem" if row.entity == player => {
+            let action = if item.equippable {
+                if item.either_hand && first == Some(&number(1)) {
+                    InventoryAction::EquipLeft { index: item.index }
+                } else {
+                    InventoryAction::ToggleEquip { index: item.index }
+                }
+            } else if item.consumable || item.readable {
+                InventoryAction::Consume {
+                    index: item.index,
+                    form_id: item.form_id,
+                }
+            } else {
+                return RowRequest::Ignore;
+            };
+            // Reading opens the book over the world, so the menu gets out of its way.
+            let close = !item.equippable && item.readable;
+            RowRequest::Apply { action, close }
+        }
+        "ItemDrop" if row.entity == player && first.is_none_or(|arg| *arg == number(1)) => {
+            RowRequest::Apply {
+                action: InventoryAction::Drop {
+                    index: item.index,
+                    form_id: item.form_id,
+                },
+                close: false,
+            }
+        }
+        _ => RowRequest::Ignore,
+    }
+}
+
+fn warn_raw_deal(world: &World, movie: &mut ItemsMovie, layer: &mut UiLayer, amount: u64) {
+    movie.confirmation_open = true;
+    let labels = world.try_resource::<byroredux_core::ui_labels::UiLabels>();
+    let gold = movie.balances.map_or(0, |(_, gold)| gold);
+    let warning = labels.map_or_else(
+        || "The merchant can't afford that.".to_owned(),
+        |labels| labels.format("The merchant can't afford that.", &[&amount, &gold]),
+    );
+    trade_error(layer, &warning);
+}
+
+/// Carries out `asked` on the highlighted row; `true` closes the menu.
+fn run_row_request(
+    world: &mut World,
+    movie: &mut ItemsMovie,
+    layer: &mut UiLayer,
+    row: &Row,
+    request: &ScaleformHostCall,
+    player: EntityId,
+) -> bool {
+    let index = InventoryIndex(row.view.index);
+    match row_request(request, row, movie.barter, movie.source, player) {
+        RowRequest::ShowCard => {
+            item_card(world, layer, row);
+            if movie.barter {
+                let label = if movie.source == Some(row.entity) {
+                    "$Buy"
+                } else {
+                    "$Sell"
+                };
+                call(
+                    layer,
+                    format!("{MENU}.BottomBar_mc.SetButtonText"),
+                    vec![text(label), number(0)],
+                );
+            }
+        }
+        RowRequest::Trade => trade_selected(world, movie, layer, row, request),
+        RowRequest::WarnRawDeal { amount } => warn_raw_deal(world, movie, layer, amount),
+        RowRequest::AttemptEquip { hand } => {
+            call(
+                layer,
+                format!("{MENU}.AttemptEquip"),
+                vec![number(hand), Value::Bool(false)],
+            );
+        }
+        RowRequest::Take { source, count } => {
+            let selection = LootSelection::Amount {
+                index,
+                expected: row.stack,
+                count,
+            };
+            inventory::transfer_loot(world, player, source, selection);
+        }
+        RowRequest::Deposit { source, count } => {
+            inventory::deposit_stack(world, player, source, index, row.stack, count);
+        }
+        RowRequest::Apply { action, close } => {
+            inventory::apply_action(world, action);
+            return close;
+        }
+        RowRequest::Ignore => {}
+    }
+    false
+}
+
+/// Whether what the menu was opened over is still there to show.
+fn still_open(world: &World, movie: &ItemsMovie) -> bool {
+    if movie.barter {
+        movie.source == barter::stock_entity(world)
+    } else {
+        movie.source.is_none_or(|source| can_open(world, source))
+    }
+}
+
+/// The rows the movie lists — the source's, then the player's — with the index
+/// where the player's start and the weight the player carries.
+fn menu_rows(
+    world: &World,
+    movie: &ItemsMovie,
+    player: EntityId,
+    trade: Option<&BarterSnapshot>,
+) -> (Vec<Row>, usize, f32) {
+    let mut rows = Vec::new();
+    if let Some(source) = movie.source {
+        if let Some(trade) = trade {
+            rows.extend(quoted_rows(world, source, &trade.buy));
+        } else if !movie.barter
+            && let Some(snapshot) = inventory::snapshot_for(world, source)
+        {
+            rows.extend(item_rows(world, source, snapshot));
+        }
+    }
+    let snapshot = inventory::snapshot_for(world, player).unwrap_or_default();
+    let total_weight = snapshot.total_weight;
+    let player_rows = rows.len();
+    if let Some(trade) = trade {
+        rows.extend(quoted_rows(world, player, &trade.sell));
+    } else if !movie.barter {
+        rows.extend(item_rows(world, player, snapshot));
+    }
+    (rows, player_rows, total_weight)
+}
+
+/// `SetCategoriesList`'s arguments: name, filter flag and enabled state per category.
+fn categories(world: &World, source: Option<EntityId>, title: &str) -> Vec<Value> {
+    let mut categories = Vec::new();
+    if source.is_some() {
+        categories.extend([
+            text(title),
+            number(1),
+            Value::Bool(true),
+            text(""),
+            number(0),
+            Value::Bool(false),
+        ]);
+    }
+    if source.is_none() {
+        // The original inventory treats its first category as Favorites.
+        categories.extend([text("$Favorites"), number(4), Value::Bool(false)]);
+    }
+    let index = world.try_resource::<crate::components::LoadedCellIndex>();
+    let label = |key: &str, fallback: &str| {
+        text(
+            index
+                .as_ref()
+                .and_then(|index| index.0.game_setting_string(key))
+                .unwrap_or(fallback),
+        )
+    };
+    categories.extend([
+        if source.is_some() {
+            label("sInventory", "Inventory")
+        } else {
+            label("sAllItems", "All")
+        },
+        number(2),
+        Value::Bool(true),
+    ]);
+    if source.is_none() {
+        for (index, (_, key, fallback)) in INVENTORY_GROUPS.iter().enumerate() {
+            categories.extend([
+                label(key, fallback),
+                number(8u32 << index),
+                Value::Bool(false),
+            ]);
+        }
+    }
+    categories
+}
+
+/// First contact with a loaded movie: stage, platform, categories and the first
+/// rows. `movie.ready` stays false until the item list accepts them.
+fn init_movie(world: &World, movie: &mut ItemsMovie, layer: &mut UiLayer, rows: Vec<Row>) {
+    init_stage(layer);
+    call(layer, "_root.InitExtensions", Vec::new());
+    if movie.barter {
+        // The quote already includes Speech, perks and the minimum price.
+        layer.invoke_callback(
+            "call",
+            [text("SetBarterMultipliers"), number(1), number(1)],
+        );
+        call(
+            layer,
+            format!("{MENU}.BottomBar_mc.SetButtonArt"),
+            vec![object([("PCArt", text("E"))]), number(0)],
+        );
+    }
+    call(
+        layer,
+        "_root.SetPlatform",
+        vec![number(0), Value::Bool(false)],
+    );
+    let list = categories(world, movie.source, &movie.title);
+    call(layer, format!("{LISTS}.SetCategoriesList"), list);
+    movie.ready = feed_rows(layer, &rows, movie.source);
+    if movie.ready {
+        let category = if movie.source.is_some() { 0 } else { 1 };
+        call(
+            layer,
+            format!("{MENU}.SelectCategory"),
+            vec![number(category)],
+        );
+        movie.rows = rows;
+    }
+}
+
+fn push_player_info(
+    movie: &mut ItemsMovie,
+    layer: &mut UiLayer,
+    player_info: Value,
+    balances: Option<(u32, u32)>,
+) {
+    if let Some((player_gold, vendor_gold)) = balances {
+        layer.invoke_callback(
+            "call",
+            [
+                text("UpdatePlayerInfo"),
+                number(player_gold),
+                number(vendor_gold),
+                text(&movie.title),
+                player_info,
+            ],
+        );
+        movie.balances = balances;
+    } else {
+        call(layer, format!("{MENU}.UpdatePlayerInfo"), vec![player_info]);
+    }
+}
+
 impl crate::App {
     pub(crate) fn open_skyrim_container(&mut self, source: EntityId) {
         if can_open(&self.world, source)
@@ -591,26 +914,27 @@ impl crate::App {
         let Some(mut movie) = self.ui.skyrim_items.take() else {
             return;
         };
-        if movie.close_requested {
-            self.ui.skyrim_items = Some(movie);
-            self.close_skyrim_items();
-            return;
-        }
-        let Some(player) = crate::systems::PlayerEntity::get(&self.world) else {
-            self.ui.skyrim_items = Some(movie);
-            self.close_skyrim_items();
+        let player = crate::systems::PlayerEntity::get(&self.world)
+            .filter(|_| !movie.close_requested && still_open(&self.world, &movie));
+        let Some(player) = player else {
+            self.close_taken_skyrim_items(movie);
             return;
         };
-        if (movie.barter && movie.source != barter::stock_entity(&self.world))
-            || (!movie.barter
-                && movie
-                    .source
-                    .is_some_and(|source| !can_open(&self.world, source)))
-        {
-            self.ui.skyrim_items = Some(movie);
-            self.close_skyrim_items();
+        if self.run_skyrim_item_requests(&mut movie, player) {
+            self.close_taken_skyrim_items(movie);
             return;
         }
+        self.feed_skyrim_items(movie, player);
+    }
+
+    /// Closes a menu `step_skyrim_items` has taken out of `self.ui`.
+    fn close_taken_skyrim_items(&mut self, movie: ItemsMovie) {
+        self.ui.skyrim_items = Some(movie);
+        self.close_skyrim_items();
+    }
+
+    /// Runs the movie's queued callbacks; `true` closes the menu.
+    fn run_skyrim_item_requests(&mut self, movie: &mut ItemsMovie, player: EntityId) -> bool {
         let calls = self
             .ui
             .movie_calls
@@ -619,26 +943,17 @@ impl crate::App {
             .unwrap_or_default();
         let mut close = false;
         for request in calls {
-            match request.method.as_str() {
-                "CloseMenu" | "CloseTweenMenu" | "ShowTweenMenu" => {
+            match menu_request(&request, movie.barter, movie.source) {
+                MenuRequest::Close => return true,
+                MenuRequest::TakeAll(source) => {
+                    inventory::transfer_loot(&self.world, player, source, LootSelection::All);
                     close = true;
-                    break;
                 }
-                "TakeAllItems" => {
-                    if !movie.barter
-                        && let Some(source) = movie.source
-                    {
-                        inventory::transfer_loot(&self.world, player, source, LootSelection::All);
-                        close = true;
-                    }
+                MenuRequest::QuantitySlider(open) => {
+                    movie.quantity_open = open;
+                    movie.confirmation_open &= open;
                 }
-                "QuantitySliderOpen" => {
-                    movie.quantity_open = request.arguments.first() == Some(&Value::Bool(true));
-                    if !movie.quantity_open {
-                        movie.confirmation_open = false;
-                    }
-                }
-                method => {
+                MenuRequest::Row => {
                     let Some(layer) = self
                         .ui
                         .manager
@@ -652,163 +967,23 @@ impl crate::App {
                     else {
                         continue;
                     };
-                    if method == "RequestItemCardInfo" {
-                        item_card(&self.world, layer, &row);
-                        if movie.barter {
-                            let label = if movie.source == Some(row.entity) {
-                                "$Buy"
-                            } else {
-                                "$Sell"
-                            };
-                            call(
-                                layer,
-                                format!("{MENU}.BottomBar_mc.SetButtonText"),
-                                vec![text(label), number(0)],
-                            );
-                        }
-                        continue;
-                    }
-                    if movie.barter {
-                        match method {
-                            "ItemSelect" => {
-                                trade_selected(&self.world, &mut movie, layer, &row, &request)
-                            }
-                            "GetRawDealWarningString" => {
-                                movie.confirmation_open = true;
-                                let labels = self
-                                    .world
-                                    .try_resource::<byroredux_core::ui_labels::UiLabels>();
-                                let amount = request
-                                    .arguments
-                                    .first()
-                                    .and_then(|arg| match arg {
-                                        Value::Number(value) => Some(*value as u64),
-                                        _ => None,
-                                    })
-                                    .unwrap_or(0);
-                                let gold = movie.balances.map_or(0, |(_, gold)| gold);
-                                let warning = labels.map_or_else(
-                                    || "The merchant can't afford that.".to_owned(),
-                                    |labels| {
-                                        labels.format(
-                                            "The merchant can't afford that.",
-                                            &[&amount, &gold],
-                                        )
-                                    },
-                                );
-                                trade_error(layer, &warning);
-                            }
-                            _ => {}
-                        }
-                        continue;
-                    }
-                    if method == "CheckForMouseEquip" {
-                        if let Some(Value::Number(hand)) = request.arguments.first() {
-                            call(
-                                layer,
-                                format!("{MENU}.AttemptEquip"),
-                                vec![number(*hand), Value::Bool(false)],
-                            );
-                        }
-                        continue;
-                    }
-                    let item = row.view;
-                    let index = InventoryIndex(item.index);
-                    match method {
-                        "ItemTransfer" => {
-                            let Some(source) = movie.source else { continue };
-                            let Some(count) = quantity(&request, 0, row.stack.count) else {
-                                continue;
-                            };
-                            if row.entity == source {
-                                inventory::transfer_loot(
-                                    &self.world,
-                                    player,
-                                    source,
-                                    LootSelection::Amount {
-                                        index,
-                                        expected: row.stack,
-                                        count,
-                                    },
-                                );
-                            } else {
-                                inventory::deposit_stack(
-                                    &self.world,
-                                    player,
-                                    source,
-                                    index,
-                                    row.stack,
-                                    count,
-                                );
-                            }
-                        }
-                        "ItemSelect" | "EquipItem" if row.entity == player => {
-                            let action = if item.equippable {
-                                if item.either_hand && request.arguments.first() == Some(&number(1))
-                                {
-                                    InventoryAction::EquipLeft { index: item.index }
-                                } else {
-                                    InventoryAction::ToggleEquip { index: item.index }
-                                }
-                            } else if item.consumable || item.readable {
-                                close |= item.readable;
-                                InventoryAction::Consume {
-                                    index: item.index,
-                                    form_id: item.form_id,
-                                }
-                            } else {
-                                continue;
-                            };
-                            inventory::apply_action(&mut self.world, action);
-                        }
-                        "ItemDrop"
-                            if row.entity == player
-                                && request
-                                    .arguments
-                                    .first()
-                                    .is_none_or(|arg| *arg == number(1)) =>
-                        {
-                            inventory::apply_action(
-                                &mut self.world,
-                                InventoryAction::Drop {
-                                    index: item.index,
-                                    form_id: item.form_id,
-                                },
-                            );
-                        }
-                        _ => {}
-                    }
+                    close |=
+                        run_row_request(&mut self.world, movie, layer, &row, &request, player);
                 }
+                MenuRequest::Ignore => {}
             }
         }
-        if close {
-            self.ui.skyrim_items = Some(movie);
-            self.close_skyrim_items();
-            return;
-        }
+        close
+    }
 
+    /// Brings the movie's lists and footer up to date and puts the menu back.
+    fn feed_skyrim_items(&mut self, mut movie: ItemsMovie, player: EntityId) {
         let trade = movie
             .barter
             .then(|| barter::snapshot(&self.world))
             .flatten();
-        let mut rows = Vec::new();
-        if let Some(source) = movie.source {
-            if let Some(trade) = &trade {
-                rows.extend(quoted_rows(&self.world, source, &trade.buy));
-            } else if !movie.barter
-                && let Some(snapshot) = inventory::snapshot_for(&self.world, source)
-            {
-                rows.extend(item_rows(&self.world, source, snapshot));
-            }
-        }
-        let snapshot = inventory::snapshot_for(&self.world, player).unwrap_or_default();
-        let total_weight = snapshot.total_weight;
-        let player_rows = rows.len();
-        if let Some(trade) = &trade {
-            rows.extend(quoted_rows(&self.world, player, &trade.sell));
-        } else if !movie.barter {
-            rows.extend(item_rows(&self.world, player, snapshot));
-        }
+        let (rows, player_rows, total_weight) =
+            menu_rows(&self.world, &movie, player, trade.as_ref());
         let balances = trade
             .as_ref()
             .map(|trade| (trade.player_gold, trade.vendor_gold));
@@ -833,103 +1008,10 @@ impl crate::App {
                 PathOutcome::Found(_)
             );
             if found {
-                init_stage(layer);
-                call(layer, "_root.InitExtensions", Vec::new());
-                if movie.barter {
-                    // The quote already includes Speech, perks and the minimum price.
-                    layer.invoke_callback(
-                        "call",
-                        [text("SetBarterMultipliers"), number(1), number(1)],
-                    );
-                    call(
-                        layer,
-                        format!("{MENU}.BottomBar_mc.SetButtonArt"),
-                        vec![object([("PCArt", text("E"))]), number(0)],
-                    );
-                }
-                call(
-                    layer,
-                    "_root.SetPlatform",
-                    vec![number(0), Value::Bool(false)],
-                );
-                let mut categories = Vec::new();
-                if movie.source.is_some() {
-                    categories.extend([
-                        text(&movie.title),
-                        number(1),
-                        Value::Bool(true),
-                        text(""),
-                        number(0),
-                        Value::Bool(false),
-                    ]);
-                }
-                if movie.source.is_none() {
-                    // The original inventory treats its first category as Favorites.
-                    categories.extend([text("$Favorites"), number(4), Value::Bool(false)]);
-                }
-                let index = self
-                    .world
-                    .try_resource::<crate::components::LoadedCellIndex>();
-                let label = |key: &str, fallback: &str| {
-                    text(
-                        index
-                            .as_ref()
-                            .and_then(|index| index.0.game_setting_string(key))
-                            .unwrap_or(fallback),
-                    )
-                };
-                categories.extend([
-                    if movie.source.is_some() {
-                        label("sInventory", "Inventory")
-                    } else {
-                        label("sAllItems", "All")
-                    },
-                    number(2),
-                    Value::Bool(true),
-                ]);
-                if movie.source.is_none() {
-                    for (index, (_, key, fallback)) in INVENTORY_GROUPS.iter().enumerate() {
-                        categories.extend([
-                            label(key, fallback),
-                            number(8u32 << index),
-                            Value::Bool(false),
-                        ]);
-                    }
-                }
-                call(layer, format!("{LISTS}.SetCategoriesList"), categories);
-                movie.ready = feed_rows(layer, &rows, movie.source);
-                if movie.ready {
-                    let category = if movie.source.is_some() { 0 } else { 1 };
-                    call(
-                        layer,
-                        format!("{MENU}.SelectCategory"),
-                        vec![number(category)],
-                    );
-                    movie.rows = rows;
-                }
+                init_movie(&self.world, &mut movie, layer, rows);
             }
             if !movie.ready && movie.wait >= 120 {
-                log::warn!("{} did not initialize its item list", movie.layer);
-                let source = movie.source;
-                if movie.barter {
-                    self.ui.movie_calls.remove(&movie.layer);
-                    self.drop_movie_layer(&movie.layer);
-                    if let Some(ui) = self.debug_ui.as_mut() {
-                        ui.open_barter_menu();
-                    } else {
-                        barter::end_barter(&mut self.world);
-                        self.capture_world_input();
-                    }
-                    return;
-                }
-                self.ui.skyrim_items = Some(movie);
-                self.close_skyrim_items();
-                if let Some(source) = source {
-                    inventory::transfer_loot(&self.world, player, source, LootSelection::All);
-                } else if let Some(ui) = self.debug_ui.as_mut() {
-                    ui.open_inventory_menu();
-                    self.release_world_input_for_ui();
-                }
+                self.abandon_skyrim_items(movie, player);
                 return;
             }
         } else if movie.rows != rows && feed_rows(layer, &rows, movie.source) {
@@ -938,23 +1020,34 @@ impl crate::App {
         if movie.ready
             && let Some(player_info) = player_info
         {
-            if let Some((player_gold, vendor_gold)) = balances {
-                layer.invoke_callback(
-                    "call",
-                    [
-                        text("UpdatePlayerInfo"),
-                        number(player_gold),
-                        number(vendor_gold),
-                        text(&movie.title),
-                        player_info,
-                    ],
-                );
-                movie.balances = balances;
-            } else {
-                call(layer, format!("{MENU}.UpdatePlayerInfo"), vec![player_info]);
-            }
+            push_player_info(&mut movie, layer, player_info, balances);
         }
         self.ui.skyrim_items = Some(movie);
+    }
+
+    /// The movie never produced its item list: hand barter and the inventory to
+    /// the overlay menus, and take everything from a container.
+    fn abandon_skyrim_items(&mut self, movie: ItemsMovie, player: EntityId) {
+        log::warn!("{} did not initialize its item list", movie.layer);
+        let source = movie.source;
+        if movie.barter {
+            self.ui.movie_calls.remove(&movie.layer);
+            self.drop_movie_layer(&movie.layer);
+            if let Some(ui) = self.debug_ui.as_mut() {
+                ui.open_barter_menu();
+            } else {
+                barter::end_barter(&mut self.world);
+                self.capture_world_input();
+            }
+            return;
+        }
+        self.close_taken_skyrim_items(movie);
+        if let Some(source) = source {
+            inventory::transfer_loot(&self.world, player, source, LootSelection::All);
+        } else if let Some(ui) = self.debug_ui.as_mut() {
+            ui.open_inventory_menu();
+            self.release_world_input_for_ui();
+        }
     }
 }
 
@@ -968,6 +1061,7 @@ impl ItemsMovie {
 mod tests {
     use super::*;
     use byroredux_plugin::esm::records::{AvifRecord, EsmIndex};
+    use byroredux_ui::{HostClass, ScaleformHostDispatch, ScaleformProfile};
 
     /// #7872 — the vitals gather held `ActorValueNames` while it took `ActorValues`, against the
     /// settled order (`docs/engine/ecs.md`). That order is recorded first, so the gather closes a
@@ -992,5 +1086,134 @@ mod tests {
         };
         assert_eq!(info.get("health"), Some(&number(80.0)));
         assert_eq!(info.get("maxHealth"), Some(&number(80.0)));
+    }
+
+    const PLAYER: EntityId = 1;
+    const CHEST: EntityId = 2;
+
+    fn host(method: &str, arguments: Vec<Value>) -> ScaleformHostCall {
+        ScaleformHostCall {
+            sequence: 0,
+            profile: ScaleformProfile::SkyrimAvm1,
+            transport_method: method.into(),
+            method: method.into(),
+            host_object: None,
+            request_id: None,
+            arguments,
+            dispatch: ScaleformHostDispatch::Queued,
+            class: HostClass::Served,
+        }
+    }
+
+    fn row(entity: EntityId) -> Row {
+        Row {
+            entity,
+            view: InventoryItemView {
+                index: 3,
+                form_id: 0x1234,
+                name: "Iron Sword".into(),
+                category: "Weapons",
+                details: String::new(),
+                count: 5,
+                value: 25,
+                weight: 9.0,
+                equipped: false,
+                equippable: true,
+                consumable: false,
+                readable: false,
+                either_hand: true,
+                in_left: false,
+                in_right: false,
+            },
+            stack: ItemStack::new(0x1234, 5),
+            quote: None,
+        }
+    }
+
+    /// #7919 — the callbacks that need no row: closing, Take All (never in
+    /// barter or the player's own inventory) and the quantity slider.
+    #[test]
+    fn menu_callbacks_decide_without_a_row() {
+        for method in ["CloseMenu", "CloseTweenMenu", "ShowTweenMenu"] {
+            let asked = menu_request(&host(method, Vec::new()), false, None);
+            assert_eq!(asked, MenuRequest::Close, "{method}");
+        }
+        let take_all = host("TakeAllItems", Vec::new());
+        assert_eq!(menu_request(&take_all, false, Some(CHEST)), MenuRequest::TakeAll(CHEST));
+        assert_eq!(menu_request(&take_all, true, Some(CHEST)), MenuRequest::Ignore);
+        assert_eq!(menu_request(&take_all, false, None), MenuRequest::Ignore);
+        let slider = host("QuantitySliderOpen", vec![Value::Bool(true)]);
+        assert_eq!(menu_request(&slider, false, None), MenuRequest::QuantitySlider(true));
+        assert_eq!(menu_request(&host("ItemDrop", Vec::new()), false, None), MenuRequest::Row);
+    }
+
+    /// #7919 — a transfer takes from the source or deposits into it by whose row
+    /// is highlighted, and a count beyond the stack does nothing.
+    #[test]
+    fn item_transfer_follows_the_row_owner() {
+        let transfer = host("ItemTransfer", vec![number(2)]);
+        let from = |entity, request: &ScaleformHostCall| {
+            row_request(request, &row(entity), false, Some(CHEST), PLAYER)
+        };
+        assert_eq!(from(CHEST, &transfer), RowRequest::Take { source: CHEST, count: 2 });
+        assert_eq!(from(PLAYER, &transfer), RowRequest::Deposit { source: CHEST, count: 2 });
+        assert_eq!(from(CHEST, &host("ItemTransfer", vec![number(6)])), RowRequest::Ignore);
+        let inventory = row_request(&transfer, &row(PLAYER), false, None, PLAYER);
+        assert_eq!(inventory, RowRequest::Ignore);
+    }
+
+    /// #7919 — equip, read, eat and drop act only on the player's own rows.
+    #[test]
+    fn item_use_acts_on_the_players_rows() {
+        let ask = |request: &ScaleformHostCall, row: &Row| {
+            row_request(request, row, false, Some(CHEST), PLAYER)
+        };
+        let apply = |action, close| RowRequest::Apply { action, close };
+        let select = host("ItemSelect", vec![number(0)]);
+        let left = host("EquipItem", vec![number(1)]);
+        let mut item = row(PLAYER);
+        assert_eq!(ask(&select, &item), apply(InventoryAction::ToggleEquip { index: 3 }, false));
+        assert_eq!(ask(&left, &item), apply(InventoryAction::EquipLeft { index: 3 }, false));
+        let consume = InventoryAction::Consume { index: 3, form_id: 0x1234 };
+        item.view.equippable = false;
+        assert_eq!(ask(&select, &item), RowRequest::Ignore);
+        item.view.consumable = true;
+        assert_eq!(ask(&select, &item), apply(consume, false));
+        item.view.readable = true;
+        assert_eq!(ask(&select, &item), apply(consume, true));
+        let drop = InventoryAction::Drop { index: 3, form_id: 0x1234 };
+        assert_eq!(ask(&host("ItemDrop", vec![number(1)]), &item), apply(drop, false));
+        assert_eq!(ask(&host("ItemDrop", vec![number(2)]), &item), RowRequest::Ignore);
+        assert_eq!(ask(&select, &row(CHEST)), RowRequest::Ignore);
+    }
+
+    /// #7919 — barter trades and warns; it never equips, drops or transfers.
+    #[test]
+    fn barter_rows_only_trade() {
+        let ask = |method: &str, arguments| {
+            row_request(&host(method, arguments), &row(PLAYER), true, Some(CHEST), PLAYER)
+        };
+        assert_eq!(ask("RequestItemCardInfo", Vec::new()), RowRequest::ShowCard);
+        assert_eq!(ask("ItemSelect", Vec::new()), RowRequest::Trade);
+        let warning = ask("GetRawDealWarningString", vec![number(40)]);
+        assert_eq!(warning, RowRequest::WarnRawDeal { amount: 40 });
+        for method in ["ItemDrop", "ItemTransfer", "EquipItem", "CheckForMouseEquip"] {
+            assert_eq!(ask(method, vec![number(1)]), RowRequest::Ignore, "{method}");
+        }
+    }
+
+    /// #7919 — a container leads with its own name, the inventory with Favorites
+    /// and one filter per item group.
+    #[test]
+    fn categories_differ_between_container_and_inventory() {
+        let world = World::new();
+        let container = categories(&world, Some(CHEST), "Chest");
+        assert_eq!(container.len(), 9);
+        assert_eq!(container[0], text("Chest"));
+        assert_eq!(container[6], text("Inventory"));
+        let inventory = categories(&world, None, "");
+        assert_eq!(inventory.len(), 6 + 3 * INVENTORY_GROUPS.len());
+        assert_eq!(inventory[0], text("$Favorites"));
+        assert_eq!(inventory[3], text("All"));
     }
 }
