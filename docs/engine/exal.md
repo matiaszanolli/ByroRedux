@@ -358,16 +358,20 @@ climate supplied weather, and the region tables were decoded and unread. For an 
    Priority down. Skip a Priority shared by two or more distinct regions. The first tier with a
    single region and a usable weather row wins (VLM-REG-001, VLM-REG-012).
 3. With no usable Override section, one table merged from every covering non-override section (VLM-REG-002,
-   the owner's engine choice at VLM PRD §10 Q9, 2026-11-19, revisited only if the #6772 observation disagrees).
+   the owner's engine choice at VLM PRD §10 Q9, 2026-11-19).
 4. Otherwise the climate's default weather (VLM-REG-003).
+
+A region table therefore replaces the climate's weather list; the climate's rows are never added to it. This
+is the owner's engine choice (VLM PRD §10 Q20, 2026-12-08), not an observed original rule.
 
 Within a table the highest-chance row whose weather exists wins; ties go to the higher section Priority, then
 the lower region FormID, then authored row order. A row that names a readable global takes its chance from it,
 and a chance that is not above zero is never chosen (VLM-REG-005). A forced weather is applied on top: an
 unlocked one yields at the next cell crossing (VLM-REG-014). A Show Sky interior whose `XCCM` names a region
 takes that region's table (VLM-REG-009). The result is a `WeatherRecord` choice at the EXAL boundary
-(VLM-REG-010) and carries no region identity downstream. `env.health` prints `weather.source=` and two
-engine choices: `region_non_override=merged-highest-chance` (step 3) and
+(VLM-REG-010) and carries no region identity downstream. `env.health` prints `weather.source=` and three
+engine choices: `region_non_override=merged-highest-chance` (step 3),
+`region_table=replaces-climate-list` (steps 2 to 4) and
 `weather_order=cell-climate-over-regions` (steps 1 and 2).
 
 For Skyrim, the owner ratified this ordering across distinct regions, including those introduced
@@ -411,9 +415,10 @@ Every region carries at most one Weather section. The `RDAT` flags byte on Weath
   interiors (213 name a region with a Weather section), `Fallout4.esm` 79 (77). On Oblivion and FO3 the tag is
   a climate on 55 of 1,855 and 1 of 421 interiors; FNV has none.
 
-**Still open.** Whether a region's Weather section replaces or adds to the climate list and
-whether the original picks as the non-override merge does (#6772). Original-game precedence
-for an exterior `XCCM` alongside region weather would need a mod that exercises both.
+**Not observed.** Whether the original adds the climate list to a region's, or picks among
+non-override regions as the merge does, was never observed; both are owner decisions (VLM PRD
+§10 Q9 and Q20, #6772). Original-game precedence for an exterior `XCCM` alongside region weather
+would need a mod that exercises both.
 
 #### Live region-weather crossing (VLM-REG-007 and VLM-REG-011)
 

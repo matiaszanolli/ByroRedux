@@ -247,11 +247,13 @@ Oblivion's rows are weather and chance only
 ([wbDefinitionsTES4.pas L4310](https://github.com/TES5Edit/TES5Edit/blob/9058a79437367c2cb1b757a9021ab443d743012d/Core/wbDefinitionsTES4.pas#L4310)).
 All three wikis state that a region's Priority is compared only when its
 Override box is checked, per data tab, and that higher priority wins; only
-the CK page states a tie rule. **Phase 0: verify** that a region's Weather
-section replaces the climate's weather list rather than adding to it — the
-pages describe the region list's chances but none says so outright. The census
-(`region_weather_census`, 2026-11-07) cannot settle it: it needs the original
-engine. Still open, an in-game observation (filed as #6772), see VLM-REG-002.
+the CK page states a tie rule. A region's Weather section replaces the
+climate's weather list rather than adding to it: **an engine choice**, decided
+by the owner at §10 Q20 and recorded under VLM-HF-008. No cited page states it
+for the weather system. The CK and Fallout CK `FindWeather` pages search "the
+currently occupied region (if applicable) or climate" (`ck-uesp-wiki/(main)/`
+and `falloutck-uesp-wiki/(main)/FindWeather - Weather.wiki`), which agrees for
+Skyrim and FO4 but describes a script lookup and covers no other title.
 
 - **VLM-REG-001.** For an exterior cell, start at the highest Priority among
   Weather sections with the Override flag set. The first tier with exactly
@@ -260,7 +262,7 @@ engine. Still open, an in-game observation (filed as #6772), see VLM-REG-002.
   the same rule. *Shipped in Phase 1* (`resolve_cell_weather`, `env_translate/region_weather.rs`).
   Test: `region_weather_override_priority_wins`. The owner ratified this
   rule for Skyrim in §10 Q16 (#7425).
-- **VLM-REG-002.** When the Override tiers yield no usable weather, the rows of every covering non-override section MUST form one table and the highest-chance row MUST win (§10 Q2's rule across the merged table), ties going to the higher section Priority, then the lower region FormID, then the authored row order. *Ratified by the owner at §10 Q9 (2026-11-19); shipped in Phase 1 as an engine choice recorded under VLM-HF-008 until #6772 observes the original engine.* Tests: `non_override_regions_merge_and_the_highest_chance_wins`, `a_merged_tie_goes_to_priority_then_the_lower_region_form`, `an_override_section_outranks_the_merged_table`. **Phase 0, census:** none of the three wiki pages
+- **VLM-REG-002.** When the Override tiers yield no usable weather, the rows of every covering non-override section MUST form one table and the highest-chance row MUST win (§10 Q2's rule across the merged table), ties going to the higher section Priority, then the lower region FormID, then the authored row order. *Ratified by the owner at §10 Q9 (2026-11-19); shipped in Phase 1 as an engine choice recorded under VLM-HF-008.* Tests: `non_override_regions_merge_and_the_highest_chance_wins`, `a_merged_tie_goes_to_priority_then_the_lower_region_form`, `an_override_section_outranks_the_merged_table`. **Phase 0, census:** none of the three wiki pages
   states which non-override region wins when several overlap. **Census,
   2026-11-07** (`crates/plugin/examples/region_weather_census.rs`, one master at a
   time; exterior cells whose `XCLR` names two or more Weather-carrying regions,
@@ -268,7 +270,7 @@ engine. Still open, an in-game observation (filed as #6772), see VLM-REG-002.
   overlaps), every one with equal Priority on both sections, so Priority cannot
   decide them; FNV 8, all with different Priorities; FO4 11 (of 75), all with
   different Priorities; Fallout 3 and Skyrim 0. The rule is **not moot** on
-  Oblivion, FNV or FO4. Still open (filed as #6772): the in-game observation recorded with its save and cell, which needs the original engine; until it exists the choice is an owner decision, not an inference.
+  Oblivion, FNV or FO4. **Settled** (#6772, closed 2026-12-08): no original-engine observation was made; the rule is the owner's decision, not an inference.
 - **VLM-REG-003.** When none of the cell's regions authors a Weather
   section, the weather MUST come from the climate exactly as today
   (`resolve_exterior_climate` → `resolve_default_weather`). Test: `cell_without_region_weather_keeps_climate_weather`.
@@ -425,6 +427,7 @@ engine. Still open, an in-game observation (filed as #6772), see VLM-REG-002.
   not reopened here; it MUST scale the new fields' extinction identically. At
   HEAD on 2026-12-05 `env.health` prints `fog_curve=ramp-pow`,
   `fog_distance=view-space`, `region_non_override=merged-highest-chance`,
+  `region_table=replaces-climate-list` (§10 Q20),
   `weather_order=cell-climate-over-regions` (VLM-REG-013), `haze_floor`,
   `aperture_dust_floor`, `shaft_dust` and the scaled extinction on its fog
   line. Written records: EXAL §3.1 (base fog), §3.2 (region rules)
@@ -676,7 +679,7 @@ opaque geometry as a post process, 32 × 32 over the screen by default
 | 5 | Skyrim SE and FO4 author god-ray tuning records (`VOLI` per weather time of day; `GDRY` per weather, cell, lighting template and light — xEdit, §5.2; Fallout CK *Light*), and FO4 scripts can switch god rays off (`falloutck-uesp-wiki/(main)/ForceDisableSSRGodraysDirLight - Game.wiki`) | One medium for fog, shafts and local media, RT-shadowed; the authored god-ray records are decoded and translated only as §10 Q8 decides | — | Shaft range bounded by the grid → VLM-SH-005, Q3; authored god-ray intent lost → VLM-HF-010, VLM-HF-011, Q8. census in the fog design's [corpus findings](../engine/procedural-volumetric-fog.md#corpus-findings) |
 | 6 | An interior shows the sky of its region (Skyrim / FO4 `XCCM`) | Same (VLM-REG-009, shipped) | — | Interiors whose `XCCM` region has no Weather section keep the worldspace palette → VLM-REG-009 |
 | 7 | Fog power shapes the authored ramp (GECK *Weather*: "Fog effects are calculated as a curve") | The power enters the one fit (VLM-HF-001) | — | Clear-weather exteriors about 4.6x thicker on FNV and Skyrim than before Phase 1 (rev 20), above the haze floor → VLM-HF-002, VLM-SH-011, #6776 |
-| 8 | The CK / GECK / CS region pages do not state which non-override region wins | An engine merge rule (VLM-REG-002) | — | Different weather in overlapping regions if the original differs → §10 Q9, #6772 |
+| 8 | The CK / GECK / CS region pages do not state which non-override region wins, or whether a region's list replaces the climate's | An engine merge rule (VLM-REG-002); the region table replaces the climate list | — | Different weather in overlapping regions, or climate weathers missing inside a region, if the original differs → §10 Q9, Q20 |
 | 9 | — (engine-supplied; no original counterpart is cited) | The sun term scatters off an engine-supplied interior shaft dust (VLM-INT-007) | — | A shaft where the original drew none; Show Sky interiors get none of this dust, so their shafts rest on the medium they already have → VLM-INT-007, VLM-INT-002, VLM-HF-008, §10 Q13 |
 | 10 | The GECK *Weather* page documents the fog power's direction, not the curve's exact form or its distance metric (VLM-HF-001) | An engine-chosen power curve fitted against view-space distance ([EXAL §3.3](../engine/exal.md#33-engine-choice-fog-curve-and-distance-metric-vlm-hf-001), §10 Q19) | — | Fog onset can differ from the authored look; the difference is unmeasured → VLM-HF-001, VLM-HF-008, #7428 |
 | 11 | — (engine-supplied; no original counterpart is cited) | Qualifying interiors get a minimum medium extinction | — | Haze in a room the content authored clear, at night too → VLM-INT-008, VLM-HF-008 |
@@ -1085,6 +1088,13 @@ as VLM-NG-006 instead of being reopened.
     **Decided** (2026-12-05): the recommendation. VLM-HF-001 and §6 row 10 are relabelled; #7428 stays as the
     capture check of whether the original matches.
 
+20. **Q20 — Does a region's Weather section replace the climate's weather list or add to it?**
+    Recommended: it replaces it, as shipped, recorded as an engine choice under VLM-HF-008. The CK and Fallout
+    CK `FindWeather` pages agree for Skyrim and FO4 (§5.1). Alternative A: add the region rows to the climate
+    list, which needs a rule for combining their chances and a code change. Alternative B: take the same choice
+    and keep #6772 open for an original-engine observation.
+    **Decided** (2026-12-08): the recommendation. #6772 closes on this and Q9, without an observation.
+
 ---
 
 ## 11. Document map
@@ -1184,3 +1194,4 @@ as VLM-NG-006 instead of being reopened.
 | 65 | 2026-12-05 | Closed VLM-HF-001's open note, which follows from Q19: `env.health` prints `fog_curve=ramp-pow` beside `fog_distance=view-space` (test `engine_choices_name_the_fog_curve_and_its_distance`), and EXAL §3.3 now records the curve form and the distance metric from the GECK page, not from the disassembly. VLM-HF-008's key list follows. No requirement or promise changed | — |
 | 66 | 2026-12-05 | Phase 2 re-run at `77c60ea66` (#6726): A7 passed. A8 fails on the Oblivion view, whose occluder was the tree placeholder's leaf sheet that `50abc1c22` replaced; the other four pass. VLM-SH-012's note and the Phase 2 status follow, and shaft contrast and range are published in the ROADMAP M55 row. No requirement or promise changed | — |
 | 67 | 2026-12-08 | §6 verify item closed (#7427): the LOOT masterlists for the six games give no mod that a departure makes redundant, and Nexus listings could not be fetched, so no mod is named and the *Becomes redundant* cells stay as they were. The note under the table records the search. No requirement or promise changed | — |
+| 68 | 2026-12-08 | Owner decided Q20: a region's Weather section replaces the climate's list (engine choice, `env.health` `region_table=replaces-climate-list`). #6772 closed on Q9 and Q20; §5.1, VLM-REG-002, VLM-HF-008, §6 row 8 and EXAL §3.2 follow. No behaviour changed | — |

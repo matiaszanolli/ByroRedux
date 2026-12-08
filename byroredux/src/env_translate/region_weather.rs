@@ -13,7 +13,8 @@
 //! - **Override sections** (VLM-REG-001, -012): the covering Weather section with the highest
 //!   Priority among those with the Override bit wins; when several regions share that Priority none
 //!   takes precedence and the next-highest Priority is used (the CK page's tie rule).
-//! - **Non-override sections** (VLM-REG-002, an engine choice until #6772 observes the original):
+//! - **Non-override sections** (VLM-REG-002, the owner's engine choice, PRD §10 Q9). Any region
+//!   table, from either kind of section, replaces the climate's weather list (§10 Q20):
 //!   the rows of every covering non-override section form one table, and the highest-chance row
 //!   wins (§10 Q2's rule, applied across the merged table); ties go to the higher section Priority,
 //!   then the lower region FormID, then the authored row order. Oblivion's 527 equal-Priority

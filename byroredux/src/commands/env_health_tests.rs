@@ -637,6 +637,14 @@ fn health_lines(world: &World) -> String {
     EnvHealthCommand.execute(world, "").lines.join("\n")
 }
 
+/// VLM-HF-008 / PRD §10 Q9, Q20 — how region tables combine, with each other and with the climate.
+#[test]
+fn engine_choices_name_the_region_table_rules() {
+    let out = health_lines(&World::new());
+    assert!(out.contains("region_non_override=merged-highest-chance"), "{out}");
+    assert!(out.contains("region_table=replaces-climate-list"), "{out}");
+}
+
 /// VLM-HF-008 / VLM-REG-013 — the weather order is an engine choice, so the report names it.
 #[test]
 fn engine_choices_name_the_cell_climate_over_region_order() {

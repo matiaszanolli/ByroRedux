@@ -613,11 +613,13 @@ impl ConsoleCommand for EnvHealthCommand {
         // can name them (EXAL §3.3, PRD §10 Q19): the authored fog power shapes the linear ramp as
         // `saturate((d - near) / (far - near)) ^ power`, a form the GECK page does not state, over
         // view-space distance; overlapping non-override region weather tables merge and the highest
-        // chance wins (VLM-REG-002, pending #6772); and a cell's own XCCM climate outranks its
-        // regions' tables (VLM-REG-013, pending #7426).
+        // chance wins (VLM-REG-002, §10 Q9); a region's table replaces the climate's weather list
+        // rather than adding to it (§10 Q20); and a cell's own XCCM climate outranks its regions'
+        // tables (VLM-REG-013, pending #7426).
         lines.push(
             "env: engine_choices fog_curve=ramp-pow fog_distance=view-space \
-             region_non_override=merged-highest-chance weather_order=cell-climate-over-regions"
+             region_non_override=merged-highest-chance region_table=replaces-climate-list \
+             weather_order=cell-climate-over-regions"
                 .to_string(),
         );
 
