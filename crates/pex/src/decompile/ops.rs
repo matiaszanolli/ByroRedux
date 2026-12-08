@@ -1,7 +1,7 @@
 //! Instruction handlers: turn one straight-line instruction into a pending
 //! temporary or a statement.
 
-use byroredux_papyrus::ast::{AssignOp, BinaryOp, CallArg, Expr, Identifier, Stmt, UnaryOp};
+use byroredux_papyrus::ast::{AssignOp, BinaryOp, CallArg, Expr, Identifier, Stmt, Type, UnaryOp};
 
 use super::DecompileError;
 use super::function::{Ex, FnCx, MAX_EXPR_DEPTH, Res, Stmts, sp};
@@ -53,12 +53,9 @@ impl<'a> FnCx<'a> {
     }
 
     /// Declared type name of a named operand (literals have none).
-    fn type_of(&self, v: &Value) -> Option<String> {
+    fn type_of(&self, v: &Value) -> Option<&'a str> {
         match v {
-            Value::Identifier(name) => self
-                .syms
-                .get(&name.to_ascii_lowercase())
-                .map(|s| s.raw.clone()),
+            Value::Identifier(name) => self.syms.get(&name.to_ascii_lowercase()).map(|s| s.raw),
             _ => None,
         }
     }
@@ -269,27 +266,22 @@ impl<'a> FnCx<'a> {
             Cast => {
                 let dest = self.ident_arg(ip, 0)?;
                 let src = self.arg(ip, 1)?;
-                let dest_ty = self
-                    .syms
-                    .get(&dest.to_ascii_lowercase())
-                    .map(|s| s.raw.clone());
+                let dest_ty = self.syms.get(&dest.to_ascii_lowercase()).map(|s| s.raw);
                 let src_ty = self.type_of(src);
                 let inner = self.operand(ip, src)?;
-                let same = matches!((&dest_ty, &src_ty), (Some(a), Some(b)) if a == b);
+                let same = matches!((dest_ty, src_ty), (Some(a), Some(b)) if a == b);
                 let from_none = matches!(src, Value::None)
-                    || src_ty
-                        .as_deref()
-                        .is_some_and(|t| t.eq_ignore_ascii_case("none"));
+                    || src_ty.is_some_and(|t| t.eq_ignore_ascii_case("none"));
                 let ex = if from_none || same {
                     inner
                 } else {
-                    let raw = self.raw_type(dest);
+                    let target = self.declared_type(dest)?;
                     let d = inner.d + 1;
                     self.node(
                         ip,
                         Expr::Cast {
                             expr: Box::new(inner.e),
-                            target_type: sp(parse_type(&raw)),
+                            target_type: sp(target),
                         },
                         d,
                     )?
@@ -362,13 +354,13 @@ impl<'a> FnCx<'a> {
             }
             ArrayCreate => {
                 let dest = self.ident_arg(ip, 0)?;
-                let raw = self.raw_type(dest);
+                let ty = self.declared_type(dest)?;
                 let size = self.operand(ip, self.arg(ip, 1)?)?;
                 let d = size.d + 1;
                 let ex = self.node(
                     ip,
                     Expr::New {
-                        ty: sp(parse_type(&raw)),
+                        ty: sp(ty),
                         size: Box::new(size.e),
                     },
                     d,
@@ -466,11 +458,11 @@ impl<'a> FnCx<'a> {
             }
             StructCreate => {
                 let dest = self.ident_arg(ip, 0)?;
-                let raw = self.raw_type(dest);
+                let ty = self.declared_type(dest)?;
                 let ex = self.node(
                     ip,
                     Expr::NewStruct {
-                        ty: sp(parse_type(&raw)),
+                        ty: sp(ty),
                     },
                     1,
                 )?;
@@ -502,11 +494,12 @@ impl<'a> FnCx<'a> {
         Ok(())
     }
 
-    /// The declared type name of a local, parameter or variable, as written.
-    fn raw_type(&self, name: &str) -> String {
-        self.syms
-            .get(&name.to_ascii_lowercase())
-            .map(|s| s.raw.clone())
-            .unwrap_or_default()
+    /// The declared type of a local, parameter or variable, for the tree.
+    /// The declaration holds the string and the instruction only names the
+    /// variable, so every use is charged.
+    fn declared_type(&self, name: &str) -> Res<Type> {
+        let raw = self.syms.get(&name.to_ascii_lowercase()).map_or("", |s| s.raw);
+        self.copies.charge(raw.len())?;
+        Ok(parse_type(raw))
     }
 }

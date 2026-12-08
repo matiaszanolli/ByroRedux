@@ -53,6 +53,10 @@ pub enum DecompileError {
         ip: usize,
         limit: usize,
     },
+    /// The tree would repeat more bytes of stored strings than the file's
+    /// string table allows (#7814).
+    #[error("repeated strings exceed the {budget}-byte budget for this file")]
+    StringBudgetExceeded { budget: usize },
     #[error(".pex has no object to decompile")]
     EmptyPex,
 }

@@ -2,6 +2,7 @@
 //! the store of not-yet-consumed temporaries. The instruction handlers live
 //! in `ops.rs` and the control-flow recovery in `flow.rs`.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 
 use byroredux_papyrus::ast::{Expr, Identifier, Stmt, Variable};
@@ -32,9 +33,36 @@ pub(super) struct Ex {
     pub d: usize,
 }
 
-pub(super) struct Sym {
+/// Bytes of stored strings the whole tree may repeat.
+///
+/// The reader bounds what one parse copies out of the string table, but the
+/// decompiler can copy a model string again for every instruction or property
+/// that merely refers to it: a 60 000-byte type name and 4 000 casts grew an
+/// 88 KB file into 230 MB, linearly (#7814). Sized like the call-site scan's
+/// budget, from the file's string table.
+pub(super) struct CopyBudget {
+    remaining: Cell<usize>,
+    total: usize,
+}
+
+impl CopyBudget {
+    pub fn new(total: usize) -> Self {
+        CopyBudget {
+            remaining: Cell::new(total),
+            total,
+        }
+    }
+
+    pub fn charge(&self, bytes: usize) -> Res<()> {
+        let left = self.remaining.get().checked_sub(bytes);
+        self.remaining.set(left.ok_or(DecompileError::StringBudgetExceeded { budget: self.total })?);
+        Ok(())
+    }
+}
+
+pub(super) struct Sym<'a> {
     /// Declared type name, as written.
-    pub raw: String,
+    pub raw: &'a str,
     pub temp: bool,
 }
 
@@ -58,7 +86,9 @@ pub(super) struct FnCx<'a> {
     /// `impure[i]` counts the instructions before `i` that cannot belong to
     /// a pure expression region.
     pub impure: Vec<u32>,
-    pub syms: HashMap<String, Sym>,
+    pub syms: HashMap<String, Sym<'a>>,
+    /// Shared by every function of the script.
+    pub copies: &'a CopyBudget,
     pub void_return: bool,
     /// Non-temporary variables currently acting as the merge variable of a
     /// `&&` / `||` (the compiler may write the result straight into them).
@@ -98,14 +128,14 @@ pub(super) fn dest_index(op: OpCode) -> Option<usize> {
 }
 
 impl<'a> FnCx<'a> {
-    pub fn new(object: &'a Object, f: &'a Function) -> Res<Self> {
+    pub fn new(object: &'a Object, f: &'a Function, copies: &'a CopyBudget) -> Res<Self> {
         let n = f.instructions.len();
-        let mut syms: HashMap<String, Sym> = HashMap::new();
+        let mut syms: HashMap<String, Sym<'a>> = HashMap::new();
         for v in &object.variables {
             syms.insert(
                 v.name.to_ascii_lowercase(),
                 Sym {
-                    raw: v.type_name.clone(),
+                    raw: &v.type_name,
                     temp: false,
                 },
             );
@@ -114,7 +144,7 @@ impl<'a> FnCx<'a> {
             syms.insert(
                 p.name.to_ascii_lowercase(),
                 Sym {
-                    raw: p.type_name.clone(),
+                    raw: &p.type_name,
                     temp: false,
                 },
             );
@@ -123,7 +153,7 @@ impl<'a> FnCx<'a> {
             syms.insert(
                 l.name.to_ascii_lowercase(),
                 Sym {
-                    raw: l.type_name.clone(),
+                    raw: &l.type_name,
                     temp: is_temp_name(&l.name),
                 },
             );
@@ -131,7 +161,7 @@ impl<'a> FnCx<'a> {
         syms.insert(
             "self".to_string(),
             Sym {
-                raw: object.name.clone(),
+                raw: &object.name,
                 temp: false,
             },
         );
@@ -146,6 +176,7 @@ impl<'a> FnCx<'a> {
             mentions: HashMap::new(),
             incoming: vec![0; n + 1],
             syms,
+            copies,
             void_return: super::types::is_void(&f.return_type_name),
             forced: std::collections::HashSet::new(),
             limit: n,

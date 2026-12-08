@@ -1226,6 +1226,57 @@ fn r8_only_a_bool_variable_takes_a_value_merge() {
     );
 }
 
+/// #7814 — the tree repeats a variable's declared type at every `cast`,
+/// `array_create` and `struct_create` into it, and its default at every
+/// property backed by it. The file holds each string once, so the repeats are
+/// charged against their own budget.
+#[test]
+fn r1_repeating_a_stored_string_is_budgeted() {
+    let big = "x".repeat(60_000);
+    let over = |script: Result<Script, DecompileError>| {
+        assert!(matches!(script, Err(DecompileError::StringBudgetExceeded { .. })), "{:?}", script.map(|_| ()));
+    };
+    // 400 repeats are 24 MB, past the 16 MiB floor; 10 are not.
+    for (op, extra) in [(OpCode::Cast, Some(id("b"))), (OpCode::ArrayCreate, Some(int(1))), (OpCode::StructCreate, None)] {
+        let repeated = |count: usize| {
+            let code = (0..count)
+                .map(|_| {
+                    let mut args = vec![id("a")];
+                    args.extend(extra.clone());
+                    ins(op, args)
+                })
+                .collect();
+            run(&Spec::with(vec![func("Run", code).local("a", &big).local("b", "Int")]))
+        };
+        assert!(repeated(10).is_ok(), "{op:?}");
+        over(repeated(400));
+    }
+    let backed = |count: usize| {
+        let mut spec = Spec::new();
+        spec.vars.push(Var {
+            name: "::v".into(),
+            ty: "String".into(),
+            user_flags: 0,
+            default: V::Str(big.clone()),
+            konst: 0,
+        });
+        spec.props = (0..count)
+            .map(|k| Prop {
+                name: format!("P{k}"),
+                ty: "String".into(),
+                user_flags: 0,
+                flags: property_flag::READ | property_flag::AUTOVAR,
+                auto_var: Some("::v".into()),
+                get: None,
+                set: None,
+            })
+            .collect();
+        run(&spec)
+    };
+    assert!(backed(10).is_ok());
+    over(backed(400));
+}
+
 // ── R9: user flags ───────────────────────────────────────────────────
 
 fn flag_table(entries: &[(&str, u8)]) -> Vec<(String, u8)> {
