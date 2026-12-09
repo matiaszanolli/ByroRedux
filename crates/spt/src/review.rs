@@ -225,6 +225,53 @@ impl Status {
     }
 }
 
+/// How many of one set's models hold each status, for the approval rate
+/// reported per set (TREE-VER-012).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Tally {
+    pub approved: usize,
+    pub rejected: usize,
+    /// A verdict for other output, which counts as unreviewed (TREE-VER-018).
+    pub stale: usize,
+    pub unreviewed: usize,
+}
+
+impl Tally {
+    pub fn add(&mut self, status: &Status) {
+        match status {
+            Status::Approved => self.approved += 1,
+            Status::Rejected(_) => self.rejected += 1,
+            Status::Stale(_) => self.stale += 1,
+            Status::Unreviewed => self.unreviewed += 1,
+        }
+    }
+
+    pub fn models(&self) -> usize {
+        self.approved + self.rejected + self.stale + self.unreviewed
+    }
+
+    /// The share of the set's models approved at their current output;
+    /// `None` for an empty set.
+    pub fn approval_rate(&self) -> Option<f64> {
+        let models = self.models();
+        (models > 0).then(|| self.approved as f64 / models as f64)
+    }
+}
+
+impl fmt::Display for Tally {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} of {} approved", self.approved, self.models())?;
+        if let Some(rate) = self.approval_rate() {
+            write!(f, " ({:.1} %)", rate * 100.0)?;
+        }
+        write!(
+            f,
+            ", {} rejected, {} stale, {} unreviewed",
+            self.rejected, self.stale, self.unreviewed
+        )
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
     Approved,

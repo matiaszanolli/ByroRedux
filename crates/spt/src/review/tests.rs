@@ -255,3 +255,29 @@ fn the_generator_version_moves_with_any_model_and_not_with_order() {
     assert_ne!(v, generator_version(&[a.clone(), ("pine".to_owned(), 3)]));
     assert_ne!(v, generator_version(&[a]));
 }
+
+#[test]
+fn a_tally_counts_each_status_and_rates_only_current_approvals() {
+    let mut tally = Tally::default();
+    assert_eq!(tally.approval_rate(), None);
+    assert_eq!(
+        tally.to_string(),
+        "0 of 0 approved, 0 rejected, 0 stale, 0 unreviewed"
+    );
+    for status in [
+        Status::Approved,
+        Status::Approved,
+        Status::Rejected("too sparse".to_owned()),
+        Status::Stale(Verdict::Approved),
+        Status::Unreviewed,
+    ] {
+        tally.add(&status);
+    }
+    assert_eq!(tally.models(), 5);
+    // A stale approval is not an approval (TREE-VER-018).
+    assert_eq!(tally.approval_rate(), Some(0.4));
+    assert_eq!(
+        tally.to_string(),
+        "2 of 5 approved (40.0 %), 1 rejected, 1 stale, 1 unreviewed"
+    );
+}

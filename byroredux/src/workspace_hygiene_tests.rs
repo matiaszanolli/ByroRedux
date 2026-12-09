@@ -1916,7 +1916,9 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // (TREE-VER-019 to -023); `spt_review` checks that record before a held-out verdict (TREE-VER-022).
         // TREE Phase 3 (#7449) re-measure: +31 LOC, no new target — `spt_compare <dir> --held-out` writes the
         // held-out sheets for owner review, refused until the generator version's held-out score is recorded.
-        ("spt", 9, 3278),
+        // TREE Phase 3 (#7449) re-measure: +7 LOC, no new target — `spt_review status` ends with each set's
+        // approval tally (TREE-VER-012); the counting is `review::Tally`.
+        ("spt", 9, 3285),
         // #6195 — `layer_census.rs`, the real-data check that measured each
         // game's normal-map green convention for terrain height generation.
         // NIFAL synthetic-height census (2026-11-08) re-measure: +1 — `tileability_census.rs`, which scores each

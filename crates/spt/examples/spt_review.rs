@@ -34,7 +34,7 @@ use byroredux_spt::recon::games::{GAMES, steam_root};
 use byroredux_spt::recon::score::ScoreRecord;
 use byroredux_spt::recon::variants::{Record, SpeciesSet, approved_split, hashes};
 use byroredux_spt::review::{
-    Ledger, Manifest, Original, RecordFields, Status, VariantHash, Verdict, fingerprint,
+    Ledger, Manifest, Original, RecordFields, Status, Tally, VariantHash, Verdict, fingerprint,
     generator_version, model_hash,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -215,12 +215,19 @@ fn main() {
                 if scored { "recorded" } else { "not recorded" }
             );
             println!("model\tset\thash\tstatus");
+            let mut tallies: BTreeMap<Option<SpeciesSet>, Tally> = BTreeMap::new();
             for (model, hash) in hashes {
                 let set = split.get(model.as_str()).map(|l| l.set);
+                let status = ledger.status(&model, hash);
+                tallies.entry(set).or_default().add(&status);
+                let set = set.map_or("unlisted", SpeciesSet::label);
+                println!("{model}\t{set}\t{hash:016x}\t{}", status_word(&status));
+            }
+            // Reported per set (TREE-VER-012).
+            for (set, tally) in tallies {
                 println!(
-                    "{model}\t{}\t{hash:016x}\t{}",
-                    set.map_or("unlisted", SpeciesSet::label),
-                    status_word(&ledger.status(&model, hash))
+                    "# {} set: {tally}",
+                    set.map_or("unlisted", SpeciesSet::label)
                 );
             }
         }
