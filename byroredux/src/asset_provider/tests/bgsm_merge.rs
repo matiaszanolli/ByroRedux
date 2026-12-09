@@ -2893,14 +2893,6 @@ fn bgsm_winning_the_slot_still_authors_the_enable_bit_off() {
     );
 }
 
-// #4286's `bgsm_winning_the_slot_does_not_clear_a_nif_enabled_remap` pin was
-// removed by #4402: it asserted the OR behaviour in the winning-slot branch
-// that #4402 reversed back to #2108's assignment (see the strengthened
-// `bgsm_winning_the_slot_still_authors_the_enable_bit_off` above, which now
-// covers the same fixture with the NIF-forwarded bit set). The NIF-won-slot
-// OR behaviour #4286 also touched survives unchanged in
-// `bgsm_without_palette_bit_does_not_disable_a_nif_enabled_remap`.
-
 /// #5106 — #4636's dead-path repair and the #4402 enable-bit rule used to
 /// disagree about who won the greyscale-LUT slot. The bit block ran BEFORE
 /// the fill, so when the NIF's LUT resolved in no archive and the BGSM's
