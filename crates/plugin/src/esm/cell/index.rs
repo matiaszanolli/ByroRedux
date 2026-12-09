@@ -1202,8 +1202,16 @@ impl EsmCellIndex {
         let &(slot, position) = lookup.refs.get(&refr_form_id)?;
         let (cell_ref, references) = match lookup.cells.get(slot as usize)? {
             CellLocator::Interior(key) => {
-                let cell = self.cells.get(key)?;
-                (CellRef::Interior { editor_id: &cell.editor_id }, &cell.references)
+                let (key, cell) = self.cells.get_key_value(key)?;
+                // A cell kept under a key other than its own editor ID (it shares the name with another cell,
+                // LMC-REC-011) is named by that key: a lookup by the editor ID reaches the other cell (#7829).
+                let form_key = canonical_interior_cell_id(cell.form_id, "").to_ascii_lowercase();
+                let editor_id = if *key == form_key && !key.eq_ignore_ascii_case(&cell.editor_id) {
+                    key.as_str()
+                } else {
+                    cell.editor_id.as_str()
+                };
+                (CellRef::Interior { editor_id }, &cell.references)
             }
             CellLocator::Exterior(worldspace, grid) => {
                 let (worldspace, grids) = self.exterior_cells.get_key_value(worldspace)?;
@@ -1237,6 +1245,8 @@ impl EsmCellIndex {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CellRef<'a> {
     Interior {
+        /// The cell's name in the interior map: its editor ID, or its `cell_<FORMID>` key when another cell holds that
+        /// editor ID (#7829).
         editor_id: &'a str,
     },
     Exterior {

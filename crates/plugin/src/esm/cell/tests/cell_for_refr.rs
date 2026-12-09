@@ -221,3 +221,31 @@ fn locate_refr_uses_a_reverse_index_that_merge_from_rebuilds() {
     );
     assert!(index.locate_refr(0x1002).is_some(), "the old cells are still there");
 }
+
+/// #7829 — two interiors share an editor ID (LMC-REC-011 keeps both, the second under `cell_<FORMID>`). A door into the
+/// second one names the cell by its map key, so a lookup by that name (`find_interior_cell`, the space and the created /
+/// relocated records all do one) reaches the second cell, not the name's first holder.
+#[test]
+fn a_reference_in_the_second_of_two_same_named_interiors_is_located_by_its_own_key() {
+    let mut index = EsmCellIndex::default();
+    let mut first = interior_cell("PlayerHome", &[0x2001]);
+    first.form_id = 0x100;
+    let mut second = interior_cell("PlayerHome", &[0x2000]);
+    second.form_id = 0x200;
+    index.cells.insert("playerhome".to_string(), first);
+    index.cells.insert("cell_00000200".to_string(), second);
+
+    for (refr, cell_form) in [(0x2001, 0x100), (0x2000, 0x200)] {
+        let Some(CellRef::Interior { editor_id }) = index.cell_for_refr_form_id(refr) else { panic!("interior") };
+        assert_eq!(
+            index.cells[&editor_id.to_ascii_lowercase()].form_id,
+            cell_form,
+            "REFR {refr:#x} resolves to a name that loads its own cell"
+        );
+    }
+    assert_ne!(
+        index.space_of_refr(0x2000),
+        index.space_of_refr(0x2001),
+        "two cells are two spaces, as the door graph needs"
+    );
+}
