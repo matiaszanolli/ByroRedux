@@ -11,7 +11,8 @@
 
 use super::super::base::NiAVObjectData;
 use super::super::{traits, NiObject};
-use super::{half_to_f32, renormalize_skin_weights};
+use super::renormalize_skin_weights;
+use crate::import::mesh::half_to_f32;
 use crate::stream::NifStream;
 use crate::types::{BlockRef, NiPoint3, NiTransform};
 use std::any::Any;

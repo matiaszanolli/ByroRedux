@@ -29,8 +29,9 @@
 //! - [`agd`] — `NiAdditionalGeometryData`, `BSPackedAdditionalGeometryData` (sharing the
 //!   same Rust struct via [`NiAgdKind`]), `NiAgdDataStream`, `NiAgdDataBlock`.
 //!
-//! Shared low-level helpers (`renormalize_skin_weights`, `half_to_f32`) live in this
-//! module root, matching the established pattern from `blocks/collision/`.
+//! The shared low-level helper `renormalize_skin_weights` lives in this module root,
+//! matching the established pattern from `blocks/collision/`; half floats decode
+//! through `import::mesh::half_to_f32`.
 //!
 //! Every public type is `pub use`-d at this module's root so external callers
 //! (`crate::blocks::tri_shape::TypeName`) keep working unchanged.
@@ -87,18 +88,6 @@ pub(crate) fn renormalize_skin_weights(w: [f32; 4]) -> [f32; 4] {
     }
     let inv = 1.0 / sum;
     [w[0] * inv, w[1] * inv, w[2] * inv, w[3] * inv]
-}
-
-/// Convert IEEE 754 half-precision float (u16) to f32.
-///
-/// #945 / SK-D1-NEW-04: deduplicated — the canonical implementation
-/// lives in `crate::import::mesh::half_to_f32` (re-exported from the
-/// private `decode` submodule via `pub(crate) use decode::*`). This
-/// wrapper stays as `pub(crate)` so callers within `blocks/` keep the
-/// local name.
-#[inline]
-pub(crate) fn half_to_f32(h: u16) -> f32 {
-    crate::import::mesh::half_to_f32(h)
 }
 
 #[cfg(test)]

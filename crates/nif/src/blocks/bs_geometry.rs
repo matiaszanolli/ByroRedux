@@ -31,7 +31,7 @@
 //! was discarded on read.
 
 use super::base::NiAVObjectData;
-use super::tri_shape::half_to_f32;
+use crate::import::mesh::half_to_f32;
 use super::{traits, NiObject};
 use crate::stream::NifStream;
 use crate::types::{BlockRef, NiTransform};

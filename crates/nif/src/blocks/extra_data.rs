@@ -393,7 +393,7 @@ impl BsBound {
 /// data and reverted to default rigid behaviour.
 ///
 /// Half-float storage matches the FO4 / FO76 vertex-stream
-/// convention; decoded to `f32` via `tri_shape::half_to_f32` for
+/// convention; decoded to `f32` via `import::mesh::half_to_f32` for
 /// downstream consumers.
 #[derive(Debug)]
 pub struct BsPositionData {
@@ -425,7 +425,7 @@ impl BsPositionData {
         let vertex_data: Vec<f32> = stream
             .read_u16_array(num_vertices as usize)?
             .into_iter()
-            .map(crate::blocks::tri_shape::half_to_f32)
+            .map(crate::import::mesh::half_to_f32)
             .collect();
         Ok(Self { name, vertex_data })
     }

@@ -199,18 +199,8 @@ impl Rig<'_> {
             .as_chunks::<2>()
             .0
             .iter()
-            .map(|b| half(u16::from_ne_bytes(*b)))
+            .map(|b| half::f16::from_ne_bytes(*b).to_f32())
             .collect())
-    }
-}
-
-fn half(bits: u16) -> f32 {
-    let exponent = i32::from((bits >> 10) & 31);
-    let mantissa = f32::from(bits & 1023);
-    if exponent == 0 {
-        mantissa * 2.0f32.powi(-24)
-    } else {
-        (1.0 + mantissa / 1024.0) * 2.0f32.powi(exponent - 15)
     }
 }
 

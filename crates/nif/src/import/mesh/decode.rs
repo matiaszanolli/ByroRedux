@@ -5,9 +5,9 @@
 
 #[inline]
 pub fn half_to_f32(h: u16) -> f32 {
-    // Same IEEE 754 binary16 decode as `tri_shape::half_to_f32`.
-    // Re-declared so `import/mesh.rs` doesn't depend on a
-    // `pub(crate)` export in tri_shape that might churn.
+    // The crate's one IEEE 754 binary16 decode; `blocks/` calls it too
+    // (#945, #7976). Inf and NaN keep their class and NaN its payload;
+    // `decode_half_float_tests.rs` pins the edge classes.
     let sign = ((h >> 15) & 1) as u32;
     let exp = ((h >> 10) & 0x1F) as i32;
     let mant = (h & 0x3FF) as u32;

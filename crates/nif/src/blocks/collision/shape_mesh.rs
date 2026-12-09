@@ -211,9 +211,9 @@ impl HkPackedNiTriStripsData {
         for _ in 0..num_vertices {
             let (x, y, z) = if compressed {
                 (
-                    crate::blocks::tri_shape::half_to_f32(stream.read_u16_le()?),
-                    crate::blocks::tri_shape::half_to_f32(stream.read_u16_le()?),
-                    crate::blocks::tri_shape::half_to_f32(stream.read_u16_le()?),
+                    crate::import::mesh::half_to_f32(stream.read_u16_le()?),
+                    crate::import::mesh::half_to_f32(stream.read_u16_le()?),
+                    crate::import::mesh::half_to_f32(stream.read_u16_le()?),
                 )
             } else {
                 (

@@ -297,16 +297,7 @@ unsafe fn run_filter_cases(
         cube.destroy(device, &allocator);
         drop(allocator);
 
-        let decode = |bytes: &[u8]| -> f32 {
-            let bits = u16::from_ne_bytes([bytes[0], bytes[1]]);
-            let exponent = ((bits >> 10) & 31) as i32;
-            let mantissa = (bits & 1023) as f32;
-            if exponent == 0 {
-                mantissa * 2.0f32.powi(-24)
-            } else {
-                (1.0 + mantissa / 1024.0) * 2.0f32.powi(exponent - 15)
-            }
-        };
+        let decode = |bytes: &[u8]| -> f32 { half::f16::from_ne_bytes([bytes[0], bytes[1]]).to_f32() };
         let mut offset = 0;
         let mut peaks = Vec::new();
         for mip in 0..SKY_CUBE_MIP_LEVELS {
