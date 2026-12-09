@@ -33,6 +33,7 @@ declare -A DISPOSITION=(
   [fc83608d3]="by inspection: appends the gpu_shadow_filter column only (#5959; a bracket nested inside gpu_svgf, which keeps its inclusive meaning); no run arguments, gates or arithmetic changed"
   [e7d7af3c9]="by inspection: moves the scene table (scene_dir, scene_entity_floor, run_scene_args) verbatim into scripts/bench-scenes.sh, sourced at the same point; no run arguments, gates or arithmetic changed (M-LIGHT baselines share it)"
   [994620123]="by inspection: appends the gpu_cloud_shadow column only (#6316; a bracket nested inside gpu_sky_cube, which keeps its inclusive meaning); no run arguments, gates or arithmetic changed; the d9a201c71 record was controlled under it (docs/audits/CONTROL_stepped-camera_a3a7a43b0_under-994620123.tsv)"
+  [a92cdcc74]="by inspection: adds the a20-bike and a20-interior scenes and a scene_env function (M-LIGHT A20); fsr-bench-matrix.sh runs neither scene and never calls scene_env, so no run arguments, gates or arithmetic changed"
 )
 
 set -uo pipefail
