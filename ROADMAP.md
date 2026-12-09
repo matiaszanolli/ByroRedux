@@ -8,7 +8,7 @@ A Rust + Vulkan rebuild of the Gamebryo/Creation engine lineage, targeting the f
 
 ## Status
 
-**Last session close:** Session 125, 2026-12-07. Workspace numbers (tests, LOC,
+**Last session close:** Session 126, 2026-12-08. Workspace numbers (tests, LOC,
 files, issue dirs) live in [Project Stats](#project-stats) only.
 
 **Gates.** `rust-toolchain.toml` pins rustc 1.100.0 (#5308; raised from 1.96.0 on 2026-11-14), above the 1.97 MSRV (wasmtime 51). The bench-of-record below (`6805b264b`, 2026-12-01) shows HEAD slower than the
@@ -175,7 +175,7 @@ FSR Quality nets +12% to +43%, Performance +38% to +59%; `native-aa` loses 2% to
 | MedTek Research 01 | 0 / 0 (0 / 0) | 27.73 / 16.36 |
 | FO4 Dugout Inn | 0 / 1 (0 / 0.01) | 15.51 / 12.40 |
 
-Phase 1b baseline (`688f42705`, RTX 4070 Ti, 1280×720, stepped orbit, tier histogram past a 240-frame warm-up); frame time is the 3-run median with the tier pinned there. The baseline is 2239 commits old at the Session 125 close (Session 108's Phase 2 exit A13 last checked cost against it); re-run `scripts/m-light-baselines.sh` before citing it.
+Phase 1b baseline (`688f42705`, RTX 4070 Ti, 1280×720, stepped orbit, tier histogram past a 240-frame warm-up); frame time is the 3-run median with the tier pinned there. The baseline is 2380 commits old at the Session 126 close (Session 108's Phase 2 exit A13 last checked cost against it); re-run `scripts/m-light-baselines.sh` before citing it.
 
 ### Texture streaming (M39)
 
@@ -293,7 +293,7 @@ design doc.
 
 | #     | Milestone | State | Depends on |
 |-------|-----------|-------|------------|
-| M39   | Texture streaming | Mip-chain-aware loading: upload low mips immediately, stream high mips on demand. Memory budget with LRU eviction. **Phases 0–1 closed (2026-11-03):** BA2 chunk and BSA mip census plus design ([`texture-streaming.md`](docs/engine/texture-streaming.md)), mip-range uploads, floor-first residency, `tex.residency`. **Phases 2–4 built (2026-11-04):** BA2 DX10 reads from a mip level down, a streamer pool, a per-frame wanted-mip pass (0.5 ms on MedTek), the `tex-stream:` bench line, a texture budget derived from the live device-local budget with oldest-last-wanted eviction and counted declines (`render.texture_budget_mib`), BSA floors from one extraction. Zero deficits and churn at settle ([tables](docs/engine/texture-streaming.md#12-measured-results-2026-11-04)). **Default (2026-12-07):** Auto / On / Off, with Auto streaming BA2 DX10 sources. **Open gates:** a clean FO4 A9 soak (its `physics_bodies` failure predates M39), the default for BSA and loose sources. [PRD](docs/prd/texture-streaming.md) ACTIVE 2026-11-25, tracking #6626; current figures under [Texture streaming](#texture-streaming-m39). | — |
+| M39   | Texture streaming | Mip-chain-aware loading: upload low mips immediately, stream high mips on demand. Memory budget with LRU eviction. **Phases 0–1 closed (2026-11-03):** BA2 chunk and BSA mip census plus design ([`texture-streaming.md`](docs/engine/texture-streaming.md)), mip-range uploads, floor-first residency, `tex.residency`. **Phases 2–4 built (2026-11-04):** BA2 DX10 reads from a mip level down, a streamer pool, a per-frame wanted-mip pass (0.5 ms on MedTek), the `tex-stream:` bench line, a texture budget derived from the live device-local budget with oldest-last-wanted eviction and counted declines (`render.texture_budget_mib`), BSA floors from one extraction. Zero deficits and churn at settle ([tables](docs/engine/texture-streaming.md#12-measured-results-2026-11-04)). **Default (2026-12-07):** Auto / On / Off, with Auto streaming BA2 DX10 sources. **Phase 4 (2026-12-08):** BSA floor extraction (`dd50745c1`). **Open gates:** a clean FO4 A9 soak (its `physics_bodies` failure, #6632, was fixed 2026-12-08 and not re-run), the default for BSA and loose sources. [PRD](docs/prd/texture-streaming.md) ACTIVE 2026-11-25, tracking #6626; current figures under [Texture streaming](#texture-streaming-m39). | — |
 | M29.3 | Pre-skinned raster path | Make `triangle.vert` read pre-skinned vertices from the per-entity `SkinSlot` output instead of doing inline bone blending, and re-add the `VERTEX_BUFFER` usage dropped in #681. This saves ~50 ALU ops per skinned vertex, but makes raster depend on the compute pass. The recorded precondition is that the compute + BLAS-refit chain has proved stable on visible animated content. | `1ae235b`, #681 |
 
 #### Tier 6 — Engine infrastructure
@@ -336,7 +336,7 @@ shipped; the rest of the tier has no active work.
 | M56      | Subsurface scattering              | Burley normalized SSS (preferred) or screen-space SSS for skin / wax / fruit / soft organic materials. M41's NPCs become visibly human only once skin gets SSS — flat Lambert reads as plastic. Eyes get cornea refraction + caustic (existing M22 caustic compute path is reused, not duplicated). Optional RT-traced SSS variant for closeup actors in cinematic mode.                                                                                                                                       | M41, R1                 |
 | M57      | Hair / fur shading                 | One hair system for every game ([PRD](docs/prd/hair-shading.md), active 2026-12-05, #7773): classify from game data, derive the missing card inputs, Marschner R / TT / TRT lighting (Karis-style approximation, Chiang as the offline reference), solid core with a soft fringe, fractional RT hair shadows. Phase 0 closed (#7774); Phase 1 is #7775. Bethesda-vintage hair plate meshes look like clay under standard PBR; correct hair shading is the difference between "T-pose mannequin" and "T-pose person." Pairs naturally with M56 — face closeups need both.                                                                                                                                          | M41                     |
 | M-LIGHT  | Reference-quality lighting         | Soft penumbrae from filtered RT visibility, contact shadows, time-of-day and weather-driven sky IBL, and multi-bounce diffuse GI. [PRD](docs/prd/reference-lighting.md) active since 2026-11-02. Phases 0–4 and 4b closed. See [Lighting fidelity](#lighting-fidelity-m-light-prd) for the measured gates. | M51 exporter and EXR writer for phase entry; [RCG PRD](docs/prd/radiance-cache-gi-coverage.md) radiance cache (#7069) for the GI exit |
-| M-CLOUD  | Cloud styles                       | Credible clouds that change shape, with types chosen by weather and a profile per worldspace. [PRD](docs/prd/cloud-styles.md), active 2026-12-08, #7938; Phase 0 records the baseline numbers. |
+| M-CLOUD  | Cloud styles                       | Credible clouds that change shape, with types chosen by weather and a profile per worldspace. [PRD](docs/prd/cloud-styles.md), active 2026-12-08, #7938; Phase 0 closed 2026-12-08 (#7939); Phase 1's cumulus shape, motion and lighting are in, #7940 open. |
 | M51      | Path tracing reference mode        | Full PT (no rasterized fallback), ReSTIR-PT spatiotemporal reservoirs, SHARC radiance cache for diffuse, optional NRC neural radiance cache. Reference mode for screenshots / cinematics; demonstrates "RT-first" wasn't a positioning claim. References: Bitterli et al. (ReSTIR PT, 2022), Pharr et al. (SHARC, 2024). Reuses existing reservoir + denoiser plumbing from M31.5 / M37. **Built for M-LIGHT (2026-11-02):** the scene-linear EXR capture (#6597) and the Cornell → Mitsuba 3 exporter (#6600, Phase 1a scope); [PRD](docs/prd/path-tracing-reference-mode.md) PROPOSED.                                                                                                                       | M37, M37.3              |
 | M54      | Neural denoiser                    | Small NN (~1–2 MB weights) replaces SVGF spatial filter for indirect lighting once enough scene data exists to train. Targets visual parity + 30% runtime. References: NRD-NN, Intel Open Image Denoise GPU. Implementable as a Vulkan compute pass; no proprietary SDK dependency. At PT scales (M51) it stops being a perf optimisation and becomes a quality multiplier.                                                                                                                                  | M37, M51                |
 
@@ -697,16 +697,16 @@ performance finding. The measured knob table is in
 
 ## Project Stats
 
-Workspace counts at the Session 125 close (2026-12-07, `4610572f0`). The NIF sweeps retain their measurement dates below.
+Workspace counts at the Session 126 close (2026-12-08, `2d7c13c83`). The NIF sweeps retain their measurement dates below.
 
 | Metric                                  | Value                        |
 |-----------------------------------------|------------------------------|
-| Rust source lines (tracked `.rs` in `src/` dirs, excl. `third_party/`) | 1 088 595 |
-| Rust total lines (tracked `.rs`, excl. `third_party/`) | 1 160 593 |
-| Source files (tracked `.rs`, excl. `third_party/`) | 2114 total · 1975 outside `tests/` dirs |
+| Rust source lines (tracked `.rs` in `src/` dirs, excl. `third_party/`) | 1 097 329 |
+| Rust total lines (tracked `.rs`, excl. `third_party/`) | 1 169 759 |
+| Source files (tracked `.rs`, excl. `third_party/`) | 2132 total · 1991 outside `tests/` dirs |
 | Workspace members                       | 40 (count the `[workspace] members` block only; 35 crates — `video`, `bink2`, `binkaudio` joined in Session 111, `native-ui` with M48 GUI-PAGE-006, `xwma` with the xWMA PRD — + `byroredux` binary + 4 tools — `tools/nifskope` is on disk but not a member) |
-| Tests                                   | **14 259 passing, 0 failing, 567 ignored** (`cargo test --workspace --no-fail-fast` on rustc 1.100.0, 2026-12-07). Pass `--no-fail-fast` so the count includes suites scheduled after any failure. |
-| Open issue directories                  | 7446 (`.claude/issues/`)     |
+| Tests                                   | **14 367 passing, 0 failing, 580 ignored** (`cargo test --workspace --no-fail-fast` on rustc 1.100.0, 2026-12-08). Pass `--no-fail-fast` so the count includes suites scheduled after any failure. |
+| Open issue directories                  | 7594 (`.claude/issues/`)     |
 | NIFs in per-game integration sweeps     | **562 069** across eight games (Skyrim SE re-measured 2026-09-29 at 33 468 over 8 archives, #3712 added Animations; FO76's tail closed by #3461 and the 2026-10-03 re-measure (#4628) swept 102 980 over 5 of its 20 mesh-bearing archives; Skyrim LE 22 466 gated since fb8173fe0; earlier widenings #3369/#3466, Oblivion DLC #3925, Starfield #4440). Oblivion 9 612 · FO3 17 172 · FNV 20 746 · Skyrim SE 33 468 · Skyrim LE 22 466 · FO4 235 082 · FO76 102 980 · Starfield 120 543. |
 | Per-game NIF clean-parse rate           | See the [compatibility matrix](#compatibility-matrix) — it is the single home for per-game parse rates, sweep dates and residual truncation tails. Summary only: 100% clean on all eight titles (Starfield re-measured 2026-09-24 #4440; FO76's `GeneratedMeshes` truncation tail closed by #3461 and re-measured 2026-10-03, #4628). |
 | Supported archive formats               | BSA v103/v104/v105, BA2 v1/v2/v3/v7/v8 |

@@ -232,14 +232,14 @@ First step: `cargo test -p byroredux rapier_release && grep -rn 'DeferredDestroy
   `destroy`, so every pipeline that built is freed (`a_failed_composite_pipeline_create_keeps_every_pipeline_that_built`); `pipeline.rs`'s multi-info batch already destroys its
   partials, and every other pass builds one pipeline, where a failed entry is null. A new multi-info create that matches
   `Err((_, e))` is the regression.
-- **Pass teardown helper** (#6371, still open as the tracker; b7fe116f1, then 54e8aeaa8 / 5f3b20d89 / dbed3ebeb / 35ab58d55): the passes
+- **Pass teardown helper** (#6371, closed by 96a81f05a; b7fe116f1, then 54e8aeaa8 / 5f3b20d89 / dbed3ebeb / 35ab58d55 / 96a81f05a): the passes
   — SVGF, TAA, SSAO, caustic, bloom, composite, cluster cull (`compute.rs`), exposure meter, shadow filter, skin compute, water,
-  volumetrics (+ `local_grid.rs`), ground-cover frame / models and the four sky-cube passes — destroy their pipeline / layout / pool /
+  volumetrics (+ `local_grid.rs`), ground-cover frame / models, the four sky-cube passes and the terrain-patch pass — destroy their pipeline / layout / pool /
   set-layout handles through `descriptors::destroy_pass_objects` / `destroy_pass_object_sets` (one order, one null-guard policy,
   SAFETY text once; `migrated_passes_destroy_through_the_shared_helper` lists them). `radiance_cache.rs` (65abea8bd) uses the helper but is not in
   `MIGRATED`. The files that still call
   `destroy_descriptor_set_layout` directly (`presentation.rs`, `groundcover_bench.rs`, `scene_buffer/`, `texture_registry/mod.rs`) hand-write
-  it, and so does `terrain_patch.rs` (#7152, 84f04205f: `TerrainPatchPass::destroy` null-guards pool / pipeline / layout / set layout inline, and is not in `MIGRATED`), so a new pass should adopt the helper rather than add a third guard policy. Both its `destroy` (before the `Arc::try_unwrap`) and the patch BLAS set's `destroy_terrain_patch_blas` (inside `AccelerationManager::destroy`) own raw handles no `Drop` frees; #7364 (2a0dda10d) pins both calls ahead of the allocator take with `the_terrain_patch_pass_and_blas_set_are_destroyed_before_the_allocator_goes`.
+  it, so a new pass should adopt the helper rather than add a third guard policy. `terrain_patch.rs` moved onto the helper and into `MIGRATED` (96a81f05a). Both `TerrainPatchPass::destroy` (before the `Arc::try_unwrap`) and the patch BLAS set's `destroy_terrain_patch_blas` (inside `AccelerationManager::destroy`) own raw handles no `Drop` frees; #7364 (2a0dda10d) pins both calls ahead of the allocator take with `the_terrain_patch_pass_and_blas_set_are_destroyed_before_the_allocator_goes`.
 - **egui**: texture free is deferred one frame (`pending_free`) on `draw_frame`'s fence wait — freeing on the
   arriving frame is UAF. Partial deltas are promoted to full uploads from a CPU mirror (#4986), so replacing an
   existing id retires an image too; both retirements rest on the all-slots fence wait (#4988, a rider in

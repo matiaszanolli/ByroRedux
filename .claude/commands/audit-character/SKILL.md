@@ -348,7 +348,8 @@ First step: `cargo test -p byroredux --bin byroredux resolve_inherited_call_site
   re-sums layers by hand is the regression (#5508 `627149b62`, `undamaged_includes_every_layer_but_damage`).
 - `setav`/`modav` write the *base* component, not a derived output the next tick recomputes — except the
   player's `PlayerOnly` derived pools: `setav`/SDK `SetBase` there route through
-  `CharacterRuleset::is_player_derived_pool` into the `set_override` layer (`ActorValues::set_override`, composed
+  `CharacterRuleset::player_base_write` (`PlayerBaseWrite::OnTop` for a pool; `ReadBack` for an FO3/FNV player
+  skill, re-derived from SPECIAL since #7805 `3285a0dc9`) into the `set_override` layer (`ActorValues::set_override`, composed
   total = formula base + value + any constant-spell modifier), because `refresh_player_only_bases` would revert a
   base write in one tick (#5239 `2464a52d7`; re-layered by #5412 `a614eb273` — the first destination,
   `set_permanent`, erased carried ability bonuses and made their removal subtract twice;

@@ -119,7 +119,8 @@ First step: `cargo test -p byroredux-pex -- decompile::tests`
   Guards (R5) `r5_jump_out_of_range_is_an_error`, `r5_conditional_jump_out_of_range_is_an_error`,
   `r5_jump_offset_must_be_an_integer`, `r5_jump_condition_must_be_a_value`, `r5_destination_operands_must_be_identifiers`.
   The same pass fills `targets`, `incoming`, `back_edge` (last backward `jmp` to an ip = loop header), the `impure`
-  prefix sums and the per-temporary `mentions` lists (`next_mention` binary-searches them) — **no
+  prefix sums and the per-temporary `mentions` lists (`read_next` binary-searches them; each entry records whether that instruction reads the temporary, #7845
+  `7fc5c5bc9`) — **no
   per-instruction rescan of the instruction list, symbol table, locals or user-flag table** (R4); a new lookup
   that walks any of them per instruction is the regression.
 - **Pending temporaries** (`slots`/`live`, `set_pending`/`take_pending`): a temp-producing instruction is held, the
