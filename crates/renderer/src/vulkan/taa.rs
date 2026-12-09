@@ -501,13 +501,6 @@ impl TaaPipeline {
         }
     }
 
-    /// View for this frame's resolved TAA output. #3572 — the consumer is
-    /// now the upscale/presentation tap (the native blit's source), NOT
-    /// composite: composite samples the raw HDR attachment directly.
-    pub fn output_view(&self, frame: usize) -> vk::ImageView {
-        self.history[frame].view
-    }
-
     /// Image for this frame's resolved TAA output — the upscale tap's
     /// source (#3572). Stays in `GENERAL` (the history slot's permanent
     /// layout); the blit barriers GENERAL → TRANSFER_SRC → GENERAL.

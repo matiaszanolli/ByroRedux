@@ -552,7 +552,7 @@ impl BloomPipeline {
     /// Run the bloom pyramid for `frame`. Reads `input_view` (the
     /// scene HDR — typically composite's HDR view) and writes through
     /// the down chain then up chain, leaving the bloom result in
-    /// `output_view(frame)`.
+    /// `frame`'s entry of [`Self::output_views`].
     ///
     /// The scene HDR view must already be in
     /// `SHADER_READ_ONLY_OPTIMAL`; the post-render-pass `final_layout`
@@ -754,15 +754,8 @@ impl BloomPipeline {
         }
     }
 
-    /// View into the bloom result for this frame. #2796 / REN-D16-01 —
-    /// consumed internally by `apply_to_scene`'s own descriptor set
-    /// (`combined_scene += bloom * BLOOM_INTENSITY`, same HDR-linear,
-    /// pre-ACES math composite.frag used to do directly); no longer
-    /// sampled by composite itself.
-    pub fn output_view(&self, frame: usize) -> vk::ImageView {
-        self.frames[frame].up_mips[0].gpu.view
-    }
-
+    /// The bloom result view of every frame-in-flight slot (the top of its up
+    /// chain), indexed by frame.
     pub fn output_views(&self) -> Vec<vk::ImageView> {
         self.frames.iter().map(|f| f.up_mips[0].gpu.view).collect()
     }
