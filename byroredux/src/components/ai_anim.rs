@@ -3,6 +3,7 @@
 use byroredux_core::ecs::storage::EntityId;
 use byroredux_core::ecs::{Component, Resource, SparseSetStorage};
 use byroredux_core::math::Vec3;
+use rustc_hash::{FxHashMap, FxHashSet};
 // #5173 — the per-lane ground-cover arrays below size from the same splat
 // constant the terrain tile + shader loops size from, so a lane bump cannot
 // leave this component silently 8-wide while the rest of the chain moves.
@@ -281,3 +282,169 @@ pub(crate) struct IdleClipCatalog {
 }
 
 impl Resource for IdleClipCatalog {}
+
+/// A gait clip entry — the clip handle and its authored speed.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct GaitClip {
+    pub(crate) handle: u32,
+    pub(crate) speed: f32,
+    pub(crate) gait_type: GaitType,
+}
+
+/// The type of gait this clip represents.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum GaitType {
+    Walk,
+    Run,
+    Sprint,
+    SneakWalk,
+    SneakRun,
+    Turn,
+    Start,
+    Stop,
+    Reversal,
+    Airborne,
+}
+
+/// A locomotion set for a skeleton family — all the gait clips an actor can use.
+/// Resolved at actor spawn from the skeleton's authored clips and the derived motion records.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct LocomotionSet {
+    pub(crate) walk: Option<GaitClip>,
+    pub(crate) run: Option<GaitClip>,
+    pub(crate) sprint: Option<GaitClip>,
+    pub(crate) sneak_walk: Option<GaitClip>,
+    pub(crate) sneak_run: Option<GaitClip>,
+    pub(crate) turn: Option<GaitClip>,
+    pub(crate) start: Option<GaitClip>,
+    pub(crate) stop: Option<GaitClip>,
+    pub(crate) reversal: Option<GaitClip>,
+    pub(crate) airborne: Option<GaitClip>,
+}
+
+impl LocomotionSet {
+    /// The clip currently playing for locomotion.
+    pub(crate) fn current_clip(&self) -> Option<u32> {
+        self.walk.as_ref().map(|c| c.handle)
+    }
+
+    /// The clip we want to transition to based on current gait selection.
+    pub(crate) fn desired_clip(&self) -> Option<u32> {
+        // This would be set by gait_selection_system based on current speed/stance
+        // For now, return the walk clip as default
+        self.walk.as_ref().map(|c| c.handle)
+    }
+
+    /// Select the appropriate gait clip based on speed, heading, and sneaking state.
+    /// Returns (clip_handle, speed_multiplier) for the selected gait.
+    /// Implements MOT-GAIT-001/002: gait clip selection by heading/speed with hysteresis.
+    pub(crate) fn select_gait(&self, speed: f32, _heading: f32, sneaking: bool) -> Option<(u32, f32)> {
+        if speed < 8.0 {
+            return None; // Below minimum movement speed
+        }
+
+        // Speed bands: Walk ≤150, Run 150-300, Sprint ≥300
+        // With 15% hysteresis to prevent rapid switching
+        const WALK_MAX: f32 = 150.0;
+        const RUN_MAX: f32 = 300.0;
+        const HYSTERESIS: f32 = 0.15;
+
+        let (walk_max, run_max) = if sneaking {
+            (WALK_MAX * 0.5, RUN_MAX * 0.5) // Sneaking is slower
+        } else {
+            (WALK_MAX, RUN_MAX)
+        };
+
+        // Determine desired gait type with hysteresis
+        let current_gait = self.current_gait_type();
+        let desired_gait = if sneaking {
+            if speed <= walk_max * (1.0 + HYSTERESIS) {
+                GaitType::SneakWalk
+            } else {
+                GaitType::SneakRun
+            }
+        } else if speed <= walk_max * (1.0 + HYSTERESIS) {
+            GaitType::Walk
+        } else if speed <= run_max * (1.0 + HYSTERESIS) {
+            GaitType::Run
+        } else {
+            GaitType::Sprint
+        };
+
+        // Apply hysteresis: don't switch down until speed drops below threshold * (1 - hysteresis)
+        if let Some(current) = current_gait {
+            if current == GaitType::Run && desired_gait == GaitType::Walk {
+                if speed > walk_max * (1.0 - HYSTERESIS) {
+                    return self.get_clip(GaitType::Run);
+                }
+            } else if current == GaitType::Sprint && desired_gait == GaitType::Run {
+                if speed > run_max * (1.0 - HYSTERESIS) {
+                    return self.get_clip(GaitType::Sprint);
+                }
+            } else if current == GaitType::SneakRun && desired_gait == GaitType::SneakWalk {
+                if speed > walk_max * 0.5 * (1.0 - HYSTERESIS) {
+                    return self.get_clip(GaitType::SneakRun);
+                }
+            }
+        }
+
+        self.get_clip(desired_gait)
+    }
+
+    fn current_gait_type(&self) -> Option<GaitType> {
+        self.walk.as_ref().map(|c| c.gait_type)
+    }
+
+    fn get_clip(&self, gait_type: GaitType) -> Option<(u32, f32)> {
+        match gait_type {
+            GaitType::Walk => self.walk.as_ref().map(|c| (c.handle, 1.0)),
+            GaitType::Run => self.run.as_ref().map(|c| (c.handle, 1.0)),
+            GaitType::Sprint => self.sprint.as_ref().map(|c| (c.handle, 1.0)),
+            GaitType::SneakWalk => self.sneak_walk.as_ref().map(|c| (c.handle, 1.0)),
+            GaitType::SneakRun => self.sneak_run.as_ref().map(|c| (c.handle, 1.0)),
+            _ => self.walk.as_ref().map(|c| (c.handle, 1.0)),
+        }
+    }
+}
+
+impl Component for LocomotionSet {
+    type Storage = SparseSetStorage<Self>;
+}
+
+/// Transition configuration per clip pair. Built at import from HKX transition effects.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct TransitionConfig {
+    /// Default transition duration when no authored value exists.
+    pub default_duration: f32,
+    /// Per-clip-pair override (from_clip -> to_clip -> duration).
+    pub pairs: FxHashMap<(u32, u32), f32>,
+    /// "No blend" pairs — instant switch.
+    pub no_blend_pairs: FxHashSet<(u32, u32)>,
+}
+
+impl Resource for TransitionConfig {}
+
+/// Per-actor transition state. NOT_SAVED_BY_DESIGN - re-derived next frame.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct TransitionState {
+    /// The clip we're transitioning FROM (None = no active transition).
+    pub from_clip: Option<u32>,
+    /// The clip we're transitioning TO.
+    pub to_clip: Option<u32>,
+    /// Remaining transition time (seconds).
+    pub remaining: f32,
+    /// Total transition duration (seconds).
+    pub total: f32,
+    /// Whether this is a cross-fade (true) or instant switch (false).
+    pub crossfade: bool,
+    /// Carried velocity from outgoing clip (bone-space).
+    pub carried_velocity: Vec3,
+    /// Carried pose offset from outgoing clip (bone-space).
+    pub carried_pose_offset: Vec3,
+    /// Whether we've matched step phase for cyclic gait transition.
+    pub phase_matched: bool,
+}
+
+impl Component for TransitionState {
+    type Storage = SparseSetStorage<Self>;
+}

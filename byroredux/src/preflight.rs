@@ -536,14 +536,14 @@ fn scan_root(
         let kind = if game == "oblivion" { GameKind::Oblivion } else { GameKind::Fallout3NV };
         let options = byroredux_plugin::esm::records::ParseOptions { game: Some(kind), ..Default::default() };
         for (name, _) in root.profile_plugins.iter().filter(|(_, kept)| *kept) {
-            let bytes = match std::fs::read(name) {
-                Ok(bytes) => bytes,
+            let file = match byroredux_plugin::esm::PluginFile::open(name) {
+                Ok(file) => file,
                 Err(error) => {
                     scan.incomplete.add(format!("{name}: cannot read plugin for the script scan: {error}"));
                     continue;
                 }
             };
-            let index = match byroredux_plugin::esm::records::parse_esm_with_options(&bytes, None, options.clone()) {
+            let index = match byroredux_plugin::esm::records::parse_esm_file(&file, None, options.clone()) {
                 Ok(index) => index,
                 Err(error) => {
                     scan.incomplete.add(format!("{name}: cannot parse plugin for the script scan: {error}"));

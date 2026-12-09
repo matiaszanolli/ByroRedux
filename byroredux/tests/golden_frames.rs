@@ -58,6 +58,8 @@ const GOLDEN_DIR: &str = "tests/golden";
 struct GoldenCase {
     /// Baseline PNG stem under `tests/golden/`.
     name: &'static str,
+    /// The `#[test]` function that runs this case, named in every recovery hint.
+    test: &'static str,
     /// Scene flags appended after the shared capture args.
     scene_args: &'static [&'static str],
 }
@@ -65,6 +67,7 @@ struct GoldenCase {
 /// The default scene: spinning-cube demo, no extra flags.
 const CUBE_DEMO: GoldenCase = GoldenCase {
     name: "cube_demo_60f",
+    test: "cube_demo_golden_frame",
     scene_args: &[],
 };
 
@@ -77,6 +80,7 @@ const CUBE_DEMO: GoldenCase = GoldenCase {
 /// file's header describes for Phase 2c).
 const COMBUSTION_LAB: GoldenCase = GoldenCase {
     name: "combustion_lab_60f",
+    test: "combustion_lab_golden_frame",
     scene_args: &["--combustion-lab"],
 };
 
@@ -86,8 +90,12 @@ const COMBUSTION_LAB: GoldenCase = GoldenCase {
 /// the shafts or washes out the scene fails here (`exterior-shafts.sh` is the contrast gate; this is the picture).
 const SHAFT_LAB: GoldenCase = GoldenCase {
     name: "shaft_lab_60f",
+    test: "shaft_lab_golden_frame",
     scene_args: &["--shaft-lab"],
 };
+
+/// Every case. The GPU-free checks below walk this list, so a case added here is covered by them.
+const CASES: [&GoldenCase; 3] = [&CUBE_DEMO, &COMBUSTION_LAB, &SHAFT_LAB];
 
 /// The engine flags every baseline is captured with, and the single source of
 /// truth for both the capture and the staleness check below.
@@ -175,19 +183,13 @@ fn golden_frame(case: &GoldenCase) {
     let baseline_bytes = std::fs::read(&baseline).unwrap_or_else(|_| {
         panic!(
             "baseline missing at {} — capture one with:\n  \
-             BYROREDUX_REGEN_GOLDEN=1 cargo test --release -p byroredux -- --ignored {}_golden_frame",
+             BYROREDUX_REGEN_GOLDEN=1 cargo test --release -p byroredux -- --ignored {}",
             baseline.display(),
-            golden_test_name(case)
+            case.test
         )
     });
 
     compare_or_fail(&baseline_bytes, &actual_bytes, &baseline, &actual, case);
-}
-
-/// The `#[test]` name for a case — the stem plus the shared `_golden_frame`
-/// suffix used in every recovery hint.
-fn golden_test_name(case: &GoldenCase) -> String {
-    format!("{}_golden_frame", case.name)
 }
 
 /// Sidecar recording the invocation a baseline PNG was captured with.
@@ -277,16 +279,28 @@ fn manifest_relative(rel: &str) -> PathBuf {
 /// cares about the rendered frame, not the shutdown cleanliness; the
 /// shutdown crash is filed separately. If/when shutdown is fixed, this
 /// can be tightened to assert `status.success()`.
+///
+/// The engine gets an empty profiles file and a fresh settings file (#7855).
+/// The user's own would otherwise apply: a `[defaults] game` in
+/// `~/.byroredux/profiles.toml` turns the flagless cube-demo launch into a game
+/// cell wherever the shipped profiles resolve, and a persisted field of view
+/// moves every frame that does not pin its own camera.
 fn run_engine_screenshot(out: &Path, frames: u32, scene_args: &[&str]) {
     let frames_s = frames.to_string();
     let out_s = out
         .to_str()
         .unwrap_or_else(|| panic!("non-UTF-8 path: {out:?}"));
+    let profiles = out.with_extension("profiles.toml");
+    std::fs::write(&profiles, "").expect("write the empty profiles file");
+    let settings = out.with_extension("settings.toml");
+    let _ = std::fs::remove_file(&settings);
 
     let status = Command::new(env!("CARGO"))
         // Disable noisy logging — golden test only cares about the
         // rendered frame, not stdout / engine traces.
         .env("RUST_LOG", "warn")
+        .env("BYRO_PROFILES", &profiles)
+        .env("BYROREDUX_SETTINGS_PATH", &settings)
         .args(
             [
                 "run",
@@ -387,7 +401,7 @@ fn compare_or_fail(
              BYROREDUX_REGEN_GOLDEN=1 cargo test --release -p byroredux -- --ignored {}",
             baseline_path.display(),
             saved.display(),
-            golden_test_name(case)
+            case.test
         );
     }
 }
@@ -432,7 +446,7 @@ fn manifest_comparison_ignores_comments_and_blank_lines() {
 /// mode it exists to close.
 #[test]
 fn generated_manifest_names_the_whole_invocation() {
-    for case in [&CUBE_DEMO, &COMBUSTION_LAB] {
+    for case in CASES {
         let body = capture_manifest_body(case);
         let lines = manifest_significant(&body);
         assert!(
@@ -487,7 +501,7 @@ fn manifest_comparison_detects_drift_in_both_directions() {
 /// device. Every case added to the corpus must land here with its baseline.
 #[test]
 fn committed_baseline_matches_the_current_invocation() {
-    for case in [&CUBE_DEMO, &COMBUSTION_LAB] {
+    for case in CASES {
         let manifest = capture_manifest_path(&manifest_relative(&format!(
             "{GOLDEN_DIR}/{}.png",
             case.name
@@ -507,4 +521,24 @@ fn committed_baseline_matches_the_current_invocation() {
             case.name
         );
     }
+}
+
+/// Every recovery hint names a test that exists (#7855). The hint used to append `_golden_frame` to the baseline
+/// stem, giving `cube_demo_60f_golden_frame`; that filter matches nothing, so following it ran zero tests and
+/// reported success without regenerating anything.
+#[test]
+fn every_case_names_its_own_test_function() {
+    let source = include_str!("golden_frames.rs");
+    for case in CASES {
+        assert!(
+            source.contains(&format!("\nfn {}() {{\n    golden_frame(&", case.test)),
+            "{}: no ignored test `fn {}()` runs golden_frame",
+            case.name,
+            case.test
+        );
+    }
+    let mut names: Vec<_> = CASES.iter().map(|case| case.test).collect();
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names.len(), CASES.len(), "two cases share a test name");
 }

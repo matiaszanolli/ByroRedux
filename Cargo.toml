@@ -181,6 +181,10 @@ crc32fast = "1"
 # Parallelism
 rayon = "1"
 
+# Memory Residency MRS-IDX-008 — a plugin's bytes are mapped from its file and released behind the record walk, so a
+# parse never holds a whole master. The lock already carried 0.9 through other crates.
+memmap2 = "0.9"
+
 # Compression
 flate2 = "1"
 # #3392 — the feature set is pinned explicitly, not left to `default`, because

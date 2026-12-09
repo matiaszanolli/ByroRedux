@@ -22,6 +22,7 @@ use crate::esm::cell::support::{
 use crate::esm::cell::walkers::parse_cell_group;
 use crate::esm::cell::wrld::parse_wrld_group;
 use crate::esm::cell::{CellData, EsmCellIndex, StaticObject, TextureSet};
+use crate::esm::plugin_file::PluginFile;
 use crate::esm::reader::{EsmReader, FormIdRemap, GameKind};
 use anyhow::{Context, Result};
 use byroredux_core::character::CharacterRulesProfile;
@@ -152,9 +153,19 @@ pub struct PluginBacking {
 
 /// [`parse_esm_with_load_order`] with `options`.
 pub fn parse_esm_with_options(data: &[u8], remap: Option<FormIdRemap>, options: ParseOptions) -> Result<EsmIndex> {
+    parse_with_reader(EsmReader::new(data), remap, options)
+}
+
+/// [`parse_esm_with_options`] over a mapped plugin that gives back the pages the walk has passed (MRS-IDX-008): the
+/// parse holds about a step of the file at a time, where the slice form's caller holds all of it. The index is the
+/// same.
+pub fn parse_esm_file(file: &PluginFile, remap: Option<FormIdRemap>, options: ParseOptions) -> Result<EsmIndex> {
+    parse_with_reader(EsmReader::over_file(file), remap, options)
+}
+
+fn parse_with_reader(mut reader: EsmReader<'_>, remap: Option<FormIdRemap>, options: ParseOptions) -> Result<EsmIndex> {
     let mut index = EsmIndex::default();
 
-    let mut reader = EsmReader::new(data);
     if let Some(r) = remap {
         reader.set_form_id_remap(r);
     }

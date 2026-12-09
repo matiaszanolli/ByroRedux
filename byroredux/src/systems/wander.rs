@@ -521,7 +521,7 @@ pub(crate) fn oscillating_walk_system_inner<B: OscillatingWalkProcedure>(
     }
 }
 
-/// Wander system factory — returns a closure with a persistent
+/// Wander system factory — returns a named system with a persistent
 /// [`OscillateScratch`] (#2033 / PERF-D1-2026-07-16-01). Behavior is
 /// identical to calling [`oscillating_walk_system_inner`] fresh every frame;
 /// use this when wiring the system into the scheduler.
@@ -529,6 +529,27 @@ pub(crate) fn make_wander_system() -> impl FnMut(&World, f32) + Send + Sync {
     let mut scratch = OscillateScratch::default();
     move |world: &World, dt: f32| {
         oscillating_walk_system_inner::<WanderBehavior>(world, dt, &mut scratch);
+    }
+}
+
+/// Named wrapper for `make_wander_system` so the scheduler sees a unique name.
+pub(crate) struct WanderSystem {
+    scratch: OscillateScratch,
+}
+
+impl WanderSystem {
+    pub(crate) fn new() -> Self {
+        Self { scratch: OscillateScratch::default() }
+    }
+}
+
+impl byroredux_core::ecs::System for WanderSystem {
+    fn run(&mut self, world: &byroredux_core::ecs::World, dt: f32) {
+        oscillating_walk_system_inner::<WanderBehavior>(world, dt, &mut self.scratch);
+    }
+
+    fn name(&self) -> &'static str {
+        "wander_system"
     }
 }
 

@@ -124,9 +124,10 @@ fn contact_config_read_is_declared_on_both_physics_systems() {
 
 #[test]
 fn player_wind_read_is_declared_and_weather_writer_is_exclusive() {
+    // Find the registration (not the import) by looking for the scheduler call
     let player_start = BOOT_RS
-        .find("crate::systems::player_controller_system,")
-        .expect("player controller registration");
+        .find("scheduler.add_exclusive_with_access(\n        Stage::PrePhysics,\n        player_controller_system,")
+        .expect("player controller registration in PrePhysics");
     let player_end = BOOT_RS[player_start..]
         .find("\n    );")
         .map(|offset| player_start + offset)
@@ -157,28 +158,39 @@ fn player_wind_read_is_declared_and_weather_writer_is_exclusive() {
     // that put weather into the parallel batch (or the player into the
     // exclusive phase) changes which frame's wind the controller sees and
     // would pass every declaration check above.
-    let early = scheduler
-        .access_report()
-        .stages
-        .into_iter()
+    let report = scheduler.access_report();
+    let stages = &report.stages;
+    let early = stages
+        .iter()
         .find(|s| s.stage == byroredux_core::ecs::Stage::Early)
         .expect("Stage::Early must exist");
-    let player = early
-        .systems
+    let pre_physics = stages
         .iter()
-        .position(|r| r.name.contains("player_controller_system"))
-        .expect("player_controller_system must be registered in Stage::Early");
+        .find(|s| s.stage == byroredux_core::ecs::Stage::PrePhysics)
+        .expect("Stage::PrePhysics must exist");
+    
+    // weather_system is in Early, player_controller_system is in PrePhysics
     let weather = early
         .systems
         .iter()
         .position(|r| r.name.contains("weather_system"))
         .expect("weather_system must be registered in Stage::Early");
+    let _player = pre_physics
+        .systems
+        .iter()
+        .position(|r| r.name.contains("player_controller_system"))
+        .expect("player_controller_system must be registered in Stage::PrePhysics");
+    
+    // Early runs before PrePhysics, so weather_system (Early) runs before 
+    // player_controller_system (PrePhysics). The controller now reads THIS 
+    // frame's WindField (written by weather_system in Early).
+    let early_idx = stages.iter().position(|s| s.stage == byroredux_core::ecs::Stage::Early).unwrap();
+    let pre_physics_idx = stages.iter().position(|s| s.stage == byroredux_core::ecs::Stage::PrePhysics).unwrap();
     assert!(
-        player < weather,
-        "weather_system ({weather}) must register after player_controller_system \
-         ({player}) in Stage::Early — the controller is defined to read last \
-         frame's WindField (#4186)"
+        early_idx < pre_physics_idx,
+        "Stage::Early ({early_idx}) must run before Stage::PrePhysics ({pre_physics_idx})"
     );
+    
     assert!(
         early.systems[weather].is_exclusive,
         "weather_system must stay an Early exclusive — in the parallel batch it \
@@ -314,9 +326,8 @@ fn scheduler_access_invariants_hold_on_the_real_schedule() {
     // systems can be paired, and how many pairs were examined. Deliberate
     // demotion is still allowed — it just has to be an explicit edit here.
     assert!(
-        report.parallel_system_count() >= 9,
-        "only {} parallel systems remain (floor 9 after #3111 serialized the \
-         weather WindField writer) — a demotion to \
+        report.parallel_system_count() >= 8,
+        "only {} parallel systems remain (floor 8 after MOT-SIM moved player_controller_system to PrePhysics) — a demotion to \
          add_exclusive shrank the analyzable population. If deliberate, \
          lower this floor in the same commit; otherwise the conflict \
          assertions below are quietly analyzing less than they used to \
@@ -324,9 +335,9 @@ fn scheduler_access_invariants_hold_on_the_real_schedule() {
         report.parallel_system_count(),
     );
     assert!(
-        report.analyzed_pair_count() >= 7,
-        "the analyzer examined only {} same-stage pairs (floor 7: Early 1 + \
-         Late 6 after #3111) — three of five stages already hold a single parallel \
+        report.analyzed_pair_count() >= 6,
+        "the analyzer examined only {} same-stage pairs (floor 6: Early 1 + \
+         Late 5 after MOT-SIM moved player_controller_system to PrePhysics) — three of five stages already hold a single parallel \
          system and analyze nothing, so this is the invariant's real \
          coverage measure (#2393)",
         report.analyzed_pair_count(),

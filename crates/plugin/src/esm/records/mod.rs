@@ -178,7 +178,7 @@ mod dispatch_world_placement;
 mod parse;
 pub(crate) mod spatial_units;
 
-pub use parse::{parse_esm, parse_esm_with_load_order, parse_esm_with_options, ParseOptions, PluginBacking, DISPATCH_HANDLED_FOURCCS};
+pub use parse::{parse_esm, parse_esm_file, parse_esm_with_load_order, parse_esm_with_options, ParseOptions, PluginBacking, DISPATCH_HANDLED_FOURCCS};
 
 #[cfg(test)]
 mod tests;

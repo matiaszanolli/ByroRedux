@@ -8,6 +8,7 @@ pub mod cell;
 pub mod decode_probe;
 pub mod heap_bytes;
 pub mod opaque;
+pub mod plugin_file;
 pub mod raw_record;
 pub mod record_digest;
 pub mod reader;
@@ -28,6 +29,7 @@ pub mod sub_reader;
 pub mod test_paths;
 
 pub use cell::{CellData, EsmCellIndex, PlacedRef, PlacedRefExtra, StaticObject};
+pub use plugin_file::PluginFile;
 pub use reader::{EsmReader, GroupHeader, RecordHeader, SubRecord};
 pub use records::{
     parse_esm, ClassRecord, ContainerRecord, EsmIndex, FactionRecord, GameSetting, GlobalRecord,

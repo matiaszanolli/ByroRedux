@@ -10,7 +10,7 @@ Reference PNGs for the visual-regression tests in
 cargo test --release -p byroredux -- --ignored golden
 
 # Regenerate a baseline after an intentional visual change.
-BYROREDUX_REGEN_GOLDEN=1 cargo test --release -p byroredux -- --ignored cube_demo_golden_frame
+BYROREDUX_REGEN_GOLDEN=1 cargo test --release -p byroredux --test golden_frames -- --ignored cube_demo_golden_frame
 ```
 
 When a test fails it saves `<baseline>.actual.png` here next to the

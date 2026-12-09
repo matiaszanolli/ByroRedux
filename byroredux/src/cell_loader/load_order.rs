@@ -1066,14 +1066,16 @@ where
     let plugins = plugin_paths.iter().enumerate().zip(walked.iter_mut());
     rayon::in_place_scope(|scope| -> anyhow::Result<()> {
         for ((idx, path), walked) in plugins {
-            let bytes = std::fs::read(path)
+            // MRS-IDX-008 — mapped, and the walk gives the pages it has passed back, so a parse holds about a step of
+            // the plugin where reading it whole held all of it.
+            let file = esm::PluginFile::open(path)
                 .map_err(|e| anyhow::anyhow!("Failed to read ESM '{}': {}", path, e))?;
             log::info!(
                 "Parsing plugin {}/{} '{}' ({:.1} MB) at load-order index {}…",
                 idx + 1,
                 plugin_count,
                 path,
-                bytes.len() as f64 / 1_048_576.0,
+                file.len() as f64 / 1_048_576.0,
                 idx,
             );
 
@@ -1081,7 +1083,7 @@ where
             // flag (slot assignment, #1554), and the Localized flag (the
             // .STRINGS guard, #1553).
             let (header, game) = {
-                let mut reader = esm::reader::EsmReader::new(&bytes);
+                let mut reader = esm::reader::EsmReader::new(file.bytes());
                 let header = reader.read_file_header().map_err(|e| {
                     anyhow::anyhow!("Failed to read TES4 header for '{}': {}", path, e)
                 })?;
@@ -1142,12 +1144,12 @@ where
             let walk_plugin = move || {
                 let started = std::time::Instant::now();
                 let _strings_guard = tables.map(esm::StringsTableGuard::new);
-                let content_hash = twox_hash::XxHash64::oneshot(0, &bytes);
+                let content_hash = plugin_content_hash(&file);
                 // LMC-REC-010 — keep what no parser decodes of every plugin but the first, the game's own master.
                 // LMC-ID-008 — a light or medium plugin's own records past its object space are masked into it;
                 // say so, since two of them may then share an id.
                 if !matches!(plugin_slot, esm::reader::GlobalSlot::Regular(_)) {
-                    let outside = own_records_outside_object_space(&bytes, &remap);
+                    let outside = own_records_outside_object_space(esm::reader::EsmReader::over_file(&file), &remap);
                     if let Some(first) = outside.first() {
                         log::warn!(
                             "plugin '{}' is a {} plugin, but {} of its own records have object ids its space cannot \
@@ -1163,10 +1165,10 @@ where
                 // released, so the walk stamps each with where it sits and the index keeps a decoder for the plugin.
                 let backing = u16::try_from(idx).ok().map(|index| esm::records::PluginBacking {
                     index,
-                    source: esm::cell::PluginSource::File(std::sync::Arc::new(std::path::PathBuf::from(path))),
+                    source: esm::cell::PluginSource::File(file.path().clone()),
                 });
                 let options = esm::records::ParseOptions { collect_opaque: idx > 0, game: Some(game), backing, ..Default::default() };
-                let plugin_records = esm::records::parse_esm_with_options(&bytes, Some(remap), options);
+                let plugin_records = esm::records::parse_esm_file(&file, Some(remap), options);
                 log::info!(
                     "Walked plugin {}/{} '{}' in {:.2} s",
                     idx + 1,
@@ -1297,13 +1299,21 @@ impl MasterClosure {
     }
 }
 
-/// The FormIDs, as written, of the records in `bytes` that are the plugin's own and lie past the object space of its
+/// The xxHash64 of a plugin's bytes (LMC-ID-007), taken a step at a time so the pass releases the pages behind it
+/// (MRS-IDX-008): it equals `XxHash64::oneshot(0, bytes)`.
+fn plugin_content_hash(file: &esm::PluginFile) -> u64 {
+    use std::hash::Hasher;
+    let mut hasher = twox_hash::XxHash64::with_seed(0);
+    file.read_through(|step| hasher.write(step));
+    hasher.finish()
+}
+
+/// The FormIDs, as written, of the records `reader` reads that are the plugin's own and lie past the object space of its
 /// light or medium slot (LMC-ID-008, [`esm::reader::FormIdRemap::is_outside_own_object_space`]); a walk error ends the
 /// count where it stopped, since the record walk reports it.
-fn own_records_outside_object_space(bytes: &[u8], remap: &esm::reader::FormIdRemap) -> Vec<u32> {
-    let mut reader = esm::reader::EsmReader::new(bytes);
+fn own_records_outside_object_space(mut reader: esm::reader::EsmReader<'_>, remap: &esm::reader::FormIdRemap) -> Vec<u32> {
     let mut outside = Vec::new();
-    let _ = reader.for_each_record_header(bytes.len(), |header| {
+    let _ = reader.for_each_record_header(reader.remaining(), |header| {
         if remap.is_outside_own_object_space(header.form_id) {
             outside.push(header.form_id);
         }
@@ -2002,7 +2012,21 @@ mod tests {
             master_slots: Vec::new(),
             scheme: Default::default(),
         };
-        assert_eq!(own_records_outside_object_space(&bytes, &remap), [0x0000_1800]);
+        assert_eq!(own_records_outside_object_space(esm::reader::EsmReader::new(&bytes), &remap), [0x0000_1800]);
+    }
+
+    /// LMC-ID-007 — a plugin's content hash is the same whether the plugin is hashed whole or a step at a time over the
+    /// mapped file (MRS-IDX-008), for a file that spans several steps and one that does not reach a whole step.
+    #[test]
+    fn a_plugin_hashes_the_same_a_step_at_a_time() {
+        let dir = tempfile::tempdir().unwrap();
+        for len in [0usize, 1, 1000, 64 * 1024, 5 * 64 * 1024 + 17] {
+            let bytes: Vec<u8> = (0..len).map(|i| (i.wrapping_mul(2654435761) >> 7) as u8).collect();
+            let path = dir.path().join(format!("plugin{len}.esm"));
+            std::fs::write(&path, &bytes).unwrap();
+            let file = esm::PluginFile::open(&path).unwrap();
+            assert_eq!(plugin_content_hash(&file), twox_hash::XxHash64::oneshot(0, &bytes), "{len} bytes");
+        }
     }
 
     /// LMC-REC-009 — the base master names the profile's game, and every plugin is read as it: a plugin whose header

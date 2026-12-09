@@ -1276,7 +1276,10 @@ fn register_newcomers(world: &World, newcomers: Vec<Newcomer>) {
 
 // ── Phase 2 ─────────────────────────────────────────────────────────────
 
-fn push_kinematic(world: &World) {
+/// Push kinematic (keyframed) bodies to their current ECS `GlobalTransform`.
+/// Exported for use in the PrePhysics stage (MOT-SIM-007) so blocking colliders
+/// reflect the layer-2 animation pose before character controllers and NPC movers run.
+pub fn push_kinematic(world: &World) {
     let Some(handles_q) = world.query::<RapierHandles>() else {
         return;
     };

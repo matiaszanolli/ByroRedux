@@ -31,10 +31,13 @@ pub enum Stage {
     Update = 1,
     /// Transform propagation — sees results of Update.
     PostUpdate = 2,
+    /// Movement systems: gait selection, transitions, locomotion — runs after
+    /// animation sampling (Update) but before physics sync (Physics).
+    PrePhysics = 3,
     /// Physics sync — sees propagated transforms.
-    Physics = 3,
+    Physics = 4,
     /// Stats, cleanup — runs last.
-    Late = 4,
+    Late = 5,
 }
 
 /// One scheduled system plus its declared access (R7).

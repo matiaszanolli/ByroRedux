@@ -1165,6 +1165,10 @@ fn every_component_or_resource_impl_is_saved_or_explicitly_allowlisted() {
         ("SpellCatalog", "canonical spell translations (#4415), rebuilt from the plugin set by populate_scene_runtime on every load — immutable reference data"),
         ("ImageSpaceBase", "the current base image space (#4416), republished from the loaded interior's XCIM at every interior load and from the live weather/worldspace every exterior frame — derived, never saved"),
         ("PlacedItemCount", "REFR XCNT stack size (#4706), rederived identically from the plugin's parsed REFR every cell load — same posture as DoorTeleport; a taken stack persists through the PersistentReferenceStates tombstone"),
+        // ── MOT-GAIT/MOT-TRN ─────────────────────────────────────────
+        ("LocomotionSet", "resolved at actor spawn from the skeleton's authored clips via resolve_locomotion_set; re-derived identically on reload"),
+        ("TransitionConfig", "built at import from HKX transition effects; re-read from game data on reload"),
+        ("TransitionState", "per-frame transient crossfade state, NOT_SAVED_BY_DESIGN; re-derived each tick"),
     ];
 
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));

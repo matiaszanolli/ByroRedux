@@ -24,6 +24,8 @@ thiserror = { workspace = true }
 # #6048 — `bscrc32`: a Skyrim MATT's Havok material id is the BSCRC32 of its name.
 # #7100 — `inflate_bounded_zlib`: compressed records share the archives' bounded inflate.
 byroredux-bsa = { path = "../bsa" }
+# MRS-IDX-008 — `esm::PluginFile` maps a plugin and releases the pages the parse has passed.
+memmap2 = { workspace = true }
 
 [dev-dependencies]
 env_logger = { workspace = true }

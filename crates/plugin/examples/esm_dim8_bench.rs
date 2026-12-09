@@ -18,6 +18,9 @@
 //!   (`LOCATOR_PARITY`), releases every cell's references, then times
 //!   `locate_refr` on references no cell holds (`LOCATOR_TIME`, bound 1 ms) and
 //!   prints the locator's heap bytes (`LOCATOR_BYTES`).
+//!   The plugin is mapped and the walk releases the pages it passes, as the engine
+//!   reads it (MRS-IDX-008); `--whole-read` reads it whole first, for the
+//!   figure before that, with either `--memory` or `--digest`.
 //! - `--digest`: the digest of every placed reference, terrain record and
 //!   decoded navmesh (MRS-IDX-005, A5), as `DIGEST\t<path>\tplaced_refs=<hex>
 //!   terrain=<hex> navmeshes=<hex>`. Run before and after a change to how the
@@ -30,8 +33,8 @@ use std::mem::{size_of, take};
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 
 use byroredux_plugin::esm::record_digest::record_digest;
-use byroredux_plugin::esm::records::{EsmIndex, parse_esm};
-use byroredux_plugin::esm::{CellData, EsmReader, PlacedRef, PlacedRefExtra};
+use byroredux_plugin::esm::records::{EsmIndex, ParseOptions, parse_esm, parse_esm_file};
+use byroredux_plugin::esm::{CellData, EsmReader, PlacedRef, PlacedRefExtra, PluginFile};
 
 /// Counts live heap bytes once [`COUNTING`] is set, which only `--memory` does,
 /// so the timing mode pays one load per allocation.
@@ -593,7 +596,8 @@ fn main() -> anyhow::Result<()> {
     const USAGE: &str =
         "usage: esm_dim8_bench <file.esm> [--memory [--loaded-cell <editor id>] | --land | --digest | --locator]";
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let whole_read = args.iter().any(|arg| arg == "--whole-read");
+    let args: Vec<&str> = args.iter().map(String::as_str).filter(|arg| *arg != "--whole-read").collect();
     let (path, memory, land, digest, loaded_cell) = match args[..] {
         [path] => (path, false, false, false, None),
         [path, "--land"] => (path, false, true, false, None),
@@ -606,15 +610,21 @@ fn main() -> anyhow::Result<()> {
     // Enabled after the arguments are collected, so only the parse is counted.
     COUNTING.store(memory, Relaxed);
 
+    // The modes that report what the engine holds read the plugin as the engine does: mapped, its passed pages released.
+    let mapped = (memory || digest) && !whole_read;
     let t_read = std::time::Instant::now();
-    let bytes = std::fs::read(path)?;
+    let (bytes, file) = if mapped { (Vec::new(), Some(PluginFile::open(path)?)) } else { (std::fs::read(path)?, None) };
     let read_ms = t_read.elapsed().as_secs_f64() * 1000.0;
+    let file_len = file.as_ref().map_or(bytes.len(), PluginFile::len);
     if land {
         return report_land(&bytes);
     }
 
     let t = std::time::Instant::now();
-    let index = parse_esm(&bytes)?;
+    let index = match &file {
+        Some(file) => parse_esm_file(file, None, ParseOptions::default())?,
+        None => parse_esm(&bytes)?,
+    };
     let parse_ms = t.elapsed().as_secs_f64() * 1000.0;
     if digest {
         println!("DIGEST\t{path}\t{}", record_digest(&index));
@@ -623,7 +633,6 @@ fn main() -> anyhow::Result<()> {
 
     let interior = index.cells.cells.len();
     let exterior: usize = index.cells.exterior_cells.values().map(|m| m.len()).sum();
-    let file_len = bytes.len();
     println!(
         "BENCH\t{}\t{}\t{:.1}\t{:.1}\t{:?}\t{}\t{}\t{}\t{}\t{}",
         path,
@@ -640,10 +649,12 @@ fn main() -> anyhow::Result<()> {
     println!("{}", index.category_breakdown());
     if memory {
         drop(bytes);
+        drop(file);
         let peak = status_bytes("VmHWM");
         let after = status_bytes("VmRSS");
         println!(
-            "PARSE_RSS\tpeak_mib={:.0}\tafter_mib={:.0}\tpeak_minus_after_over_file={:.2}",
+            "PARSE_RSS\tmode={}\tpeak_mib={:.0}\tafter_mib={:.0}\tpeak_minus_after_over_file={:.2}",
+            if mapped { "mapped" } else { "whole_read" },
             mib(peak),
             mib(after),
             peak.saturating_sub(after) as f64 / file_len as f64,

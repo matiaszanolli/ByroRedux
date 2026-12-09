@@ -58,3 +58,28 @@ impl<F: FnMut(&World, f32) + Send + Sync> System for F {
         self(world, dt);
     }
 }
+
+/// A named wrapper for a closure-based system.
+/// Allows giving a stable, unique name to stateful closure systems
+/// that would otherwise use the closure's type name (which can be
+/// unstable or collide across modules).
+pub struct NamedSystem<F> {
+    name: &'static str,
+    inner: F,
+}
+
+impl<F> NamedSystem<F> {
+    pub fn new(name: &'static str, inner: F) -> Self {
+        Self { name, inner }
+    }
+}
+
+impl<F: FnMut(&World, f32) + Send + Sync> System for NamedSystem<F> {
+    fn run(&mut self, world: &World, dt: f32) {
+        (self.inner)(world, dt);
+    }
+
+    fn name(&self) -> &'static str {
+        self.name
+    }
+}

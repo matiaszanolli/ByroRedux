@@ -214,3 +214,37 @@ fn the_reader_stamps_a_source_only_for_a_backed_plugin() {
     assert_eq!(reader.source_at(100), RefSource { plugin: 3, offset: 100 });
     assert_eq!(reader.source_at(usize::MAX), RefSource::NONE, "an offset past u32 is not backed");
 }
+
+/// MRS-IDX-008 — a parse over the mapped file, releasing the pages it passes, builds the index a parse over the file's
+/// bytes in memory builds, and the locator decodes from it all the same. The fixture is past several release steps, so
+/// the walk does release while it reads.
+#[test]
+fn a_parse_over_the_mapped_file_builds_the_same_index() {
+    use crate::esm::plugin_file::PluginFile;
+    use crate::esm::record_digest::record_digest;
+    use crate::esm::records::parse_esm_file;
+
+    let children: Vec<Vec<u8>> =
+        (0..6000u32).map(|i| refr(0x1000 + i, 0, 0x500 + i % 7, [i as f32, 2.0 * i as f32, 3.0], &[])).collect();
+    let bytes = plugin_with_cell(0x100, "Room", &children);
+    assert!(bytes.len() > 4 * 64 * 1024, "the fixture spans several release steps: {} bytes", bytes.len());
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Fixture.esm");
+    std::fs::write(&path, &bytes).unwrap();
+    let file = PluginFile::open(&path).expect("map the fixture");
+    let backing = || Some(PluginBacking { index: 2, source: PluginSource::File(file.path().clone()) });
+    let options = |backing| ParseOptions { game: Some(GameKind::Fallout4), backing, ..Default::default() };
+
+    let mapped = parse_esm_file(&file, None, options(backing())).expect("the mapped fixture parses");
+    let in_memory = parse_esm_with_options(&bytes, None, options(backing())).expect("the fixture parses");
+    assert_eq!(mapped.cells.cells["room"].references.len(), 6000);
+    assert_eq!(record_digest(&mapped), record_digest(&in_memory));
+    for (held, other) in mapped.cells.cells["room"].references.iter().zip(&in_memory.cells.cells["room"].references) {
+        assert_eq!(format!("{held:?}"), format!("{other:?}"));
+    }
+    let decoder = mapped.cells.plugin_sources[2].as_ref().expect("the mapped parse registers its plugin");
+    for held in mapped.cells.cells["room"].references.iter().step_by(97) {
+        let again = decoder.decode(held.source, held.group_type).expect("decodes").expect("places something");
+        assert_eq!(format!("{held:?}"), format!("{again:?}"), "reference {:08X}", held.form_id);
+    }
+}

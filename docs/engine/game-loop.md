@@ -121,7 +121,7 @@ order, defined by the `Stage` enum in
 [`crates/core/src/ecs/scheduler.rs`](../../crates/core/src/ecs/scheduler.rs):
 
 ```
-Early = 0  →  Update = 1  →  PostUpdate = 2  →  Physics = 3  →  Late = 4
+Early = 0  →  Update = 1  →  PostUpdate = 2  →  PrePhysics = 3  →  Physics = 4  →  Late = 5
 ```
 
 Within a stage, non-exclusive systems run in **parallel** (rayon), and
@@ -147,6 +147,13 @@ The live schedule built in `App::new` is:
 | `Early` | `vats_playback_system` | exclusive + declared | VATS playback (#6647): lands a confirmed queue one attack at a time on `VatsClock` (the un-scaled frame time), raising each landing's `HitEvent` for this frame's damage funnel and holding each attack for its animation, then returns the mode to `None`. After `vats_mode_system`, the other `VatsState` writer |
 | `Early` | `vats_attack_anim_system` | exclusive + declared | VATS-PLAY-010: gives the player's body to the landed attack's clip and back when playback ends, and writes `ActorTimeOverrides`: the player animates while the world is slowed or stopped, and the player and target run at the shot's own rates (animation, movers, attack cooldown). After `vats_playback_system` |
 | `Early` | `sneak_stance_system` | exclusive + declared | M65 (SNK-STN-001): the sneak stance toggles on the Sneak key's press edge (Left Ctrl) through `set_player_sneaking`. After the parallel Early batch, beside VATS, so this frame's `ActionState` edges exist; the controller reads the stance next frame |
+| `PrePhysics` | `push_kinematic_blocking` | declared | MOT-SIM-007: pushes kinematic bone colliders to the layer-2 animation pose before character controllers and NPC movers run, so blocking colliders are at the sampled pose |
+| `PrePhysics` | `player_controller_system` | declared | Dispatches to `fly_camera_system` **or** `character_controller_system` by `PlayerMode`; moved from Early to run after animation sampling so it sees the layer-2 pose; access is the union of both inner systems (M28.5 + M27 Phase 3) |
+| `PrePhysics` | AI procedures (`make_wander_system()`, `make_travel_system()`, `make_follow_system()`, `make_escort_system()`, `make_guard_system()`, `make_flee_package_system()`, `make_find_package_system()`, `make_patrol_system()`), then `make_eat_sleep_system()` | exclusive | **Default-on since M42.10** — `BYRO_NO_AI_LOCOMOTION=1` is the single kill-switch. Moved from PostUpdate to run before walk animation so gait selection sees post-movement speed |
+| `PrePhysics` | `gait_selection_system` | exclusive | MOT-GAIT-001/002: selects gait clip (Walk/Run/Sprint/Sneak) by speed with 15% hysteresis; runs after NPC locomotion, before walk animation |
+| `PrePhysics` | `make_npc_walk_animation_system()` | exclusive | Walk playback registers after AI procedures; classifies motion from this frame's final position |
+| `PrePhysics` | `transition_system` | exclusive | MOT-TRN-001..005: handles clip switches with phase matching, velocity carryover, authored durations, "no blend" pairs |
+| `PrePhysics` | `console_walk_system`, `graph_locomotion_system` | exclusive | Fallout 4 behavior-graph locomotion follows walk animation for actors it does not drive |
 | `Update` | `detection_tick_system` | exclusive + declared | M65 (SNK-DET-001): the first Update exclusive (`byroredux/src/boot/schedule/update/interaction_and_crime/detection.rs`). Each detector in range of the player is re-evaluated on its own timer (`fDetectionTimerSetting`): the value by the load order's formula row, the level toward the player, the alert state, and `PlayerDetection`. Every later consumer (witnesses, the strike's sneak flag, hostility, guard rush, dead-body discovery, flee) reads this frame's levels |
 | `Update` | vitals upkeep (`restoration_system`, `bleedout_system`, `encumbrance_system`) | exclusive + declared | First Update exclusives (`update/interaction_and_crime.rs`): `TimedRestorations` onto `ActorValues`, essential actors back up when their bleedout runs out (M47.2), the player's carried weight against Carry Weight (the movement effect reads it next frame) |
 | `Update` | activation producers (`interaction_system`, `fragment_activation_flush_system`, `door_activation_system`, `container_loot_system`) | exclusive | Emits canonical activation/loot state before scripting consumers; the flush delivers fragment-queued `Activate` targets the following frame (#2654), ahead of the loot consumer (#4712); a scripted or relayed activation of a load door opens it (#5868) |

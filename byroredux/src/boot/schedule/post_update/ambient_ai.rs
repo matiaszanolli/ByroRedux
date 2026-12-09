@@ -2,7 +2,7 @@
 //!
 //! Split out of `post_update.rs` (#6704); the rows, their order and their comments are unchanged.
 
-use byroredux_core::ecs::{Scheduler, Stage};
+use byroredux_core::ecs::{NamedSystem, Scheduler, Stage};
 
 /// The ambient AI motion systems behind the single BYRO_NO_AI_LOCOMOTION kill switch.
 pub(super) fn register_ambient_ai_systems(scheduler: &mut Scheduler) {
@@ -53,47 +53,7 @@ pub(super) fn register_ambient_ai_systems(scheduler: &mut Scheduler) {
         // resources) runs regardless.
         scheduler.add_exclusive(
             Stage::PostUpdate,
-            crate::systems::make_sandbox_seat_system(),
+            NamedSystem::new("sandbox_seat_system", crate::systems::make_sandbox_seat_system()),
         );
-        // M42.3 — Wander: straight-line walk-to-point, walk-to-pause
-        // oscillation. See `systems::wander` module docs.
-        scheduler.add_exclusive(Stage::PostUpdate, crate::systems::make_wander_system());
-        // M42.4 — Travel: walk once to a destination, terminal `Traveled`.
-        // See `systems::travel` module docs.
-        scheduler.add_exclusive(Stage::PostUpdate, crate::systems::make_travel_system());
-        // M42.5 — Follow: live-target stand-off tracking, terminal-less.
-        // See `systems::follow` module docs.
-        scheduler.add_exclusive(Stage::PostUpdate, crate::systems::make_follow_system());
-        // M42.6 — Escort: collect a live target, then lead it to a frozen
-        // destination, terminal `Escorted`. See `systems::escort` docs.
-        scheduler.add_exclusive(Stage::PostUpdate, crate::systems::make_escort_system());
-        // M42.7 — Guard: hold an anchor + leash, never terminal. See
-        // `systems::guard` module docs.
-        scheduler.add_exclusive(Stage::PostUpdate, crate::systems::make_guard_system());
-        // M42 — FleeNotCombat (procedure 10): keep away from the PTDT target
-        // or hold at the PLDT refuge. See `systems::flee_package` docs.
-        scheduler.add_exclusive(Stage::PostUpdate, crate::systems::make_flee_package_system());
-        // M42 — Find (procedure 0): go to a target and take / attack / greet /
-        // activate it. See `systems::find_package` docs.
-        scheduler.add_exclusive(Stage::PostUpdate, crate::systems::make_find_package_system());
-        // M42.8 — Patrol: shares Wander's oscillating algorithm (no
-        // patrol-route data is decoded anywhere yet — see
-        // `systems::patrol` module docs).
-        scheduler.add_exclusive(Stage::PostUpdate, crate::systems::make_patrol_system());
-        // M42 — Eat/Sleep (procedures 3/4): walk once to the PLDT
-        // location, then seat at the nearest matching furniture marker
-        // through the sandbox path. See `systems::eat_sleep` docs.
-        scheduler.add_exclusive(Stage::PostUpdate, crate::systems::make_eat_sleep_system());
-        // M42.10 — walk-cycle playback. See `systems::walk_anim` module
-        // docs for the take/restore/yield/abandon protocol.
-        scheduler.add_exclusive(
-            Stage::PostUpdate,
-            crate::systems::make_npc_walk_animation_system(),
-        );
-        // M47.2 — the same motion, read for the behavior graphs of the actors the
-        // walk-clip system does not drive (Fallout 4): `Speed` / `Direction` and
-        // `moveStart` / `moveStop`. See `systems::graph_locomotion` module docs.
-        scheduler.add_exclusive(Stage::PostUpdate, crate::systems::console_walk_system);
-        scheduler.add_exclusive(Stage::PostUpdate, crate::systems::graph_locomotion_system);
     }
 }

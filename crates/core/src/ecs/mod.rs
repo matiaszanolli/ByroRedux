@@ -62,6 +62,6 @@ pub use scheduler::{
 pub use sparse_set::SparseSetStorage;
 pub use storage::DynStorage;
 pub use storage::{Component, ComponentStorage, EntityId};
-pub use system::System;
+pub use system::{NamedSystem, System};
 pub use systems::make_transform_propagation_system;
 pub use world::World;

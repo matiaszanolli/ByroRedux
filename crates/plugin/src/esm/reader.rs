@@ -12,6 +12,7 @@
 //! additional skip at the end.
 
 use super::opaque::{OpaqueCollector, OpaqueRecord};
+use super::plugin_file::PluginFile;
 use anyhow::{ensure, Result};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -457,6 +458,18 @@ pub struct EsmReader<'a> {
     /// [`super::cell::RefSource`] the locator decodes it from again (MRS-IDX-006). `None`: nothing can decode this
     /// plugin's records later, so its placements carry no source and stay held.
     backed_plugin: Option<u16>,
+    /// The mapped file this reads and how far its passed pages are released ([`EsmReader::over_file`]); `None` for a
+    /// reader over a slice.
+    release: Option<ReleaseBehind<'a>>,
+}
+
+/// A walk's place in the plugin file it reads, for [`PluginFile::release`] (MRS-IDX-008).
+struct ReleaseBehind<'a> {
+    file: &'a PluginFile,
+    /// Everything before this has been released.
+    mark: usize,
+    /// The position that triggers the next release.
+    next: usize,
 }
 
 /// Optional generic record-header trace used to build read-only metadata.
@@ -843,7 +856,17 @@ impl<'a> EsmReader<'a> {
             keep_navmesh_bodies: false,
             game: None,
             backed_plugin: None,
+            release: None,
         }
+    }
+
+    /// A reader over a mapped plugin that releases the pages it has passed as it walks (MRS-IDX-008): a parse holds
+    /// about one step of the file, not all of it. It reads the same bytes as [`Self::new`] over the file's slice; a
+    /// walker that borrows a passed range again takes a fault, not different data.
+    pub fn over_file(file: &'a PluginFile) -> Self {
+        let mut reader = Self::new(file.bytes());
+        reader.release = Some(ReleaseBehind { file, mark: 0, next: file.release_step() });
+        reader
     }
 
     /// Create a reader with an explicit variant — used by the unit
@@ -859,6 +882,18 @@ impl<'a> EsmReader<'a> {
             keep_navmesh_bodies: false,
             game: None,
             backed_plugin: None,
+            release: None,
+        }
+    }
+
+    /// Release the file pages behind the position once a step of the file has been read past them.
+    #[inline]
+    fn release_behind(&mut self) {
+        if let Some(behind) = &mut self.release
+            && self.pos >= behind.next
+        {
+            behind.mark = behind.file.release(behind.mark, self.pos);
+            behind.next = self.pos + behind.file.release_step();
         }
     }
 
@@ -1053,6 +1088,7 @@ impl<'a> EsmReader<'a> {
 
     /// Read a record header (20 bytes on Oblivion, 24 on FO3+).
     pub fn read_record_header(&mut self) -> Result<RecordHeader> {
+        self.release_behind();
         let header_size = self.variant.record_header_size();
         ensure!(self.remaining() >= header_size, "Truncated record header");
         let record_type = self.read_bytes_4();
@@ -1108,6 +1144,7 @@ impl<'a> EsmReader<'a> {
     /// Read a group header (20 bytes on Oblivion, 24 on FO3+). Caller
     /// must verify `peek_type() == "GRUP"` first.
     pub fn read_group_header(&mut self) -> Result<GroupHeader> {
+        self.release_behind();
         let header_size = self.variant.group_header_size();
         ensure!(self.remaining() >= header_size, "Truncated group header");
         let typ = self.read_bytes_4();
