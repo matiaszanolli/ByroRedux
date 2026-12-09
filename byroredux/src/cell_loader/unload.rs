@@ -8,7 +8,7 @@ use byroredux_renderer::VulkanContext;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use byroredux_physics::register_newcomers_and_refresh_queries;
+use byroredux_physics::register_pending_newcomers;
 use crate::components::{
     CellRootIndex, CinematicReAdoption, MaterialTextureHandles, NormalMapHandle, TerrainTileSlot,
     WaterNoiseMapHandles,
@@ -240,6 +240,10 @@ fn strip_retained_cell_root(world: &mut World, victims: &[EntityId], retained: &
 /// without changing teardown order merely to profile it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct UnloadPhaseTimings {
+    /// #7962 — registering collision entities that have no `RapierHandles`
+    /// yet (#6632): a second transform propagation and the newcomer scan,
+    /// ahead of every other phase.
+    pub physics_register: Duration,
     pub ownership_index: Duration,
     /// #4616 — the two per-victim capture passes (actor stream snapshots +
     /// reference state). They sat between the `ownership_index` and
@@ -255,6 +259,7 @@ pub struct UnloadPhaseTimings {
 
 impl UnloadPhaseTimings {
     fn absorb(&mut self, other: Self) {
+        self.physics_register = self.physics_register.saturating_add(other.physics_register);
         self.ownership_index = self.ownership_index.saturating_add(other.ownership_index);
         self.snapshot_capture = self
             .snapshot_capture
@@ -322,7 +327,12 @@ pub fn unload_cells(
     // release_victim_rapier_bodies can find them. This runs the registration
     // pass that physics_sync_system would run on the next frame, but we need
     // it now because unload happens before that next frame's scheduler run.
-    let _ = register_newcomers_and_refresh_queries(world);
+    // #7962 — timed, and without the whole-set query refresh: the victims'
+    // bodies are released next, so no scene query runs against the new leaves
+    // (they stay queued for the next step).
+    let physics_started = Instant::now();
+    let _ = register_pending_newcomers(world);
+    timings.physics_register = physics_started.elapsed();
     let phase_started = Instant::now();
     let retained = cinematic_retained_entities(world);
     let protected = player_owned_entities(world);

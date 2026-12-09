@@ -928,8 +928,9 @@ pub fn drain_streaming_state(
     // every percentile it reports. This is the only visibility the
     // drain's cost has.
     log::info!(
-        "Cell transition: {} roots unloaded in one batch — index {:?}, handles {:?}, gpu {:?}, owned {:?}, despawn {:?}, finalize {:?}",
+        "Cell transition: {} roots unloaded in one batch — physics {:?}, index {:?}, handles {:?}, gpu {:?}, owned {:?}, despawn {:?}, finalize {:?}",
         roots.len(),
+        unload_timings.physics_register,
         unload_timings.ownership_index,
         unload_timings.handle_collection,
         unload_timings.gpu_release,

@@ -227,6 +227,7 @@ fn streaming_telemetry_records_independent_ready_deadlines() {
     telemetry.record_dispatch_slice(Duration::from_millis(2));
     telemetry.record_unload_slice(Duration::from_millis(1), 3);
     telemetry.record_unload_phases(UnloadPhaseTimings {
+        physics_register: Duration::from_millis(1),
         ownership_index: Duration::from_millis(1),
         snapshot_capture: Duration::from_millis(1),
         handle_collection: Duration::from_millis(2),

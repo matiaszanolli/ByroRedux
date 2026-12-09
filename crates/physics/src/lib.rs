@@ -41,7 +41,7 @@ pub use ragdoll::{
 };
 pub use sync::{
     dump_spawn_collider_census, physics_sync_system, register_newcomers_and_refresh_queries,
-    set_kinematic_translation, set_linear_velocity, spawn_collider_census_report,
+    register_pending_newcomers, set_kinematic_translation, set_linear_velocity, spawn_collider_census_report,
     SpawnCensusAuthoring, SpawnCensusEntry, SpawnCensusProbe, SpawnProbeVerdict,
 };
 pub use water::{

@@ -222,10 +222,30 @@ pub fn register_newcomers_and_refresh_queries(world: &World) -> usize {
         return 0;
     }
 
-    // Before any query handle is taken — propagation acquires Transform /
-    // GlobalTransform / Parent / Children itself, and nesting that inside
-    // `collect_newcomers`' acquisitions would present the lock-order
-    // detector with a fresh edge (#313).
+    // Propagation runs first inside `register_pending_newcomers`, before any
+    // query handle is taken: it acquires Transform / GlobalTransform / Parent /
+    // Children itself, and nesting that inside `collect_newcomers`'
+    // acquisitions would present the lock-order detector with a fresh edge
+    // (#313).
+    let registered = register_pending_newcomers(world);
+    world.resource_mut::<PhysicsWorld>().update_query_pipeline();
+    registered
+}
+
+/// [`register_newcomers_and_refresh_queries`] without the whole-set query
+/// refresh: the same propagation and registration, so every collision entity
+/// has its `RapierHandles`, but the new colliders' leaves are only queued
+/// ([`PhysicsWorld::queue_query_refresh`]) for the next step, as in per-frame
+/// registration (#2864).
+///
+/// For a caller that needs the handles and no scene query before the next
+/// step: `unload_cells` (#6632) registers so that the victims' bodies can be
+/// released, then removes them. The refresh re-leafs every enabled collider,
+/// about 1 ms at 16 000 bodies, which that caller does not use (#7962).
+pub fn register_pending_newcomers(world: &World) -> usize {
+    if world.try_resource::<PhysicsWorld>().is_none() {
+        return 0;
+    }
     byroredux_core::ecs::systems::make_transform_propagation_system()(world, 0.0);
 
     let newcomers = collect_newcomers(world);
@@ -233,7 +253,6 @@ pub fn register_newcomers_and_refresh_queries(world: &World) -> usize {
     if !newcomers.is_empty() {
         register_newcomers(world, newcomers);
     }
-    world.resource_mut::<PhysicsWorld>().update_query_pipeline();
     registered
 }
 
@@ -1567,6 +1586,29 @@ mod phase_sync_tests {
         let pw = world.resource::<PhysicsWorld>();
         let collider = pw.colliders.get(h.collider).expect("collider must exist");
         assert!(!collider.is_sensor());
+    }
+
+    /// #7962 — `unload_cells` needs the handles and no scene query, so it
+    /// registers without the whole-set query refresh; the leaf is queued for
+    /// the next step.
+    #[test]
+    fn pending_registration_attaches_handles_and_leaves_the_leaf_queued() {
+        let mut world = physics_world();
+        let entity = world.spawn();
+        world.insert(entity, Transform::IDENTITY);
+        world.insert(
+            entity,
+            GlobalTransform::new(Vec3::ZERO, Quat::IDENTITY, 1.0),
+        );
+        world.insert(entity, unit_box());
+        world.insert(entity, RigidBodyData::static_body());
+
+        assert_eq!(super::register_pending_newcomers(&world), 1);
+        assert!(
+            world.query::<RapierHandles>().unwrap().get(entity).is_some(),
+            "the victims' bodies must be findable for release"
+        );
+        assert_eq!(super::register_pending_newcomers(&world), 0, "idempotent");
     }
 
     /// #3267 — probe bootstrapping has a narrow API: register newcomers and
