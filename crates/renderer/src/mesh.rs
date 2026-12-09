@@ -967,13 +967,8 @@ impl MeshRegistry {
         !self.scene_geometry_admission_closed && !self.prop_admission_closed
     }
 
-    /// Gate a fresh prop upload after cache lookups. Record a refusal when
+    /// Gate a fresh `class` upload after cache lookups. Record a refusal when
     /// the latch stops the caller before it reaches the uploader (#7539).
-    pub fn admit_uncached_prop_upload(&mut self) -> bool {
-        self.admit_uncached_upload(GeometryAdmissionClass::Prop)
-    }
-
-    /// [`Self::admit_uncached_prop_upload`] for any class.
     pub fn admit_uncached_upload(&mut self, class: GeometryAdmissionClass) -> bool {
         if self.geometry_admission_open(class) {
             return true;
@@ -1063,11 +1058,6 @@ impl MeshRegistry {
     /// their BLAS by the charge.
     pub fn tree_resident_bytes(&self) -> u64 {
         self.tier_use.tree_resident_bytes(self.blas_charge)
-    }
-
-    /// Resident generated-tree pool vertices (TREE-GEN-024).
-    pub fn tree_resident_vertices(&self) -> usize {
-        self.tier_use.tree_vertices
     }
 
     /// Set what a tree BLAS is charged before it is built (the context does
@@ -2086,7 +2076,7 @@ mod refcount_tests {
     fn a_latched_prop_tier_rejects_and_counts_without_growing_the_pool() {
         use GeometryAdmissionClass::{Essential, Prop};
         let mut reg = small_pool_registry(1000, 4000);
-        assert!(reg.admit_uncached_prop_upload());
+        assert!(reg.admit_uncached_upload(Prop));
         assert_eq!(reg.scene_geometry_admission_rejections(), 0);
         upload_as(&mut reg, Prop, 940).unwrap();
         assert!(upload_as(&mut reg, Prop, 30).is_err());
@@ -2097,8 +2087,8 @@ mod refcount_tests {
         assert_eq!(reg.scene_geometry_admission_rejections(), rejections + 1);
         // #7539 — the cell loader skips fresh meshes before the upload call.
         // Two subsequent skips must be visible to the cell retry counter.
-        assert!(!reg.admit_uncached_prop_upload());
-        assert!(!reg.admit_uncached_prop_upload());
+        assert!(!reg.admit_uncached_upload(Prop));
+        assert!(!reg.admit_uncached_upload(Prop));
         assert_eq!(reg.scene_geometry_admission_rejections(), rejections + 3);
         assert_eq!(reg.tail_vertices.len(), before);
         // Essential uploads are not affected by the prop latch.
