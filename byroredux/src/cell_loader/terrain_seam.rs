@@ -138,33 +138,114 @@ pub(crate) struct SeamReport {
 
 const GRID: usize = 33;
 
-/// Edge-vertex index into a 33×33 grid for position `i` (0..33) along the
-/// given side of the given cell (`is_a`: `a`'s far edge vs `b`'s near edge).
-fn edge_index(direction: SeamDirection, is_a: bool, i: usize) -> usize {
-    match (direction, is_a) {
-        // a's east edge: col 32, every row.
-        (SeamDirection::EastWest, true) => i * GRID + (GRID - 1),
-        // b's west edge: col 0, every row.
-        (SeamDirection::EastWest, false) => i * GRID,
-        // a's north edge: row 32, every col.
-        (SeamDirection::NorthSouth, true) => (GRID - 1) * GRID + i,
-        // b's south edge: row 0, every col.
-        (SeamDirection::NorthSouth, false) => i,
+/// One side of a cell's 33×33 grid. The discriminant is its slot in
+/// [`SeamEdges::sides`].
+#[derive(Debug, Clone, Copy)]
+enum Side {
+    /// Col 0, every row.
+    West = 0,
+    /// Col 32, every row.
+    East = 1,
+    /// Row 0, every col.
+    South = 2,
+    /// Row 32, every col.
+    North = 3,
+}
+
+/// Vertex index into a 33×33 grid for position `i` (0..33) along `side`.
+fn side_index(side: Side, i: usize) -> usize {
+    match side {
+        Side::West => i * GRID,
+        Side::East => i * GRID + (GRID - 1),
+        Side::South => i,
+        Side::North => (GRID - 1) * GRID + i,
+    }
+}
+
+/// The two sides that meet at a seam: `a`'s far side and `b`'s near side.
+fn seam_sides(direction: SeamDirection) -> (Side, Side) {
+    match direction {
+        SeamDirection::EastWest => (Side::East, Side::West),
+        SeamDirection::NorthSouth => (Side::North, Side::South),
+    }
+}
+
+/// One side's heights and raw normal bytes. `None` is a vertex the source
+/// grid was too short to hold, which the comparison skips.
+#[derive(Debug, Clone)]
+struct SideStrip {
+    heights: [Option<f32>; GRID],
+    normals: [Option<[u8; 3]>; GRID],
+}
+
+/// The four sides of one cell's LAND grid, the only part of it a seam check
+/// reads (#7959).
+///
+/// `CellData::terrain()` decodes the stored LAND record on every call, so a
+/// pass that compared whole [`LandscapeData`] values paid one inflate per pair
+/// side. Taking the sides once per cell lets the caller keep them for as long
+/// as the cell stays resident: a landing then decodes only the new cell.
+#[derive(Debug, Clone)]
+pub(crate) struct SeamEdges {
+    /// `West`, `East`, `South`, `North`, in that order.
+    sides: [SideStrip; 4],
+    /// Whether the cell authors VNML at all. A cell without it has nothing to
+    /// compare, which is not itself a mismatch.
+    has_normals: bool,
+}
+
+impl SeamEdges {
+    pub(crate) fn of(land: &LandscapeData) -> Self {
+        let strip = |side| SideStrip {
+            heights: std::array::from_fn(|i| land.heights.get(side_index(side, i)).copied()),
+            normals: std::array::from_fn(|i| {
+                let at = side_index(side, i) * 3;
+                land.normals
+                    .as_ref()
+                    .and_then(|n| n.get(at..at + 3))
+                    .map(|b| [b[0], b[1], b[2]])
+            }),
+        };
+        Self {
+            sides: [
+                strip(Side::West),
+                strip(Side::East),
+                strip(Side::South),
+                strip(Side::North),
+            ],
+            has_normals: land.normals.is_some(),
+        }
+    }
+
+    fn side(&self, side: Side) -> &SideStrip {
+        &self.sides[side as usize]
     }
 }
 
 /// Compare `a`'s and `b`'s shared edge (per `direction`, `a` on the lower
-/// side) for height and normal-byte agreement.
+/// side) for height and normal-byte agreement. The live pass compares
+/// cached edges through [`check_seam_edges`]; this whole-grid form is what the
+/// fixtures below call.
+#[cfg(test)]
 pub(crate) fn check_seam(
     a: &LandscapeData,
     b: &LandscapeData,
     direction: SeamDirection,
 ) -> SeamReport {
+    check_seam_edges(&SeamEdges::of(a), &SeamEdges::of(b), direction)
+}
+
+/// [`check_seam`] over edges taken once per cell (#7959).
+pub(crate) fn check_seam_edges(
+    a: &SeamEdges,
+    b: &SeamEdges,
+    direction: SeamDirection,
+) -> SeamReport {
+    let (side_a, side_b) = seam_sides(direction);
+    let (strip_a, strip_b) = (a.side(side_a), b.side(side_b));
     let mut height_mismatches = Vec::new();
     for i in 0..GRID {
-        let ia = edge_index(direction, true, i);
-        let ib = edge_index(direction, false, i);
-        let (Some(&height_a), Some(&height_b)) = (a.heights.get(ia), b.heights.get(ib)) else {
+        let (Some(height_a), Some(height_b)) = (strip_a.heights[i], strip_b.heights[i]) else {
             continue;
         };
         if height_a != height_b {
@@ -176,17 +257,12 @@ pub(crate) fn check_seam(
         }
     }
 
-    let normal_bytes_differ = match (&a.normals, &b.normals) {
-        (Some(na), Some(nb)) => Some((0..GRID).any(|i| {
-            let ia = edge_index(direction, true, i) * 3;
-            let ib = edge_index(direction, false, i) * 3;
-            let (Some(byte_a), Some(byte_b)) = (na.get(ia..ia + 3), nb.get(ib..ib + 3)) else {
-                return false;
-            };
-            byte_a != byte_b
-        })),
-        _ => None,
-    };
+    let normal_bytes_differ = (a.has_normals && b.has_normals).then(|| {
+        (0..GRID).any(|i| match (strip_a.normals[i], strip_b.normals[i]) {
+            (Some(byte_a), Some(byte_b)) => byte_a != byte_b,
+            _ => false,
+        })
+    });
 
     SeamReport {
         height_mismatches,
@@ -441,5 +517,65 @@ mod tests {
             Some(false),
             "a disagreement away from the shared edge must not trip the seam check"
         );
+    }
+
+    /// #7959 — one cell's sides, taken once, serve every seam the cell is in:
+    /// as `a` of an east pair, `b` of a west pair, and the same for north and
+    /// south, with the same report `check_seam` gives from the whole grids.
+    #[test]
+    fn one_cells_edges_serve_all_four_of_its_seams() {
+        let mut centre = flat_land(1.0);
+        centre.heights[5 * GRID + (GRID - 1)] = 9.0; // east edge, row 5
+        centre.heights[3] = 9.0; // south edge, col 3
+        let mut west = flat_land(1.0);
+        west.heights[7 * GRID + (GRID - 1)] = 4.0; // its east edge meets centre's west
+        let mut south = flat_land(1.0);
+        south.heights[(GRID - 1) * GRID + 3] = 2.0; // its north edge meets centre's south
+        let east = flat_land(1.0);
+        let north = flat_land(1.0);
+
+        let edges = SeamEdges::of(&centre);
+        let cases = [
+            (&west, true, SeamDirection::EastWest),
+            (&east, false, SeamDirection::EastWest),
+            (&south, true, SeamDirection::NorthSouth),
+            (&north, false, SeamDirection::NorthSouth),
+        ];
+        for (other, other_is_a, direction) in cases {
+            let other_edges = SeamEdges::of(other);
+            let (from_edges, from_grids) = if other_is_a {
+                (
+                    check_seam_edges(&other_edges, &edges, direction),
+                    check_seam(other, &centre, direction),
+                )
+            } else {
+                (
+                    check_seam_edges(&edges, &other_edges, direction),
+                    check_seam(&centre, other, direction),
+                )
+            };
+            assert_eq!(from_edges, from_grids, "{direction:?}, other_is_a={other_is_a}");
+        }
+        // The east seam found the row-5 disagreement, so the comparison is live.
+        assert_eq!(
+            check_seam_edges(&edges, &SeamEdges::of(&east), SeamDirection::EastWest)
+                .height_mismatches
+                .iter()
+                .map(|m| m.index)
+                .collect::<Vec<_>>(),
+            vec![5]
+        );
+    }
+
+    /// A grid too short to hold a vertex has nothing to compare there, as in
+    /// `check_seam` before the edges were split out.
+    #[test]
+    fn a_short_height_grid_skips_the_vertices_it_lacks() {
+        let a = flat_land(1.0);
+        let mut b = flat_land(2.0);
+        b.heights.truncate(GRID * 2); // rows 0 and 1 only
+        let report = check_seam(&a, &b, SeamDirection::EastWest);
+        // b's west column exists at rows 0 and 1 only, and both differ from a's.
+        assert_eq!(report.height_mismatches.len(), 2);
     }
 }

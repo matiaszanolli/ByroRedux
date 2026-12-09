@@ -204,7 +204,7 @@ pub(crate) use placement_lod::{
     stream_placement_lod_blocks, unload_placement_lod_block, PlacementLodBlock,
 };
 pub(crate) use terrain_lod::{stream_lod_blocks, unload_lod_block};
-pub(crate) use terrain_seam::{check_seam, SeamDirection};
+pub(crate) use terrain_seam::{check_seam_edges, SeamDirection, SeamEdges};
 pub use unload::{unload_cell, unload_cells, UnloadPhaseTimings};
 pub(crate) use unload::purge_cinematic_retention_state;
 pub(crate) use water::{

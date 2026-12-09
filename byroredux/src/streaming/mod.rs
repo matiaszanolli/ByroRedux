@@ -481,6 +481,12 @@ pub struct WorldStreamingState {
     /// needs recomputing when this is set, since its only input is
     /// `loaded`'s key set (#3688).
     pub(crate) loaded_residency_changed: bool,
+    /// The shared sides of each resident cell's LAND grid, for the terrain
+    /// seam diagnostic (#7959). `CellData::terrain()` decodes the stored record
+    /// on every call, so the diagnostic takes each cell's sides once while it
+    /// stays resident and drops them with the cell; `None` is a cell with no
+    /// LAND. Keyed by integer grid, so Fx per the hot-path hashing rule.
+    pub(crate) seam_edges: rustc_hash::FxHashMap<(i32, i32), Option<crate::cell_loader::SeamEdges>>,
     /// The distant-water mesh's hole no longer matches the resident set and
     /// is waiting for the apply to settle and for [`Self::LOD_WATER_REBUILD_INTERVAL`]
     /// (#5334, #5705).
@@ -632,6 +638,7 @@ impl WorldStreamingState {
             lod_starved: false,
             actor_tier_closed: false,
             loaded_residency_changed: false,
+            seam_edges: Default::default(),
             lod_water_dirty: false,
             lod_water_dirty_since: None,
             lod_water_rebuilds: 0,

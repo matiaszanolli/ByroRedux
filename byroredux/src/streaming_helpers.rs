@@ -545,17 +545,18 @@ fn update_lod_coverage(
 /// silently skipped, not counted as checked.
 ///
 /// Cost: at most `2 × state.loaded.len()` neighbor lookups plus one
-/// `O(33)` `check_seam` call per actually-adjacent pair — same "cheap
-/// key-set/pair scan over residency counts the ring radius already bounds
-/// to the tens" cost class `update_lod_coverage` above documents for
-/// itself. `state.loaded`'s key set (not LOD ring state) is the only input
+/// `O(33)` `check_seam_edges` call per actually-adjacent pair, plus one LAND
+/// decode (`CellData::terrain()` inflates the stored record, ~46 µs on FNV)
+/// for each cell that landed since the last pass — #7959: the pass used to
+/// decode both cells of every pair, 59 ms at the default radius 12. Each
+/// cell's sides stay in `state.seam_edges` until it unloads. `state.loaded`'s key set (not LOD ring state) is the only input
 /// — a pair's verdict cannot change until the resident set does — so
 /// `reconcile_lod_rings` (#3688) only calls this on a `loaded_residency_changed`
 /// frame, settled or not; the LOD-only frames `update_lod_coverage` still
 /// recomputes for have nothing here that could have moved.
 fn update_terrain_seam_stats(
     world: &mut byroredux_core::ecs::World,
-    state: &streaming::WorldStreamingState,
+    state: &mut streaming::WorldStreamingState,
 ) {
     let Some(cells) = state
         .wctx
@@ -567,6 +568,22 @@ fn update_terrain_seam_stats(
         return;
     };
 
+    // #7959 — `CellData::terrain()` inflates and decodes the stored LAND
+    // record on every call, so take each resident cell's sides once and keep
+    // them while it stays resident. A pass then decodes only the cells that
+    // landed since the last one, not two records per pair.
+    let loaded = &state.loaded;
+    state.seam_edges.retain(|grid, _| loaded.contains_key(grid));
+    for grid in loaded.keys() {
+        state.seam_edges.entry(*grid).or_insert_with(|| {
+            cells
+                .get(grid)
+                .and_then(|c| c.terrain())
+                .map(|land| cell_loader::SeamEdges::of(&land))
+        });
+    }
+    let seam_edges = &state.seam_edges;
+
     let mut pairs_checked = 0u32;
     let mut pairs_dirty = 0u32;
     let mut height_mismatch_vertices = 0u32;
@@ -576,13 +593,11 @@ fn update_terrain_seam_stats(
     let mut dirty_pairs = byroredux_core::ecs::TerrainSeamStats::default();
 
     let mut check_pair = |a: (i32, i32), b: (i32, i32), direction: cell_loader::SeamDirection| {
-        let (Some(land_a), Some(land_b)) = (
-            cells.get(&a).and_then(|c| c.terrain()),
-            cells.get(&b).and_then(|c| c.terrain()),
-        ) else {
+        let (Some(Some(edges_a)), Some(Some(edges_b))) = (seam_edges.get(&a), seam_edges.get(&b))
+        else {
             return;
         };
-        let report = cell_loader::check_seam(&land_a, &land_b, direction);
+        let report = cell_loader::check_seam_edges(edges_a, edges_b, direction);
         pairs_checked += 1;
         // #2371 live-data finding (2026-08-26): `pairs_dirty` — the field
         // `TerrainSeamStats::verdict()` fails on — is deliberately
