@@ -796,14 +796,14 @@ pub fn release_water_contacts(world: &World, entities: &[EntityId]) {
             _ => Vec::new(),
         }
     };
-    if !restore.is_empty() {
-        if let Some(mut pw) = world.try_resource_mut::<PhysicsWorld>() {
-            for (handles, linear_damping, angular_damping) in &restore {
-                if let Some(body) = pw.bodies.get_mut(handles.body) {
-                    body.set_linear_damping(*linear_damping);
-                    body.set_angular_damping(*angular_damping);
-                    body.reset_forces(false);
-                }
+    if !restore.is_empty()
+        && let Some(mut pw) = world.try_resource_mut::<PhysicsWorld>()
+    {
+        for (handles, linear_damping, angular_damping) in &restore {
+            if let Some(body) = pw.bodies.get_mut(handles.body) {
+                body.set_linear_damping(*linear_damping);
+                body.set_angular_damping(*angular_damping);
+                body.reset_forces(false);
             }
         }
     }
