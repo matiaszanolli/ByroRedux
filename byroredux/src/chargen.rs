@@ -43,9 +43,11 @@ const OBSOLETE_MARKER: &str = "-- OBSOLETE --";
 pub(crate) enum ChargenScreen {
     Name,
     RaceSex,
-    /// Spread `points` over the attributes; `0` keeps the total the attributes have.
-    Special { points: u32 },
-    TagSkills { count: u32 },
+    /// Spread `points` over the attributes; `0` keeps the total the attributes have. With `extra`, `points` come on
+    /// top of the total they have (`AddSPECIALPoints`).
+    Special { points: u32, extra: bool },
+    /// Tag `count` skills in all. With `extra`, `count` more than the player has tagged (`AddTagSkills`).
+    TagSkills { count: u32, extra: bool },
     Traits,
 }
 
@@ -56,8 +58,10 @@ impl ChargenScreen {
         Some(match menu {
             "name entry" => Self::Name,
             "race" => Self::RaceSex,
-            "vigor tester" | "special points" | "special book" => Self::Special { points: amount },
-            "tag skills" => Self::TagSkills { count: amount.max(1) },
+            "vigor tester" | "special points" | "special book" => Self::Special { points: amount, extra: false },
+            "add special points" => Self::Special { points: amount, extra: true },
+            "tag skills" => Self::TagSkills { count: amount.max(1), extra: false },
+            "add tag skills" => Self::TagSkills { count: amount.max(1), extra: true },
             "traits" => Self::Traits,
             _ => return None,
         })
@@ -68,8 +72,8 @@ impl ChargenScreen {
     pub(crate) const MENU_CODES: [u32; 5] = [
         Self::Name.menu_code(),
         Self::RaceSex.menu_code(),
-        Self::Special { points: 0 }.menu_code(),
-        Self::TagSkills { count: 1 }.menu_code(),
+        Self::Special { points: 0, extra: false }.menu_code(),
+        Self::TagSkills { count: 1, extra: false }.menu_code(),
         Self::Traits.menu_code(),
     ];
 
@@ -276,15 +280,19 @@ pub(crate) fn snapshot(world: &World) -> Option<ChargenSnapshot> {
         .get::<byroredux_core::character::Perks>(player)
         .map(|perks| traits.iter().filter(|candidate| perks.rank(candidate.id) > 0).map(|candidate| candidate.id).collect())
         .unwrap_or_default();
+    let tagged: Vec<u32> = byroredux_scripting::obscript_more::player_tag_skills(world).into_iter().map(u32::from).collect();
     let (view, title) = match screen {
         ChargenScreen::Name => (ChargenScreenView::Name, "Name"),
         ChargenScreen::RaceSex => (ChargenScreenView::RaceSex, "Sex and race"),
-        ChargenScreen::Special { points } => {
+        ChargenScreen::Special { points, extra } => {
             let current: i32 = attributes.iter().map(|(_, value)| *value).sum();
-            let points = if points == 0 { current } else { points as i32 };
+            let points = if extra { current + points as i32 } else if points == 0 { current } else { points as i32 };
             (ChargenScreenView::Special { points, min: SPECIAL_MIN, max: SPECIAL_MAX }, "S.P.E.C.I.A.L.")
         }
-        ChargenScreen::TagSkills { count } => (ChargenScreenView::TagSkills { count: count as usize }, "Tag skills"),
+        ChargenScreen::TagSkills { count, extra } => {
+            let count = count as usize + if extra { tagged.len() } else { 0 };
+            (ChargenScreenView::TagSkills { count }, "Tag skills")
+        }
         ChargenScreen::Traits => {
             let max = byroredux_scripting::obscript_state::game_setting(world, "iTraitMenuMaxNumTraits").map_or(2, |max| max.max(0.0) as usize);
             (ChargenScreenView::Traits { max }, "Traits")
@@ -300,7 +308,7 @@ pub(crate) fn snapshot(world: &World) -> Option<ChargenSnapshot> {
         races,
         attributes,
         skills,
-        tagged: byroredux_scripting::obscript_more::player_tag_skills(world).into_iter().map(u32::from).collect(),
+        tagged,
         traits,
         chosen_traits,
     })
@@ -362,7 +370,8 @@ pub(crate) fn apply(world: &mut World, choice: ChargenChoice) -> bool {
             false
         }
         ChargenChoice::TagSkills(skills) => {
-            for (slot, skill) in skills.into_iter().take(3).enumerate() {
+            // Three starting tags, and the fourth the Tag! perk adds (#7831): the screen's count bounds them.
+            for (slot, skill) in skills.into_iter().take(SKILL_CODES.clone().count()).enumerate() {
                 byroredux_scripting::obscript_more::set_player_tag_skill(world, skill as u8, slot as u8);
             }
             false
@@ -419,9 +428,12 @@ mod tests {
     fn requests_map_to_screens_and_menu_codes() {
         assert_eq!(ChargenScreen::for_request("race", 0).map(ChargenScreen::menu_code), Some(1036));
         assert_eq!(ChargenScreen::for_request("name entry", 0).map(ChargenScreen::menu_code), Some(1051));
-        assert_eq!(ChargenScreen::for_request("vigor tester", 40), Some(ChargenScreen::Special { points: 40 }));
+        assert_eq!(ChargenScreen::for_request("vigor tester", 40), Some(ChargenScreen::Special { points: 40, extra: false }));
         assert_eq!(ChargenScreen::for_request("vigor tester", 40).map(ChargenScreen::menu_code), Some(1074));
-        assert_eq!(ChargenScreen::for_request("tag skills", 3), Some(ChargenScreen::TagSkills { count: 3 }));
+        assert_eq!(ChargenScreen::for_request("tag skills", 3), Some(ChargenScreen::TagSkills { count: 3, extra: false }));
+        assert_eq!(ChargenScreen::for_request("add tag skills", 1), Some(ChargenScreen::TagSkills { count: 1, extra: true }));
+        assert_eq!(ChargenScreen::for_request("add special points", 1), Some(ChargenScreen::Special { points: 1, extra: true }));
+        assert_eq!(ChargenScreen::for_request("add special points", 1).map(ChargenScreen::menu_code), Some(1074));
         assert_eq!(ChargenScreen::for_request("traits", 0).map(ChargenScreen::menu_code), Some(1084));
         assert_eq!(ChargenScreen::for_request("map", 0x1234), None);
     }
@@ -478,6 +490,59 @@ mod tests {
         let values = world.get::<ActorValues>(player).unwrap();
         assert_eq!(values.current(32), 21.0, "Barter follows Charisma");
         assert_eq!(values.current(43), 25.0, "Speech follows it and keeps the spent points");
+    }
+
+    /// #7831 — the Intense Training and Tag! perks run `AddSPECIALPoints 1` and `AddTagSkills 1`: the screens
+    /// open with one more point and one more tag than the player has, and the fourth tag takes a slot.
+    #[test]
+    fn the_add_screens_count_from_what_the_player_has() {
+        use byroredux_core::ecs::components::ActorValues;
+        use byroredux_core::ecs::resources::menu_registry::{MenuGame, MenuRegistry};
+        use byroredux_plugin::esm::records::AvifRecord;
+        use byroredux_scripting::obscript_more::{MenuRequest, PendingMenus};
+
+        const SPECIAL: [&str; 7] = ["Strength", "Perception", "Endurance", "Charisma", "Intelligence", "Agility", "Luck"];
+        let mut index = EsmIndex::default();
+        for (code, name) in SPECIAL_CODES.zip(SPECIAL).chain([(32, "Barter"), (33, "Big Guns"), (34, "Energy Weapons"), (35, "Explosives")]) {
+            index.actor_values.insert(code, AvifRecord { form_id: code, editor_id: name.to_string(), ..Default::default() });
+        }
+        let mut world = World::new();
+        let player = world.spawn();
+        world.insert(player, ActorValues::from_pairs(SPECIAL_CODES.map(|code| (code, 5.0))));
+        world.insert_resource(byroredux_scripting::ScriptGame(byroredux_plugin::esm::reader::GameKind::Fallout3NV));
+        world.insert_resource(byroredux_scripting::ActorValueNames::from_index(&index));
+        world.insert_resource(crate::components::LoadedCellIndex(std::sync::Arc::new(index)));
+        world.insert_resource(crate::components::PlayerEntity(Some(player)));
+        world.insert_resource(byroredux_scripting::papyrus_demo::PapyrusPlayerEntity(player));
+        world.insert_resource(byroredux_scripting::obscript_ledger::ObScriptLedger::default());
+        world.insert_resource(MenuRegistry::new(MenuGame::Fallout3NV));
+        world.insert_resource(ChargenSession::default());
+        world.insert_resource(PendingMenus::default());
+        for slot in 0..3 {
+            assert!(byroredux_scripting::obscript_more::set_player_tag_skill(&world, 32 + slot, slot));
+        }
+
+        let open = |world: &World, menu: &'static str| {
+            world.resource_mut::<PendingMenus>().0.push(MenuRequest::coded(menu, None, 1));
+            crate::systems::script_requests::script_ui_request_system(world, 0.0);
+            let mut session = world.resource_mut::<ChargenSession>();
+            assert!(session.open_next());
+            drop(session);
+            snapshot(world).expect("a screen is open").screen
+        };
+        // Seven attributes at 5 are 35 points; one more is 36 (`SetSPECIALPoints 36` would be the same).
+        assert_eq!(open(&world, "add special points"), ChargenScreenView::Special { points: 36, min: SPECIAL_MIN, max: SPECIAL_MAX });
+        dismiss(&world);
+        // Three tags and one more is four.
+        assert_eq!(open(&world, "add tag skills"), ChargenScreenView::TagSkills { count: 4 });
+        dismiss(&world);
+        // The Set form is the total as it was.
+        assert_eq!(open(&world, "tag skills"), ChargenScreenView::TagSkills { count: 1 });
+        dismiss(&world);
+
+        let mut world = world;
+        apply(&mut world, ChargenChoice::TagSkills(vec![32, 33, 34, 35]));
+        assert_eq!(byroredux_scripting::obscript_more::player_tag_skills(&world), vec![32, 33, 34, 35], "four tags: the fourth slot is kept");
     }
 }
 

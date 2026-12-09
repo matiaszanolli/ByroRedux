@@ -67,7 +67,7 @@ const FALLOUT: &[u16] = &[
     0x1212, 0x1213, 0x1224, 0x1225, 0x1226, 0x122e, 0x1230, 0x1248, 0x1270, 0x127a, 0x11d1, 0x11bc,
     0x11ed, 0x1238, 0x1250, 0x1260, 0x10aa, 0x119c, 0x11ff, 0x124e, 0x1254, 0x1256, 0x1252, 0x125c, 0x125e, 0x1266,
     0x126c, 0x1211, 0x1263, 0x1269, 0x122f, 0x1152,
-    0x1135, 0x120c, 0x126f, 0x11fb, 0x11b5, 0x1114, 0x11a7, 0x1201, 0x124b, 0x124d, 0x1163, 0x1186, 0x121f, 0x1221, 0x121e, 0x1218, 0x121a, 0x1245, 0x11ee, 0x10da, 0x10e7, 0x126d, 0x11cd, 0x11ce, 0x106b, 0x1187, 0x116d, 0x1120, 0x1133, 0x1148, 0x1184, 0x1214, 0x11f5, 0x11e5, 0x11df, 0x1228, 0x11fc, 0x11d8, 0x125b, 0x123b, 0x11e1, 0x1268, 0x120a, 0x1119, 0x111b, 0x1127, 0x11ea, 0x11be, 0x11bf, 0x11dd, 0x1227, 0x1170, 0x10bc, 0x10ae, 0x10af, 0x110c, 0x1122, 0x1082,
+    0x1135, 0x120c, 0x126f, 0x11fb, 0x11b5, 0x1114, 0x11a7, 0x1201, 0x124b, 0x124d, 0x1163, 0x1186, 0x121f, 0x1221, 0x121e, 0x1218, 0x121a, 0x1219, 0x121b, 0x11f8, 0x1245, 0x11ee, 0x10da, 0x10e7, 0x126d, 0x11cd, 0x11ce, 0x106b, 0x1187, 0x116d, 0x1120, 0x1133, 0x1148, 0x1184, 0x1214, 0x11f5, 0x11e5, 0x11df, 0x1228, 0x11fc, 0x11d8, 0x125b, 0x123b, 0x11e1, 0x1268, 0x120a, 0x1119, 0x111b, 0x1127, 0x11ea, 0x11be, 0x11bf, 0x11dd, 0x1227, 0x1170, 0x10bc, 0x10ae, 0x10af, 0x110c, 0x1122, 0x1082,
     0x14ae, 0x14af, 0x14b0,
 ];
 
@@ -761,6 +761,12 @@ fn the_character_creation_commands_queue_their_screens_with_their_points() {
         let last = world.try_resource::<PendingMenus>().unwrap().0.last().cloned().unwrap();
         assert_eq!((last.menu, last.form), (menu, points), "{cmd:#06x}");
     }
+    // #7831 — the Add forms name how many more, not the total.
+    for (cmd, menu) in [(0x1219u16, "add special points"), (0x121b, "add tag skills")] {
+        assert!(is_done(&run(&world, cmd, &nums(&[1.0]), &c)));
+        let last = world.try_resource::<PendingMenus>().unwrap().0.last().cloned().unwrap();
+        assert_eq!((last.menu, last.form), (menu, 1), "{cmd:#06x}");
+    }
     for (cmd, menu) in [(0x1268u16, "traits"), (0x11e1, "name entry"), (0x10da, "race")] {
         run(&world, cmd, &[], &c);
         assert_eq!(world.try_resource::<PendingMenus>().unwrap().0.last().map(|m| m.menu), Some(menu));
@@ -785,6 +791,17 @@ fn level_and_xp_commands_change_the_players_progress() {
     assert_eq!(world.get::<CharacterLevel>(actor).map(|l| l.level), Some(12), "10 + 3, capped at 12");
 }
 
+/// #7831 — `ShowAllMapMarkers 1 0 0` is what the Explorer perk runs: it reaches the markers, and the form that
+/// would turn them off declines.
+#[test]
+fn show_all_map_markers_runs_the_explorer_form_and_declines_hiding() {
+    let (world, ..) = world(GameKind::Fallout3NV);
+    let c = ctx(None);
+    assert!(is_done(&run(&world, 0x11f8, &nums(&[1.0, 0.0, 0.0]), &c)));
+    assert!(is_done(&run(&world, 0x11f8, &[], &c)), "every argument defaults on");
+    assert_eq!(run(&world, 0x11f8, &nums(&[0.0]), &c), Action::Declined);
+}
+
 #[test]
 fn tag_skills_are_kept_and_asked_back() {
     let (world, ..) = world(GameKind::Fallout3NV);
@@ -795,6 +812,10 @@ fn tag_skills_are_kept_and_asked_back() {
     run(&world, 0x11cd, &nums(&[41.0, 0.0]), &c);
     assert_eq!(value(run(&world, 0x11ce, &nums(&[38.0]), &c)), 0.0, "replaced in its slot");
     assert_eq!(run(&world, 0x11cd, &nums(&[38.0, 5.0]), &c), Action::Declined, "only slots 0-2");
+    assert_eq!(run(&world, 0x11cd, &nums(&[38.0, 3.0]), &c), Action::Declined, "the command's slots stay 0-2");
+    // The tag-skills screen fills the slot the Tag! perk adds (#7831).
+    assert!(crate::obscript_more::set_player_tag_skill(&world, 40, 3));
+    assert_eq!(crate::obscript_more::player_tag_skills(&world), vec![41, 40]);
 }
 
 #[test]

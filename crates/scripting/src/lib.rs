@@ -263,8 +263,8 @@ pub use created_references::{
 };
 pub use load_order::LoadOrderIdentity;
 pub use map_markers::{
-    install_map_markers, map_marker_fast_travel, map_marker_visible, AuthoredMapMarkers,
-    MapMarkers,
+    install_map_markers, map_marker_fast_travel, map_marker_visible, show_all_map_markers,
+    AuthoredMapMarkers, MapMarkers,
 };
 pub use location::{
     current_location, editor_location, install_location_table, location_cleared,

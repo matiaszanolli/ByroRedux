@@ -277,6 +277,17 @@ fn cmd_121a(world: &World, _fallout: bool, _cmd: u16, args: &[ObScriptValue], _c
     menu(world, "tag skills", None, num(args, 0) as u32)
 }
 
+// `AddSPECIALPoints <n>` / `AddTagSkills <n>` (GECK): the same two screens with `n` points or tags *more* than
+// the player has, where the Set forms name the total. The Intense Training and Tag! perks run them (#7831). The
+// screen adds `n` to what it finds when it opens.
+fn add_special_points(world: &World, _fallout: bool, _cmd: u16, args: &[ObScriptValue], _ctx: &Context) -> Action {
+    menu(world, "add special points", None, num(args, 0).max(0.0) as u32)
+}
+
+fn add_tag_skills(world: &World, _fallout: bool, _cmd: u16, args: &[ObScriptValue], _ctx: &Context) -> Action {
+    menu(world, "add tag skills", None, num(args, 0).max(0.0) as u32)
+}
+
 fn cmd_1245(world: &World, _fallout: bool, _cmd: u16, args: &[ObScriptValue], _ctx: &Context) -> Action {
     menu(world, "vigor tester", None, num(args, 0) as u32)
 }
@@ -318,17 +329,17 @@ fn reset_xp(world: &World, _fallout: bool, _cmd: u16, _args: &[ObScriptValue], _
 fn cmd_11cd(world: &World, _fallout: bool, _cmd: u16, args: &[ObScriptValue], _ctx: &Context) -> Action {
     let (skill, slot) = (num(args, 0) as u8, num(args, 1) as i32);
     match u8::try_from(slot) {
-        Ok(slot) if set_player_tag_skill(world, skill, slot) => done(format!("SetPlayerTagSkill {skill} {slot}")),
+        Ok(slot) if slot <= 2 && set_player_tag_skill(world, skill, slot) => done(format!("SetPlayerTagSkill {skill} {slot}")),
         _ => Action::Declined,
     }
 }
 
-/// Tag skill `skill` (an actor-value code) in tag slot `slot` (0..=2): the skill gains the
-/// starting bonus (`fAVDTagSkillBonus`) and the skill it replaces in that slot loses it —
-/// `SetPlayerTagSkill`, and the tag-skills screen of character creation. `false` without a
-/// player or for a slot past the third.
+/// Tag skill `skill` (an actor-value code) in tag slot `slot`: the skill gains the starting bonus
+/// (`fAVDTagSkillBonus`) and the skill it replaces in that slot loses it — the tag-skills screen of
+/// character creation, which gives the three starting slots and the one the Tag! perk adds (#7831);
+/// `SetPlayerTagSkill`, whose slots are 0-2 (GECK), checks that itself. `false` without a player.
 pub fn set_player_tag_skill(world: &World, skill: u8, slot: u8) -> bool {
-    let Some(player) = player(world).filter(|_| slot <= 2) else {
+    let Some(player) = player(world) else {
         return false;
     };
     let previous = ledger_mut(world, |l| l.set_tag_skill(slot, skill)).flatten();
@@ -766,6 +777,8 @@ pub(crate) const TAIL_COMMANDS: &[Command] = &[
     Command { id: 0x11e1, games: Games::Fallout, needs_caller: false, handler: cmd_11e1 },
     Command { id: 0x1218, games: Games::Fallout, needs_caller: false, handler: set_special_points },
     Command { id: 0x121a, games: Games::Fallout, needs_caller: false, handler: cmd_121a },
+    Command { id: 0x1219, games: Games::Fallout, needs_caller: false, handler: add_special_points },
+    Command { id: 0x121b, games: Games::Fallout, needs_caller: false, handler: add_tag_skills },
     Command { id: 0x1245, games: Games::Fallout, needs_caller: false, handler: cmd_1245 },
     Command { id: 0x11ee, games: Games::Fallout, needs_caller: false, handler: cmd_11ee },
     Command { id: 0x10da, games: Games::Both, needs_caller: false, handler: show_race_menu },

@@ -101,6 +101,7 @@ const SCRIPT_GETTERS: &[ConditionFunction] = &[
     ConditionFunction::GetEquipped,       // 0x10b6
     ConditionFunction::GetReputation,     // 0x123d (FNV)
     ConditionFunction::GetReputationThreshold, // 0x123f (FNV)
+    ConditionFunction::GetXPForNextLevel, // 0x1215 (FNV)
     ConditionFunction::HasPerk,           // 0x11c1 (FO3 / FNV)
     ConditionFunction::IsHardcore,        // 0x124a (FNV)
 ];
@@ -839,12 +840,16 @@ impl ObScriptCommandHost<'_> {
             .or_else(|| {
                 // The reputation getters are about the player (GECK
                 // *GetReputationThreshold*: "Returns 1 if the player is
-                // currently on the good axis with the ... faction"), so
-                // written with no reference they ask about the player.
+                // currently on the good axis with the ... faction"), and so
+                // is `GetXPForNextLevel` ("the amount of XP the player needs
+                // before reaching the next level", #7831), so written with
+                // no reference they ask about the player.
                 // Every other getter has no such default.
                 matches!(
                     ConditionFunction::from_index(function_index),
-                    ConditionFunction::GetReputation | ConditionFunction::GetReputationThreshold
+                    ConditionFunction::GetReputation
+                        | ConditionFunction::GetReputationThreshold
+                        | ConditionFunction::GetXPForNextLevel
                 )
                 .then(|| crate::papyrus_demo::PapyrusPlayerEntity::get(self.world))
                 .flatten()
@@ -1508,6 +1513,28 @@ mod host_tests {
         assert_eq!(declined(&world, GET_DEAD), 1);
     }
 
+    /// #7831 — the Here and Now perk's stage script is `Set Generic.HereAndNowXP to GetXPForNextLevel`, written with no
+    /// reference: it asks about the player, and answers the New Vegas curve at the player's level (`xp_a·L + xp_b`).
+    #[test]
+    fn get_xp_for_next_level_with_no_caller_asks_the_player() {
+        use byroredux_core::character::{CharacterLevel, CharacterRuleset, LevelingModel};
+        const GET_XP_FOR_NEXT_LEVEL: u16 = 0x1215;
+        let mut world = world_with_actor().0;
+        world.insert_resource(crate::ScriptGame(byroredux_plugin::esm::reader::GameKind::Fallout3NV));
+        world.insert_resource(CharacterRuleset::new(LevelingModel::FNV));
+        // No player yet: nothing to ask.
+        call(&world, GET_XP_FOR_NEXT_LEVEL, &[]);
+        assert_eq!(declined(&world, GET_XP_FOR_NEXT_LEVEL), 1);
+        let player = world.spawn();
+        world.insert(player, CharacterLevel { level: 4, xp: 10 });
+        world.insert_resource(crate::papyrus_demo::PapyrusPlayerEntity(player));
+        let expected = LevelingModel::FNV.xp_to_next(4);
+        assert!(expected > 0.0);
+        assert_eq!(call(&world, GET_XP_FOR_NEXT_LEVEL, &[]), Some(ObScriptValue::Num(expected)));
+        assert_eq!(declined(&world, GET_XP_FOR_NEXT_LEVEL), 1, "answered, no new decline");
+        assert!(command_is_modeled(GET_XP_FOR_NEXT_LEVEL, true));
+    }
+
     /// A command that is not on the getter list is never read as a CTDA
     /// function, even when its number is a catalogued index: `0x1021` (Enable,
     /// index 33) must not become a getter.
@@ -2030,6 +2057,35 @@ mod real_data_tests {
                 && args.first() == Some(&ObScriptValue::Num(f32::from(0x1021u16)))),
             "`rCountryRadio.Enable` (caller = the SCRV slot) is declined, not run on the owner"
         );
+    }
+
+    /// #7831 — the four quest-stage perks of the `Generic` quest (Intense Training, Tag!, Here and Now, Explorer) run
+    /// result scripts whose commands the host did not own: each of them now has a row (`GetXPForNextLevel` is a getter
+    /// inside `Set`, which `unimplemented_commands` does not see, so the stage-10 script is also asked for its getter).
+    #[test]
+    #[ignore = "needs FalloutNV.esm on disk"]
+    fn fnv_generic_perk_stage_scripts_run_only_commands_the_host_owns() {
+        let path = byroredux_plugin::esm::test_paths::fnv_esm();
+        if !path.is_file() {
+            if std::env::var("BYROREDUX_REQUIRE_GAME_DATA").is_ok_and(|v| v != "0") {
+                panic!("BYROREDUX_REQUIRE_GAME_DATA is set, but FalloutNV.esm was not found at {path:?}");
+            }
+            return;
+        }
+        let index = byroredux_plugin::esm::parse_esm(&std::fs::read(&path).unwrap()).unwrap();
+        let generic = index.quests.values().find(|quest| quest.editor_id == "Generic").expect("the Generic quest");
+        let mut world = World::new();
+        world.insert_resource(crate::ScriptGame(byroredux_plugin::esm::reader::GameKind::Fallout3NV));
+        let mut checked = Vec::new();
+        for stage in generic.stages.iter().filter(|stage| matches!(stage.index, 10 | 40 | 50 | 101..=110)) {
+            for script in stage.log_entries.iter().filter_map(|entry| entry.result_script.as_ref()) {
+                let missing = crate::obscript_cmd::unimplemented_commands(&world, &script.compiled);
+                assert!(missing.is_empty(), "stage {}: commands with no row: {missing:04x?}", stage.index);
+                checked.push(stage.index);
+            }
+        }
+        assert_eq!(checked, [10, 40, 50, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110]);
+        assert!(command_is_modeled(0x1215, true), "stage 10's GetXPForNextLevel");
     }
 
     /// M47.3 phase 2: every FO3 and FNV quest script's `GameMode` block decodes

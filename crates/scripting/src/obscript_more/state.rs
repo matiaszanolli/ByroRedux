@@ -624,6 +624,17 @@ fn get_map_marker_visible(world: &World, _fallout: bool, _cmd: u16, _args: &[ObS
     }
 }
 
+// GECK *ShowAllMapMarkers [show] [travel] [hidden]* (the Explorer perk runs `1 0 0`): `travel` and `hidden` default
+// to 1, and so does `show`. Turning the markers off has no state to run on, so that form declines.
+fn show_all_map_markers(world: &World, _fallout: bool, _cmd: u16, args: &[ObScriptValue], _ctx: &Context) -> Action {
+    let arg = |index: usize| args.get(index).map_or(true, |_| num(args, index) != 0.0);
+    if !arg(0) {
+        return Action::Declined;
+    }
+    let shown = crate::show_all_map_markers(world, arg(1), arg(2));
+    done(format!("ShowAllMapMarkers {shown} markers"))
+}
+
 // GECK *IsActorDetected* (Oblivion): 1 when any other actor detects the calling actor; 0 for the player.
 fn is_actor_detected(world: &World, _fallout: bool, _cmd: u16, _args: &[ObScriptValue], ctx: &Context) -> Action {
     match (caller(world, ctx), world.try_resource::<crate::SightQuery>().map(|q| q.0)) {
@@ -739,6 +750,7 @@ pub(crate) const STATE_COMMANDS: &[Command] = &[
     Command { id: 0x11f6, games: Games::Fallout, needs_caller: false, handler: get_weapon_health_perc },
     Command { id: 0x127a, games: Games::Fallout, needs_caller: false, handler: get_container_inventory_count },
     Command { id: 0x11ec, games: Games::Fallout, needs_caller: false, handler: get_map_marker_visible },
+    Command { id: 0x11f8, games: Games::Fallout, needs_caller: false, handler: show_all_map_markers },
     Command { id: 0x10b5, games: Games::Oblivion, needs_caller: false, handler: is_actor_detected },
 ];
 

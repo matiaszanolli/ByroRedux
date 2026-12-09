@@ -82,7 +82,7 @@ pub struct ObScriptLedger {
     /// `(faction, other faction)`.
     #[cfg_attr(feature = "save", serde(with = "byroredux_core::stable_form_id::map"))]
     reactions: BTreeMap<(u32, u32), f32>,
-    /// The player's tagged skills: slot (0..=2) to the skill's actor-value code.
+    /// The player's tagged skills: slot (0..=2, and 3 once the Tag! perk adds one) to the skill's actor-value code.
     tag_skills: BTreeMap<u8, u8>,
     /// What the player holds that was stolen, by base form: counted when a witnessed theft
     /// is charged, taken back by `PayFine` / `GoToJail`. A count, not a per-stack mark, so
