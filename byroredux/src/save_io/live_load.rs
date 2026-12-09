@@ -818,6 +818,12 @@ pub fn execute_pending_save_loads(
 
     discard_replaced_session_state(world);
 
+    // #7819 — a session with nothing loaded has no `LoadOrderIdentity` until the reload installs one, so the translator
+    // taken before it is `None` and every saved FormID pair would read as absent: the inventory swept empty, the
+    // perks, quest stages and reference ledgers dropped. The reload's load order is the one the saved FormIDs read
+    // through from here on.
+    let translator = translator_after_reload(world, translator);
+
     // The cell/session replacement invalidates every transient SDK entity
     // handle even when the restored population happens to reuse the same raw
     // EntityId. Rebind extension rows only through stable FormRef identity;
@@ -1231,6 +1237,22 @@ mod exterior_reload_overlay_tests {
     }
 }
 
+/// The translator for the steps after the reload (#7819): the load order the reload installed, else the one taken
+/// before it. A session that had nothing loaded has none before the reload; one that had keeps its own only when the
+/// reload installed no other.
+fn translator_after_reload(
+    world: &World,
+    before: Option<std::rc::Rc<dyn byroredux_core::stable_form_id::FormIdTranslator>>,
+) -> Option<std::rc::Rc<dyn byroredux_core::stable_form_id::FormIdTranslator>> {
+    let reloaded = session_translator(world);
+    if reloaded.is_none() && before.is_none() {
+        log::warn!(
+            "save load: no load order is installed after the reload; saved plugin FormIDs read as absent (#7819)"
+        );
+    }
+    reloaded.or(before)
+}
+
 /// The plugins the running session loaded (its `--master`s and `--esm`), from whichever context it is in; `None`
 /// before any cell or worldspace loaded, when the load falls back to the save's own list.
 fn session_plugin_list(world: &World) -> Option<(Vec<String>, String)> {
@@ -1482,6 +1504,30 @@ fn profile_change_report(
         lines.push(format!("{quests} Start Game Enabled quest(s) the save had not seen start now"));
     }
     lines
+}
+
+#[cfg(test)]
+mod translator_after_reload_tests {
+    use super::translator_after_reload;
+    use byroredux_core::ecs::World;
+    use byroredux_core::form_id::{FormIdPair, LocalFormId, PluginId};
+    use byroredux_core::stable_form_id::FormIdTranslator as _;
+    use byroredux_plugin::esm::reader::GlobalSlot;
+
+    /// #7819 — a session with nothing loaded has no load order before the reload, which installs one: the steps after
+    /// it must translate through that one.
+    #[test]
+    fn a_load_order_the_reload_installed_translates_when_none_was_there_before() {
+        let mut world = World::new();
+        let before = super::super::session_translator(&world);
+        assert!(before.is_none());
+
+        let plugin = PluginId::from_filename("Fixture.esm");
+        world.insert_resource(byroredux_scripting::LoadOrderIdentity::new(vec![(GlobalSlot::Regular(0), plugin)]));
+
+        let after = translator_after_reload(&world, before).expect("the reload's load order is used");
+        assert_eq!(after.global(FormIdPair { plugin, local: LocalFormId(0x42) }), Some(0x42));
+    }
 }
 
 #[cfg(test)]
