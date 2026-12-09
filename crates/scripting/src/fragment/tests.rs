@@ -7150,3 +7150,52 @@ mod log_entry_gate {
         assert_eq!(displayed(&world), [20, 21]);
     }
 }
+
+/// #7802 — `If actor.IsEssential()` on an actor whose base record is not essential reads the running Essential
+/// aliases' quest status. Under the quest write guards `apply_effects` runs inside, it must read the guards it was
+/// given: a second `QuestStageState` read on the same thread panics the lock tracker.
+#[test]
+fn an_is_essential_guard_under_the_quest_write_guards_reads_the_held_stages() {
+    use crate::scene::{install_scene_quest_aliases, SceneActorBindings};
+    use crate::translate::effects::ActorRef;
+    use byroredux_plugin::esm::records::{AliasFlags, QuestAlias, QustRecord, ALIAS_FLAG_ESSENTIAL};
+    let mut world = fixture();
+    world.insert_resource(QuestObjectiveState::default());
+    install_scene_quest_aliases(
+        &mut world,
+        [QustRecord {
+            form_id: Q.0,
+            aliases: vec![QuestAlias {
+                alias_id: 2,
+                flags: AliasFlags(ALIAS_FLAG_ESSENTIAL),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+    );
+    let player = world.resource::<PapyrusPlayerEntity>().0;
+    world.resource_mut::<SceneActorBindings>().bind(Q, 2, player);
+    world.resource_mut::<QuestStageState>().start_quest(Q, None);
+    let effects = vec![Effect::Conditional {
+        guards: vec![FragmentGuard::ActorEssential {
+            actor: ActorRef::Player,
+            expected: true,
+        }],
+        then_effects: vec![Effect::SetStage {
+            quest: QuestRef::SelfRef,
+            stage: 35,
+        }],
+        else_effects: vec![Effect::SetStage {
+            quest: QuestRef::SelfRef,
+            stage: 7,
+        }],
+    }];
+
+    let mut deferred = DeferredFragmentEffects::new(&world);
+    let advances = {
+        let (mut stages, mut objectives) = world.resource_2_mut::<QuestStageState, QuestObjectiveState>();
+        apply_effects(&effects, Q, None, &world, &mut stages, &mut objectives, &mut deferred)
+    };
+    assert_eq!(advances.len(), 1);
+    assert_eq!(advances[0].new_stage, 35, "the running quest's Essential alias holds the player");
+}

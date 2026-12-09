@@ -124,7 +124,7 @@ pub(super) fn evaluate_actor_guard(
         }
         FragmentGuard::ActorEssential { actor, expected } => {
             let actor = guard_actor(actor, context, vmad, world, deferred)?;
-            crate::bleedout::is_essential(world, actor) == *expected
+            crate::bleedout::is_essential_with_stages(world, actor, stages) == *expected
         }
         FragmentGuard::InFaction {
             actor,

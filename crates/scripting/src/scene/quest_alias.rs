@@ -179,7 +179,7 @@ impl SceneAliasCandidate {
 /// rebuilds the live binding table beside it. Public so scheduler access
 /// rows can name it; mutate only through the installer.
 pub struct SceneQuestAliasRegistry {
-    aliases: HashMap<QuestFormId, Vec<QuestAlias>>,
+    pub(crate) aliases: HashMap<QuestFormId, Vec<QuestAlias>>,
 }
 
 impl Resource for SceneQuestAliasRegistry {}
@@ -1618,6 +1618,17 @@ pub fn running_quests_binding_entity(world: &World, entity: EntityId) -> Vec<Que
 /// flags hold "while in the alias"). Guards are each taken and released
 /// alone, like [`running_quests_binding_entity`].
 pub fn running_alias_flags_of_entity(world: &World, entity: EntityId, flags_mask: u32) -> u32 {
+    running_alias_flags_of_entity_in(world, entity, flags_mask, None)
+}
+
+/// [`running_alias_flags_of_entity`] reading quest status from `stages` when the caller holds `QuestStageState`
+/// (#7802 — a fragment guard evaluated under the quest write guards), instead of taking its guard again.
+pub fn running_alias_flags_of_entity_in(
+    world: &World,
+    entity: EntityId,
+    flags_mask: u32,
+    stages: Option<&QuestStageState>,
+) -> u32 {
     let flagged: Vec<(QuestFormId, i32, u32)> = match world.try_resource::<SceneQuestAliasRegistry>()
     {
         Some(registry) => registry
@@ -1643,10 +1654,20 @@ pub fn running_alias_flags_of_entity(world: &World, entity: EntityId, flags_mask
             .collect(),
         None => return 0,
     };
-    let stages = world.try_resource::<QuestStageState>();
+    if bound.is_empty() {
+        return 0;
+    }
+    let guard;
+    let stages = match stages {
+        Some(stages) => Some(stages),
+        None => {
+            guard = world.try_resource::<QuestStageState>();
+            guard.as_deref()
+        }
+    };
     bound
         .into_iter()
-        .filter(|(quest, _)| stages.as_ref().is_none_or(|stages| stages.is_running(*quest)))
+        .filter(|(quest, _)| stages.is_none_or(|stages| stages.is_running(*quest)))
         .fold(0, |union, (_, flags)| union | flags)
 }
 

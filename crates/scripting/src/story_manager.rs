@@ -782,7 +782,7 @@ pub fn story_manager_dispatch_system(world: &World) {
             return;
         };
         let registry = world.try_resource::<QuestDefinitionRegistry>();
-        let aliases = world.try_resource::<crate::scene::SceneQuestAliasRegistry>();
+        let aliases = required_event_slots(world);
         let stages = world
             .try_resource::<QuestStageState>()
             .map(|stages| stages.statuses());
@@ -793,7 +793,7 @@ pub fn story_manager_dispatch_system(world: &World) {
                 event,
                 slots: event.slots(),
                 registry: registry.as_deref(),
-                aliases: aliases.as_deref(),
+                aliases: aliases.as_ref(),
                 stages: stages.as_ref(),
                 candidates: &mut candidates,
                 node_state: node_state.as_deref(),
@@ -980,8 +980,9 @@ struct WalkState<'a> {
     event: &'a StoryEvent,
     slots: EventDataSlots,
     registry: Option<&'a QuestDefinitionRegistry>,
-    /// M47.2 — the quests' aliases, for the required-`FromEvent`-fill gate.
-    aliases: Option<&'a crate::scene::SceneQuestAliasRegistry>,
+    /// M47.2 — the event-data slots each quest's required `FromEvent` aliases fill from, for the
+    /// required-fill gate ([`required_event_slots`]).
+    aliases: Option<&'a RequiredEventSlots>,
     /// The started quests' statuses, snapshotted before the walk: its
     /// condition evaluation reads `QuestStageState` itself, and a second
     /// read guard on one thread can deadlock behind a queued writer (#2386).
@@ -1363,18 +1364,11 @@ fn process_quest_node(world: &World, tree: &SmTree, state: &mut WalkState<'_>, i
 /// next node. Slots this runtime does not model never block.
 fn event_aliases_fill(state: &WalkState<'_>, quest: QuestFormId) -> bool {
     use byroredux_plugin::esm::records::condition::{event_data_slot, EventDataSlot};
-    use byroredux_plugin::esm::records::{AliasFillType, ALIAS_FLAG_OPTIONAL};
-    let Some(aliases) = state.aliases.and_then(|registry| registry.aliases_of(quest)) else {
+    let Some(required) = state.aliases.and_then(|slots| slots.get(&quest)) else {
         return true;
     };
-    aliases.iter().all(|alias| {
-        let Some(AliasFillType::FromEvent { data, .. }) = alias.fill_type else {
-            return true;
-        };
-        if alias.flags.has(ALIAS_FLAG_OPTIONAL) || alias.is_collection {
-            return true;
-        }
-        match event_data_slot(data as u32) {
+    required.iter().all(|&data| {
+        match event_data_slot(data) {
             Some(EventDataSlot::Reference1) => state.slots.reference_1.is_some(),
             Some(EventDataSlot::Reference2) => state.slots.reference_2.is_some(),
             Some(EventDataSlot::Location1) => state.slots.location_1.is_some(),
@@ -1382,6 +1376,35 @@ fn event_aliases_fill(state: &WalkState<'_>, quest: QuestFormId) -> bool {
             None => true,
         }
     })
+}
+
+/// Per quest, the event-data slot of each alias that fills `FromEvent` and is neither Optional nor a collection: the
+/// part of [`crate::scene::SceneQuestAliasRegistry`] the required-fill gate reads.
+type RequiredEventSlots = HashMap<QuestFormId, Vec<u32>>;
+
+/// Copy [`RequiredEventSlots`] out of the alias registry under its guard alone. The walk's conditions read
+/// `QuestStageState`, and a fragment applied under the quest write guards reads the registry (an Essential alias,
+/// #7802), so the walk must not hold the registry (`None` when it is absent).
+fn required_event_slots(world: &World) -> Option<RequiredEventSlots> {
+    use byroredux_plugin::esm::records::{AliasFillType, ALIAS_FLAG_OPTIONAL};
+    let registry = world.try_resource::<crate::scene::SceneQuestAliasRegistry>()?;
+    Some(
+        registry
+            .aliases
+            .iter()
+            .filter_map(|(quest, aliases)| {
+                let required: Vec<u32> = aliases
+                    .iter()
+                    .filter(|alias| !alias.flags.has(ALIAS_FLAG_OPTIONAL) && !alias.is_collection)
+                    .filter_map(|alias| match alias.fill_type {
+                        Some(AliasFillType::FromEvent { data, .. }) => Some(data as u32),
+                        _ => None,
+                    })
+                    .collect();
+                (!required.is_empty()).then_some((*quest, required))
+            })
+            .collect(),
+    )
 }
 
 /// `RNAM` reset gate: open when no window is authored, the entry has

@@ -204,6 +204,13 @@ pub fn is_essential(world: &World, entity: EntityId) -> bool {
         || crate::scene::running_alias_flags_of_entity(world, entity, ALIAS_FLAG_ESSENTIAL) != 0
 }
 
+/// [`is_essential`] for a caller that holds `QuestStageState`: a fragment guard evaluated under the quest write
+/// guards reads quest status from them, not through a second guard (#7802).
+pub fn is_essential_with_stages(world: &World, entity: EntityId, stages: &crate::quest_stages::QuestStageState) -> bool {
+    base_protection(world, entity).essential
+        || crate::scene::running_alias_flags_of_entity_in(world, entity, ALIAS_FLAG_ESSENTIAL, Some(stages)) != 0
+}
+
 /// Whether `entity` is protected: its base record, or a running quest's
 /// Protected alias holding it.
 pub fn is_protected(world: &World, entity: EntityId) -> bool {
