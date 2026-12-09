@@ -26,6 +26,7 @@ impl ConsoleCommand for TexMissingCommand {
         let water: HashSet<EntityId> = world
             .query::<byroredux_core::ecs::components::WaterPlane>()
             .map_or_else(HashSet::new, |q| q.iter().map(|(entity, _)| entity).collect());
+        let emissive_animated = crate::memory_report::dead_textures::emissive_animated_entities(world);
         let tex_q = world.query::<TextureHandle>();
         let mat_q = world.query::<Material>();
         let (Some(tex_q), Some(mat_q)) = (tex_q, mat_q) else {
@@ -88,7 +89,11 @@ impl ConsoleCommand for TexMissingCommand {
                 let Some(debug) = debug_q.get(entity) else {
                     continue;
                 };
-                let gates = RoleGates::of(mat_q.get(entity), water.contains(&entity));
+                let gates = RoleGates::of(
+                    mat_q.get(entity),
+                    water.contains(&entity),
+                    emissive_animated.contains(&entity),
+                );
                 for ((role, handle), (_, source)) in
                     handles.textures.roles().zip(debug.sources.roles())
                 {

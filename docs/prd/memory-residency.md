@@ -8,7 +8,8 @@ approved it at revision 4. Revision 6 records what Phase 0 verified.
 Revision 7 folds in review round 2. Revision 8 records that no source settles
 §6 row 5. Revision 9 makes the allocator return opt-in after A11 failed. Revision 10
 keeps texture streaming off in the reference configuration now that the
-engine default streams BA2 textures. Revision 11 folds in review round 3.
+engine default streams BA2 textures. Revision 11 folds in review round 3. Revision 12 records that §3.1 row 12
+now counts the emissive map.
 Statements about how an original engine, format, tool or library behaves
 cite external sources; a claim that could not be verified is marked
 **Phase 0: verify** instead of being stated as fact.
@@ -608,12 +609,13 @@ built (`0def84e78`; the soak's growth split `15313481a`, the opt-in return
 `mem:` line and its unattributed share on every A1–A3 scene, the per-owner
 profiles (MRS-TEL-003 met), and the growth split
 ([§ Session growth](../engine/memory-budget.md#session-growth)). A11 failed its
-bound, and with the return off by default its pass rule holds. Two items keep
+bound, and with the return off by default its pass rule holds. One item keeps
 #7717 open: the owner's choice between NVML and the engine's `heapUsage` as
 the definition of process VRAM (§2), which read apart by a systematic margin on
-every scene and which Memory Budget returns to the owner as a revision; and
-§3.1 row 12, which does not yet count Starfield's parked emissive map. When
-both close, the exit is met and the next revision sets the wave 1 budgets
+every scene and which Memory Budget returns to the owner as a revision. Row
+12's report counts the emissive map of a material that authors no emission,
+Starfield's parked ones among them (Memory Budget § Memory report). When the
+choice is made, the exit is met and the next revision sets the wave 1 budgets
 (Q1).
 
 **Phase 2 — Session growth.** MRS-GRW-003/004, with fixes for whatever Phase 1
@@ -789,3 +791,4 @@ Where the superseded draft's items went:
 | 9 | 2026-12-05 | A11 failed (the return raised the FNV soak's worst frame by 7–12 ms at every placement measured): MRS-ALC-001 makes the return opt-in and limits it to loads behind the cover, MRS-ALC-002 makes A11's bound the condition for turning it on by default; §3.1 row 1's disposition, §6 row 8, A11 and Q4 follow. The disposition change reopens review | claude: revise |
 | 10 | 2026-12-07 | §7.2 reference configuration: texture streaming stays off but is no longer the engine default (Texture Streaming decision Q6 applied, #6629), so `mem-residency.sh` sets it. No requirement changed | — |
 | 11 | 2026-12-09 | Review round 3 folded in: Phase 1 shipped state (MRS-TEL-001, -005, -GRW-001, §3.1 rows 1, 2 and 10, §3.3, §9 Phase 1 status), #6632 closed (§3.3, A8), MRS-ALC-001 split into ALC-001 and a new ALC-003 with the A11 result moved to §6 row 8 as a link, A11's route and the clean-run rule (§7.2), Phase 1 exit and the Q1 budget revision | claude: revise |
+| 12 | 2026-12-09 | §9 Phase 1 status: row 12's report counts the emissive map of a material that authors no emission (#7717), which closes the Starfield item; no requirement changed | — |
