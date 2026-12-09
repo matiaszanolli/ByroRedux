@@ -1,7 +1,7 @@
 # Reference-Quality Lighting — Product Requirements
 
-**Status**: ACTIVE (2026-12-09). Revision 76; the new wording of
-revisions 74 to 76 is not yet approved. The change history is in
+**Status**: ACTIVE (2026-12-09). Revision 77; the new wording of
+revisions 74 to 77 is not yet approved. The change history is in
 §12. Every decision in §10 is decided and every Phase 0 verify item is
 closed or filed as an issue (V16 filed in rev 60; V14 closed in rev 61; V15 closed in rev 62, its byte-cap gap decided in rev 63 as Q12).
 
@@ -1091,7 +1091,13 @@ reach.
   `0b62670ea` (2026-12-07) each waiting material gets or queues the pair in
   its own mode, so a second mode is no longer released unbound (rev 74
   recorded it as not met). The last two tests use a stand-in for the
-  registry, so no test drives the registry's own sharing: **owed**.
+  registry. Since rev 77
+  `a_derived_map_is_one_slot_per_clamp_mode_shared_by_every_material`
+  (`crates/renderer/src/texture_registry_tests.rs`) drives the registry
+  itself with the calls the binding makes: every material on one source
+  and clamp mode holds one slot per role, queued once; another clamp mode
+  gets slots of its own. No test runs the binding against the real
+  registry, since queueing for real needs a Vulkan device.
   RLT-IBL-016…020 were clauses of this requirement until revs 74 and 75; code and
   commits that cite RLT-IBL-015 for them mean these. Its clause "registered
   as an ordinary texture in the registry" is RLT-IBL-018's DDS-path clause
@@ -1763,8 +1769,8 @@ four terms S3 (or L4 at S2 under Q5 Alternative B, §3), RLT-GI-005 shipped
 or re-decided by the owner, A11 passes on every Wave 1 title and on every
 Wave 2 title with an install, and A13 shows the milestone within its
 RLT-PERF-006 total on the benchmark scenes. The exit also closes what
-earlier phases left open (rev 74; rev 75 adds rows; rev 76 removes
-RLT-CNT-005's):
+earlier phases left open (rev 74; rev 75 adds rows; revs 76 and 77
+remove RLT-CNT-005's and RLT-IBL-015's):
 
 | Open item | State at HEAD on 2026-12-09 |
 |---|---|
@@ -1775,7 +1781,6 @@ RLT-CNT-005's):
 | RLT-REF-016 | Only Phase 1a's run time is published |
 | RLT-IBL-012 | Height-mapped materials are skipped |
 | RLT-IBL-014 | No per-route comparison of the Wave 1 scenes other than the A20 ring and the interior pose |
-| RLT-IBL-015 | No test drives the registry's sharing (the clamp-mode case is met, `0b62670ea`) |
 | RLT-IBL-018 | No resident-byte reading of the A20 ring |
 | RLT-IBL-019 | No recorded run of `the_bike_mask_round_trips_within_one_hundredth` |
 | RLT-IBL-020 | No A13 reading of the benchmark scenes other than Prospector for Phase 4b |
@@ -2155,3 +2160,4 @@ Each needs the project owner. The recommendation is the first option.
 | 74 | 2026-12-07 | Review round 11 folded in. Corrected: §2's specular-mask row and §6 row 13 now state what Phase 4b built and measured, with a CS wiki source for Oblivion and **Phase 0: verify** for FO3 and FNV; Phase 4b's closure recorded; the design section written in Material Abstraction. Recorded as not met: height-mapped materials (RLT-IBL-012), a second clamp mode (RLT-IBL-015, found while folding), Phase 4b's exit manifest and the FO3 A20 pose. **New wording, not approved:** RLT-G-007 with a scope sentence and a §3.3 row; RLT-IBL-015 split into 015…019, with 018 reading the byte cap against the source's full size; RLT-CNT-004 (pin texture streaming in content captures); the open items added to Phase 5's exit; A20 as a report. V14, V15 and A20 detail moved to an audit record. No code, shader, threshold or frozen floor changes | claude: revise |
 | 75 | 2026-12-09 | Review round 12 folded in. Corrected against HEAD: RLT-IBL-015's clamp-mode case is met (`0b62670ea`, after rev 74) and RLT-IBL-018's budget sentence now says a pair counts from submission (`0d1f7f80c`); the Material Abstraction design's matching two paragraphs are corrected with it. §2's specular-mask row cites xEdit's FO3 / FNV TXST definitions (`TX01` "Normal Map / Specular", the no-specular `DNAM` flag) and the GECK wiki's TextureSet page, and V16 is narrowed to how the shader uses the alpha. RLT-IBL-012's pre-change history moved to the Phase 4b record. Phase 5's open items gain RLT-IBL-014, -018, -019, -020 and RLT-CNT-005. A document-map row for the Texture Streaming PRD. **New wording, not approved:** RLT-IBL-012 names its game check (`ScriptGame::is_fallout3_nv` in the spawn hook) as the translate step (R5); RLT-IBL-015 keeps one-per-source sharing, its registry clause folded into RLT-IBL-018, and its per-frame cost clause split out as RLT-IBL-020 (met in rev 70 for Prospector and the bike pose); RLT-CNT-004 adds A12 and requires the manifest to record the value; RLT-CNT-005 (A11 refuses a capture whose streaming value differs from its anchor's). No code, shader, threshold or frozen floor changes | claude: revise |
 | 76 | 2026-12-09 | RLT-CNT-004 met for A11, A12 and A13: `baselines.py` and `portal_sky.py` pin `render.texture_streaming` in every run's settings file and record it (`scripts/m-light/streaming.py`); A20 still records none. RLT-CNT-005 met: `content.py compare` refuses a capture whose recorded value differs from its anchor's, or that records none. Phase 5 rows updated. | claude: revise |
+| 77 | 2026-12-09 | RLT-IBL-015's owed registry test added: `a_derived_map_is_one_slot_per_clamp_mode_shared_by_every_material` drives the texture registry with the binding's calls (one slot and one upload per role and clamp mode, shared by every material). Its Phase 5 row removed. | claude: revise |

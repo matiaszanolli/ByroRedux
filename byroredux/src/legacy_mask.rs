@@ -273,7 +273,8 @@ pub(crate) fn bind_legacy_mask_maps(
 }
 
 /// Where derived pairs are held: the texture registry, or a stand-in under test. The registry
-/// keys each clamp mode as its own entry.
+/// keys each clamp mode as its own entry; its side of the sharing is pinned by the renderer's
+/// `a_derived_map_is_one_slot_per_clamp_mode_shared_by_every_material` (RLT-IBL-015).
 trait PairStore {
     fn acquire(&mut self, keys: &[String; 2], clamp: u8) -> Option<(u32, u32)>;
     fn upload(&mut self, keys: &[String; 2], clamp: u8, maps: &DerivedMaps) -> Option<(u32, u32)>;

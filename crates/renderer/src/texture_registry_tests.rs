@@ -417,6 +417,59 @@ fn cache_separates_linear_and_srgb_views_only_when_needed() {
     assert_ne!(color, numeric);
 }
 
+/// RLT-IBL-015 (docs/prd/reference-lighting.md) — the registry side of the
+/// derived specular-mask maps, driven with the calls `byroredux/src/legacy_mask.rs`
+/// makes: a linear-colour-space acquire, and on a miss a linear 2D queue of the
+/// key `derived_keys` builds. Every material on one source and clamp mode holds
+/// one slot, so one upload; another clamp mode is a second slot; the two roles
+/// of one source stay apart (the registry's normalisation only prefixes
+/// `textures/`). The binding logic that makes these calls is pinned against a
+/// stand-in store there, since queueing for real needs a device.
+#[test]
+fn a_derived_map_is_one_slot_per_clamp_mode_shared_by_every_material() {
+    const ROUGHNESS: &str = "derived:legacy_mask:v1:roughness:textures\\vehicles\\motorcycle01_n.dds";
+    const METALNESS: &str = "derived:legacy_mask:v1:metalness:textures\\vehicles\\motorcycle01_n.dds";
+    let mut reg = make_registry_for_overflow_test(16, 2);
+    let get_or_queue = |reg: &mut TextureRegistry, key: &str, clamp: u8| {
+        match reg.acquire_by_path_with_clamp_and_color_space(key, clamp, TextureColorSpace::Linear) {
+            Some(handle) => EnqueueOutcome::Hit(handle),
+            // A linear 2D BC4 map, as `enqueue_dds_with_clamp_and_color_space` queues it.
+            None => {
+                let view = DdsView {
+                    view_kind: TextureViewKind::D2,
+                    color_space: TextureColorSpace::Linear,
+                    has_alpha: false,
+                    generation: TextureRegistry::UNSTABLE_SOURCE_GENERATION,
+                };
+                reg.queue_or_hit_for_view(key, vec![0; 128], clamp, view).unwrap()
+            }
+        }
+    };
+    // The first material to wait on the source, clamp 3: a miss, so it queues.
+    let roughness = get_or_queue(&mut reg, ROUGHNESS, 3);
+    let metalness = get_or_queue(&mut reg, METALNESS, 3);
+    assert!(matches!(roughness, EnqueueOutcome::Reserved(_)));
+    assert!(matches!(metalness, EnqueueOutcome::Reserved(_)));
+    assert_ne!(roughness.handle(), metalness.handle(), "the two roles of one source are two textures");
+
+    // Every later material on that source and mode, waiting or spawned after, finds the same slots.
+    for holders in 2..=4u32 {
+        let again = get_or_queue(&mut reg, ROUGHNESS, 3);
+        assert!(matches!(again, EnqueueOutcome::Hit(h) if h == roughness.handle()));
+        assert_eq!(reg.textures[roughness.handle() as usize].ref_count, holders);
+    }
+    assert_eq!(reg.pending_dds_uploads.len(), 2, "one upload per role, however many materials hold it");
+
+    // A material on the same source with another clamp mode gets a slot of its own.
+    let clamped = get_or_queue(&mut reg, ROUGHNESS, 0);
+    assert!(matches!(clamped, EnqueueOutcome::Reserved(h) if h != roughness.handle()));
+    assert_eq!(get_or_queue(&mut reg, ROUGHNESS, 0).handle(), clamped.handle());
+    assert_eq!(reg.pending_dds_uploads.len(), 3);
+
+    // The sRGB view of the key is not the derived map: colour space is part of the key.
+    assert_eq!(reg.acquire_by_path_with_clamp_and_color_space(ROUGHNESS, 3, TextureColorSpace::Srgb), None);
+}
+
 /// Sibling: `acquire_by_path_with_clamp(path, 3)` must hit the
 /// same entry the legacy `acquire_by_path` produced — the default
 /// arm is `WRAP_S_WRAP_T = 3` so existing call sites that don't
