@@ -43,8 +43,8 @@ impl Resource for ActivateParentTable {}
 impl ActivateParentTable {
     pub fn from_index(index: &EsmIndex) -> Self {
         let mut table = Self::default();
-        let mut visit = |cell: &byroredux_plugin::esm::cell::CellData| {
-            for placed in &cell.references {
+        for form_id in index.cells.iter_all_ref_ids() {
+            if let Some((_cell_ref, placed)) = index.cells.locate_refr(form_id) {
                 if placed.parent_activate_only {
                     table.parent_only.insert(placed.form_id);
                 }
@@ -52,17 +52,6 @@ impl ActivateParentTable {
                     table.add(parent.reference, placed.form_id, parent.delay);
                 }
             }
-        };
-        for cell in index.cells.cells.values() {
-            visit(cell);
-        }
-        for grids in index.cells.exterior_cells.values() {
-            for cell in grids.values() {
-                visit(cell);
-            }
-        }
-        for cell in index.cells.worldspace_persistent_cells.values() {
-            visit(cell);
         }
         table
     }

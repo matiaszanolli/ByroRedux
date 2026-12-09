@@ -482,33 +482,19 @@ fn install_scene_runtime_tables(
             })
             .collect();
         let mut linked_references: Vec<(u32, Vec<(u32, u32)>)> = Vec::new();
-        let mut collect_cell_links = |cell: &byroredux_plugin::esm::cell::CellData| {
-            linked_references.extend(
-                cell.references
-                    .iter()
-                    .filter(|placed| !placed.linked_refs.is_empty())
-                    .map(|placed| {
-                        (
-                            placed.form_id,
-                            placed
-                                .linked_refs
-                                .iter()
-                                .map(|link| (link.keyword, link.target))
-                                .collect(),
-                        )
-                    }),
-            );
-        };
-        for cell in index.cells.cells.values() {
-            collect_cell_links(cell);
-        }
-        for grids in index.cells.exterior_cells.values() {
-            for cell in grids.values() {
-                collect_cell_links(cell);
+        for form_id in index.cells.iter_all_ref_ids() {
+            if let Some((_cell_ref, placed)) = index.cells.locate_refr(form_id) {
+                if !placed.linked_refs.is_empty() {
+                    linked_references.push((
+                        placed.form_id,
+                        placed
+                            .linked_refs
+                            .iter()
+                            .map(|link| (link.keyword, link.target))
+                            .collect(),
+                    ));
+                }
             }
-        }
-        for cell in index.cells.worldspace_persistent_cells.values() {
-            collect_cell_links(cell);
         }
 
         let mut retained_reference_ids = package_target_ids.clone();
@@ -518,35 +504,22 @@ fn install_scene_runtime_tables(
         }
         let mut reference_positions = Vec::new();
         let mut reference_directions = Vec::new();
-        let mut collect_cell_targets = |cell: &byroredux_plugin::esm::cell::CellData| {
-            for placed in cell
-                .references
-                .iter()
-                .filter(|placed| retained_reference_ids.contains(&placed.form_id))
-            {
-                reference_positions.push((
-                    placed.form_id,
-                    byroredux_core::math::Vec3::from_array(
-                        byroredux_core::math::coord::zup_to_yup_pos(placed.position),
-                    ),
-                ));
-                reference_directions.push((
-                    placed.form_id,
-                    crate::zup_yup::rotation_zup_to_yup_quat(placed.rotation)
-                        * -byroredux_core::math::Vec3::Z,
-                ));
+        for form_id in index.cells.iter_all_ref_ids() {
+            if let Some((_cell_ref, placed)) = index.cells.locate_refr(form_id) {
+                if retained_reference_ids.contains(&placed.form_id) {
+                    reference_positions.push((
+                        placed.form_id,
+                        byroredux_core::math::Vec3::from_array(
+                            byroredux_core::math::coord::zup_to_yup_pos(placed.position),
+                        ),
+                    ));
+                    reference_directions.push((
+                        placed.form_id,
+                        crate::zup_yup::rotation_zup_to_yup_quat(placed.rotation)
+                            * -byroredux_core::math::Vec3::Z,
+                    ));
+                }
             }
-        };
-        for cell in index.cells.cells.values() {
-            collect_cell_targets(cell);
-        }
-        for grids in index.cells.exterior_cells.values() {
-            for cell in grids.values() {
-                collect_cell_targets(cell);
-            }
-        }
-        for cell in index.cells.worldspace_persistent_cells.values() {
-            collect_cell_targets(cell);
         }
         let package_target_count = reference_positions
             .iter()
@@ -634,25 +607,13 @@ pub(crate) fn materialize_scene_actor_alias_stubs(
         })
     };
     let mut missing = Vec::new();
-    let mut collect = |cell: &byroredux_plugin::esm::cell::CellData| {
-        missing.extend(
-            cell.references
-                .iter()
-                .filter(|placed| matches_fill(placed))
-                .filter(|placed| !existing.contains(&placed.form_id))
-                .cloned(),
-        );
-    };
-    for cell in index.cells.cells.values() {
-        collect(cell);
-    }
-    for grids in index.cells.exterior_cells.values() {
-        for cell in grids.values() {
-            collect(cell);
+    for form_id in index.cells.iter_all_ref_ids() {
+        if let Some((_cell_ref, placed)) = index.cells.locate_refr(form_id) {
+            let placed_ref: &byroredux_plugin::esm::cell::PlacedRef = &placed;
+            if matches_fill(placed_ref) && !existing.contains(&placed_ref.form_id) {
+                missing.push(placed_ref.clone());
+            }
         }
-    }
-    for cell in index.cells.worldspace_persistent_cells.values() {
-        collect(cell);
     }
     missing.sort_by_key(|placed| placed.form_id);
     missing.dedup_by_key(|placed| placed.form_id);

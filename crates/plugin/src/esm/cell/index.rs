@@ -261,7 +261,7 @@ pub(crate) struct RefLocator {
 /// cell's `references` while they are held, and which record to decode when
 /// they are not.
 #[derive(Debug, Clone, Copy)]
-struct LocatorEntry {
+pub(crate) struct LocatorEntry {
     /// Index into [`RefLocator::cells`].
     cell: u32,
     /// Index into that cell's `references` while the cell holds them.
@@ -285,6 +285,18 @@ impl RefLocator {
                     CellLocator::Exterior(worldspace, _) => worldspace.capacity(),
                 })
                 .sum::<usize>()
+    }
+
+    /// Iterate over all placed references in the locator. Returns (FormID, &LocatorEntry).
+    /// Used by whole-index walkers that need to scan every REFR without holding cells (MRS-IDX-009).
+    pub(crate) fn iter_all_refs(&self) -> impl Iterator<Item = (u32, &LocatorEntry)> {
+        self.refs.iter().map(|(&form_id, entry)| (form_id, entry))
+    }
+
+    /// Iterate over all placed reference FormIDs in the locator.
+    /// Used by whole-index walkers that just need the FormIDs to call `locate_refr` (MRS-IDX-009).
+    pub fn iter_all_ref_ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.refs.keys().copied()
     }
 }
 
@@ -1252,6 +1264,18 @@ impl EsmCellIndex {
     /// Heap bytes the locator holds once built (0 before it is), for the `mem:` line.
     pub fn locator_heap_bytes(&self) -> usize {
         self.refr_lookup.get().map_or(0, RefLocator::heap_bytes)
+    }
+
+    /// Iterate over all placed references in the locator. Returns (FormID, &LocatorEntry).
+    /// Used by whole-index walkers that need to scan every REFR without holding cells (MRS-IDX-009).
+    pub(crate) fn iter_all_refs(&self) -> impl Iterator<Item = (u32, &LocatorEntry)> {
+        self.refr_lookup.get().into_iter().flat_map(|locator| locator.iter_all_refs())
+    }
+
+    /// Iterate over all placed reference FormIDs in the locator.
+    /// Used by whole-index walkers that just need the FormIDs to call `locate_refr` (MRS-IDX-009).
+    pub fn iter_all_ref_ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.locator().iter_all_ref_ids()
     }
 
     /// Register how plugin `index`'s records are read again. Called by the parse that read the plugin.

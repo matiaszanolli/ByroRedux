@@ -126,11 +126,9 @@ impl BarterRules {
             BarterModel::PriceFactor(factor) => (Some(factor), None),
             BarterModel::SkillLines(lines) => (None, Some(lines)),
         };
-        let cells = &index.cells;
-        let placements = || cells.cells.values()
-            .chain(cells.exterior_cells.values().flat_map(HashMap::values))
-            .chain(cells.worldspace_persistent_cells.values())
-            .flat_map(|cell| &cell.references);
+        let placements = || index.cells.iter_all_ref_ids()
+            .filter_map(|form_id| index.cells.locate_refr(form_id))
+            .map(|(_, placed)| placed);
         let fallout = lines.map(|lines| FalloutTrade {
             stock: placements().filter_map(|placed| Some((placed.form_id, placed.merchant_container?))).collect(),
             buy_base: lines.buy_base,

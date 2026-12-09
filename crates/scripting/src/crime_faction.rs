@@ -116,16 +116,12 @@ fn stocked_player_inventory_chests(data: &HashMap<u32, FactionCrime>, index: &Es
     if wanted.is_empty() {
         return stocked;
     }
-    let cells = &index.cells;
-    let all = cells
-        .cells
-        .values()
-        .chain(cells.worldspace_persistent_cells.values())
-        .chain(cells.exterior_cells.values().flat_map(|grid| grid.values()));
-    for cell in all {
-        for reference in cell.references.iter().filter(|r| wanted.contains(&r.form_id)) {
-            if index.containers.get(&reference.base_form_id).is_some_and(|container| !container.contents.is_empty()) {
-                stocked.insert(reference.form_id);
+    for form_id in index.cells.iter_all_ref_ids() {
+        if wanted.contains(&form_id) {
+            if let Some((_cell_ref, placed)) = index.cells.locate_refr(form_id) {
+                if index.containers.get(&placed.base_form_id).is_some_and(|container| !container.contents.is_empty()) {
+                    stocked.insert(placed.form_id);
+                }
             }
         }
     }

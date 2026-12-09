@@ -61,6 +61,7 @@ use byroredux_core::ecs::resource::Resource;
 use byroredux_core::ecs::storage::EntityId;
 use byroredux_core::ecs::world::World;
 use byroredux_plugin::esm::records::EsmIndex;
+use byroredux_plugin::esm::cell::CellRef;
 
 use crate::cell_kind::{cell_kind_of, CellKind};
 use crate::fragment::{copies_to_remove, remove_items, PlayerMoveRequest};
@@ -156,18 +157,28 @@ pub fn install_jail_table(world: &mut World, index: &EsmIndex) {
             .filter(|(_, container)| container.editor_id.eq_ignore_ascii_case(JAIL_EVIDENCE_EDITOR_ID) && container.contents.is_empty())
             .map(|(&form, _)| form)
             .collect();
-        for cell in index.cells.cells.values() {
-            let evidence_chest = cell.references.iter().find(|r| empty_chests.contains(&r.base_form_id)).map(|r| r.form_id);
-            for reference in cell.references.iter().filter(|r| markers.contains(&r.base_form_id)) {
-                let Some(teleport) = reference.teleport else { continue };
-                if let Some(&(exit_worldspace, exit_position)) = exits.get(&teleport.destination) {
-                    jails.push(Jail {
-                        cell_marker: reference.form_id,
-                        exit_marker: teleport.destination,
-                        exit_worldspace,
-                        exit_position,
-                        evidence_chest,
-                    });
+        // For interior cells, use the locator (MRS-IDX-009)
+        for form_id in index.cells.iter_all_ref_ids() {
+            if let Some((cell_ref, placed)) = index.cells.locate_refr(form_id) {
+                if let CellRef::Interior { .. } = cell_ref {
+                    // Find evidence chest in the same interior cell
+                    let evidence_chest = index.cells.iter_all_ref_ids()
+                        .filter_map(|fid| index.cells.locate_refr(fid))
+                        .filter(|(cr, p)| cr == &cell_ref && empty_chests.contains(&p.base_form_id))
+                        .map(|(_, p)| p.form_id)
+                        .next();
+                    if markers.contains(&placed.base_form_id) {
+                        let Some(teleport) = placed.teleport else { continue };
+                        if let Some(&(exit_worldspace, exit_position)) = exits.get(&teleport.destination) {
+                            jails.push(Jail {
+                                cell_marker: placed.form_id,
+                                exit_marker: teleport.destination,
+                                exit_worldspace,
+                                exit_position,
+                                evidence_chest,
+                            });
+                        }
+                    }
                 }
             }
         }

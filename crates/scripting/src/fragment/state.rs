@@ -88,18 +88,14 @@ pub fn install_authored_disabled_references(
     index: &byroredux_plugin::esm::records::EsmIndex,
 ) -> usize {
     let mut authored = AuthoredDisabledReferences::default();
-    let cells = index
-        .cells
-        .cells
-        .values()
-        .chain(index.cells.exterior_cells.values().flat_map(|grid| grid.values()))
-        .chain(index.cells.worldspace_persistent_cells.values());
-    for placed in cells.flat_map(|cell| cell.references.iter()) {
-        if placed.initially_disabled {
-            authored.initially_disabled.insert(placed.form_id);
-        }
-        if let Some(parent) = placed.enable_parent.filter(|parent| parent.form_id != 0) {
-            authored.enable_parents.insert(placed.form_id, parent);
+    for form_id in index.cells.iter_all_ref_ids() {
+        if let Some((_cell_ref, placed)) = index.cells.locate_refr(form_id) {
+            if placed.initially_disabled {
+                authored.initially_disabled.insert(placed.form_id);
+            }
+            if let Some(parent) = placed.enable_parent.filter(|parent| parent.form_id != 0) {
+                authored.enable_parents.insert(placed.form_id, parent);
+            }
         }
     }
     let count = authored

@@ -1191,29 +1191,14 @@ pub(crate) fn populate_quest_trigger_approaches(
     index: &byroredux_plugin::esm::records::EsmIndex,
 ) -> usize {
     let mut candidates = Vec::new();
-    let mut collect = |cell: &byroredux_plugin::esm::cell::CellData| {
-        candidates.extend(
-            cell.references
-                .iter()
-                .filter(|placed| placed.primitive.is_some())
-                .filter_map(|placed| {
-                    placed
-                        .script_instance
-                        .as_ref()
-                        .map(|instance| (placed.form_id, placed.position, instance.clone()))
-                }),
-        );
-    };
-    for cell in index.cells.cells.values() {
-        collect(cell);
-    }
-    for grids in index.cells.exterior_cells.values() {
-        for cell in grids.values() {
-            collect(cell);
+    for form_id in index.cells.iter_all_ref_ids() {
+        if let Some((_cell_ref, placed)) = index.cells.locate_refr(form_id) {
+            if placed.primitive.is_some() {
+                if let Some(instance) = placed.script_instance.as_ref() {
+                    candidates.push((placed.form_id, placed.position, instance.clone()));
+                }
+            }
         }
-    }
-    for cell in index.cells.worldspace_persistent_cells.values() {
-        collect(cell);
     }
 
     let mut installed = 0;
