@@ -772,12 +772,12 @@ pub fn execute_pending_save_loads(
     let live_ledgers = LiveReloadLedgers::capture(world);
     // LMC-SAV-002/003 — the load reloads the session's own plugins, not the save's: a mod removed since the save is
     // not asked for (the save still loads), and one added since is loaded. Only the cell or worldspace comes from the
-    // save. Saved FormIDs read back through this load order (`stable_form_id`), which the reload rebuilds unchanged,
-    // so even the ledgers restored before it translate through the right one.
+    // save. Saved FormIDs read back through the load order the reload installs (`stable_form_id`); the ledgers
+    // restored before it already read through that one (#7950).
     let session_plugins = session_plugin_list(world);
     // LMC-SAV-002 — and a save made in a cell or worldspace the session's plugins lack still loads, somewhere else.
     let destination = load_destination(world, &snapshot, session_plugins.as_ref(), &args);
-    let translator = session_translator(world);
+    let translator = translator_before_reload(world, &snapshot, session_plugins.as_ref());
     let mut translation = byroredux_core::stable_form_id::TranslationReport::default();
     let mut tally = |report: byroredux_core::stable_form_id::TranslationReport| {
         translation.translated += report.translated;
@@ -1253,6 +1253,34 @@ fn translator_after_reload(
     reloaded.or(before)
 }
 
+/// The translator the ledgers restored before the reload read through (#7950): the session's load order, or, in a
+/// session that has none yet, the one the reload will install. That is the shared parse of the plugins the reload
+/// loads (the save's own list here, as [`reload_saved_destination`] takes it), so the reload reuses the parse, and
+/// the steps before and after it translate through the same load order (PSR-LOAD-007). `None` only when that parse
+/// fails, which fails the reload too.
+fn translator_before_reload(
+    world: &World,
+    snapshot: &Snapshot,
+    session_plugins: Option<&(Vec<String>, String)>,
+) -> Option<std::rc::Rc<dyn byroredux_core::stable_form_id::FormIdTranslator>> {
+    if let Some(session) = session_translator(world) {
+        return Some(session);
+    }
+    let (masters, esm_path) = session_plugins.cloned().or_else(|| {
+        snapshot_cell_context(snapshot)
+            .map(|cell| (cell.masters, cell.esm_path))
+            .or_else(|| snapshot_exterior_context(snapshot).map(|exterior| (exterior.masters, exterior.esm_path)))
+    })?;
+    let paths: Vec<&str> = masters.iter().map(String::as_str).chain(std::iter::once(esm_path.as_str())).collect();
+    match crate::cell_loader::load_order::parse_record_indexes_shared(&paths) {
+        Ok((_, load_order)) => Some(std::rc::Rc::new(load_order.identity())),
+        Err(error) => {
+            log::warn!("save load: the plugins the reload loads did not parse ({error:#}); the ledgers restored before it read without a load order");
+            None
+        }
+    }
+}
+
 /// The plugins the running session loaded (its `--master`s and `--esm`), from whichever context it is in; `None`
 /// before any cell or worldspace loaded, when the load falls back to the save's own list.
 fn session_plugin_list(world: &World) -> Option<(Vec<String>, String)> {
@@ -1527,6 +1555,50 @@ mod translator_after_reload_tests {
 
         let after = translator_after_reload(&world, before).expect("the reload's load order is used");
         assert_eq!(after.global(FormIdPair { plugin, local: LocalFormId(0x42) }), Some(0x42));
+    }
+
+    /// #7950 — the ledgers restored before the reload, in a session with nothing loaded, read through the load order
+    /// the reload will install (the save's own plugins): a reference the save disabled is still disabled while the
+    /// reload places references.
+    #[test]
+    fn pre_reload_ledgers_translate_when_the_session_has_no_load_order() {
+        use super::{translator_before_reload, PRE_RELOAD_RESOURCES};
+        use crate::cell_loader::load_order::{build_record, build_tes4_with_masters, parse_record_indexes_shared, wrap_group};
+        use crate::save_io::live_reload_tests::plugin_session;
+        use byroredux_scripting::ReferenceEnableState;
+        const MARKER: u32 = 0x0000_0800;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Fixture.esm");
+        let mut plugin = build_tes4_with_masters(0, &[]);
+        plugin.extend(wrap_group(b"MISC", &build_record(b"MISC", MARKER, &[])));
+        std::fs::write(&path, plugin).unwrap();
+        let path = path.to_str().unwrap();
+
+        let (mut source, _) = plugin_session(&[path], dir.path());
+        let mut enable = ReferenceEnableState::default();
+        enable.set_enabled(MARKER, false);
+        source.insert_resource(enable);
+        let registry = super::super::build_save_registry();
+        let (snapshot, saved) =
+            super::super::translated(super::super::session_translator(&source), || byroredux_save::save_world(&source, &registry));
+        let snapshot = snapshot.unwrap();
+        assert!(saved.translated >= 1, "the disabled reference was saved as a stable identity");
+
+        let mut live = World::new();
+        live.insert_resource(byroredux_core::form_id::FormIdPool::new());
+        live.insert_resource(byroredux_core::string::StringPool::new());
+        assert!(super::super::session_translator(&live).is_none(), "nothing is loaded");
+        let translator = translator_before_reload(&live, &snapshot, None).expect("the save's plugins give a load order");
+        let (_, reload_order) = parse_record_indexes_shared(&[path]).unwrap();
+        assert_eq!(translator.pair(MARKER), reload_order.identity().pair(MARKER), "the one the reload installs");
+
+        let (restored, report) = super::super::translated(Some(translator), || {
+            byroredux_save::restore_resources_subset(&mut live, &registry, &snapshot, PRE_RELOAD_RESOURCES)
+        });
+        restored.unwrap();
+        assert!(report.absent.is_empty(), "{:?}", report.absent);
+        assert!(!live.resource::<ReferenceEnableState>().is_enabled(MARKER), "the saved disable survives the restore");
     }
 }
 

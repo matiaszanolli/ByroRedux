@@ -151,6 +151,17 @@ impl LoadOrder {
         &self.slots
     }
 
+    /// Slot → plugin for every plugin in load order, then the engine's Oblivion records when they have a slot: the
+    /// identity [`install_form_resolver`] installs, which saved FormIDs translate through (LMC-SAV-002..004).
+    pub(crate) fn identity(&self) -> LoadOrderIdentity {
+        let mut owners: Vec<_> =
+            self.slots.iter().copied().zip(self.names.iter().map(|name| PluginId::from_filename(name))).collect();
+        if let Some(slot) = self.engine_slot {
+            owners.push((slot, ENGINE_PLUGIN_ID));
+        }
+        LoadOrderIdentity::new(owners)
+    }
+
     /// Whether the slot table is populated (production orders always
     /// carry one; hand-built test fixtures may not — #6088's callers
     /// then keep the legacy byte read, where position == slot by
@@ -228,17 +239,7 @@ impl GlobalFormIdResolver {
         record_types: &HashMap<u32, [u8; 4]>,
         factions: &HashMap<u32, esm::records::FactionRecord>,
     ) -> Self {
-        let owners = load_order
-            .slots
-            .iter()
-            .copied()
-            .zip(
-                load_order
-                    .names
-                    .iter()
-                    .map(|name| PluginId::from_filename(name)),
-            )
-            .collect::<Vec<_>>();
+        let identity = load_order.identity();
         let mut records = vec![Vec::new(); load_order.names.len()];
         for (form_id, record_type) in record_types {
             let slot = global_slot_of(*form_id);
@@ -256,7 +257,7 @@ impl GlobalFormIdResolver {
         let plugins = load_order
             .names
             .iter()
-            .zip(&owners)
+            .zip(identity.owners())
             .map(|(name, (slot, plugin))| {
                 let kind = match slot {
                     esm::reader::GlobalSlot::Regular(_) => PluginKind::Regular,
@@ -277,12 +278,8 @@ impl GlobalFormIdResolver {
                 Arc::new(ContentCatalog::default())
             }
         };
-        let mut identity_owners = owners;
-        if let Some(slot) = load_order.engine_slot {
-            identity_owners.push((slot, ENGINE_PLUGIN_ID));
-        }
         let mut resolver = Self {
-            identity: LoadOrderIdentity::new(identity_owners),
+            identity,
             content_catalog,
             faction_relationships: Arc::new(FactionRelationshipCatalog::default()),
             disposition: None,
@@ -1241,8 +1238,8 @@ where
     order.list_merge = list_merge;
     order.content_hashes = content_hashes;
     if merged.game == esm::reader::GameKind::Oblivion {
-        let owners = order.slots.iter().copied().zip(order.names.iter().map(|name| PluginId::from_filename(name))).collect();
-        let mut identity = LoadOrderIdentity::new(owners);
+        // `engine_slot` is still `None` here, so this is the plugins' identity alone.
+        let mut identity = order.identity();
         let mut present = [false; 252];
         for id in merged.record_types.keys() {
             if let esm::reader::GlobalSlot::Regular(slot @ 0..=0xfb) = global_slot_of(*id) {
