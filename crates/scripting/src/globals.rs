@@ -52,6 +52,17 @@ impl Globals {
         self.0.insert(form_id, value);
     }
 
+    /// Add the authored value of every GLOB in `records` this table lacks; a value it holds (a save's, a
+    /// script's) stays. A save stores the whole table, so after a load a GLOB the load order gained since
+    /// the save (a mod added later) is missing from it and would read 0 (#7856). Returns how many were added.
+    pub fn insert_missing(&mut self, records: &HashMap<u32, GlobalRecord>) -> usize {
+        let before = self.0.len();
+        for (&form_id, record) in records {
+            self.0.entry(form_id).or_insert_with(|| record.value.as_f32());
+        }
+        self.0.len() - before
+    }
+
     /// Number of globals tracked.
     pub fn len(&self) -> usize {
         self.0.len()

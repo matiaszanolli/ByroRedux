@@ -324,7 +324,8 @@ struct Row {
 /// Longest `Parent` chain [`MaterialIndex::collect_settings`] follows. A
 /// bound, not a measured depth: it only has to stop a corrupt cyclic
 /// `Parent` graph, and real chains are far shorter.
-const MAX_PARENT_DEPTH: usize = 64;
+/// The loose `.mat` decoder walks its in-file `Parent` chains under the same bound (#7846).
+pub const MAX_PARENT_DEPTH: usize = 64;
 
 /// Reflected CRC-32, poly `0xEDB88320`, init 0, xorout 0 — the variant
 /// the 2026-08-29 key probe identified (98.3% of real NIF-named paths

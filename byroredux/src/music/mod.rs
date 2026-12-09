@@ -25,8 +25,8 @@ pub(crate) const MUSIC_VOLUME_SETTING_ID: &str = byroredux_core::settings::built
 struct AudioOutput<'a> {
     audio: Option<&'a mut byroredux_audio::AudioWorld>,
     provider: Option<&'a crate::asset_provider::SoundArchiveProvider>,
-    /// The session's sound failures: a stream that died while playing is listed here and refused.
-    failures: Option<&'a byroredux_audio::SoundFailures>,
+    /// Where a stream that stops on a decode error is reported (`snd.failed`, #7827).
+    failures: Option<byroredux_audio::SoundFailures>,
 }
 
 impl AudioOutput<'_> {
@@ -42,9 +42,6 @@ impl AudioOutput<'_> {
         let Some(audio) = self.audio.as_deref_mut().filter(|audio| audio.is_active()) else {
             return true; // headless: the decision stands, nothing is heard (MUS-RPT-003)
         };
-        if self.failures.is_some_and(|failures| failures.reason(key).is_some()) {
-            return false; // it decoded and then died: not offered again (#7827)
-        }
         let Some(bytes) = self.provider.and_then(|provider| provider.extract(key)) else {
             log::warn!("music: '{key}' could not be read");
             return false;
@@ -109,19 +106,15 @@ impl MusicOutput for AudioOutput<'_> {
         self.audio.as_ref()?.music_voice_duration(voice)
     }
 
-    fn take_error(&mut self, voice: u32) -> Option<String> {
-        self.audio.as_deref_mut()?.take_music_voice_error(voice)
-    }
-
-    fn mark_unplayable(&mut self, key: &str, reason: &str) {
-        match self.failures {
-            Some(failures) => failures.record_stream(key, reason),
-            None => log::warn!("music: '{key}' failed while playing: {reason}"),
+    fn decode_failed(&mut self, voice: u32, key: &str) -> bool {
+        let Some(error) = self.audio.as_deref_mut().and_then(|audio| audio.take_music_voice_error(voice)) else {
+            return false;
+        };
+        match &self.failures {
+            Some(failures) => failures.record(key, &error),
+            None => log::warn!("music: '{key}' stopped on a decode error: {error}"),
         }
-    }
-
-    fn unplayable(&self, key: &str) -> Option<String> {
-        self.failures?.reason(key)
+        true
     }
 }
 
@@ -334,6 +327,8 @@ pub(crate) fn music_system(world: &World, dt: f32) {
         .unwrap_or(1.0);
     let hour = world.try_resource::<crate::components::GameTimeRes>().map_or(12.0, |time| time.hour);
 
+    // A clone (an `Arc`), taken before the music locks.
+    let failures = world.try_resource::<byroredux_audio::SoundFailures>().map(|failures| failures.clone());
     let cell_category = {
         let (Some(mut state), Some(mut music)) =
             (world.try_resource_mut::<MusicCatalog>(), world.try_resource_mut::<MusicController>())
@@ -342,8 +337,7 @@ pub(crate) fn music_system(world: &World, dt: f32) {
         };
         let mut audio = world.try_resource_mut::<byroredux_audio::AudioWorld>();
         let provider = world.try_resource::<crate::asset_provider::SoundArchiveProvider>();
-        let failures = world.try_resource::<byroredux_audio::SoundFailures>();
-        let mut out = AudioOutput { audio: audio.as_deref_mut(), provider: provider.as_deref(), failures: failures.as_deref() };
+        let mut out = AudioOutput { audio: audio.as_deref_mut(), provider: provider.as_deref(), failures };
 
         if marker != state.marker {
             state.roll = music.roll(u64::from(u32::MAX));

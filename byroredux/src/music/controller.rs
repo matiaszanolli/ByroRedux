@@ -63,14 +63,9 @@ pub(crate) trait MusicOutput {
     fn active(&self, voice: u32) -> bool;
     fn position(&self, voice: u32) -> Option<f64>;
     fn duration(&self, _voice: u32) -> Option<f64> { None }
-    /// The decode error that stopped `voice` mid-track, once (#7827): the stream is already
-    /// stopped, so this is the only way to tell it from a track that ended.
-    fn take_error(&mut self, _voice: u32) -> Option<String> { None }
-    /// Report `key` as unplayable for the session. `play` refuses it from now on, so every
-    /// existing fallback (the next track, a skipped stem, an Unresolved directive) takes over.
-    fn mark_unplayable(&mut self, _key: &str, _reason: &str) {}
-    /// Why `key` was marked unplayable, if it was.
-    fn unplayable(&self, _key: &str) -> Option<String> { None }
+    /// Whether `key`'s stream on `voice` stopped on a decode error since the last ask (#7827). The output
+    /// reports the path and reason once; the controller stops picking the file under this directive.
+    fn decode_failed(&mut self, _voice: u32, _key: &str) -> bool { false }
 }
 
 /// A track a layer is playing.
@@ -290,6 +285,9 @@ struct LayerState {
     /// The stems that would not start under this directive, by stem index: tried once, not every
     /// frame (#6921, MUS-SRC-012). A new directive tries them again.
     failed_stems: Vec<bool>,
+    /// Files whose stream stopped on a decode error under this directive (#7827): not picked again until a
+    /// new directive, so a one-file playlist goes to Missing rather than restarting the file for ever.
+    unplayable: std::collections::HashSet<String>,
     /// A battle intro or outro playing on the one-shot slot.
     one_shot: Option<Playing>,
     shuffle: Shuffle,
@@ -326,34 +324,6 @@ impl LayerState {
             .chain(self.timed.iter_mut().flat_map(|timed| timed.voices.iter_mut().flatten().map(|voice| &mut voice.playing)))
     }
 
-    /// Clear every voice whose stream died of a decode error, and mark its file unplayable
-    /// (#7827). A playlist then starts its next track, a media-set stem stays silent, and a
-    /// directive with nothing left to play falls to Unresolved.
-    fn reap_failed(&mut self, out: &mut dyn MusicOutput) {
-        let failed: Vec<(u32, String, String)> = self
-            .voices()
-            .filter_map(|p| out.take_error(p.voice).map(|reason| (p.voice, p.key.clone(), reason)))
-            .collect();
-        for (voice, key, reason) in failed {
-            out.mark_unplayable(&key, &reason);
-            out.stop(voice, 0.0);
-            if self.track.as_ref().is_some_and(|p| p.voice == voice) {
-                self.track = None;
-            }
-            if self.one_shot.as_ref().is_some_and(|p| p.voice == voice) {
-                self.one_shot = None;
-            }
-            for (i, slot) in self.stems.iter_mut().enumerate() {
-                if slot.as_ref().is_some_and(|p| p.voice == voice) {
-                    *slot = None;
-                    if let Some(failed) = self.failed_stems.get_mut(i) {
-                        *failed = true;
-                    }
-                }
-            }
-        }
-    }
-
     fn stop_all(&mut self, out: &mut dyn MusicOutput, fade: f32) {
         for playing in self.voices() {
             out.stop(playing.voice, fade);
@@ -362,8 +332,34 @@ impl LayerState {
         self.timed = None;
         self.stems.clear();
         self.failed_stems.clear();
+        self.unplayable.clear();
         self.one_shot = None;
         self.ducking = None;
+    }
+
+    /// #7827 — ask the output about each voice this layer plays. A playlist track that stopped on a decode
+    /// error is left in place, already stopped, for the end-of-track handling, and its file is not picked
+    /// again; a failed stem stays silent under this directive, like one that would not start (#6921). An
+    /// intro, outro or palette voice is only reported: it is over, and its own handling moves on.
+    fn note_decode_errors(&mut self, out: &mut dyn MusicOutput) {
+        if let Some(track) = &self.track
+            && out.decode_failed(track.voice, &track.key)
+        {
+            self.unplayable.insert(track.key.clone());
+        }
+        for (index, stem) in self.stems.iter_mut().enumerate() {
+            if stem.as_ref().is_some_and(|playing| out.decode_failed(playing.voice, &playing.key))
+                && let Some(playing) = stem.take()
+            {
+                out.stop(playing.voice, 0.0);
+                if let Some(failed) = self.failed_stems.get_mut(index) {
+                    *failed = true;
+                }
+            }
+        }
+        for playing in self.one_shot.iter().chain(self.timed.iter().flat_map(|timed| timed.voices().map(|voice| &voice.playing))) {
+            out.decode_failed(playing.voice, &playing.key);
+        }
     }
 
     /// Start the next playable selection, retaining the authored order or shuffled pass.
@@ -405,7 +401,7 @@ impl LayerState {
         match track {
             AuthoredTrack::File(file) => {
                 let voice = layer.voice(0);
-                if !out.play_authored(voice, file, level, fade) {
+                if self.unplayable.contains(&file.key) || !out.play_authored(voice, file, level, fade) {
                     return false;
                 }
                 self.track = Some(Playing { authored: Some(file.clone()), ..Playing::new(file.key.clone(), voice) });
@@ -481,15 +477,6 @@ impl byroredux_core::ecs::Resource for MusicController {}
 /// only track.
 fn loops(directive: &Directive, tracks: usize, layer: Layer) -> bool {
     directive.looping || tracks == 1 && !matches!(layer, Layer::Sting | Layer::Script)
-}
-
-/// What a directive becomes when its file cannot play: Unresolved with the decoder's reason when
-/// the stream died mid-track (#7827), Missing when it could not be read or opened.
-fn unplayable_content(path: String, out: &dyn MusicOutput) -> Content {
-    match out.unplayable(&path) {
-        Some(reason) => Content::Unresolved(format!("{path} failed while playing: {reason}")),
-        None => Content::Missing(path),
-    }
 }
 
 impl MusicController {
@@ -976,13 +963,13 @@ impl MusicController {
         if state.suspended.is_some() {
             return;
         }
+        state.note_decode_errors(out);
         for playing in state.voices_mut() {
             playing.clock += f64::from(inputs.dt);
         }
         if battle_ending {
             return;
         }
-        state.reap_failed(out);
         // An intro or outro plays once; with no audio device it is over at once (`docs/engine/music.md` §8).
         if state.one_shot.as_ref().is_some_and(|p| !live || !out.active(p.voice)) {
             state.one_shot = None;
@@ -992,7 +979,10 @@ impl MusicController {
             // A battle set's loop waits for its intro (MUS-CMB-003).
             Content::Playlist(_) if state.one_shot.is_some() => {}
             Content::Playlist(tracks) => {
-                let ended = state.track.as_ref().is_some_and(|p| live && !d.looping && !out.active(p.voice));
+                // A track that stopped on a decode error is over even on a looping directive (#7827).
+                let ended = state.track.as_ref().is_some_and(|p| {
+                    state.unplayable.contains(&p.key) || (live && !d.looping && !out.active(p.voice))
+                });
                 if ended {
                     state.track = None;
                     // A legacy sting or script hands back to Location.
@@ -1007,16 +997,18 @@ impl MusicController {
                     let index = state.shuffle.next(tracks.len());
                     let looping = loops(&d, tracks.len(), layer);
                     // AUD-3: skip a file that cannot play and try the rest of this playlist.
+                    let unplayable = &state.unplayable;
                     let played = (0..tracks.len())
                         .map(|offset| &tracks[(index + offset) % tracks.len()])
+                        .filter(|key| !unplayable.contains(*key))
                         .find(|key| out.play(voice, key, d.level, fade, looping));
                     match played {
                         Some(key) => state.track = Some(Playing::new(key.clone(), voice)),
                         None => {
                             let path = tracks.get(index).cloned().unwrap_or_else(|| d.source.label.clone());
-                            let gave_up = Directive { content: unplayable_content(path, out), ..(*d).clone() };
-                            state.directive = Some(Arc::new(gave_up.clone()));
-                            self.report(layer, &gave_up);
+                            let missing = Directive { content: Content::Missing(path), ..(*d).clone() };
+                            state.directive = Some(Arc::new(missing.clone()));
+                            self.report(layer, &missing);
                         }
                     }
                 }
@@ -1047,9 +1039,9 @@ impl MusicController {
                             Some(AuthoredTrack::File(file)) => file.key.clone(),
                             _ => d.source.label.clone(),
                         };
-                        let gave_up = Directive { content: unplayable_content(path, out), ..(*d).clone() };
-                        state.directive = Some(Arc::new(gave_up.clone()));
-                        self.report(layer, &gave_up);
+                        let missing = Directive { content: Content::Missing(path), ..(*d).clone() };
+                        state.directive = Some(Arc::new(missing.clone()));
+                        self.report(layer, &missing);
                     }
                 }
             }
@@ -1499,11 +1491,8 @@ pub(crate) mod tests {
         pub(crate) levels: Vec<(u32, f32, f32)>,
         /// Keys whose `play` fails (a file that cannot be read or decoded).
         pub(crate) unplayable: std::collections::HashSet<String>,
-        /// Voices whose stream died of a decode error, to be read once (#7827).
-        pub(crate) errors: HashMap<u32, String>,
-        /// The reasons the controller marked files unplayable, in order.
-        pub(crate) marked: Vec<(String, String)>,
-        pub(crate) why: HashMap<String, String>,
+        /// Keys whose stream starts, then stops on a decode error (a truncated file, #7827).
+        pub(crate) broken_streams: std::collections::HashSet<String>,
     }
 
     impl MusicOutput for FakeOutput {
@@ -1512,7 +1501,7 @@ pub(crate) mod tests {
         }
         fn play(&mut self, voice: u32, key: &str, _level: f32, fade: f32, looping: bool) -> bool {
             self.log.push(format!("play {voice} {key}{}", if looping { " loop" } else { "" }));
-            if self.unplayable.contains(key) || self.why.contains_key(key) {
+            if self.unplayable.contains(key) {
                 return false;
             }
             self.faded.push(format!("play {voice} {fade}"));
@@ -1545,18 +1534,85 @@ pub(crate) mod tests {
         fn position(&self, _voice: u32) -> Option<f64> {
             None
         }
-        fn take_error(&mut self, voice: u32) -> Option<String> {
-            let reason = self.errors.remove(&voice)?;
-            self.voices.remove(&voice); // the stream stopped itself
-            Some(reason)
+        fn decode_failed(&mut self, voice: u32, key: &str) -> bool {
+            if !self.broken_streams.contains(key) || self.voices.get(&voice).is_none_or(|(playing, _)| playing != key) {
+                return false;
+            }
+            self.voices.remove(&voice);
+            self.log.push(format!("decode error {voice} {key}"));
+            true
         }
-        fn mark_unplayable(&mut self, key: &str, reason: &str) {
-            self.marked.push((key.to_string(), reason.to_string()));
-            self.why.insert(key.to_string(), reason.to_string());
+    }
+
+    /// #7827 — a stream that stops on a decode error is not started again under its directive: a
+    /// one-file looping playlist goes Missing instead of replaying the file for ever, and a playlist with
+    /// another file moves on to it.
+    #[test]
+    fn a_stream_that_stops_on_a_decode_error_is_not_started_again() {
+        let broken = |live| FakeOutput { live, broken_streams: ["bad".to_string()].into(), ..Default::default() };
+        let mut out = broken(true);
+        let mut music = MusicController::seeded(1);
+        music.set(Layer::Location, Some(playlist("Explore", &["bad"])), &mut out);
+        for _ in 0..4 {
+            music.step(frame(0.1), no_battle, &mut out);
         }
-        fn unplayable(&self, key: &str) -> Option<String> {
-            self.why.get(key).cloned()
+        assert_eq!(out.log, ["play 24 bad loop", "decode error 24 bad"]);
+        assert!(matches!(music.directive(Layer::Location).map(|d| &d.content), Some(Content::Missing(path)) if path == "bad"));
+
+        for seed in 0..8 {
+            let mut out = broken(true);
+            let mut music = MusicController::seeded(seed);
+            music.set(Layer::Location, Some(playlist("Explore", &["bad", "good"])), &mut out);
+            for _ in 0..4 {
+                music.step(frame(0.1), no_battle, &mut out);
+            }
+            assert_eq!(out.voices.get(&24).map(|(key, _)| key.as_str()), Some("good"), "seed {seed}: {:?}", out.log);
+            assert!(out.log.iter().filter(|line| line.starts_with("play 24 bad")).count() <= 1, "seed {seed}: {:?}", out.log);
         }
+    }
+
+    /// #7827 — on a looping directive a failed track is over too: the playlist moves on rather than
+    /// staying silent while `music.status` says Playing.
+    #[test]
+    fn a_looping_playlist_moves_past_a_stream_that_stopped_on_a_decode_error() {
+        for seed in 0..8 {
+            let mut out = FakeOutput { live: true, broken_streams: ["bad".to_string()].into(), ..Default::default() };
+            let mut music = MusicController::seeded(seed);
+            let directive = Directive { looping: true, ..playlist("Explore", &["bad", "good"]) };
+            music.set(Layer::Location, Some(directive), &mut out);
+            for _ in 0..4 {
+                music.step(frame(0.1), no_battle, &mut out);
+            }
+            assert_eq!(out.voices.get(&24).map(|(key, _)| key.as_str()), Some("good"), "seed {seed}: {:?}", out.log);
+            assert!(out.log.iter().filter(|line| line.starts_with("play 24 bad")).count() <= 1, "seed {seed}: {:?}", out.log);
+        }
+    }
+
+    /// #7827 — a media-set stem that stops on a decode error stays silent under its directive, like
+    /// one that would not start (#6921); the other stems play on.
+    #[test]
+    fn a_stem_that_stopped_on_a_decode_error_stays_silent_under_its_directive() {
+        use crate::music::directive::{Area, Stem};
+        let mut out = FakeOutput { live: true, broken_streams: ["bad".to_string()].into(), ..Default::default() };
+        let mut music = MusicController::seeded(1);
+        let stem = |key: &str| Stem { key: key.into(), level: 1.0, night: false, reach: 1.0 };
+        let set = Directive {
+            looping: true,
+            ..Directive::new(
+                Source::keyword("musSet", "test"),
+                Content::Stems {
+                    stems: vec![stem("good"), stem("bad")],
+                    area: Area { center: [0.0; 3], radius: 5000.0, day_start: 64, night_start: 255 },
+                },
+            )
+        };
+        music.set(Layer::Location, Some(set), &mut out);
+        let at = Inputs { dt: 0.1, player: Some([0.0; 3]), hour: 12.0, ..Default::default() };
+        for _ in 0..4 {
+            music.step(at, no_battle, &mut out);
+        }
+        assert_eq!(out.voices.values().map(|v| v.0.as_str()).collect::<Vec<_>>(), ["good"], "{:?}", out.log);
+        assert_eq!(out.log.iter().filter(|line| line.ends_with(" bad loop")).count(), 1, "never restarted: {:?}", out.log);
     }
 
     pub(crate) fn playlist(label: &str, files: &[&str]) -> Directive {
@@ -1900,77 +1956,6 @@ pub(crate) mod tests {
         assert_eq!(playing, ["day_middle", "day_outer"], "the middle layer joins deeper in (MUS-SRC-007)");
         music.step(at(1000.0, 2.0), no_battle, &mut out);
         assert_eq!(out.voices.values().map(|v| v.0.as_str()).collect::<Vec<_>>(), ["night_outer"], "night (MUS-SRC-006)");
-    }
-
-    /// #7827 — kira stops a stream that dies mid-track and reports the error only through its
-    /// handle. A one-file playlist used to restart it for ever, and a looping one stayed silent
-    /// while `music.status` said Playing.
-    #[test]
-    fn a_stream_that_dies_mid_track_is_reported_once_and_not_restarted() {
-        let mut out = FakeOutput { live: true, ..Default::default() };
-        let mut music = MusicController::seeded(1);
-        let at = Inputs { dt: 0.1, player: Some([0.0; 3]), hour: 12.0, ..Default::default() };
-        music.set(Layer::Location, Some(playlist("Explore", &["music_a.mp3"])), &mut out);
-        music.step(at, no_battle, &mut out);
-        assert_eq!(out.voices[&24].0, "music_a.mp3");
-        out.errors.insert(24, "Xing header claims 10777822 frames".into());
-        for _ in 0..5 {
-            music.step(at, no_battle, &mut out);
-        }
-        assert_eq!(out.marked, [("music_a.mp3".to_string(), "Xing header claims 10777822 frames".to_string())]);
-        assert_eq!(out.log.iter().filter(|line| line.starts_with("play")).count(), 2, "one retry refused, then none: {:?}", out.log);
-        assert!(out.voices.is_empty());
-        let Some(Content::Unresolved(reason)) = music.directive(Layer::Location).map(|d| d.content.clone()) else {
-            panic!("the directive falls to Unresolved");
-        };
-        assert!(reason.contains("music_a.mp3") && reason.contains("10777822"), "{reason}");
-    }
-
-    #[test]
-    fn a_looping_playlist_moves_past_a_stream_that_died() {
-        let mut out = FakeOutput { live: true, ..Default::default() };
-        let mut music = MusicController::seeded(1);
-        let at = Inputs { dt: 0.1, player: Some([0.0; 3]), hour: 12.0, ..Default::default() };
-        let directive = Directive { looping: true, ..playlist("Explore", &["music_a.mp3", "music_b.mp3"]) };
-        music.set(Layer::Location, Some(directive), &mut out);
-        music.step(at, no_battle, &mut out);
-        let (first, _) = out.voices[&24].clone();
-        out.errors.insert(24, "short".into());
-        music.step(at, no_battle, &mut out);
-        let (second, _) = out.voices[&24].clone();
-        assert_ne!(first, second, "the other file plays: {:?}", out.log);
-        assert_eq!(out.marked.len(), 1);
-        assert_eq!(out.marked[0].0, first);
-    }
-
-    #[test]
-    fn a_stem_that_died_stays_silent_under_its_directive() {
-        use crate::music::directive::{Area, Stem};
-        let mut out = FakeOutput { live: true, ..Default::default() };
-        let mut music = MusicController::seeded(1);
-        let stem = |key: &str| Stem { key: key.into(), level: 1.0, night: false, reach: 1.0 };
-        let set = Directive {
-            looping: true,
-            ..Directive::new(
-                Source::keyword("musSet", "test"),
-                Content::Stems {
-                    stems: vec![stem("good"), stem("bad")],
-                    area: Area { center: [0.0; 3], radius: 5000.0, day_start: 64, night_start: 255 },
-                },
-            )
-        };
-        music.set(Layer::Location, Some(set), &mut out);
-        let at = Inputs { dt: 0.1, player: Some([0.0; 3]), hour: 12.0, ..Default::default() };
-        music.step(at, no_battle, &mut out);
-        assert_eq!(out.voices.len(), 2);
-        let bad = out.voices.iter().find(|(_, v)| v.0 == "bad").map(|(voice, _)| *voice).unwrap();
-        out.errors.insert(bad, "truncated".into());
-        for _ in 0..3 {
-            music.step(at, no_battle, &mut out);
-        }
-        assert_eq!(out.voices.values().map(|v| v.0.as_str()).collect::<Vec<_>>(), ["good"]);
-        assert_eq!(out.log.iter().filter(|line| line.ends_with(" bad loop")).count(), 1, "never restarted: {:?}", out.log);
-        assert_eq!(out.marked, [("bad".to_string(), "truncated".to_string())]);
     }
 
     /// #6921 — a stem whose file will not start is tried once under its directive, not re-read,

@@ -326,9 +326,7 @@ impl VideoPlayer {
         let active = active.as_mut()?;
         let audio_path: Option<PathBuf> = if active.started.is_none() { active.movie.audio_path().map(Path::to_path_buf) } else { None };
         let (width, height) = active.movie.size();
-        if let Some(path) = active.movie.audio_path() {
-            report_soundtrack_error(world, path);
-        }
+        report_soundtrack_error(world, &active.movie);
         let elapsed = movie_clock(world, active.started);
         match active.movie.advance(elapsed) {
             Playhead::Waiting => *texture,
@@ -381,19 +379,22 @@ fn movie_clock(world: &World, started: Option<Instant>) -> f64 {
         .unwrap_or_else(|| started.elapsed().as_secs_f64())
 }
 
-/// A soundtrack that began and then failed to decode stops without a word unless its error is
-/// read (#7827): log it once and list it for `snd.failed`. The picture goes on by the wall clock.
-fn report_soundtrack_error(world: &World, path: &Path) {
-    let Some(reason) = world
-        .try_resource_mut::<byroredux_audio::AudioWorld>()
-        .and_then(|mut audio| audio.take_movie_sound_error())
+/// #7827 — a soundtrack that stopped on a decode error: reported once (`snd.failed`) and shown by
+/// `video.status`; the picture goes on by the wall clock.
+fn report_soundtrack_error(world: &World, movie: &Movie) {
+    let Some(error) = world.try_resource_mut::<byroredux_audio::AudioWorld>().and_then(|mut audio| audio.take_movie_sound_error())
     else {
         return;
     };
-    let path = path.to_string_lossy();
+    let path = movie.audio_path().map_or_else(|| "movie soundtrack".to_owned(), |path| path.display().to_string());
     match world.try_resource::<byroredux_audio::SoundFailures>() {
-        Some(failures) => failures.record_stream(&path, &reason),
-        None => log::warn!("video: its soundtrack '{path}' failed while playing: {reason}"),
+        Some(failures) => failures.record(&path, &error),
+        None => log::warn!("video: '{path}' stopped on a decode error: {error}"),
+    }
+    if let Some(mut status) = world.try_resource_mut::<VideoStatus>()
+        && let Some(playing) = &mut status.playing
+    {
+        playing.soundtrack_problem = Some(format!("the soundtrack stopped on a decode error: {error}"));
     }
 }
 

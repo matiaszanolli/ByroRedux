@@ -310,20 +310,37 @@ impl<'a> LooseGraph<'a> {
         Self { objects, by_id }
     }
 
-    /// The material's own objects: those with no `ID`.
+    /// The material's own object: the first with no `ID`. The database stores one root per material, and
+    /// taking every ID-less object let a crafted file make each of thousands a root whose chain the graph
+    /// walk follows several times over (#7846).
     fn roots(&self) -> impl Iterator<Item = &'a JsonMap> + '_ {
-        self.objects.iter().copied().filter(|o| !o.contains_key("ID"))
+        self.objects.iter().copied().filter(|o| !o.contains_key("ID")).take(1)
     }
 
     fn object(&self, id: &str) -> Option<&'a JsonMap> {
         self.by_id.get(id).copied()
     }
 
-    /// `object`, then each `Parent` that is another object in this file.
-    /// Bounded by the object count, so a cyclic file ends.
+    /// `object`, then each `Parent` that is another object in this file. Walked as the compiled path's
+    /// ancestry is: a revisit ends the walk once every object on a cycle has been yielded, and at most
+    /// [`MAX_PARENT_DEPTH`](byroredux_sfmaterial::MAX_PARENT_DEPTH) ancestors follow (#7846). Bounding by
+    /// the object count let a long or cyclic chain cost each walk the whole file.
     fn chain(&self, object: &'a JsonMap) -> impl Iterator<Item = &'a JsonMap> + '_ {
-        std::iter::successors(Some(object), move |o| self.object(o.get("Parent")?.as_str()?))
-            .take(self.objects.len())
+        let mut visited: Vec<*const JsonMap> = vec![object];
+        let mut next = Some(object);
+        std::iter::from_fn(move || {
+            let current = next?;
+            next = current
+                .get("Parent")
+                .and_then(|parent| self.object(parent.as_str()?))
+                .filter(|parent| {
+                    let seen = visited.contains(&std::ptr::from_ref(*parent));
+                    visited.push(*parent);
+                    !seen
+                });
+            Some(current)
+        })
+        .take(byroredux_sfmaterial::MAX_PARENT_DEPTH + 1)
     }
 
     /// The `(Index, ID)` references of one type along `object`'s chain,
@@ -614,5 +631,36 @@ mod tests {
         let json = br#"{"Objects": [{"Components": [{"Data": {"Name": "x"}, "Index": 0, "Type": "BSComponentDB::CTName"}]}]}"#;
         let (stage, _) = parse_loose_mat(json, None).expect("parses");
         assert_eq!(stage, LooseMatStage::Undecodable);
+    }
+
+    /// #7846 — the graph walk is bounded on a crafted file: a cycle ends once each object on it is
+    /// yielded, a long chain stops at the compiled path's depth, and only the first ID-less object is the
+    /// root, so thousands of them cost one walk, not one each.
+    #[test]
+    fn the_layer_graph_walk_is_bounded_on_a_crafted_file() {
+        use serde_json::json;
+        let mut objects = vec![
+            json!({"ID": "self", "Parent": "self"}),
+            json!({"ID": "a", "Parent": "b"}),
+            json!({"ID": "b", "Parent": "a"}),
+        ];
+        for i in 0..200 {
+            objects.push(json!({"ID": format!("c{i}"), "Parent": format!("c{}", i + 1)}));
+        }
+        objects.push(json!({"ID": "c200"}));
+        for _ in 0..4000 {
+            objects.push(json!({"Parent": "self", "Components": []}));
+        }
+        let graph = LooseGraph::new(&objects);
+        let walk = |id: &str| graph.chain(graph.object(id).unwrap()).count();
+        assert_eq!(walk("self"), 1);
+        assert_eq!(walk("a"), 2);
+        assert_eq!(walk("c0"), byroredux_sfmaterial::MAX_PARENT_DEPTH + 1);
+        assert_eq!(graph.roots().count(), 1);
+
+        let bytes = serde_json::to_vec(&json!({"Objects": objects})).unwrap();
+        let started = std::time::Instant::now();
+        assert!(parse_loose_mat(&bytes, None).is_some());
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "took {:?}", started.elapsed());
     }
 }

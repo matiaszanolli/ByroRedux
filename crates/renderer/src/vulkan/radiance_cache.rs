@@ -51,6 +51,14 @@ const CACHE_LEVEL_COUNT: u32 = 8; // logarithmic levels 0..=7
 /// Binding of the RadianceCacheBuffer in both shader stages (set 0).
 const CACHE_BINDING: u32 = 12;
 
+/// One frame slot's telemetry readback: `cacheOccupancy` + `cacheEvictions`.
+const TELEMETRY_SLOT_BYTES: vk::DeviceSize = 8;
+
+/// Where frame slot `frame`'s telemetry lands in the readback buffer (#7871).
+fn telemetry_slot_offset(frame: usize) -> vk::DeviceSize {
+    TELEMETRY_SLOT_BYTES * frame as vk::DeviceSize
+}
+
 /// Manages the radiance cache buffer, update + resolve compute pipelines, and
 /// their descriptor sets.
 pub struct RadianceCachePipeline {
@@ -73,7 +81,9 @@ pub struct RadianceCachePipeline {
     triangle_set_layout: vk::DescriptorSetLayout,
     triangle_pool: vk::DescriptorPool,
     triangle_sets: Vec<vk::DescriptorSet>,
-    /// Read-back of `cacheOccupancy` + `cacheEvictions` (two u32s, 8 bytes).
+    /// Read-back of `cacheOccupancy` + `cacheEvictions` (two u32s, 8 bytes) per frame slot, at
+    /// [`telemetry_slot_offset`]: each slot's copy lands in its own bytes, so reading one after its
+    /// fence needs no other slot to be idle (#7871).
     telemetry_buffer: Option<GpuBuffer>,
     telemetry_pending: [bool; MAX_FRAMES_IN_FLIGHT],
     latest_occupancy: u32,
@@ -132,7 +142,7 @@ impl RadianceCachePipeline {
             )
             .context("radiance cache buffer creation")
         ));
-        try_or_cleanup!(
+        try_or_cleanup_submit!(
             partial,
             device,
             allocator,
@@ -149,7 +159,7 @@ impl RadianceCachePipeline {
             GpuBuffer::create_host_readback(
                 device,
                 allocator,
-                8, // two u32s
+                TELEMETRY_SLOT_BYTES * MAX_FRAMES_IN_FLIGHT as vk::DeviceSize, // two u32s per frame slot
                 vk::BufferUsageFlags::TRANSFER_DST,
             )
             .context("radiance cache telemetry readback buffer creation")
@@ -600,8 +610,8 @@ impl RadianceCachePipeline {
             );
             let region = [vk::BufferCopy::default()
                 .src_offset(16) // cacheOccupancy at word 4
-                .dst_offset(0)
-                .size(8)]; // cacheOccupancy + cacheEvictions
+                .dst_offset(telemetry_slot_offset(frame))
+                .size(TELEMETRY_SLOT_BYTES)]; // cacheOccupancy + cacheEvictions
             device.cmd_copy_buffer(cmd, cache.buffer, telemetry.buffer, &region);
             super::descriptors::memory_barrier(
                 device,
@@ -628,6 +638,7 @@ impl RadianceCachePipeline {
                 .context("telemetry readback buffer missing")?;
             buffer.invalidate_if_needed(device)?;
             let mapped = buffer.mapped_slice_mut()?;
+            let slot = telemetry_slot_offset(frame) as usize;
             let read = |offset: usize| {
                 mapped
                     .get(offset..offset + 4)
@@ -635,7 +646,7 @@ impl RadianceCachePipeline {
                     .map(u32::from_ne_bytes)
                     .unwrap_or(0)
             };
-            Ok((read(0), read(4)))
+            Ok((read(slot), read(slot + 4)))
         })();
         match result {
             Ok((occupancy, evictions)) => {
@@ -786,6 +797,20 @@ fn create_pipeline_layout(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #7871 — each frame slot's telemetry copy has its own bytes in the readback buffer, so a
+    /// slot's harvest after its own fence never reads the other slot's in-flight copy.
+    #[test]
+    fn each_frame_slot_reads_back_its_own_telemetry() {
+        let offsets: Vec<vk::DeviceSize> = (0..MAX_FRAMES_IN_FLIGHT).map(telemetry_slot_offset).collect();
+        for (slot, offset) in offsets.iter().enumerate() {
+            for other in &offsets[slot + 1..] {
+                assert!(offset + TELEMETRY_SLOT_BYTES <= *other, "slots {offsets:?} overlap");
+            }
+        }
+        let size = TELEMETRY_SLOT_BYTES * MAX_FRAMES_IN_FLIGHT as vk::DeviceSize;
+        assert!(offsets.iter().all(|offset| offset + TELEMETRY_SLOT_BYTES <= size), "the buffer holds every slot");
+    }
 
     #[test]
     fn the_buffer_covers_the_header_and_every_entry() {

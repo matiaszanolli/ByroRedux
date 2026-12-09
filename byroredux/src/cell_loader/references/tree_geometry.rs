@@ -269,20 +269,28 @@ fn grow_waiting(world: &World, job: VariantJob) -> Result<GrownVariant, String> 
 /// Grow every variant a streamed cell asks for, for the cell-stream
 /// coordinator (TREE-GEN-014): it reads the definitions here and waits for the
 /// pool to grow them. Variants it gets none of are grown by their placements.
+///
+/// #7859 — `batch_keys` is the dispatch's memo, as for models (#3670): a key an
+/// earlier cell of the same batch grew is skipped, and each key grown here is
+/// added. The request's `cached_keys` snapshot is frozen when the whole radius
+/// is queued, so without it every cell grew every variant it places again
+/// (7,724 growths for 160 variants on Oblivion's default radius).
 pub(crate) fn grow_cell_variants(
     preview: &TreePreview,
     index: &byroredux_plugin::esm::records::EsmIndex,
     references: &[byroredux_plugin::esm::cell::PlacedRef],
     archives: &dyn TreeArchives,
     cached_keys: &HashSet<String>,
+    batch_keys: &mut HashSet<String>,
     pool: &PoolHandle,
 ) -> Vec<StagedVariant> {
     let jobs = variant_jobs(preview, index, references, archives, &|key| {
-        cached_keys.contains(key)
+        cached_keys.contains(key) || batch_keys.contains(key)
     });
     if jobs.is_empty() {
         return Vec::new();
     }
+    batch_keys.extend(jobs.iter().map(|job| job.key.clone()));
     grow_on_pool(pool, jobs)
         .and_then(|(_, grown)| grown.recv().ok())
         .unwrap_or_default()
@@ -821,7 +829,7 @@ mod tests {
         let archives = OneTree(byroredux_spt::synthetic_definition());
         let pool = WorkerPool::default();
 
-        let staged = grow_cell_variants(&preview(&world), &index, &refs, &archives, &HashSet::new(), &pool);
+        let staged = grow_cell_variants(&preview(&world), &index, &refs, &archives, &HashSet::new(), &mut HashSet::new(), &pool);
         let expected: HashSet<String> = refs
             .iter()
             .map(|r| {
@@ -836,8 +844,16 @@ mod tests {
         assert!(staged.iter().all(|(_, grown)| grown.is_ok()));
 
         let cached: HashSet<String> = expected.iter().take(1).cloned().collect();
-        let again = grow_cell_variants(&preview(&world), &index, &refs, &archives, &cached, &pool);
+        let again = grow_cell_variants(&preview(&world), &index, &refs, &archives, &cached, &mut HashSet::new(), &pool);
         assert_eq!(again.len(), expected.len() - 1);
+
+        // #7859 — the next cell of the same dispatch, placing the same variants, grows none of them again.
+        let mut batch = HashSet::new();
+        let first = grow_cell_variants(&preview(&world), &index, &refs, &archives, &HashSet::new(), &mut batch, &pool);
+        assert_eq!(first.len(), expected.len());
+        assert_eq!(batch, expected, "the memo records what this cell grew");
+        let next = grow_cell_variants(&preview(&world), &index, &refs, &archives, &HashSet::new(), &mut batch, &pool);
+        assert!(next.is_empty(), "an earlier cell of the batch grew them");
     }
 
     #[test]
@@ -847,7 +863,7 @@ mod tests {
         let archives = OneTree(byroredux_spt::synthetic_definition());
         let pool = WorkerPool::default();
         assert!(
-            grow_cell_variants(&preview(&world), &index, &placements(), &archives, &HashSet::new(), &pool)
+            grow_cell_variants(&preview(&world), &index, &placements(), &archives, &HashSet::new(), &mut HashSet::new(), &pool)
                 .is_empty()
         );
         assert_eq!(pool.kind_reports().iter().map(|k| k.submitted).sum::<u64>(), 0, "nothing to grow, no job");
@@ -866,7 +882,7 @@ mod tests {
         let archives = OneTree(byroredux_spt::synthetic_definition());
         let pool = WorkerPool::default();
         let keys: Vec<String> =
-            grow_cell_variants(&preview(&world), &index, &refs, &archives, &HashSet::new(), &pool)
+            grow_cell_variants(&preview(&world), &index, &refs, &archives, &HashSet::new(), &mut HashSet::new(), &pool)
                 .into_iter()
                 .map(|(key, _)| key)
                 .collect();
