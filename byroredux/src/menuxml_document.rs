@@ -27,9 +27,11 @@ use crate::oblivion_dialogue_ui::DialogueInput;
 /// menu is a new variant, and each `match` below has to say what it does (#7921).
 #[derive(Default)]
 pub(crate) enum MenuState {
-    /// A menu whose driver keeps nothing here (message boxes, rest, pause, Fallout's dialogue).
+    /// A menu whose driver keeps nothing here (message boxes, rest, pause).
     #[default]
     Stateless,
+    /// Fallout's dialogue: the Escape that leaves the conversation (#7860).
+    FalloutDialogue(crate::menuxml_dialogue::FalloutDialogueInput),
     /// Input bindings for the five visible slots of Oblivion's dialogue menu.
     OblivionDialogue(DialogueInput),
     OblivionItems(ItemsInput),
@@ -50,6 +52,7 @@ impl MenuState {
     pub(crate) fn route(&mut self, renderer: &mut MenuRenderer, event: &UiInputEvent) -> bool {
         match self {
             Self::OblivionDialogue(menu) => menu.route(renderer, event),
+            Self::FalloutDialogue(menu) => menu.route(renderer, event),
             Self::OblivionItems(menu) => menu.route(renderer, event),
             Self::FalloutInventory(menu) => menu.route(renderer, event),
             Self::FalloutContainer(menu) => menu.route(renderer, event),
@@ -75,6 +78,7 @@ impl MenuState {
             Self::ItemQuantity(_)
             | Self::Stateless
             | Self::OblivionDialogue(_)
+            | Self::FalloutDialogue(_)
             | Self::FalloutLevelUp(_)
             | Self::Loading(_) => false,
         }
@@ -86,6 +90,7 @@ impl MenuState {
             Self::FalloutVats(_) => true,
             Self::Stateless
             | Self::OblivionDialogue(_)
+            | Self::FalloutDialogue(_)
             | Self::OblivionItems(_)
             | Self::FalloutInventory(_)
             | Self::FalloutContainer(_)
@@ -283,6 +288,7 @@ mod tests {
         let cases = [
             (MenuState::Stateless, false, false),
             (MenuState::OblivionDialogue(Default::default()), false, false),
+            (MenuState::FalloutDialogue(Default::default()), false, false),
             (MenuState::OblivionItems(Default::default()), true, false),
             (MenuState::FalloutInventory(Default::default()), true, false),
             (MenuState::FalloutContainer(Default::default()), true, false),

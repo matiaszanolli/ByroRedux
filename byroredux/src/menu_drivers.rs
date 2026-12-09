@@ -122,17 +122,24 @@ impl App {
             self.step_oblivion_dialogue_document();
             return;
         }
-        let actions: Vec<_> = document.renderer.take_activations().iter().filter_map(crate::menuxml_dialogue::action_of).collect();
+        let mut actions: Vec<_> = document.renderer.take_activations().iter().filter_map(crate::menuxml_dialogue::action_of).collect();
+        if let MenuState::FalloutDialogue(input) = &mut document.state {
+            actions.extend(input.take_leave());
+        }
         let npc = self.world.try_resource::<crate::systems::npc_dialogue::DialogueSurfaceState>().and_then(|surface| surface.npc);
         let snapshot = crate::systems::npc_dialogue::dialogue_snapshot(&self.world);
+        let mut left = false;
         for action in actions {
             let call = match action {
                 crate::menuxml_dialogue::DocumentAction::Skip => crate::scaleform_dialogue::DialogueCall::Skip,
                 crate::menuxml_dialogue::DocumentAction::SelectTopic(index) => crate::scaleform_dialogue::DialogueCall::SelectTopic(index),
+                // #7860 — `end_open_conversation`, as the Oblivion document's Escape does.
+                crate::menuxml_dialogue::DocumentAction::Leave => crate::scaleform_dialogue::DialogueCall::Close,
             };
+            left |= call == crate::scaleform_dialogue::DialogueCall::Close;
             crate::scaleform_dialogue::apply(&self.world, npc, snapshot.as_ref(), call);
         }
-        if npc.is_none() {
+        if npc.is_none() || left {
             self.close_menu_document(code);
             return;
         }

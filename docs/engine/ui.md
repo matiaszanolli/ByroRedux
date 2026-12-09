@@ -1073,7 +1073,10 @@ document's own traits:
 
 Input routes through `menu_xml_input` while the document owns it: a click on
 `DM_ClickRect` or the line skips it, a click on `DM_Topic<i>` selects that topic
-through `select_topic_by_form_id`; both reuse `scaleform_dialogue::apply`. The
+through `select_topic_by_form_id`; both reuse `scaleform_dialogue::apply`. Escape
+leaves the conversation (`end_open_conversation`, as the Oblivion document and the
+native page do, #7860): the document owns input, so the frame loop's Escape never
+sees it, and the generic routing does not take the key. The
 document composites over the HUD unless a video or loading screen covers the
 frame. Exits share `leave_open_dialogue` / `close_dialogue_menu` with S1.
 

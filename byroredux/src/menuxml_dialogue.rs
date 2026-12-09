@@ -19,7 +19,9 @@
 //!
 //! Input reaches it through `menu_xml_input` while it owns input: a click on `DM_ClickRect` (the
 //! whole screen while the line shows) or on the line skips it; a click on a row selects that
-//! topic through `select_topic_by_form_id`, as the native page's click does.
+//! topic through `select_topic_by_form_id`, as the native page's click does. Escape leaves the
+//! conversation (#7860), as it does on the native page and the Oblivion document: the document owns
+//! input, so the frame loop's own Escape never sees it.
 
 use byroredux_native_ui::DialogueTopicSnapshot;
 use byroredux_menuxml::TileHit;
@@ -46,6 +48,33 @@ pub(crate) enum DocumentAction {
     Skip,
     /// The player clicked topic row `index`.
     SelectTopic(usize),
+    /// The player pressed Escape: leave the conversation (#7860).
+    Leave,
+}
+
+/// The document's own input: Escape, which the generic MenuXml routing does not handle, asks to leave the
+/// conversation; everything else is the generic routing (#7860).
+#[derive(Debug, Default)]
+pub(crate) struct FalloutDialogueInput {
+    leave: bool,
+}
+
+impl FalloutDialogueInput {
+    pub(crate) fn route(&mut self, renderer: &mut byroredux_menuxml::MenuRenderer, event: &byroredux_ui::UiInputEvent) -> bool {
+        use byroredux_ui::{UiInputEvent, UiLogicalKey, UiNamedKey};
+        if let UiInputEvent::KeyDown { key } = event
+            && key.logical_key == UiLogicalKey::Named(UiNamedKey::Escape)
+        {
+            self.leave = true;
+            return true;
+        }
+        crate::menu_xml_input::route(renderer, event)
+    }
+
+    /// The leave a routed Escape asked for since the last call.
+    pub(crate) fn take_leave(&mut self) -> Option<DocumentAction> {
+        std::mem::take(&mut self.leave).then_some(DocumentAction::Leave)
+    }
 }
 
 /// The action an activated tile asks for.
@@ -68,6 +97,7 @@ pub(crate) fn prepare(document: &mut MenuDocument) -> Result<(), String> {
         renderer.set_override(&row_name(index), "listindex", -1.0);
     }
     renderer.set_override("DialogMenu", "_DialogVisible", 2.0);
+    document.state = crate::menuxml_document::MenuState::FalloutDialogue(FalloutDialogueInput::default());
     Ok(())
 }
 
@@ -123,6 +153,44 @@ mod tests {
         assert_eq!(action_of(&hit("DM_Topic3")), Some(DocumentAction::SelectTopic(3)));
         assert_eq!(action_of(&hit("scrollbar_vert_up")), None);
         assert_eq!(action_of(&TileHit { tile: 0, name: None, id: Some(4) }), None);
+    }
+
+    /// #7860 — Escape leaves the conversation: the document owns input, so the frame loop's own Escape
+    /// never runs, and the generic MenuXml routing does not handle the key. Other keys still navigate.
+    #[test]
+    fn escape_on_the_document_asks_to_leave_the_conversation() {
+        use byroredux_menuxml::{MenuRenderer, ScreenTraits};
+        use byroredux_ui::{UiInputEvent, UiKeyDescriptor, UiKeyLocation, UiLogicalKey, UiNamedKey, UiPhysicalKey};
+        struct Doc;
+        impl byroredux_menuxml::MenuAssets for Doc {
+            fn menu_xml(&self, _path: &str) -> Option<Vec<u8>> {
+                Some(br#"<menu name="DialogMenu"><rect name="DM_Topic0"> <target> &true; </target> <width> 10 </width> <height> 10 </height> </rect></menu>"#.to_vec())
+            }
+            fn texture(&self, _path: &str) -> Option<Vec<u8>> {
+                None
+            }
+            fn font(&self, _index: u8) -> Option<Vec<u8>> {
+                None
+            }
+            fn font_texture(&self, _path: &str) -> Option<Vec<u8>> {
+                None
+            }
+        }
+        let key = |named| UiInputEvent::KeyDown {
+            key: UiKeyDescriptor {
+                physical_key: UiPhysicalKey::Unknown,
+                logical_key: UiLogicalKey::Named(named),
+                key_location: UiKeyLocation::Standard,
+            },
+        };
+        let mut renderer = MenuRenderer::load(&Doc, "menus\\dialog\\dialog_menu.xml", ScreenTraits::new(100.0, 100.0)).unwrap();
+        let mut input = FalloutDialogueInput::default();
+        assert_eq!(input.take_leave(), None);
+        assert!(input.route(&mut renderer, &key(UiNamedKey::Escape)), "the document takes Escape");
+        assert_eq!(input.take_leave(), Some(DocumentAction::Leave));
+        assert_eq!(input.take_leave(), None, "asked once");
+        assert!(input.route(&mut renderer, &key(UiNamedKey::ArrowDown)), "navigation still routes");
+        assert_eq!(input.take_leave(), None);
     }
 
     /// The Phase 0 design's corpus check, on the live document: the conversation's speaker, line
