@@ -1,6 +1,6 @@
 # Portable Save References — Product Requirements
 
-**Status**: ACTIVE (2026-11-22). Revision 5 opens the tracking issues; revision 4 folds in review round 1; the history is §12.
+**Status**: ACTIVE (2026-12-09). Revision 6 folds in review round 2: LMC Phase 7 has built most of this promise by another path, and Phases 0–2 are held for the owner's answer on the overlap (§9); the history is §12.
 
 **Tracking**: #7258 (parent). Phases: #7255 (0), #7256 (1), #7257 (2).
 
@@ -11,8 +11,9 @@
 | Mechanism | Owning design |
 |---|---|
 | Save container, registry, reload and version rules | [Save and load](../engine/save-load-roundtrip.md) |
-| The portable conversion path (`register_component_codec`, `SaveError::UnownedFormId`) that Phase 1 extends | [Save and load](../engine/save-load-roundtrip.md); it has no section yet, and Phase 0 writes one |
-| The field-by-field catalog of registry-reachable identities (PSR-ID-001) | [Portable save reference inventory](../engine/portable-save-reference-inventory.md) (in progress since 2026-11-15) |
+| The portable conversion path: `byroredux_core::stable_form_id`'s serde adapters (`crates/core/src/stable_form_id.rs`), built by LMC Phase 7; `register_component_codec` and `SaveError::UnownedFormId` remain the actor-value path | [Save and load](../engine/save-load-roundtrip.md); it has no section on either yet, and Phase 0 writes one |
+| Stable saved FormIDs, the column guard, and removed, added or reordered plugins on load | [Legacy Mod Compatibility § Saves and profile changes](legacy-mod-compatibility.md#510-saves-and-profile-changes-lmc-sav) (LMC-SAV-002 to -004) |
+| The field-by-field catalog of registry-reachable identities (PSR-ID-001) | [Portable save reference inventory](../engine/portable-save-reference-inventory.md) (in progress since 2026-11-15; it predates LMC Phase 7 slice 3, which made its pre-reload rows stable) |
 | Actor-value identity and the motivating changed-order scenario | [Oblivion Actor-Value Identity](oblivion-actor-value-identity.md) |
 | Plugin identities and loading | [Plugin Loading](../engine/plugin-loading.md) |
 
@@ -40,14 +41,14 @@ Every registry field holding an identity belongs to exactly one class, and the c
 
 | Class | Meaning | Disposition on save and load | Reported by |
 |---|---|---|---|
-| **Plugin record** | A record authored in a plugin | Saved as a durable pair; resolved against the destination plugin set; a missing one is dropped where the catalog proves it safe, otherwise the load is refused before teardown (Q2) | PSR-LOAD-004's diagnostic |
+| **Plugin record** | A record authored in a plugin | Saved as a durable pair; resolved against the destination plugin set; a missing one is dropped where the catalog proves it safe, otherwise the load is refused before teardown (Q2; LMC-SAV-002, built, never refuses for an absent plugin, §9) | PSR-LOAD-004's diagnostic |
 | **Runtime-created id** | A form the session created (not owned by any plugin) | Kept with its own meaning, never read as a plugin record | the catalog row |
 | **Entity handle** | An ECS entity id | Remapped through `build_form_id_remap` | the catalog row |
 | **Pool index** | An index into a saved pool | Saved and restored with its pool | the catalog row |
 | **Sentinel or null** | A reserved value such as 0 | Kept as-is | the catalog row |
 | **Ordinary integer** | A count, flag or value that is not an identity | Kept as-is | the catalog row |
 
-At HEAD on 2026-11-22, `byroredux/src/save_io/live_load.rs` reloads the saved plugin paths (the context comes from the snapshot), and `crates/save/src/driver.rs::build_form_id_remap` maps saved entities to live entities rather than mapping arbitrary fields. `Inventory::ItemStack.base_form_id` (registered raw), scripting faction changes and actor relocations are examples of saved raw record keys; `docs/audits/AUDIT_SAVE_2026-11-17.md` defers `SavedTimedRestoration.source_form_id` and `SavedActiveEffect.{source, mgef, caster, script}` to this PRD. The portable path already exists for actor values (OAI-SAVE): `SaveRegistry::register_component_codec` converts a column with the current world on save, restore and overlay and drops a row it cannot restore, and `SaveError::UnownedFormId` refuses a save whose key has no load-order identity. Phase 1 extends that codec to the catalogued fields and does not add a second path. The Phase 0 inventory replaces this illustrative list with a complete field-by-field catalog and its verification guard.
+At HEAD on 2026-12-09, LMC Phase 7 (#6676; [LMC-SAV-004](legacy-mod-compatibility.md#510-saves-and-profile-changes-lmc-sav) records its slices) has built most of this promise, by a different path from the one revision 4 named. `byroredux_core::stable_form_id`'s serde adapters (`crates/core/src/stable_form_id.rs`) write each marked saved FormID as its (plugin, object) pair through the session's load order and read it back through the current one. A pair whose plugin the current load order lacks reads as the null form for a single field and is dropped from a list or map; the scope counts such forms per plugin in a `TranslationReport` for the load report. `byroredux/src/save_io/stable_form_id_guard_tests.rs` places every registered column in a `STABLE` or a `NO_FORM_IDS` list and fails on a column in neither. `Inventory`, `TimedRestorations` and `ActiveMagicEffects` (the fields `docs/audits/AUDIT_SAVE_2026-11-17.md` deferred to this PRD) are stable, and so are the pre-reload ledgers, `ScriptedFactionChanges` and `ActorRelocations` among them (slice 3, save format v147). The live load (`byroredux/src/save_io/live_load.rs`) reloads the session's own plugins and drops a removed plugin's references and inventory stacks. `SaveRegistry::register_component_codec` and `SaveError::UnownedFormId` remain the actor-value path (OAI-SAVE), and `crates/save/src/driver.rs::build_form_id_remap` still maps saved entities to live entities. Not built: the field-by-field class catalog (PSR-ID-001, PSR-ID-004; the guard classifies columns, not fields), a per-reference diagnostic (PSR-LOAD-004) and a refusal where a drop would break the enclosing state (PSR-LOAD-005), which LMC-SAV-002 contradicts (§9).
 
 The current session's complete plugin set is the destination; the saved location and gameplay state are restored against it. Pre-reload state must resolve against the destination identity before it is consumed. A runtime-created identity and a sentinel each retain their distinct meaning; they are not assumed to be plugin records.
 
@@ -70,8 +71,8 @@ The current session's complete plugin set is the destination; the saved location
 ### 5.1 Inventory and identity (`PSR-ID`)
 
 - **PSR-ID-001.** Phase 0 MUST catalog every save-registered field that contains a record reference, including nested and parked state, with its owning type, its §3 class and its disposition.
-- **PSR-ID-002.** A guard MUST detect a newly registered or changed saved type that has not been classified by the catalog. Observable: a test beside `byroredux/src/save_io/registry_completeness_tests.rs` that fails on an unclassified column, run by `cargo test -p byroredux --bin byroredux`.
-- **PSR-ID-003.** Every persisted plugin-record reference MUST retain its durable identity across load-order changes, through the existing `register_component_codec` path (§3).
+- **PSR-ID-002.** A guard MUST detect a newly registered or changed saved type that has not been classified by the catalog. Observable: a test beside `byroredux/src/save_io/registry_completeness_tests.rs` that fails on an unclassified column, run by `cargo test -p byroredux --bin byroredux`. Built for columns by LMC Phase 7 slice 2 (save format v146): `stable_form_id_guard_tests.rs`; the class of each field (PSR-ID-001) is not built.
+- **PSR-ID-003.** Every persisted plugin-record reference MUST retain its durable identity across load-order changes, through `byroredux_core::stable_form_id` (§3); actor values keep `register_component_codec` (PSR-ID-005).
 - **PSR-ID-004.** Runtime-created ids, entity handles, pool indices, nulls and ordinary integers MUST retain their own semantics rather than being interpreted as plugin identities.
 - **PSR-ID-005.** Saved actor-value references MUST continue satisfying the `OAI-SAVE` requirements.
 
@@ -80,7 +81,7 @@ The current session's complete plugin set is the destination; the saved location
 - **PSR-LOAD-001.** Live load MUST reconstruct the saved location using the current complete plugin set.
 - **PSR-LOAD-002.** Each pre-reload reference MUST be resolved against the destination identity before its first consumer runs.
 - **PSR-LOAD-003.** A missing reference MUST NOT resolve to a different record occupying its former slot.
-- **PSR-LOAD-004.** A missing reference MUST produce a diagnostic identifying the durable identity and its owning field or entity. Observable: one `log::error!` line per missing reference, and, when the load is refused, the same text through `notify_player` (`live_load.rs`).
+- **PSR-LOAD-004.** A missing reference MUST produce a diagnostic identifying the durable identity and its owning field or entity. Observable: one log line per missing reference naming its durable pair and its column or field; when the load is refused, the HUD shows `LOAD_FAILED` through `notify_player` (`live_load.rs`), which carries no text (#7367). At HEAD the load report counts a missing plugin's forms per plugin (`TranslationReport.absent`) and names neither the reference nor its field.
 - **PSR-LOAD-005.** When safely dropping a missing reference cannot preserve the enclosing state's invariants, the load MUST fail before destructive teardown.
 - **PSR-LOAD-006.** A failed preflight MUST leave the current live session and its ledgers unchanged.
 - **PSR-LOAD-007.** Post-reload and parked state MUST use the same destination identity as pre-reload state.
@@ -97,7 +98,7 @@ This is a Redux save contract, not a claim about an original game's save format.
 
 | # | Original behaviour | Redux behaviour | Becomes redundant | Risk and its requirement |
 |---|---|---|---|---|
-| 1 | A save that names a missing plugin loads after a prompt: "This save relies on content that is no longer present. Some objects may no longer be available. Continue Loading?" (CK wiki *Category:Settings*, `sSaveGameContentIsMissing`) | A missing reference is dropped per field where the catalog proves it safe; otherwise the load is refused before teardown (PSR-LOAD-003, PSR-LOAD-005) | none | A load the original would allow is refused → the PSR-LOAD-004 diagnostic names the identity and its field |
+| 1 | A save that names a missing plugin loads after a prompt: "This save relies on content that is no longer present. Some objects may no longer be available. Continue Loading?" (CK wiki *Category:Settings*, `sSaveGameContentIsMissing`) | A missing reference is dropped per field where the catalog proves it safe; otherwise the load is refused before teardown (PSR-LOAD-003, PSR-LOAD-005); the built LMC-SAV-002 path loads and drops instead (§9) | none | A load the original would allow is refused → the PSR-LOAD-004 diagnostic names the identity and its field |
 
 Risks with no original-engine counterpart:
 
@@ -125,7 +126,7 @@ Risks with no original-engine counterpart:
 1. Headless tests with synthetic plugins save and restore reordered regular and light slots, including reused slots, inventory/equipment, pre-reload ledgers, active effects, quests, parked state and runtime-created identities; compare each reference by durable identity.
 2. Missing-plugin tests verify the field-specific disposition, named diagnostics, unaffected unrelated state and pre-teardown refusal where needed.
 3. A registry-wide catalog guard (PSR-ID-002) passes and reports zero unclassified fields; save-format fingerprint and version tests pass.
-4. The owner-run Oblivion smoke scenario saves, adds a plugin, reloads with the current plugin set and observes, through the attachable `byro-dbg` CLI, the same `GetAV Sneak` and the same base record for an inventory stack whose plugin's slot moved.
+4. The owner-run Oblivion smoke gate [oblivion-live-load-plugin-set.sh](../smoke-tests/oblivion-live-load-plugin-set.sh) (#7039) already loads a save live across two plugin sets in both directions and checks the actor values from the console. It gains the missing check: the same base record for an inventory stack whose plugin's slot moved.
 5. The touched crates' tests and `python3 scripts/check-prd-conformance.py` pass; owner-run save and incremental audits report no unresolved blocking findings.
 
 ## 8. Metrics
@@ -139,6 +140,8 @@ Risks with no original-engine counterpart:
 Publish the changed-order result as a "Changed-order load" entry in each in-scope game's row of the ROADMAP compatibility matrix, beside the Oblivion row's existing "a save loads live … across a changed plugin set" sentence (OAI), and link the catalog from the save design.
 
 ## 9. Delivery sequence
+
+**Hold — overlap with LMC Phase 7 (raised 2026-12-09, the owner's to decide).** LMC-SAV-002 to -004 promise this PRD's identity contract and have built most of it (§3), and LMC-SAV-002 ("MUST NOT refuse a load solely for an absent plugin") contradicts Q2's refusal before teardown. Recommended: mark this PRD SUPERSEDED by LMC-SAV-002 to -004, as starfield-memory was, after carrying what LMC lacks into LMC as requirements or issues: PSR-LOAD-005's refusal where a drop would break the enclosing state's invariants (so LMC-SAV-002 gains a named exception, or the refusal is dropped), the field-by-field catalog (PSR-ID-001, PSR-ID-004) and the per-reference diagnostic (PSR-LOAD-004); then close #7255–#7257. Alternative: re-scope this PRD to that remainder and restate Q2 against LMC-SAV-002, so two PRDs keep sharing the save boundary and every later change to it is reconciled in both. The answer is recorded in §10 as Q3, **Decided**, in the revision that applies it: an ACTIVE PRD carries no open decision (README §3).
 
 **Phase 0 — Catalog and design (no engine code).** Inventory all registry-reachable fields into the [portable save reference inventory](../engine/portable-save-reference-inventory.md), classify each by §3, classify missing-reference outcomes and pre-reload dependencies, and extend the save design with the conversion path's section, a guard and an implementation sequence. Exit: every registered field has a class and a disposition, and each unresolved policy is decided or explicitly tracked.
 
@@ -157,7 +160,8 @@ Publish the changed-order result as a "Changed-order load" entry in each in-scop
 |---|---|
 | Save container and reload design | [Save and load](../engine/save-load-roundtrip.md) |
 | The Phase 0 catalog | [Portable save reference inventory](../engine/portable-save-reference-inventory.md) |
-| Raw keys already deferred to this PRD | [Save audit, 2026-11-17](../audits/AUDIT_SAVE_2026-11-17.md) |
+| Raw keys deferred to this PRD, since made stable by LMC Phase 7 | [Save audit, 2026-11-17](../audits/AUDIT_SAVE_2026-11-17.md) |
+| Stable saved FormIDs, the column guard and the removed-plugin policy | [Legacy Mod Compatibility § Saves and profile changes](legacy-mod-compatibility.md#510-saves-and-profile-changes-lmc-sav) |
 | Actor-value identity and its acceptance | [Oblivion Actor-Value Identity](oblivion-actor-value-identity.md) |
 | Plugin identity | [Plugin Loading](../engine/plugin-loading.md) |
 | Published compatibility metrics | [ROADMAP](../../ROADMAP.md) |
@@ -171,3 +175,4 @@ Publish the changed-order result as a "Changed-order load" entry in each in-scop
 | 3 | 2026-11-15 | PROPOSED → APPROVED at the owner's direction | — |
 | 4 | 2026-11-22 | Review round 1 folded in: the existing portable codec path (`register_component_codec`, `SaveError::UnownedFormId`) named as what Phase 1 extends; the Phase 0 inventory and AUDIT_SAVE's deferred fields linked; an identity-class table; observables for PSR-ID-002, PSR-LOAD-004 and scenario 4; the warn-and-continue deviation (CK wiki `sSaveGameContentIsMissing`); Fallout 76 out of scope; the light-plugin source; the metric's ROADMAP column. The tracking issues and the ACTIVE transition are not part of this revision | claude: revise |
 | 5 | 2026-11-22 | APPROVED → ACTIVE: tracking issues #7258 (parent) and #7255–#7257 (Phases 0–2) filed; no **Phase 0: verify** items are open | — |
+| 6 | 2026-12-09 | Review round 2 folded in: §3 re-measured at HEAD after LMC Phase 7 (`c50456a03`: the session's plugins on reload, stable saved FormIDs through `byroredux_core::stable_form_id`, the column guard); PSR-ID-002 marked built for columns and PSR-ID-003 re-pointed at `stable_form_id`; PSR-LOAD-004's observable matched to `notify_player` and the per-plugin report; scenario 4 linked to `oblivion-live-load-plugin-set.sh`; LMC-SAV linked in Related and §11; the overlap with LMC Phase 7 and the conflict between Q2 and LMC-SAV-002 raised as a hold in §9 for the owner | claude: revise |
