@@ -1041,4 +1041,34 @@ mod tests {
             );
         }
     }
+
+    /// #7968 — the VRAM rough-budget table's ReSTIR row kept 44 B/px for
+    /// weeks after #6250 moved the formula section to 48, and that row feeds
+    /// the page's estimated totals. Both places state
+    /// `RESERVOIR_BYTES_PER_PIXEL_PER_SLOT`, and the row's 1080p / 4K figures
+    /// are its two-slot sum in whole decimal MB.
+    #[test]
+    fn memory_budget_summary_row_bills_the_live_bytes_per_pixel() {
+        const DOC: &str = include_str!("../../../../docs/engine/memory-budget.md");
+        let bpp = RESERVOIR_BYTES_PER_PIXEL_PER_SLOT;
+        let row = DOC
+            .lines()
+            .find(|l| l.starts_with("| ReSTIR reservoirs"))
+            .expect("memory-budget.md's VRAM rough budget has a ReSTIR row");
+        let mb = |w: u64, h: u64| (w * h * bpp * MAX_FRAMES_IN_FLIGHT as u64) as f64 / 1.0e6;
+        for needle in [
+            format!("{bpp} B/px"),
+            format!("~{:.0} MB (1080p)", mb(1920, 1080)),
+            format!("~{:.0} MB (4K)", mb(3840, 2160)),
+        ] {
+            assert!(
+                row.contains(&needle),
+                "memory-budget.md's ReSTIR budget row lacks `{needle}`: {row}"
+            );
+        }
+        assert!(
+            DOC.contains(&format!("= **{bpp} B/px**")),
+            "memory-budget.md's ReSTIR formula section no longer states {bpp} B/px"
+        );
+    }
 }
