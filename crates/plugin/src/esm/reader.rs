@@ -579,6 +579,12 @@ impl GlobalSlot {
     }
 }
 
+/// The start of the debug line [`FormIdRemap::remap`] logs for a Starfield-scheme FormID whose regular-range top
+/// byte is past the plugin's own index: it names no master, so it resolves to the plugin itself. Real data does
+/// not author one; a decoder that reads a non-FormID word through the remap does (#7096). The
+/// `starfield_remap_passthrough` real-data test counts these lines (#7913).
+pub const STARFIELD_UNLISTED_MASTER: &str = "Starfield FormID names a master this plugin does not list";
+
 impl FormIdRemap {
     /// All-regular convenience constructor (no ESL in the load order) —
     /// every slot is a full-byte index. Used by the multi-plugin tests.
@@ -646,7 +652,16 @@ impl FormIdRemap {
         let slot = match raw >> 24 {
             0xFE => resolve(((raw >> 12) & 0x0FFF) as usize, |slot| matches!(slot, GlobalSlot::Light(_))),
             0xFD => resolve(((raw >> 16) & 0x00FF) as usize, |slot| matches!(slot, GlobalSlot::Medium(_))),
-            top => resolve(top as usize, |slot| matches!(slot, GlobalSlot::Regular(_))),
+            top => {
+                let regular = |slot: &GlobalSlot| matches!(slot, GlobalSlot::Regular(_));
+                // An ordinal equal to the regular-master count is the plugin's own index; one past it names no
+                // file at all. It still resolves to the plugin, as xEdit does (#7329), but a decoder that read a
+                // non-FormID word through the remap lands here, so say so (#7096 / #7913).
+                if top as usize > self.master_slots.iter().filter(|slot| regular(slot)).count() {
+                    log::debug!("{STARFIELD_UNLISTED_MASTER}: FormID {raw:08x}, top byte {top:02x}");
+                }
+                resolve(top as usize, regular)
+            }
         };
         slot.compose(raw)
     }
