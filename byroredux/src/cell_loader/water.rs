@@ -1059,11 +1059,18 @@ pub(super) fn build_distant_water_mesh(
 }
 
 /// Resolve a worldspace's exterior cells into the builder's projection.
+///
+/// #7960 — `terrain()` inflates and decodes the stored LAND record on every
+/// call (46 µs a cell on FNV), so reading every cell's lowest height serially
+/// held the frame thread for 0.56 s on `WastelandNV` (16,396 cells). The cells
+/// are independent, so the pool takes them: 26 ms for the same projection,
+/// measured on that worldspace.
 fn distant_water_cells(
     cells: &HashMap<(i32, i32), esm::cell::CellData>,
 ) -> Vec<DistantWaterCell> {
+    use rayon::prelude::*;
     cells
-        .iter()
+        .par_iter()
         .map(|(grid, cell)| DistantWaterCell {
             grid: *grid,
             water_height: cell.water_height,
