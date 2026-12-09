@@ -17,7 +17,8 @@ class ContentGateTests(unittest.TestCase):
     def compare(self, anchor, capture, declarations=()):
         args = SimpleNamespace(anchors=Path("anchors"), scene="test",
                                capture=Path("candidate.exr"), declarations=None, margin=0.01)
-        with (patch.object(content, "luminance", side_effect=[anchor, anchor, capture]),
+        with (patch.object(content, "streaming_refusal", return_value=None),
+              patch.object(content, "luminance", side_effect=[anchor, anchor, capture]),
               patch.object(content, "load_declarations", return_value=declarations),
               redirect_stdout(io.StringIO())):
             return content.compare(args)

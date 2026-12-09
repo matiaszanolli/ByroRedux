@@ -25,8 +25,14 @@ TLAS and both engines render the same frame, and Skyrim SE
 the same within the noise. FNV has no Show Sky interior
 (docs/engine/interior-shaft-openings.md).
 
+Both engines run with `render.texture_streaming` pinned in their settings
+files (RLT-CNT-004; default off, the value A12 was first measured with), and
+the report records it: the cell is Fallout 4's, whose BA2 textures stream by
+default.
+
     portal_sky.py --control BIN --head BIN [--dbg BIN] [--out DIR]
                   [--game fo4] [--cell DBTechHighSchool01] [--shots 4]
+                  [--texture-streaming off]
 """
 from __future__ import annotations
 
@@ -47,6 +53,9 @@ import mitsuba as mi
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "docs/smoke-tests/lib"))
 from engine_process import HELD_NOTICE, port_refusal  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # run with -I, which drops the script's dir
+import streaming  # noqa: E402
 
 LUMA = np.array([0.2126, 0.7152, 0.0722])
 PORT = int(os.environ.get("BYRO_PORTAL_SKY_PORT", "19983"))
@@ -92,13 +101,15 @@ def shot(dbg_bin: Path, out: Path, name: str) -> float:
 
 
 def measure(binary: Path, dbg_bin: Path, game: str, cell: str, shots: int, out: Path,
-            label: str) -> dict[tuple[str, str], float]:
+            label: str, texture_streaming: str = streaming.ANCHOR_VALUE) -> dict[tuple[str, str], float]:
     why = port_refusal(PORT)
     if why:
         raise SystemExit(f"portal-sky: {label}: {why} (BYRO_PORTAL_SKY_PORT picks another)")
     out.mkdir(parents=True, exist_ok=True)
+    settings = out / f"{label}.settings.toml"
+    settings.write_text(streaming.settings_toml(texture_streaming))
     env = dict(os.environ, BYRO_DEBUG_SERVER="1", BYRO_DEBUG_PORT=str(PORT), RUST_LOG="warn",
-               BYROREDUX_SETTINGS_PATH=str(out / f"{label}.settings.toml"))
+               BYROREDUX_SETTINGS_PATH=str(settings))
     log_path = out / f"{label}.engine.log"
     with open(log_path, "w") as log:
         proc = subprocess.Popen([str(binary), "--game", game, "--cell", cell, "--bench-frames", "60",
@@ -144,22 +155,26 @@ def main() -> int:
     parser.add_argument("--cell", default="DBTechHighSchool01")
     parser.add_argument("--shots", type=int, default=4)
     parser.add_argument("--out", type=Path, default=ROOT / "target" / "m-light-portal-sky")
+    parser.add_argument("--texture-streaming", choices=streaming.CHOICES, default=streaming.ANCHOR_VALUE,
+                        help=f"the {streaming.SETTING_ID} both engines pin (RLT-CNT-004)")
     args = parser.parse_args()
     mi.set_variant("scalar_rgb")
     out = args.out.resolve()
-    runs = {label: measure(binary.resolve(), args.dbg.resolve(), args.game, args.cell, args.shots, out, label)
+    runs = {label: measure(binary.resolve(), args.dbg.resolve(), args.game, args.cell, args.shots, out, label,
+                           args.texture_streaming)
             for label, binary in (("control", args.control), ("head", args.head))}
     report = out / "portal-sky.tsv"
     with open(report, "w") as f:
         f.write("engine\tgame\tcell\tview\tnoon\tmidnight\tnoon_repeat\tnoon_minus_midnight\t"
-                "noon_repeat_noise\thead_minus_control_noon\thead_minus_control_midnight\n")
+                "noon_repeat_noise\thead_minus_control_noon\thead_minus_control_midnight\ttexture_streaming\n")
         for label, levels in runs.items():
             for view in VIEWS:
                 noon, night, again = (levels[(view, h)] for h, _ in HOURS)
                 d_noon = levels[(view, "noon")] - runs["control"][(view, "noon")]
                 d_night = levels[(view, "midnight")] - runs["control"][(view, "midnight")]
                 f.write(f"{label}\t{args.game}\t{args.cell}\t{view}\t{noon:.3f}\t{night:.3f}\t{again:.3f}\t"
-                        f"{noon - night:+.3f}\t{abs(noon - again):.3f}\t{d_noon:+.3f}\t{d_night:+.3f}\n")
+                        f"{noon - night:+.3f}\t{abs(noon - again):.3f}\t{d_noon:+.3f}\t{d_night:+.3f}\t"
+                        f"{args.texture_streaming}\n")
     print(report.read_text(), end="")
     return 0
 

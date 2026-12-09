@@ -1,7 +1,7 @@
 # Reference-Quality Lighting — Product Requirements
 
-**Status**: ACTIVE (2026-12-09). Revision 75; the new wording of
-revisions 74 and 75 is not yet approved. The change history is in
+**Status**: ACTIVE (2026-12-09). Revision 76; the new wording of
+revisions 74 to 76 is not yet approved. The change history is in
 §12. Every decision in §10 is decided and every Phase 0 verify item is
 closed or filed as an issue (V16 filed in rev 60; V14 closed in rev 61; V15 closed in rev 62, its byte-cap gap decided in rev 63 as Q12).
 
@@ -1386,16 +1386,29 @@ design, so content is gated against declared changes.
   [Texture Streaming PRD](texture-streaming.md)); the
   default now streams BA2 sources (Fallout 4, Starfield). Taking new anchors
   with streaming on instead is a revision row. A12 is listed since rev 75:
-  its scene is Fallout 4's. **Not met** at HEAD on
-  2026-12-09: `scripts/m-light/baselines.py` (line 116) and
-  `scripts/m-light/portal_sky.py` (line 101) each point the settings
-  path at a new file that sets nothing, so a run gets the default, and no
-  manifest records the value. What that changes in the FO4 captures is not
-  measured.
+  its scene is Fallout 4's. Met for A11, A12 and A13 since rev 76:
+  `scripts/m-light/baselines.py` (A11 anchors and captures, A13) and
+  `scripts/m-light/portal_sky.py` (A12) write the value into every run's
+  settings file (`scripts/m-light/streaming.py`). `--texture-streaming`
+  picks it; otherwise the baselines runner takes the value recorded in the
+  `baselines.tsv` it reads, else `off`, and refuses a flag that contradicts
+  that record. The value is recorded in `baselines.tsv`, `run-metadata.txt`
+  and the anchors' `manifest.txt`, in `exit-cost.tsv`, and in
+  `portal-sky.tsv`. Pinned by `scripts/m-light/test_streaming.py` and
+  `test_every_run_pins_texture_streaming`, which
+  `scripts/check-playable-smoke-contracts.sh` runs; they check the file a
+  stand-in engine is given, and no engine run of the pinned harness is
+  recorded. **Not met** for A20, which runs by hand and whose setup records
+  no value. What streaming changes in the FO4 captures is not measured.
 - **RLT-CNT-005.** A11 MUST refuse to compare a capture whose recorded
   `render.texture_streaming` value (RLT-CNT-004) differs from its anchor's,
-  and report the two values. Added in rev 75. **Not met** at HEAD on
-  2026-12-09: no anchor manifest records the value.
+  and report the two values. Added in rev 75. Met since rev 76:
+  `scripts/m-light/content.py compare` reads each value from the
+  `manifest.txt` beside the anchors and beside the capture, and exits 2
+  naming both when they differ. A side that records no value is refused
+  too. Anchors captured before rev 76 record none, so their directory
+  needs the line `texture_streaming=off` written by hand before A11 can use
+  them.
 
 ### 5.9 Requests to M51 (`RLT-EXP`)
 
@@ -1750,7 +1763,8 @@ four terms S3 (or L4 at S2 under Q5 Alternative B, §3), RLT-GI-005 shipped
 or re-decided by the owner, A11 passes on every Wave 1 title and on every
 Wave 2 title with an install, and A13 shows the milestone within its
 RLT-PERF-006 total on the benchmark scenes. The exit also closes what
-earlier phases left open (rev 74; rev 75 adds rows):
+earlier phases left open (rev 74; rev 75 adds rows; rev 76 removes
+RLT-CNT-005's):
 
 | Open item | State at HEAD on 2026-12-09 |
 |---|---|
@@ -1765,8 +1779,7 @@ earlier phases left open (rev 74; rev 75 adds rows):
 | RLT-IBL-018 | No resident-byte reading of the A20 ring |
 | RLT-IBL-019 | No recorded run of `the_bike_mask_round_trips_within_one_hundredth` |
 | RLT-IBL-020 | No A13 reading of the benchmark scenes other than Prospector for Phase 4b |
-| RLT-CNT-004 | The harness does not pin the streaming setting, and no manifest records it |
-| RLT-CNT-005 | No anchor manifest records the streaming setting |
+| RLT-CNT-004 | A20 records no streaming value; no engine run of the pinned A11, A12 or A13 harness is recorded |
 | A20 | No FO3 pose or capture |
 
 ---
@@ -2141,3 +2154,4 @@ Each needs the project owner. The recommendation is the first option.
 | 73 | 2026-12-06 | #7782: the A5 contact film is 0.14 px (was 0.15 px, rev 67 and 68). A sweep of 0.10 to 0.15 px in steps of 0.01 against one engine capture puts the block band's worst pixel at 0.026, 0.031, 0.037, 0.043, 0.049 and 0.055 and the plank band's p95 at 0.0115, 0.0109, 0.0104, 0.00999, 0.00970 and 0.00949 (limit 0.0101); 0.14 px is the widest that meets #7782's 0.05 and leaves the plank's gated limit a 4 % margin (0.13 px passes both with a 1 % margin). The owner chose 0.14 px on 2026-12-06. RLT-CON-001's paragraph names 0.14 px and the block band's worst pixel as 0.049; the A5 gate on that build passes every judged row and no row is re-frozen ([record](../audits/MLIGHT_filter_storage_noise_2026-12-06.md), [manifest](../audits/MLIGHT_filter_storage_noise_2026-12-06_film_0.14.tsv)). The owner approved the width; the paragraph's changed numbers follow from it | owner: approved |
 | 74 | 2026-12-07 | Review round 11 folded in. Corrected: §2's specular-mask row and §6 row 13 now state what Phase 4b built and measured, with a CS wiki source for Oblivion and **Phase 0: verify** for FO3 and FNV; Phase 4b's closure recorded; the design section written in Material Abstraction. Recorded as not met: height-mapped materials (RLT-IBL-012), a second clamp mode (RLT-IBL-015, found while folding), Phase 4b's exit manifest and the FO3 A20 pose. **New wording, not approved:** RLT-G-007 with a scope sentence and a §3.3 row; RLT-IBL-015 split into 015…019, with 018 reading the byte cap against the source's full size; RLT-CNT-004 (pin texture streaming in content captures); the open items added to Phase 5's exit; A20 as a report. V14, V15 and A20 detail moved to an audit record. No code, shader, threshold or frozen floor changes | claude: revise |
 | 75 | 2026-12-09 | Review round 12 folded in. Corrected against HEAD: RLT-IBL-015's clamp-mode case is met (`0b62670ea`, after rev 74) and RLT-IBL-018's budget sentence now says a pair counts from submission (`0d1f7f80c`); the Material Abstraction design's matching two paragraphs are corrected with it. §2's specular-mask row cites xEdit's FO3 / FNV TXST definitions (`TX01` "Normal Map / Specular", the no-specular `DNAM` flag) and the GECK wiki's TextureSet page, and V16 is narrowed to how the shader uses the alpha. RLT-IBL-012's pre-change history moved to the Phase 4b record. Phase 5's open items gain RLT-IBL-014, -018, -019, -020 and RLT-CNT-005. A document-map row for the Texture Streaming PRD. **New wording, not approved:** RLT-IBL-012 names its game check (`ScriptGame::is_fallout3_nv` in the spawn hook) as the translate step (R5); RLT-IBL-015 keeps one-per-source sharing, its registry clause folded into RLT-IBL-018, and its per-frame cost clause split out as RLT-IBL-020 (met in rev 70 for Prospector and the bike pose); RLT-CNT-004 adds A12 and requires the manifest to record the value; RLT-CNT-005 (A11 refuses a capture whose streaming value differs from its anchor's). No code, shader, threshold or frozen floor changes | claude: revise |
+| 76 | 2026-12-09 | RLT-CNT-004 met for A11, A12 and A13: `baselines.py` and `portal_sky.py` pin `render.texture_streaming` in every run's settings file and record it (`scripts/m-light/streaming.py`); A20 still records none. RLT-CNT-005 met: `content.py compare` refuses a capture whose recorded value differs from its anchor's, or that records none. Phase 5 rows updated. | claude: revise |

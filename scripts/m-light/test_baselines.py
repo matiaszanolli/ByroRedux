@@ -16,9 +16,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 with patch.dict(sys.modules, {"numpy": MagicMock(), "mitsuba": MagicMock()}):
     import baselines
 
-# Writes STUB_BODY to the output of each flag listed in STUB_WRITES, then exits STUB_EXIT.
+# Writes STUB_BODY to the output of each flag listed in STUB_WRITES, copies the settings file
+# it was given to STUB_SETTINGS_COPY when set, then exits STUB_EXIT.
 STUB_ENGINE = """#!/usr/bin/env bash
 echo "bench: entities=5 wall_ms=1.0"
+if [[ -n "${STUB_SETTINGS_COPY:-}" ]]; then cp "$BYROREDUX_SETTINGS_PATH" "$STUB_SETTINGS_COPY"; fi
 while (( $# > 1 )); do
     if [[ " $STUB_WRITES " == *" $1 "* ]]; then printf '%s' "$STUB_BODY" > "$2"; fi
     shift
@@ -36,7 +38,7 @@ class EngineRunTests(unittest.TestCase):
         binary = self.dir / "engine"
         binary.write_text(STUB_ENGINE)
         binary.chmod(binary.stat().st_mode | stat.S_IXUSR)
-        self.engine = baselines.Engine(binary, self.dir / "out")
+        self.engine = baselines.Engine(binary, self.dir / "out", "off")
         self.exr = self.dir / "anchor.exr"
         self.dump = self.dir / "materials.tsv"
         # What an earlier run left in a reused --out.
@@ -77,6 +79,12 @@ class EngineRunTests(unittest.TestCase):
 
     def test_an_empty_output_is_rejected(self):
         self.assert_rejected(f"wrote no {self.exr}", body="")
+
+    def test_every_run_pins_texture_streaming(self):
+        copy = self.dir / "settings-seen.toml"
+        with patch.dict(os.environ, {"STUB_SETTINGS_COPY": str(copy)}):
+            self.run_engine()
+        self.assertIn('"render.texture_streaming" = "off"', copy.read_text())
 
     def test_a_timing_run_leaves_other_files_alone(self):
         self.run_engine(writes="", extra=["--bench-frames", "1"])

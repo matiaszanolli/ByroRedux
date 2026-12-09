@@ -8,7 +8,8 @@ from scripts/bench-scenes.sh) this records:
   A13  the settled ray-quality tier and its oscillation (RLT-PERF-005): one
        adaptive run under the bench-of-record conditions (renderer-stepped,
        frame-indexed orbit camera, TAA at native resolution, a fresh settings
-       file), its `rt_tier_hist` past the engine's fixed warm-up; then the
+       file that sets only texture streaming), its `rt_tier_hist` past the
+       engine's fixed warm-up; then the
        pinned-tier frame time RLT-PERF-004 / -006 measure against: `--runs`
        runs with `--rt-test-ray-quality-tier` at the settled tier, median wall
        time and GPU brackets;
@@ -18,7 +19,10 @@ from scripts/bench-scenes.sh) this records:
   A9   the material-class dump with the RLT-IBL-008 flags (Wave 1 game scenes).
 
 Writes <out>/baselines.tsv, <out>/materials.tsv, <out>/anchors/*.exr and
-<out>/run-metadata.txt. Needs a Python with Mitsuba 3 and NumPy for reading
+<out>/run-metadata.txt. Every run pins `render.texture_streaming` in its
+settings file (RLT-CNT-004): to --texture-streaming, or to the value the
+baselines.tsv that --anchors-only and --exit-cost read was taken with; the
+anchors directory's manifest.txt records it for A11 (RLT-CNT-005). Needs a Python with Mitsuba 3 and NumPy for reading
 EXR (scripts/m-light-baselines.sh picks it); the engine is built --release,
 as the bench of record is.
 """
@@ -38,6 +42,9 @@ from pathlib import Path
 
 import numpy as np
 import mitsuba as mi
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # run with -I, which drops the script's dir
+import streaming  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 GAMES_ROOT = Path(os.environ.get("BYROREDUX_GAMES_ROOT", "/mnt/data/SteamLibrary/steamapps/common"))
@@ -99,9 +106,10 @@ def gpu_brackets(line: str) -> dict[str, float]:
 
 
 class Engine:
-    def __init__(self, binary: Path, out: Path):
+    def __init__(self, binary: Path, out: Path, texture_streaming: str):
         self.binary = binary
         self.out = out
+        self.settings = streaming.settings_toml(texture_streaming)
 
     def run(self, scene: str, name: str, extra: list[str]) -> tuple[str, Path]:
         workdir, args, floor = scene_spec(scene)
@@ -112,8 +120,9 @@ class Engine:
         for path in outputs:
             path.unlink(missing_ok=True)
         with tempfile.TemporaryDirectory() as settings_dir:
-            env = dict(os.environ, RUST_LOG="warn",
-                       BYROREDUX_SETTINGS_PATH=str(Path(settings_dir) / "settings.toml"))
+            settings = Path(settings_dir) / "settings.toml"
+            settings.write_text(self.settings)
+            env = dict(os.environ, RUST_LOG="warn", BYROREDUX_SETTINGS_PATH=str(settings))
             # Separate anchor and comparison processes must see the same cloud shadows.
             env.setdefault("BYRO_CLOUD_SEED", "0")
             with open(log_path, "w") as log_file:
@@ -238,7 +247,9 @@ def capture_anchors_only(engine: Engine, args, out: Path) -> int:
         scene = r["scene"]
         anchors = capture_anchor_pair(engine, scene, out, int(r["settled_tier"]), r["anchor_camera_pos"],
                                       r["anchor_camera_forward"], args.anchor_frames)
-        log(f"{scene}: anchors {anchors[0].name}, {anchors[1].name} (tier {r['settled_tier']})")
+        streaming.record(anchors[0].parent, args.texture_streaming)
+        log(f"{scene}: anchors {anchors[0].name}, {anchors[1].name} (tier {r['settled_tier']}, "
+            f"texture streaming {args.texture_streaming})")
     return 0
 
 
@@ -276,9 +287,9 @@ def exit_cost(engine: Engine, control: Engine, args, out: Path) -> int:
             f"settled tier {settled} (was {tier})")
     with open(out / "exit-cost.tsv", "w") as f:
         f.write("scene\tconfig\tpinned_tier\tcontrol_ms\thead_ms\tdelta_ms\tceiling_ms\tcost_pass\t"
-                "settled_tier\trt_tier_hist\ttier_pass\n")
+                "settled_tier\trt_tier_hist\ttier_pass\ttexture_streaming\n")
         for row in report:
-            f.write("\t".join(row) + "\n")
+            f.write("\t".join(row + [args.texture_streaming]) + "\n")
     return 1 if failed else 0
 
 
@@ -309,6 +320,28 @@ def materials_only(engine: "Engine", args: argparse.Namespace, out: Path) -> int
     return 0
 
 
+def pinned_streaming(args: argparse.Namespace) -> str:
+    """The streaming value every run pins (RLT-CNT-004): the one the baselines
+    being read were taken with, which --texture-streaming may only repeat."""
+    source = args.anchors_only or args.exit_cost
+    if source is None:
+        return args.texture_streaming or streaming.ANCHOR_VALUE
+    header, *rows = source.read_text().splitlines()
+    cols = header.split("\t")
+    values = {dict(zip(cols, line.split("\t"))).get("texture_streaming") for line in rows if line.strip()}
+    if values == {None}:
+        value = args.texture_streaming or streaming.ANCHOR_VALUE
+        log(f"{source} records no texture_streaming (taken before RLT-CNT-004); pinning {value}")
+        return value
+    if len(values) != 1 or None in values:
+        raise SystemExit(f"m-light-baselines: {source} records more than one texture_streaming value: {values}")
+    (value,) = values
+    if args.texture_streaming and args.texture_streaming != value:
+        raise SystemExit(f"m-light-baselines: {source} was taken with texture_streaming={value}; "
+                         f"--texture-streaming {args.texture_streaming} would not compare with it")
+    return value
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("--out", type=Path, default=REPO / "target" / "m-light-baselines")
@@ -327,6 +360,10 @@ def main() -> int:
     parser.add_argument("--anchors-only", type=Path, metavar="BASELINES_TSV",
                         help="re-capture only the content anchors, at the pose and TAA settled tier a "
                              "previous baselines.tsv recorded (RLT-CNT-001: a phase entry's anchors)")
+    parser.add_argument("--texture-streaming", choices=streaming.CHOICES,
+                        help=f"the {streaming.SETTING_ID} every run pins (RLT-CNT-004). Default: the value the "
+                             f"baselines.tsv being read records, else {streaming.ANCHOR_VALUE}, the value every "
+                             "anchor and baseline before 2026-12-07 was taken with")
     parser.add_argument("--materials-only", action="store_true",
                         help="re-publish only the A9 material-class report (RLT-IBL-008): one TAA adaptive "
                              "run per Wave 1 game scene with --material-dump, no timing or anchors")
@@ -337,9 +374,11 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     t0 = time.monotonic()
 
+    args.texture_streaming = pinned_streaming(args)
+    log(f"pinning {streaming.SETTING_ID} = {args.texture_streaming}")
     log("building engine (release)")
     subprocess.run(["cargo", "build", "--release", "-p", "byroredux", "--bin", "byroredux"], cwd=REPO, check=True)
-    engine = Engine(REPO / "target" / "release" / "byroredux", out)
+    engine = Engine(REPO / "target" / "release" / "byroredux", out, args.texture_streaming)
     mi.set_variant("scalar_rgb")
 
     base_rows, material_rows, pending_rows = [], [], []
@@ -350,7 +389,8 @@ def main() -> int:
     if args.exit_cost:
         if not args.control_binary:
             raise SystemExit("m-light-baselines: --exit-cost needs --control-binary")
-        return exit_cost(engine, Engine(args.control_binary.resolve(), out / "control"), args, out)
+        return exit_cost(engine, Engine(args.control_binary.resolve(), out / "control", args.texture_streaming),
+                         args, out)
     for scene in [s.strip() for s in args.scenes.split(",") if s.strip()]:
         workdir, _, _ = scene_spec(scene)
         if not workdir.is_dir():
@@ -397,8 +437,10 @@ def main() -> int:
         tile_mean, tile_p95 = tile_stats(a, b)
         digest = hashlib.sha256(anchors[0].read_bytes()).hexdigest()[:16]
 
+        streaming.record(anchors[0].parent, args.texture_streaming)
         for row in pending_rows:
-            base_rows.append(row + [pos, fwd, f"{tile_mean:.5f}", f"{tile_p95:.5f}", digest])
+            base_rows.append(row + [pos, fwd, f"{tile_mean:.5f}", f"{tile_p95:.5f}", digest,
+                                    args.texture_streaming])
         pending_rows.clear()
         if scene in WAVE1_GAME_SCENES and dump.exists():
             material_rows += material_report(dump, scene)
@@ -409,7 +451,7 @@ def main() -> int:
         f.write("scene\tconfig\tsettled_tier\ttier_oscillation\twarmup_frames\twindow_frames\trt_tier_hist\t"
                 "pinned_wall_ms_median\tpinned_wall_ms_min\tpinned_wall_ms_max\tgpu_ms_median\tentities\t"
                 "render_extent\tanchor_camera_pos\tanchor_camera_forward\tanchor_tile_floor_mean\t"
-                "anchor_tile_floor_p95\tanchor_s0_sha256_16\n")
+                "anchor_tile_floor_p95\tanchor_s0_sha256_16\ttexture_streaming\n")
         for row in base_rows:
             f.write("\t".join(row) + "\n")
     with open(out / "materials.tsv", "w") as f:
@@ -419,8 +461,8 @@ def main() -> int:
     wall = time.monotonic() - t0
     with open(out / "run-metadata.txt", "w") as f:
         f.write(f"revision={revision}\nruns={args.runs}\nframes={args.frames}\nanchor_frames={args.anchor_frames}\n"
-                f"conditions=renderer-stepped orbit, configs taa (native) and fsr-quality, release build, fresh settings per run; anchors at native TAA, no jitter, the TAA settled tier\n"
-                f"tile={TILE}\nF1_roughness={F1_ROUGHNESS}\nF3_tolerance={F3_TOLERANCE}\nwall_seconds={wall:.1f}\n")
+                f"conditions=renderer-stepped orbit, configs taa (native) and fsr-quality, release build, fresh settings per run setting only texture_streaming; anchors at native TAA, no jitter, the TAA settled tier\n"
+                f"texture_streaming={args.texture_streaming}\ntile={TILE}\nF1_roughness={F1_ROUGHNESS}\nF3_tolerance={F3_TOLERANCE}\nwall_seconds={wall:.1f}\n")
     log(f"done in {wall:.1f} s: {out / 'baselines.tsv'}, {out / 'materials.tsv'}")
     return 0
 

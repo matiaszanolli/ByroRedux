@@ -495,6 +495,11 @@ echo "playable-smoke-contracts: PASS -- $screenshot_harnesses --screenshot harne
 python3 -I -B "$ROOT_DIR/scripts/m-light/test_baselines.py" > "$MISSING_DATA/baselines-test.log" 2>&1 \
     || { cat "$MISSING_DATA/baselines-test.log" >&2; fail "scripts/m-light/test_baselines.py failed"; }
 echo "playable-smoke-contracts: PASS -- m-light baselines read back only files the run wrote"
+# RLT-CNT-004 / -005: every content run pins texture streaming, records it, and A11 refuses a
+# capture taken with another value than its anchor's.
+python3 -I -B "$ROOT_DIR/scripts/m-light/test_streaming.py" > "$MISSING_DATA/streaming-test.log" 2>&1 \
+    || { cat "$MISSING_DATA/streaming-test.log" >&2; fail "scripts/m-light/test_streaming.py failed"; }
+echo "playable-smoke-contracts: PASS -- m-light content runs pin and record texture streaming"
 
 # #7631 — a gate stops only what it launched and never starts on a taken debug port.
 "$ROOT_DIR/scripts/check-smoke-engine-lifecycle.sh" || fail "the smoke-engine lifecycle contract failed"

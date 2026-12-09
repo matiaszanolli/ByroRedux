@@ -16,6 +16,12 @@ margin from the anchor manifest — or when it lies inside a declared region
 declared size plus its tolerance. A declared region that did not change is
 reported, not failed.
 
+Before comparing, it refuses a capture whose `render.texture_streaming` value
+differs from its anchor's (RLT-CNT-005), and reports both values. Each value is
+read from the `manifest.txt` beside the file (scripts/m-light/streaming.py; the
+baselines runner writes it); a capture or anchor directory that records none is
+refused too, since it cannot be checked.
+
 Declaration file (TSV, one entry per line, `#` comments):
     scene  tiles  direction  expected  tolerance  note
 where `tiles` is `x0-x1,y0-y1` in tile indices (inclusive), `direction` is
@@ -35,6 +41,9 @@ from pathlib import Path
 
 import numpy as np
 import mitsuba as mi
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # run with -I, which drops the script's dir
+import streaming  # noqa: E402
 
 LUMA = np.array([0.2126, 0.7152, 0.0722])
 TILE = 32
@@ -100,7 +109,24 @@ def tile_changes(capture: np.ndarray, anchor: np.ndarray):
             yield tx, ty, base, mean_change, p95
 
 
+def streaming_refusal(anchors: Path, capture: Path) -> str | None:
+    """Why the capture may not be compared with its anchors (RLT-CNT-005), or None."""
+    values = {"anchor": streaming.recorded(anchors), "capture": streaming.recorded(capture.parent)}
+    for name, directory in (("anchor", anchors), ("capture", capture.parent)):
+        if values[name] is None:
+            return (f"the {name} records no {streaming.KEY} ({directory / streaming.MANIFEST}); "
+                    f"write the value it was taken with there as `{streaming.KEY}=<value>`")
+    if values["anchor"] != values["capture"]:
+        return (f"the capture ran with {streaming.KEY}={values['capture']} and its anchor with "
+                f"{streaming.KEY}={values['anchor']}")
+    return None
+
+
 def compare(args: argparse.Namespace) -> int:
+    why = streaming_refusal(args.anchors, args.capture)
+    if why:
+        print(f"content: {args.scene}: refused: {why} (RLT-CNT-005)")
+        return 2
     anchor = luminance(args.anchors / f"{args.scene}_s0.exr")
     anchor_b = luminance(args.anchors / f"{args.scene}_s1.exr")
     capture = luminance(args.capture)
@@ -132,7 +158,7 @@ def compare(args: argparse.Namespace) -> int:
         if not ok:
             failures.append((tx, ty, mean_change, p95, tol_mean, tol_p95))
     print(f"content: {args.scene}: {tiles} tiles, {len(failures)} outside tolerance and declarations "
-          f"(margin {args.margin}, tile {TILE})")
+          f"(margin {args.margin}, tile {TILE}, {streaming.KEY} {streaming.recorded(args.anchors)})")
     for tx, ty, m, p, tm, tp in failures[:40]:
         print(f"  FAIL tile ({tx},{ty}): mean {m:+.4f} (tol {tm:.4f}), p95 {p:.4f} (tol {tp:.4f})")
     for d in declarations:
