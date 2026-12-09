@@ -5,9 +5,9 @@ Creation engine game. The `byroredux-nif` crate parses every supported
 game's mesh archive **recoverably at 100%** (184,886 NIFs across the
 seven-game sweep — every file links end-to-end, counting `NiUnknown`
 placeholders and truncated trailers as recoverable). The stricter
-*clean* rate (no `NiUnknown`, no truncated trailer) is 100% on
-FO3 / FNV / Skyrim SE / FO4 / FO76, 99.93% on Oblivion, and 99.64%
-aggregate on Starfield — see [Game Compatibility](game-compatibility.md)
+*clean* rate (no `NiUnknown`, no truncated trailer) is also 100% on
+every game, Oblivion and Starfield included (the per-game table
+[below](#per-game-nif-coverage-oblivion--starfield)) — see [Game Compatibility](game-compatibility.md)
 for the live per-game matrix. This document explains how the parser is
 organised and what each piece does.
 

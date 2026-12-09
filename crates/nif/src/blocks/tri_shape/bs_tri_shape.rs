@@ -41,12 +41,11 @@ use super::NiTriShape;
 /// #2600 — `Arc`, not `Box`: `extract_bs_tri_shape` used to
 /// `(**data).clone()` the whole boxed payload (segment table, nested
 /// sub-segment lists, shared-data string) into `ImportedMesh` on every
-/// mesh import, even though nothing reads `ImportedMesh::bs_sub_index`
-/// back out yet (`#1206`, held for the eventual dismemberment
-/// consumer). `Arc::clone` turns that into an atomic refcount bump —
+/// mesh import. `Arc::clone` turns that into an atomic refcount bump —
 /// same shared payload, zero-copy — while `ImportedMesh` still carries
-/// the full data, not a lossy presence flag, so the eventual consumer
-/// needs no further parser work.
+/// the full data, not a lossy presence flag. Its reader is
+/// `ImportedMesh::hide_skin_partitions`, which the NPC equip path calls
+/// to hide the body segments an armor covers (`#1206`).
 #[derive(Debug, Clone, PartialEq)]
 pub enum BsTriShapeKind {
     /// Plain `BSTriShape` — the baseline Skyrim SE+ geometry block.

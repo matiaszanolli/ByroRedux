@@ -258,8 +258,8 @@ groups, the blend-duration precedence chain, `KfmTransitionType`. No
 shipped title carries `.kfm` files at all (verified across the
 Oblivion/FO3/FNV/Skyrim SE/FO4/FO76 installs; the games' sequences are
 embedded in the meshes), so the model has no data to serve and no
-consumer asking. `parse_kfm` stays a parsed, tested, consumer-less
-catalog layer. The deleted `AnimationController` (#338 `07dc6b16`,
+consumer asking. No KFM parser is kept either: the unused
+`crates/nif/src/kfm.rs` was deleted in `621f56e3f`. The deleted `AnimationController` (#338 `07dc6b16`,
 removed by #3886) is recoverable from `git show 07dc6b16` if a game or
 mod corpus ever ships KFM data; until then rebuilding it would repeat
 the half-that-could-not-be-wrong mistake #3886 deleted.

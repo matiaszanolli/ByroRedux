@@ -32,7 +32,9 @@ graph transforms.
 - **Y** = forward (into the world)
 - **Z** = up
 - Right-handed: X × Y = Z
-- **Rotation convention: clockwise-positive** (see below)
+- **Rotation convention: clockwise-positive** for placement Euler triples (see below);
+  XYZ-Euler animation keys are the exception, counter-clockwise
+  ([Euler rotation keys](#euler-rotation-keys-kf-7768))
 
 ### ByroRedux / Vulkan (Y-up, right-handed, counter-clockwise-positive)
 
@@ -77,8 +79,11 @@ array-form axis swap:
   - `zup_to_yup_pos([f32; 3]) -> [f32; 3]` — the `(x, z, -y)` swap.
   - `zup_to_yup_quat_wxyz([f32; 4]) -> [f32; 4]` — Gamebryo `(w,x,y,z)`
     Z-up quaternion → glam `(x,y,z,w)` Y-up quaternion, normalised.
-  - `euler_zup_to_quat_yup(rx, ry, rz) -> Quat` — REFR / XCLL Euler triple
+  - `euler_zup_to_quat_yup(rx, ry, rz) -> Quat` — REFR Euler triple
     → Y-up quaternion (see [Euler angles](#impact-on-euler-angles-refr-data)).
+  - `euler_key_zup_to_quat_yup(x, y, z) -> Quat` — NIF / KF XYZ-Euler
+    rotation key → Y-up quaternion, counter-clockwise (see
+    [Euler rotation keys](#euler-rotation-keys-kf-7768)).
   - `normalize_quat([f32; 4]) -> [f32; 4]` — the `#333` unit-length guard,
     public so the NIF-matrix path can share it.
   - `EXTERIOR_CELL_UNITS: f32 = 4096.0` and
@@ -216,6 +221,19 @@ dedicated spherical-to-vector helper,
 [`byroredux/src/cell_loader/load.rs`](../../byroredux/src/cell_loader/load.rs)
 (`xcll_direction_yup(azimuth, elevation)`), which builds the Y-up direction
 directly: `(cos(elev)·cos(az), -sin(elev), -cos(elev)·sin(az))`.
+
+### Euler rotation keys (KF, #7768)
+
+An XYZ-Euler rotation key (`NiTransformData`, rotation type 4) is **not**
+in the placement convention above. Its three angles are counter-clockwise,
+composed `Rz(z) · Ry(y) · Rx(x)` in Z-up, which under the axis swap is
+`Ry(z) · Rz(-y) · Rx(x)` in Y-up. Keys go through
+[`euler_key_zup_to_quat_yup`](../../crates/core/src/math/coord.rs), never
+`euler_zup_to_quat_yup`. The evidence is the game files: where a clip
+starts at rest, its first key converted this way is the node's own rest
+matrix, across thousands of channels in the Oblivion, Fallout: New Vegas,
+Skyrim SE and Fallout 4 mesh archives, while the placement convention
+gives the exact inverse.
 
 ## Transform Pipeline
 
@@ -406,6 +424,7 @@ Vulkan's texture coordinate convention. No conversion needed.
 | NIF quaternion key  | NIF, Z-up (w,x,y,z)| `(x, z, -y, w)` + normalise | Y-up (x,y,z,w) |
 | REFR position       | ESM world, Z-up   | `(x, z, -y)`         | Y-up world      |
 | REFR Euler angles   | ESM world, Z-up CW| Negate + conjugate (XYZ) | Y-up quat (CCW) |
+| NIF XYZ-Euler key   | NIF, Z-up CCW     | `Ry(z)·Rz(-y)·Rx(x)` | Y-up quat       |
 | Cell grid (gx, gy)  | ESM grid          | `(gx·4096, 0, -gy·4096)` | Y-up world  |
 | UV coordinates      | NIF, top-left     | None                 | Vulkan, top-left|
 | Triangle indices    | NIF, CW front     | None                 | CW → CCW via Y-flip |
