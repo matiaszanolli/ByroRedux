@@ -39,7 +39,7 @@ use byroredux_terrain_height::{bc4, HeightField};
 
 use crate::worker_pool::{Finished as PoolFinished, JobCtx, JobSpec, Outcome, WorkerPool, LEGACY_MASK};
 
-use crate::asset_provider::{normalize_texture_path, TextureProvider};
+use crate::asset_provider::{normalize_texture_path, ArchiveSet, TextureProvider};
 use crate::components::{MaterialTextureDebugInfo, MaterialTextureHandles, MaterialTextureSource};
 
 /// Bumps when the constants or the filtering change, so a later build never shares a map an
@@ -162,13 +162,49 @@ pub(crate) struct LegacyMaskWorker {
 }
 impl Resource for LegacyMaskWorker {}
 
-/// Derive `normal_dds`'s pair under `key` on the pool, unless that source is already held. A panic in
-/// `derive_maps` fails the job, which reads as "no mask": the surface keeps the neutral pair.
-fn submit_derivation(pool: &WorkerPool, key: String, normal_dds: Vec<u8>) {
-    let spec = JobSpec::new(footprint(&normal_dds)).keyed(key);
-    let queued = pool.submit(LEGACY_MASK, spec, move |_: &JobCtx| derive_maps(&normal_dds));
+/// Size of the DDS header (magic and `DDS_HEADER`) ahead of the payload; Fallout 3 and New Vegas
+/// textures carry no DX10 extension.
+const DDS_HEADER_BYTES: u64 = 128;
+
+/// The source's top-level texels, estimated from its declared size so the read itself can run in the
+/// job (#7848). Every normal map with an alpha in vanilla Fallout 3 (1,688 files) and New Vegas (2,998)
+/// is DXT5 or DXT3 (census of their texture archives, 2026-12-09): one byte a texel, 4/3 with the chain,
+/// so the payload past the header is 4/3 of the top level. A mod's uncompressed source counts more
+/// texels than it has, which errs toward room.
+fn estimated_texels(declared: u64) -> u64 {
+    declared.saturating_sub(DDS_HEADER_BYTES) * 3 / 4
+}
+
+/// [`footprint`] from the declared size (see [`estimated_texels`]).
+fn estimated_footprint(declared: u64) -> u64 {
+    declared.saturating_add(FOOTPRINT_BYTES_PER_TEXEL.saturating_mul(estimated_texels(declared)))
+}
+
+/// [`derived_bytes`] from the declared size: two BC4 chains at half a byte a texel hold what a DXT5 or
+/// DXT3 payload of the same chain holds (see [`estimated_texels`]).
+fn estimated_derived_bytes(declared: u64) -> u64 {
+    declared.saturating_sub(DDS_HEADER_BYTES)
+}
+
+/// Run `derive` on the pool under `key`, unless that source is already held. A panic in it fails the
+/// job, which reads as "no mask": the surface keeps the neutral pair.
+fn submit_job(pool: &WorkerPool, key: String, footprint: u64, derive: impl FnOnce() -> Option<DerivedMaps> + Send + 'static) {
+    let spec = JobSpec::new(footprint).keyed(key);
+    let queued = pool.submit(LEGACY_MASK, spec, move |_: &JobCtx| derive());
     // The kind is declared in `KINDS`; a refusal is a build that dropped it.
     debug_assert!(queued.is_ok(), "the legacy_mask kind is declared");
+}
+
+/// Derive the pair of bytes already read under `key` (a source no archive declares a size for).
+fn submit_derivation(pool: &WorkerPool, key: String, normal_dds: Vec<u8>) {
+    submit_job(pool, key, footprint(&normal_dds), move || derive_maps(&normal_dds));
+}
+
+/// Read `path` from `archives` and derive its pair under `key`, both in the job (#7848): the texture
+/// resolve has already read the file once on the frame thread, and a second whole-file read and
+/// inflate there is what the pool exists to keep off it. A source that does not read is "no mask".
+fn submit_read_and_derivation(pool: &WorkerPool, key: String, archives: ArchiveSet, path: String, declared: u64) {
+    submit_job(pool, key, estimated_footprint(declared), move || archives.extract_first(&path).as_deref().and_then(derive_maps));
 }
 
 /// Every derivation the pool finished since the last call; each source is reported once. A source
@@ -252,13 +288,23 @@ pub(crate) fn bind_legacy_mask_maps(
     // A world without the pool (a test, a loose viewer that skipped boot) derives nothing.
     let pool = world.try_resource::<WorkerPool>()?;
     if !pool.holds(LEGACY_MASK, &keys[0]) {
-        let Some(bytes) = tex_provider.extract(normal) else {
-            drop(pool);
-            world.resource_mut::<LegacyMaskWorker>().no_mask.insert(keys[0].clone());
-            return None;
-        };
-        ctx.texture_registry.expect_whole_bytes(&keys[0], derived_bytes(&bytes));
-        submit_derivation(&pool, keys[0].clone(), bytes);
+        let archives = tex_provider.texture_archive_snapshot();
+        let path = normalize_texture_path(normal).into_owned();
+        if let Some(declared) = archives.declared_size(&path) {
+            let declared = declared as u64;
+            ctx.texture_registry.expect_whole_bytes(&keys[0], estimated_derived_bytes(declared));
+            submit_read_and_derivation(&pool, keys[0].clone(), archives, path, declared);
+        } else {
+            // No archive names the path as given: the provider's fallbacks (a material constant, a
+            // FaceGen tool path found by its file name) answer here, on this thread.
+            let Some(bytes) = tex_provider.extract(normal) else {
+                drop(pool);
+                world.resource_mut::<LegacyMaskWorker>().no_mask.insert(keys[0].clone());
+                return None;
+            };
+            ctx.texture_registry.expect_whole_bytes(&keys[0], derived_bytes(&bytes));
+            submit_derivation(&pool, keys[0].clone(), bytes);
+        }
     }
     Some(PendingLegacyMask { keys, clamp })
 }
@@ -589,6 +635,49 @@ mod tests {
         assert!(drain_finished(&mut world).is_empty(), "a result is reported once");
         assert!(world.resource::<LegacyMaskWorker>().no_mask.contains("flat"), "a flat alpha is remembered");
         assert!(!world.resource::<LegacyMaskWorker>().no_mask.contains("a"));
+    }
+
+    /// #7848 — the figures the job is submitted with come from the declared size, since the read runs in
+    /// the job: for a DXT5 source (every masked normal map the census found) the derived pair's bytes are
+    /// exact, and the footprint is the header-derived one within the chain's block rounding.
+    #[test]
+    fn the_declared_size_gives_the_header_figures_of_a_dxt5_source() {
+        for (w, h, mips) in [(64, 64, 7), (256, 128, 9), (512, 512, 10), (2048, 2048, 12), (64, 64, 3), (16, 64, 7)] {
+            let source = bc3_with_alpha(w, h, &ramp(w, h), mips);
+            let declared = source.len() as u64;
+            assert_eq!(estimated_derived_bytes(declared), derived_bytes(&source), "{w}x{h} with {mips} mips");
+            let (estimated, exact) = (estimated_footprint(declared) as f64, footprint(&source) as f64);
+            // A truncated chain counts slightly fewer texels; a small chain's block rounding, a few more.
+            assert!((0.98..1.05).contains(&(estimated / exact)), "{w}x{h} with {mips} mips: {estimated} vs {exact}");
+        }
+    }
+
+    /// #7848 — the job reads its source from the archive pool itself: the frame thread hands over the path
+    /// and the pool's handles, not the file's bytes, and the pair is what deriving those bytes gives.
+    #[test]
+    fn the_job_reads_its_source_from_the_archives() {
+        let root = tempfile::tempdir().unwrap();
+        let source = bc3_with_alpha(32, 32, &ramp(32, 32), 6);
+        std::fs::create_dir_all(root.path().join("textures/test")).unwrap();
+        std::fs::write(root.path().join("textures/test/ramp_n.dds"), &source).unwrap();
+        let mut archives = ArchiveSet::new();
+        archives.push(crate::asset_provider::Archive::open_loose(root.path()).expect("a loose tier"));
+        let path = normalize_texture_path(r"test\ramp_n.dds").into_owned();
+        assert_eq!(archives.declared_size(&path), Some(source.len()), "the pool declares the file's size");
+
+        let mut world = world_with_pool();
+        world.init_resource::<LegacyMaskWorker>();
+        {
+            let pool = world.resource::<WorkerPool>();
+            submit_read_and_derivation(&pool, "read".into(), archives.clone(), path, source.len() as u64);
+            submit_read_and_derivation(&pool, "missing".into(), archives, r"textures\test\gone_n.dds".into(), 4096);
+        }
+        let mut done = drain_until(&mut world, 2);
+        done.sort_by(|x, y| x.key.cmp(&y.key));
+        assert!(done[0].maps.is_none(), "a source that does not read is no mask");
+        let maps = done[1].maps.as_ref().expect("a ramp is a mask");
+        let direct = derive_maps(&source).unwrap();
+        assert_eq!((&maps.roughness, &maps.metalness), (&direct.roughness, &direct.metalness));
     }
 
     /// WKP-DEL-004: a derivation that panics fails its job only; the surface keeps the neutral pair.
