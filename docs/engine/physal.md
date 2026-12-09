@@ -109,6 +109,20 @@ Producers must not bake that scale into vertices or primitive dimensions; doing
 both produces scale² geometry while ragdoll articulation remains scale¹ (#3064,
 #3065).
 
+**Shared shapes (Memory Residency MRS-COL-001…003).** The vertex and index
+buffers of `CollisionShape::ConvexHull` and `::TriMesh` are `Arc`-backed, so a
+placement holds the importer's buffers and not a copy of them; the FO4+ fallback
+trimesh is built once per model (`CachedNifImport::synthesized_collision`).
+`register_newcomers` builds one set of Rapier shapes per `ShapeKey` — the
+shape's content (`CollisionShape::content_key`, 128 bits), the scale it is
+placed at and the trimesh flags — and every placement with that key takes
+handles to it (`convert::ShapeGeometry`, `world/shape_cache.rs`). A shape is
+therefore immutable after build, which the key relies on. What differs per
+placement, the surface material, rides each collider's user data. The cache
+holds its shapes weakly, so the last body to go takes the shape with it.
+`phys.shapes` prints `shape_keys`, `shapes_expected` (the leaf parts of the
+distinct keys), `shapes_held`, and the builds against the placements.
+
 ---
 
 ## 3. Ragdolls — the reference realisation

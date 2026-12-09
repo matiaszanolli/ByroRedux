@@ -27,8 +27,8 @@ fn classes_cover_every_field() {
     // the #5382 voice-LRU classes are each represented in the ownership
     // gate, and so is the M39 resident-texture-bytes figure (TXS-TEL-003),
     // and the Memory Residency geometry-pool, upload-queue and handle
-    // slot-table bytes.
-    assert_eq!(OwnershipSnapshot::default().classes().len(), 33);
+    // slot-table bytes, and the collision shape bytes (MRS-COL-003).
+    assert_eq!(OwnershipSnapshot::default().classes().len(), 34);
 }
 
 #[test]

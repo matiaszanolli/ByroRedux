@@ -674,7 +674,7 @@ fn accumulate_shape_bounds(
             radius,
         } => enclosing_box(Vec3::new(*radius, *half_height, *radius), bounds),
         CollisionShape::ConvexHull { vertices } | CollisionShape::TriMesh { vertices, .. } => {
-            for vertex in vertices {
+            for vertex in vertices.iter() {
                 extend_bounds(bounds, translation + rotation * *vertex);
             }
         }
@@ -983,7 +983,7 @@ mod phantom_bounds_tests {
     #[test]
     fn nested_compound_offsets_compose_parent_first() {
         let hull = CollisionShape::ConvexHull {
-            vertices: vec![Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 2.0, 0.0)],
+            vertices: vec![Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 2.0, 0.0)].into(),
         };
         let shape = CollisionShape::Compound {
             children: vec![(

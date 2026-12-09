@@ -66,22 +66,10 @@ pub(super) fn resolve_shape_with_materials(
     let shape = resolve_shape_into(scene, shape_ref, visited, 0, &mut materials)?;
     debug_assert_eq!(
         materials.len(),
-        collision_shape_leaf_count(&shape),
+        shape.leaf_count(),
         "per-leaf material sequence must have exactly one entry per leaf part"
     );
     Some((shape, materials))
-}
-
-/// Number of leaf parts `collision_shape_to_parts` flattens `shape` into:
-/// every non-`Compound` variant is one part, compounds recurse.
-pub(super) fn collision_shape_leaf_count(shape: &CollisionShape) -> usize {
-    match shape {
-        CollisionShape::Compound { children } => children
-            .iter()
-            .map(|(_, _, child)| collision_shape_leaf_count(child))
-            .sum(),
-        _ => 1,
-    }
 }
 
 /// `true` when a Havok material value of `0` is a REAL material on this
@@ -311,7 +299,7 @@ fn resolve_shape_inner(
             return None;
         }
         materials.push(leaf_material(s.material));
-        return Some(CollisionShape::ConvexHull { vertices: verts });
+        return Some(CollisionShape::ConvexHull { vertices: verts.into() });
     }
 
     // MOPP BV tree — skip the MOPP data, recurse into the wrapped shape.
@@ -911,7 +899,7 @@ fn finish_trimesh(vertices: Vec<Vec3>, mut indices: Vec<[u32; 3]>) -> Option<Col
         return None;
     }
 
-    Some(CollisionShape::TriMesh { vertices, indices })
+    Some(CollisionShape::TriMesh { vertices: vertices.into(), indices: indices.into() })
 }
 
 /// Place a `Capsule`/`Cylinder` built from a Havok point-pair.
@@ -1009,7 +997,7 @@ mod cycle_tests {
                 .expect("fixture shape must resolve");
         assert_eq!(
             leaves.len(),
-            collision_shape_leaf_count(&shape),
+            shape.leaf_count(),
             "one material per leaf part"
         );
         let body = body_surface_material(scene, &leaves);
@@ -1155,7 +1143,7 @@ mod cycle_tests {
         scene.blocks.push(box_with(7));
         let (shape, leaves) =
             resolve_shape_with_materials(&scene, BlockRef(0u32), &mut HashSet::new()).unwrap();
-        assert_eq!(collision_shape_leaf_count(&shape), 3, "Ball, Ball, Cuboid");
+        assert_eq!(shape.leaf_count(), 3, "Ball, Ball, Cuboid");
         assert_eq!(leaves, vec![3, 3, 7], "the box keeps METAL, not the second ball's WOOD");
     }
 
@@ -1194,7 +1182,7 @@ mod cycle_tests {
         scene.blocks.push(box_with(7));
         let (shape, leaves) =
             resolve_shape_with_materials(&scene, BlockRef(0u32), &mut HashSet::new()).unwrap();
-        assert_eq!(collision_shape_leaf_count(&shape), 2, "only the two boxes survive");
+        assert_eq!(shape.leaf_count(), 2, "only the two boxes survive");
         assert_eq!(leaves, vec![3, 7], "no entry for the plane, multi-sphere, NaN sphere or cycle");
     }
 
@@ -1218,7 +1206,7 @@ mod cycle_tests {
         scene.blocks.push(box_with(7));
         let (shape, leaves) =
             resolve_shape_with_materials(&scene, BlockRef(0u32), &mut HashSet::new()).unwrap();
-        assert_eq!(collision_shape_leaf_count(&shape), 1);
+        assert_eq!(shape.leaf_count(), 1);
         assert_eq!(leaves, vec![7], "the failed wrapper's child material is not left behind");
         // A root that fails outright resolves to nothing and returns no sequence.
         let mut root_fails = skyrim_scene();
@@ -1460,7 +1448,7 @@ mod cycle_tests {
         let data = compressed_data(vec![compressed_chunk(3, vec![0, 1, 2], vec![4, 1])]);
         match resolve_compressed_mesh(&data, 1.0) {
             Some(CollisionShape::TriMesh { indices, .. }) => {
-                assert_eq!(indices, vec![[0, 1, 2]]);
+                assert_eq!(indices, vec![[0, 1, 2]].into());
             }
             other => panic!("valid prefix triangle should survive, got {other:?}"),
         }
@@ -1487,7 +1475,7 @@ mod cycle_tests {
                 assert_eq!(vertices.len(), 7, "both chunks' vertices still merge");
                 assert_eq!(
                     indices,
-                    vec![[3, 4, 5]],
+                    vec![[3, 4, 5]].into(),
                     "chunk 0's out-of-range triangle must be dropped, not spliced \
                      into chunk 1's vertex data; only chunk 1's own valid \
                      (offset) triangle should survive"
@@ -1580,7 +1568,7 @@ mod cycle_tests {
                      into data_ref 1's vertex data; only data_ref 1's own two \
                      (offset) strip triangles should survive, got {indices:?}"
                 );
-                for [a, b, c] in &indices {
+                for [a, b, c] in indices.iter() {
                     assert!(
                         *a >= 2 && *b >= 2 && *c >= 2,
                         "surviving triangles must be data_ref 1's offset ones, got {indices:?}"
@@ -2425,7 +2413,7 @@ mod cycle_tests {
             Some(CollisionShape::TriMesh { vertices, indices }) => {
                 assert_eq!(
                     indices,
-                    vec![[0, 1, 2]],
+                    vec![[0, 1, 2]].into(),
                     "winding must be corrected to match the authored normal"
                 );
                 let n = tri_normal(&vertices, indices[0]);
@@ -2468,7 +2456,7 @@ mod cycle_tests {
             Some(CollisionShape::TriMesh { indices, .. }) => {
                 assert_eq!(
                     indices,
-                    vec![[0, 1, 2]],
+                    vec![[0, 1, 2]].into(),
                     "already-agreeing winding must not be touched"
                 );
             }

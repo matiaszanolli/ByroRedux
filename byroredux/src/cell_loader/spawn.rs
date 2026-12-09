@@ -408,7 +408,21 @@ fn synthesize_static_trimesh(
     byroredux_core::ecs::components::CollisionShape,
     byroredux_core::ecs::components::RigidBodyData,
 )> {
-    use byroredux_core::ecs::components::{CollisionShape, RigidBodyData};
+    let shape = synthesize_static_trimesh_shape(positions, mesh_indices)?;
+    // Static architecture — `RigidBodyData::static_body()` (zero mass,
+    // friction 0.5, restitution 0.3). Same default the bhk extract
+    // path uses for a `motion_type == Static` body.
+    Some((shape, byroredux_core::ecs::components::RigidBodyData::static_body()))
+}
+
+/// The shape half of [`synthesize_static_trimesh`]: the model's cache builds
+/// it once per distinct geometry and every placement clones the handle
+/// (`CachedNifImport::synthesized_collision`, MRS-COL-002).
+pub(crate) fn synthesize_static_trimesh_shape(
+    positions: &[[f32; 3]],
+    mesh_indices: &[u32],
+) -> Option<byroredux_core::ecs::components::CollisionShape> {
+    use byroredux_core::ecs::components::CollisionShape;
 
     let tri_count = mesh_indices.len() / 3;
     if tri_count == 0 {
@@ -432,11 +446,7 @@ fn synthesize_static_trimesh(
         return None;
     }
 
-    let shape = CollisionShape::TriMesh { vertices, indices };
-    // Static architecture — `RigidBodyData::static_body()` (zero mass,
-    // friction 0.5, restitution 0.3). Same default the bhk extract
-    // path uses for a `motion_type == Static` body.
-    Some((shape, RigidBodyData::static_body()))
+    Some(CollisionShape::TriMesh { vertices: vertices.into(), indices: indices.into() })
 }
 
 /// Synthesise a static trimesh collider from render geometry and attach it
@@ -467,10 +477,23 @@ pub(crate) fn spawn_trimesh_collider_ghost(
     source_form: Option<byroredux_core::form_id::FormId>,
     surface_material: Option<u32>,
 ) -> bool {
-    let Transform { translation: pos, rotation: rot, scale } = placement;
-    let Some((shape, mut body)) = synthesize_static_trimesh(positions, mesh_indices) else {
+    let Some((shape, body)) = synthesize_static_trimesh(positions, mesh_indices) else {
         return false;
     };
+    spawn_collider_ghost(world, shape, body, placement, source_form, surface_material)
+}
+
+/// [`spawn_trimesh_collider_ghost`] for a shape that is already built, which
+/// is how a model's placements share one set of buffers.
+pub(crate) fn spawn_collider_ghost(
+    world: &mut World,
+    shape: byroredux_core::ecs::components::CollisionShape,
+    mut body: byroredux_core::ecs::components::RigidBodyData,
+    placement: Transform,
+    source_form: Option<byroredux_core::form_id::FormId>,
+    surface_material: Option<u32>,
+) -> bool {
+    let Transform { translation: pos, rotation: rot, scale } = placement;
     if let Some(material) = surface_material {
         body.surface_material = material;
     }

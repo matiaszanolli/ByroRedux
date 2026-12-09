@@ -1405,14 +1405,16 @@ pub(super) fn spawn_mesh_instance(
         let source_form = world
             .get::<FormIdComponent>(placement_root)
             .map(|form_id| form_id.0);
-        *synthesized_collision_proxy |= spawn_trimesh_collider_ghost(
-            world,
-            &geometry.positions,
-            &geometry.indices,
-            byroredux_core::ecs::components::Transform::new(final_pos, final_rot, final_scale),
-            source_form,
-            None,
-        );
+        if let Some(shape) = cached.synthesized_collision(mesh_index) {
+            *synthesized_collision_proxy |= spawn_collider_ghost(
+                world,
+                shape.clone(),
+                byroredux_core::ecs::components::RigidBodyData::static_body(),
+                byroredux_core::ecs::components::Transform::new(final_pos, final_rot, final_scale),
+                source_form,
+                None,
+            );
+        }
     }
     // Attach ESM light_data ONLY if the NIF didn't actually spawn
     // any lights (avoids duplicates) and only on the first mesh

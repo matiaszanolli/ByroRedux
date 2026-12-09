@@ -6,6 +6,8 @@
 //!
 //! SparseSetStorage: not every entity has collision data.
 
+use std::sync::Arc;
+
 use crate::ecs::sparse_set::SparseSetStorage;
 use crate::ecs::storage::Component;
 use crate::math::{Quat, Vec3};
@@ -20,6 +22,11 @@ use crate::math::{Quat, Vec3};
 /// - `ConvexHull` → `ColliderBuilder::convex_hull(&vertices)`
 /// - `TriMesh` → `ColliderBuilder::trimesh(vertices, indices)`
 /// - `Compound` → `ColliderBuilder::compound(children)`
+///
+/// Vertex and index buffers are `Arc`-backed (Memory Residency PRD
+/// MRS-COL-002): the NIF import builds a mesh's geometry once, and every
+/// placement of that mesh holds a handle to it. Cloning a shape clones those
+/// handles, not the points.
 #[derive(Debug, Clone)]
 pub enum CollisionShape {
     Ball {
@@ -37,11 +44,11 @@ pub enum CollisionShape {
         radius: f32,
     },
     ConvexHull {
-        vertices: Vec<Vec3>,
+        vertices: Arc<[Vec3]>,
     },
     TriMesh {
-        vertices: Vec<Vec3>,
-        indices: Vec<[u32; 3]>,
+        vertices: Arc<[Vec3]>,
+        indices: Arc<[[u32; 3]]>,
     },
     Compound {
         children: Vec<(Vec3, Quat, Box<CollisionShape>)>,
@@ -49,24 +56,49 @@ pub enum CollisionShape {
 }
 
 impl CollisionShape {
-    /// Bytes this shape owns out of line, by capacity: the engine's own
-    /// geometry copy, which each placement clones today (Memory Residency
-    /// PRD §3.1 row 9, MRS-TEL-001/-004).
+    /// Bytes this shape reaches out of line: its geometry buffers, each at
+    /// full size, whoever else holds them. A report that sums many shapes
+    /// uses [`Self::visit_heap`] so a buffer shared by several placements
+    /// counts once (Memory Residency PRD §3.1 row 9, MRS-TEL-001/-004).
     pub fn heap_bytes(&self) -> usize {
-        use std::mem::size_of;
+        let mut total = 0;
+        self.visit_heap(&mut |_, bytes| total += bytes);
+        total
+    }
+
+    /// Call `visit(shared, bytes)` for every out-of-line allocation this
+    /// shape reaches. `shared` is the buffer's address when it is an `Arc`
+    /// that other placements hold too (MRS-COL-002), and `None` for an
+    /// allocation only this shape owns; a caller summing many shapes counts
+    /// each distinct `Some` address once.
+    pub fn visit_heap(&self, visit: &mut dyn FnMut(Option<usize>, usize)) {
+        use std::mem::{size_of, size_of_val};
         match self {
-            Self::ConvexHull { vertices } => vertices.capacity() * size_of::<Vec3>(),
+            Self::ConvexHull { vertices } => {
+                visit(Some(Arc::as_ptr(vertices) as *const () as usize), size_of_val(&**vertices));
+            }
             Self::TriMesh { vertices, indices } => {
-                vertices.capacity() * size_of::<Vec3>() + indices.capacity() * size_of::<[u32; 3]>()
+                visit(Some(Arc::as_ptr(vertices) as *const () as usize), size_of_val(&**vertices));
+                visit(Some(Arc::as_ptr(indices) as *const () as usize), size_of_val(&**indices));
             }
             Self::Compound { children } => {
-                children.capacity() * size_of::<(Vec3, Quat, Box<CollisionShape>)>()
-                    + children
-                        .iter()
-                        .map(|(_, _, child)| size_of::<CollisionShape>() + child.heap_bytes())
-                        .sum::<usize>()
+                visit(None, children.capacity() * size_of::<(Vec3, Quat, Box<CollisionShape>)>());
+                for (_, _, child) in children {
+                    visit(None, size_of::<CollisionShape>());
+                    child.visit_heap(visit);
+                }
             }
-            Self::Ball { .. } | Self::Cuboid { .. } | Self::Capsule { .. } | Self::Cylinder { .. } => 0,
+            Self::Ball { .. } | Self::Cuboid { .. } | Self::Capsule { .. } | Self::Cylinder { .. } => {}
+        }
+    }
+
+    /// Number of leaf parts the shape flattens to: every non-`Compound`
+    /// variant is one part, compounds recurse. It is the count of colliders
+    /// (physics shapes) one placement of the shape builds.
+    pub fn leaf_count(&self) -> usize {
+        match self {
+            Self::Compound { children } => children.iter().map(|(_, _, child)| child.leaf_count()).sum(),
+            _ => 1,
         }
     }
 
@@ -79,6 +111,30 @@ impl CollisionShape {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         self.hash_into(&mut hasher);
         hasher.finish()
+    }
+
+    /// [`Self::content_hash`] at 128 bits: two independently seeded passes
+    /// over the same bytes. Physics shares one built shape between every
+    /// placement whose key is equal (MRS-COL-001) and does not compare the
+    /// geometry again, so a collision here would hand a body the wrong shape;
+    /// at this width it takes about 2^64 distinct shapes to expect one.
+    pub fn content_key(&self) -> u128 {
+        use std::hash::Hasher;
+        struct Pair(std::collections::hash_map::DefaultHasher, std::collections::hash_map::DefaultHasher);
+        impl Hasher for Pair {
+            fn write(&mut self, bytes: &[u8]) {
+                self.0.write(bytes);
+                self.1.write(bytes);
+            }
+            fn finish(&self) -> u64 {
+                self.0.finish()
+            }
+        }
+        let mut pair = Pair(Default::default(), Default::default());
+        // Seed the second pass apart from the first.
+        pair.1.write_u64(0x9e37_79b9_7f4a_7c15);
+        self.hash_into(&mut pair);
+        (u128::from(pair.0.finish()) << 64) | u128::from(pair.1.finish())
     }
 
     fn hash_into(&self, h: &mut impl std::hash::Hasher) {

@@ -531,7 +531,7 @@ fn np_shape(shape: &NpShape, scale: f32) -> Option<CollisionShape> {
                 .iter()
                 .map(|v| finite_vec(havok_to_engine(v[0], v[1], v[2]) * scale))
                 .collect::<Option<Vec<_>>>()?;
-            Some(CollisionShape::ConvexHull { vertices })
+            Some(CollisionShape::ConvexHull { vertices: vertices.into() })
         }
         // Each child keeps the instance transform as the classic compound does: the
         // child's own geometry is already in engine axes, so the transform is the

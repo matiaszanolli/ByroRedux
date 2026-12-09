@@ -79,6 +79,11 @@ impl<T> ParsedNifCache<T> {
             .sum()
     }
 
+    /// Call `visit` on every parsed entry. For the memory report, not a frame.
+    pub(crate) fn for_each_entry(&self, mut visit: impl FnMut(&T)) {
+        self.cache.values().filter_map(|entry| entry.as_deref()).for_each(&mut visit);
+    }
+
     /// Read-only probe. Does NOT bump hit/miss counters — call
     /// [`Self::record_hit`] / [`Self::record_miss`] separately when
     /// the call site wants per-lookup tracking. Sites that batch

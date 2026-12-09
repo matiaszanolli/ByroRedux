@@ -1115,6 +1115,7 @@ pub(super) fn geometry_only_cached(
     CachedNifImport {
         meshes,
         beam_volumes: Default::default(),
+        synthesized_collision: Default::default(),
         geometry_dedup,
         collisions: Vec::new(),
         // #6555 — a precombine's bodies are the cell's `_physics.nif`, not these render meshes:

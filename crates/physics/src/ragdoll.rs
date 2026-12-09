@@ -2146,8 +2146,8 @@ mod tests {
                 Vec3::new(scale, 0.0, 0.0),
                 Vec3::new(0.0, scale, 0.0),
                 Vec3::new(0.0, 0.0, scale),
-            ],
-            indices: vec![[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]],
+            ].into(),
+            indices: vec![[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]].into(),
         }
     }
 

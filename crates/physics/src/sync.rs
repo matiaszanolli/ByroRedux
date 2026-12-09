@@ -44,10 +44,8 @@ use std::sync::OnceLock;
 
 use crate::components::{ActorBoneCollider, RapierHandles};
 use crate::config::ContactConfig;
-use crate::convert::{
-    collision_shape_to_parts, pose_from_trs,
-};
-use crate::world::PhysicsWorld;
+use crate::convert::{collision_shape_geometry, pose_from_trs, ShapeGeometry};
+use crate::world::{PhysicsWorld, ShapeKey};
 
 /// Helper for systems that don't depend on rapier3d: set the linear
 /// velocity of an ECS-tracked body by `EntityId`. Returns `false` if the
@@ -1013,20 +1011,57 @@ fn register_newcomers(world: &World, newcomers: Vec<Newcomer>) {
     // own newcomer, so it runs across the rayon pool. Insertion below stays
     // serial and in newcomer order, handing Rapier the same sequence of
     // bodies and colliders as a serial loop would.
-    let converted: Vec<_> = newcomers
+    //
+    // Placements of equal geometry at one scale build one set of shapes
+    // between them (MRS-COL-001): the key walks each newcomer's shape across
+    // the pool, a key a live body already holds is reused, and each remaining
+    // key is built once. Only the surface materials differ per placement, and
+    // they ride the colliders, not the shapes.
+    let keyed: Vec<(Newcomer, ShapeKey)> = newcomers
         .into_par_iter()
         .map(|n| {
-            // Per-part surface materials: the NIF import supplies the
-            // leaf-aligned sequence (`part_surface_materials`); a body
-            // without one falls back to its body-level material for every
-            // part.
-            let parts = collision_shape_to_parts(
-                &n.shape,
-                n.global.scale,
-                &cfg,
-                n.body_data.surface_material,
-                &n.body_data.part_surface_materials,
-            );
+            let key = ShapeKey::of(&n.shape, n.global.scale, &cfg);
+            (n, key)
+        })
+        .collect();
+    let mut geometry: HashMap<ShapeKey, ShapeGeometry> = HashMap::new();
+    {
+        let mut pw = world.resource_mut::<PhysicsWorld>();
+        pw.shape_cache.sweep();
+        for (_, key) in &keyed {
+            if !geometry.contains_key(key)
+                && let Some(found) = pw.shape_cache.get(key)
+            {
+                geometry.insert(*key, found);
+            }
+        }
+    }
+    let mut missing: Vec<(ShapeKey, &CollisionShape, f32)> = Vec::new();
+    let mut queued: std::collections::HashSet<ShapeKey> = std::collections::HashSet::new();
+    for (n, key) in &keyed {
+        if !geometry.contains_key(key) && queued.insert(*key) {
+            missing.push((*key, &n.shape, n.global.scale));
+        }
+    }
+    let built: Vec<(ShapeKey, ShapeGeometry)> = missing
+        .into_par_iter()
+        .map(|(key, shape, scale)| (key, collision_shape_geometry(shape, scale, &cfg)))
+        .collect();
+    {
+        let mut pw = world.resource_mut::<PhysicsWorld>();
+        for (key, built) in &built {
+            pw.shape_cache.insert(*key, built);
+        }
+        pw.shape_cache.note_placements(keyed.len());
+    }
+    geometry.extend(built);
+    // Per-part surface materials: the NIF import supplies the leaf-aligned
+    // sequence (`part_surface_materials`); a body without one falls back to
+    // its body-level material for every part.
+    let converted: Vec<_> = keyed
+        .into_iter()
+        .map(|(n, key)| {
+            let parts = geometry[&key].with_materials(n.body_data.surface_material, &n.body_data.part_surface_materials);
             (n, parts)
         })
         .collect();
@@ -1666,8 +1701,8 @@ mod phase_sync_tests {
                 Vec3::new(10.0, 0.0, 0.0),
                 Vec3::new(0.0, 0.0, 10.0),
                 Vec3::new(10.0, 0.0, 10.0),
-            ],
-            indices: vec![[0, 1, 2], [1, 3, 2]],
+            ].into(),
+            indices: vec![[0, 1, 2], [1, 3, 2]].into(),
         };
         let cases = [
             (MotionType::Static, unit_box()),
@@ -1711,6 +1746,117 @@ mod phase_sync_tests {
                 "collider {handle:?} lost the restitution combine rule"
             );
         }
+    }
+
+    /// A placed body with a trimesh/compound shape at `scale`, its surface
+    /// material set to `material`.
+    fn place(world: &mut World, shape: &CollisionShape, x: f32, scale: f32, material: u32) -> byroredux_core::ecs::storage::EntityId {
+        let pos = Vec3::new(x, 0.0, 0.0);
+        let e = world.spawn();
+        world.insert(e, Transform::new(pos, Quat::IDENTITY, scale));
+        world.insert(e, GlobalTransform::new(pos, Quat::IDENTITY, scale));
+        world.insert(e, shape.clone());
+        world.insert(e, RigidBodyData { surface_material: material, ..RigidBodyData::static_body() });
+        e
+    }
+
+    fn quad_mesh() -> CollisionShape {
+        CollisionShape::TriMesh {
+            vertices: vec![Vec3::ZERO, Vec3::new(10.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 10.0), Vec3::new(10.0, 0.0, 10.0)].into(),
+            indices: vec![[0, 1, 2], [1, 3, 2]].into(),
+        }
+    }
+
+    /// The shapes `entity`'s body holds, as `(address, surface material)` per part.
+    fn held_shapes(world: &World, entity: byroredux_core::ecs::storage::EntityId) -> Vec<(usize, u128)> {
+        let body = world.get::<RapierHandles>(entity).expect("registered").body;
+        let physics = world.resource::<PhysicsWorld>();
+        physics.bodies[body]
+            .colliders()
+            .iter()
+            .map(|&handle| {
+                let collider = &physics.colliders[handle];
+                (std::sync::Arc::as_ptr(&collider.shared_shape().0) as *const () as usize, collider.user_data)
+            })
+            .collect()
+    }
+
+    /// MRS-COL-001, MRS-G-003 — placements of one shape at one scale hold one
+    /// set of shapes between them, authored (a compound here) and fallback
+    /// (a trimesh) alike; a different scale is a different key; what differs
+    /// per placement, the surface material, rides the collider.
+    #[test]
+    fn colliders_share_one_shape_per_key() {
+        let mut world = physics_world();
+        let compound = CollisionShape::Compound {
+            children: vec![
+                (Vec3::ZERO, Quat::IDENTITY, Box::new(CollisionShape::Ball { radius: 1.0 })),
+                (Vec3::new(5.0, 0.0, 0.0), Quat::IDENTITY, Box::new(unit_box())),
+            ],
+        };
+        let mesh = quad_mesh();
+        let (a, b) = (place(&mut world, &mesh, 0.0, 1.0, 3), place(&mut world, &mesh, 50.0, 1.0, 7));
+        let doubled = place(&mut world, &mesh, 100.0, 2.0, 3);
+        let (c1, c2) = (place(&mut world, &compound, 200.0, 1.0, 0), place(&mut world, &compound, 300.0, 1.0, 0));
+        assert_eq!(register_newcomers_and_refresh_queries(&world), 5);
+
+        let (a, b, doubled) = (held_shapes(&world, a), held_shapes(&world, b), held_shapes(&world, doubled));
+        assert_eq!((a.len(), b.len(), doubled.len()), (1, 1, 1));
+        assert_eq!(a[0].0, b[0].0, "equal key, one shape");
+        assert_ne!(a[0].0, doubled[0].0, "a scale of 2 is another key");
+        assert_eq!((a[0].1, b[0].1), (3, 7), "each body keeps its own surface material");
+        let (c1, c2) = (held_shapes(&world, c1), held_shapes(&world, c2));
+        assert_eq!(c1.len(), 2);
+        assert_eq!(c1.iter().map(|part| part.0).collect::<Vec<_>>(), c2.iter().map(|part| part.0).collect::<Vec<_>>());
+
+        let census = world.resource::<PhysicsWorld>().shape_census();
+        assert_eq!(census.colliders, 7);
+        assert_eq!(census.shapes_held, 4, "two trimeshes and one compound's two parts");
+        assert_eq!((census.placements, census.shape_builds), (5, 3));
+    }
+
+    /// MRS-COL-001 — the key is what the shape is built from, so a later
+    /// batch reuses what a live body already holds.
+    #[test]
+    fn a_later_batch_reuses_a_shape_a_live_body_holds() {
+        let mut world = physics_world();
+        let mesh = quad_mesh();
+        let first = place(&mut world, &mesh, 0.0, 1.0, 0);
+        assert_eq!(register_newcomers_and_refresh_queries(&world), 1);
+        let second = place(&mut world, &mesh, 50.0, 1.0, 0);
+        assert_eq!(register_newcomers_and_refresh_queries(&world), 1);
+        assert_eq!(held_shapes(&world, first)[0].0, held_shapes(&world, second)[0].0);
+        assert_eq!(world.resource::<PhysicsWorld>().shape_census().shape_builds, 1);
+    }
+
+    /// MRS-COL-003 — a shared shape goes with its last body: the cache must
+    /// not hold the geometry a cell unload meant to release, and a shape
+    /// placed again afterwards is built again.
+    #[test]
+    fn a_shared_shape_is_released_with_its_last_body() {
+        let mut world = physics_world();
+        let mesh = quad_mesh();
+        let (a, b) = (place(&mut world, &mesh, 0.0, 1.0, 0), place(&mut world, &mesh, 50.0, 1.0, 0));
+        assert_eq!(register_newcomers_and_refresh_queries(&world), 2);
+        let handles = |entity| world.get::<RapierHandles>(entity).expect("registered").body;
+        let (body_a, body_b) = (handles(a), handles(b));
+        let shape = {
+            let physics = world.resource::<PhysicsWorld>();
+            let collider = &physics.colliders[physics.bodies[body_a].colliders()[0]];
+            std::sync::Arc::downgrade(&collider.shared_shape().0)
+        };
+        assert_eq!(shape.strong_count(), 2, "two colliders, one shape");
+
+        assert!(world.resource_mut::<PhysicsWorld>().remove_body(body_a));
+        assert_eq!(shape.strong_count(), 1, "the other body still holds it");
+        assert!(world.resource_mut::<PhysicsWorld>().remove_body(body_b));
+        assert_eq!(shape.strong_count(), 0, "the last body took the shape with it");
+        assert_eq!(world.resource::<PhysicsWorld>().shape_census().shapes_held, 0);
+
+        let again = place(&mut world, &mesh, 0.0, 1.0, 0);
+        assert_eq!(register_newcomers_and_refresh_queries(&world), 1);
+        assert_eq!(held_shapes(&world, again).len(), 1);
+        assert_eq!(world.resource::<PhysicsWorld>().shape_census().shape_builds, 2, "rebuilt, not resurrected");
     }
 
         fn unit_box() -> CollisionShape {

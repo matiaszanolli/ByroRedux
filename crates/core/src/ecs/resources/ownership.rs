@@ -169,6 +169,10 @@ pub struct OwnershipSnapshot {
     // ── Runtime ─────────────────────────────────────────
     /// Rapier rigid bodies in the solver set.
     pub physics_bodies: u64,
+    /// Host bytes of the collision shapes those bodies' colliders hold, each
+    /// shared shape once (Memory Residency PRD MRS-COL-003): a shape goes
+    /// with its last body, so this falls back when a cell unloads.
+    pub collider_bytes: u64,
     /// Sounds kira is still playing or fading.
     pub audio_active_sounds: u64,
     /// Queued fire-and-forget one-shots not yet dispatched.
@@ -350,6 +354,11 @@ impl OwnershipSnapshot {
                 policy: Exact,
             },
             OwnerClass {
+                name: "collider_bytes",
+                value: self.collider_bytes,
+                policy: Occupancy,
+            },
+            OwnerClass {
                 name: "audio_active_sounds",
                 value: self.audio_active_sounds,
                 policy: Exact,
@@ -464,6 +473,7 @@ impl OwnershipSnapshot {
         self.groundcover_chunks = next();
         self.groundcover_blades = next();
         self.physics_bodies = next();
+        self.collider_bytes = next();
         self.audio_active_sounds = next();
         self.audio_pending_oneshots = next();
         self.sound_cache_entries = next();

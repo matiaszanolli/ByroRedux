@@ -25,6 +25,9 @@
 # directory at bench-hold; it is moved to <scene>.<run>.dhat-heap.json in the
 # artifact directory, so scenes do not overwrite one another.
 #
+# Each scene also writes `collision.tsv` (A6): its `spawn-probe:` line and the
+# `phys.shapes` census, to be compared against a control build's.
+#
 # Exit: 0 every requested scene measured; 1 a scene failed; 77 nothing could run
 # (no xvfb-run, no nvidia-smi, or no data for any requested scene).
 #
@@ -129,6 +132,8 @@ bench_field() { # <log> <key>
 }
 
 RESULTS="$OUT/results.tsv"
+COLLISION="$OUT/collision.tsv"
+printf 'scene\trun\tspawn_probe\tphys_shapes\n' >"$COLLISION"
 {
     # The checkout, which is not the build a BYRO_BIN run measures.
     echo "# checkout=$(git rev-parse --short HEAD) dirty=$(git status --porcelain --untracked-files=no | wc -l)"
@@ -195,6 +200,13 @@ for scene in "${SCENES[@]}"; do
         vram="$(process_vram_mib "$pid")"
         printf 'tex.missing\n.quit\n' | BYRO_DEBUG_PORT="$PORT" timeout 60 "$DBG" \
             >"$OUT/$scene.$run.tex-missing.log" 2>&1 || true
+        # A6 (MRS-COL-004, -005, MRS-G-003): the collision census and the spawn probe.
+        printf 'phys.shapes\n.quit\n' | BYRO_DEBUG_PORT="$PORT" timeout 60 "$DBG" \
+            >"$OUT/$scene.$run.phys-shapes.log" 2>&1 || true
+        printf '%s\t%d\t%s\t%s\n' "$scene" "$run" \
+            "$(grep -m1 -o 'spawn-probe: .*' "$log" || echo 'spawn-probe: absent')" \
+            "$(grep -m1 -o 'phys.shapes: .*' "$OUT/$scene.$run.phys-shapes.log" || echo 'phys.shapes: absent')" \
+            >>"$COLLISION"
         stop_engine
         if grep -q '^bench: dhat heap profile written' "$log"; then
             mv "$ROOT_DIR/dhat-heap.json" "$OUT/$scene.$run.dhat-heap.json"

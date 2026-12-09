@@ -6,6 +6,7 @@ use std::mem::size_of;
 
 use rapier3d::parry::math::Vector;
 use rapier3d::parry::shape::{Shape, TypedShape};
+use rapier3d::prelude::RigidBodyHandle;
 use rustc_hash::FxHashSet;
 
 use super::PhysicsWorld;
@@ -16,8 +17,17 @@ pub struct ShapeCensus {
     /// Colliders in the world.
     pub colliders: usize,
     /// Distinct shapes those colliders hold. Two colliders sharing one
-    /// shape count it once; today every collider builds its own.
+    /// shape count it once (MRS-COL-001).
     pub shapes_held: usize,
+    /// Placements registered over the session, and the shape sets built for
+    /// them: the placements past the builds took a shape another body held.
+    pub placements: u64,
+    pub shape_builds: u64,
+    /// The shape keys a body still holds shapes for, and the shapes those
+    /// keys built: the shapes a world with one shape per key holds for
+    /// placements (MRS-G-003).
+    pub cached_keys: usize,
+    pub cached_parts: usize,
     /// Host bytes of those shapes: vertices, indices, BVH nodes and the
     /// trimesh pseudo-normals and topology, by length. An estimate: a convex
     /// hull's edge and adjacency tables are not reachable and not counted.
@@ -28,10 +38,34 @@ pub struct ShapeCensus {
 }
 
 impl PhysicsWorld {
+    /// Distinct shapes held by the colliders of `bodies`: what the placements
+    /// among them cost once equal shape keys are shared (MRS-G-003). The
+    /// census above counts bodies that have no `CollisionShape` row too (a
+    /// ragdoll's bones), which this leaves out when the caller does.
+    pub fn shapes_held_by(&self, bodies: impl IntoIterator<Item = RigidBodyHandle>) -> usize {
+        let mut seen = FxHashSet::default();
+        for handle in bodies {
+            let Some(body) = self.bodies.get(handle) else { continue };
+            for collider in body.colliders().iter().filter_map(|&c| self.colliders.get(c)) {
+                seen.insert(std::sync::Arc::as_ptr(&collider.shared_shape().0) as *const () as usize);
+            }
+        }
+        seen.len()
+    }
+
     /// Walk every collider's shape. For a report or a console command, not a
     /// frame.
     pub fn shape_census(&self) -> ShapeCensus {
-        let mut census = ShapeCensus { colliders: self.colliders.len(), ..Default::default() };
+        let (placements, shape_builds) = self.shape_cache.counters();
+        let (cached_keys, cached_parts) = self.shape_cache.live();
+        let mut census = ShapeCensus {
+            colliders: self.colliders.len(),
+            placements,
+            shape_builds,
+            cached_keys,
+            cached_parts,
+            ..Default::default()
+        };
         let mut seen = FxHashSet::default();
         for (_, collider) in self.colliders.iter() {
             let shape = collider.shared_shape();

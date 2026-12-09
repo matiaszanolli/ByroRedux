@@ -221,6 +221,11 @@ pub(crate) struct CachedNifImport {
     /// The import registry keys this immutable scene by model path, so both
     /// successful matches and rejections can be reused across all placements.
     pub(super) beam_volumes: std::sync::OnceLock<Vec<Option<Arc<[byroredux_core::ecs::FogVolume]>>>>,
+    /// The static trimesh collider each mesh falls back to when the NIF
+    /// authored none (FO4+), built from its render geometry on the first
+    /// placement and shared by every one after (MRS-COL-001, -002). Indexed
+    /// by [`Self::geometry_index`]; `None` for a mesh that cannot collide.
+    pub(super) synthesized_collision: std::sync::OnceLock<Vec<Option<byroredux_core::ecs::components::CollisionShape>>>,
     pub(super) meshes: Vec<byroredux_nif::import::ImportedMesh>,
     /// #3510 — per-mesh geometry representative, parallel to `meshes`.
     ///
@@ -489,6 +494,7 @@ impl CachedNifImport {
         Self {
             meshes,
             beam_volumes: Default::default(),
+            synthesized_collision: Default::default(),
             geometry_dedup: Vec::new(),
             collisions,
             collision_authoring: satellites.collision_authoring,
@@ -556,14 +562,40 @@ impl CachedNifImport {
     /// itself. Every reader of an entry's `positions` / `indices` /
     /// vertex arrays goes through here rather than `meshes[index]`.
     pub(crate) fn geometry_source(&self, index: usize) -> &byroredux_nif::import::ImportedMesh {
+        &self.meshes[self.geometry_index(index)]
+    }
+
+    /// The index of the mesh whose geometry mesh `index` shares (itself,
+    /// unless [`Self::geometry_dedup`] names another).
+    pub(crate) fn geometry_index(&self, index: usize) -> usize {
         match self.geometry_dedup.get(index) {
             Some(&representative)
                 if representative as usize != index && (representative as usize) < self.meshes.len() =>
             {
-                &self.meshes[representative as usize]
+                representative as usize
             }
-            _ => &self.meshes[index],
+            _ => index,
         }
+    }
+
+    /// The fallback collider of mesh `index`'s geometry, built once for the
+    /// model. Cloning it hands a placement the same vertex and index buffers.
+    pub(crate) fn synthesized_collision(&self, index: usize) -> Option<&byroredux_core::ecs::components::CollisionShape> {
+        self.synthesized_collision
+            .get_or_init(|| {
+                self.meshes
+                    .iter()
+                    .enumerate()
+                    .map(|(i, mesh)| {
+                        // One shape per distinct geometry; a dedup'd mesh reads its representative's.
+                        (self.geometry_index(i) == i && mesh.skin.is_none())
+                            .then(|| super::spawn::synthesize_static_trimesh_shape(&mesh.positions, &mesh.indices))
+                            .flatten()
+                    })
+                    .collect()
+            })
+            .get(self.geometry_index(index))?
+            .as_ref()
     }
 
     pub(super) fn beam_volumes(
@@ -707,6 +739,9 @@ impl NifImportRegistry {
                 + vec(&import.geometry_dedup)
                 + vec(&import.collisions)
                 + import.collisions.iter().map(|c| c.heap_bytes()).sum::<usize>()
+                + import.synthesized_collision.get().map_or(0, |shapes| {
+                    vec(shapes) + shapes.iter().flatten().map(|shape| shape.heap_bytes()).sum::<usize>()
+                })
                 + vec(&import.lights)
                 + vec(&import.particle_emitters)
                 + import.embedded_clip.as_ref().map_or(0, |c| c.heap_bytes())
@@ -716,6 +751,23 @@ impl NifImportRegistry {
                     .sum::<usize>()
                 + vec(&import.pre_merge_materials)
         })
+    }
+
+    /// Call `visit(shared, bytes)` for every allocation behind the cached
+    /// models' collision shapes ([`CollisionShape::visit_heap`]): what the
+    /// collision census must not count a second time, because placements
+    /// hold these same buffers (MRS-COL-002).
+    ///
+    /// [`CollisionShape::visit_heap`]: byroredux_core::ecs::components::CollisionShape::visit_heap
+    pub(crate) fn visit_collision_heap(&self, visit: &mut dyn FnMut(Option<usize>, usize)) {
+        self.core.for_each_entry(|import| {
+            for collision in &import.collisions {
+                collision.shape.visit_heap(visit);
+            }
+            for shape in import.synthesized_collision.get().into_iter().flatten().flatten() {
+                shape.visit_heap(visit);
+            }
+        });
     }
 
     /// Fully invalidate the cache: drop every cached scene, LRU touch

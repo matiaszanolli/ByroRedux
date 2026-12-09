@@ -31,7 +31,7 @@ fn single_triangle_round_trips() {
     match shape {
         CollisionShape::TriMesh { vertices, indices } => {
             assert_eq!(vertices.len(), 3);
-            assert_eq!(indices, vec![[0, 1, 2]]);
+            assert_eq!(&*indices, &[[0, 1, 2]]);
         }
         other => panic!("expected TriMesh, got {other:?}"),
     }
@@ -157,7 +157,7 @@ fn out_of_range_indices_are_dropped() {
     let (shape, _) = synthesize_static_trimesh(&positions, &indices).expect("one valid triangle");
     match shape {
         CollisionShape::TriMesh { indices, .. } => {
-            assert_eq!(indices, vec![[0, 1, 2]], "out-of-range triangle dropped");
+            assert_eq!(&*indices, &[[0, 1, 2]], "out-of-range triangle dropped");
         }
         other => panic!("expected TriMesh, got {other:?}"),
     }
@@ -287,6 +287,7 @@ fn packed_proxy_placement_scale_is_applied_once_end_to_end() {
     let cached = CachedNifImport {
         meshes: vec![mesh],
         beam_volumes: Default::default(),
+        synthesized_collision: Default::default(),
         geometry_dedup: Vec::new(),
         collisions: Vec::new(),
         collision_authoring: CollisionAuthoringSummary {
@@ -529,6 +530,7 @@ fn packed_proxy_is_keyframed_and_parented_to_visual_placement() {
     let cached = CachedNifImport {
         meshes: vec![mesh],
         beam_volumes: Default::default(),
+        synthesized_collision: Default::default(),
         geometry_dedup: Vec::new(),
         collisions: Vec::new(),
         collision_authoring: CollisionAuthoringSummary {

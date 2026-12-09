@@ -47,6 +47,7 @@ fn absent_resources_read_zero_rather_than_panicking() {
     let mut snap = OwnershipSnapshot::default();
     sample_ecs_owners(&world, &mut snap);
     assert_eq!(snap.physics_bodies, 0);
+    assert_eq!(snap.collider_bytes, 0);
     assert_eq!(snap.audio_active_sounds, 0);
     assert_eq!(snap.audio_pending_oneshots, 0);
     assert_eq!(snap.sound_cache_entries, 0);

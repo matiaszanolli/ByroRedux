@@ -53,7 +53,7 @@ persistent, other) and the locator's own bytes to the line (MRS-G-007).
 | Plugin bytes (6) | 0: the plugin's bytes are dropped once the parse returns, and the line is never printed during one |
 | Walker tables (7) | The allocator's in-use delta across `populate_scene_runtime`, which runs every whole-index walker but the per-cell ones (corpse forms, travel data, pack-ins). Summed over every build: a rebuild replaces the tables it installs, so the sum stays the current size. An estimate, like row 5 (`memory_report::measure_walker_tables`) |
 | Host geometry pools (8) | `MeshRegistry::host_geometry_pool_bytes()`: pending vertex and index capacity × element size |
-| Collision (9) | `CollisionCensus` (`memory_report/collision.rs`): `CollisionShape::heap_bytes()` of the component copies plus `PhysicsWorld::shape_census()`, the parry shapes' vertices, indices, BVH nodes, pseudo-normals and topology, each shared shape once. A convex hull's edge and adjacency tables are not reachable and not counted. `phys.shapes` prints the census |
+| Collision (9) | `CollisionCensus` (`memory_report/collision.rs`): the geometry only a placement holds (`CollisionShape::visit_heap`, each shared buffer once, and not the buffers the NIF import cache holds, which its row counts) plus `PhysicsWorld::shape_census()`, the parry shapes' vertices, indices, BVH nodes, pseudo-normals and topology, each shared shape once. A convex hull's edge and adjacency tables are not reachable and not counted. `phys.shapes` prints the census |
 | Upload queue (10) | `TextureRegistry::pending_dds_upload_bytes()` now; `peak_upload_queue_mib` is its high water since start (MRS-UPL-002) |
 | Clips (11), material index (13) | `AnimationClipRegistry::heap_bytes()`; `MaterialIndex::heap_bytes()` of each resident Starfield component database, each `Arc` once |
 | Dead texture roles (12) | **VRAM**, not RAM, and left out of the host sum: `TextureRegistry::texture_bytes` of every texture whose every binding is a dead role (`memory_report/dead_textures.rs`): `lighting` and `wrinkle` always (#2712), `flow` off mesh water, `greyscale_lut` without the palette flags, `environment` when the material's `env_map_scale` is 0 (except MultiLayerParallax and EyeEnvmap, whose strength comes from elsewhere), `emissive` when the material authors no emission (a black colour or a zero multiplier) and no `AnimatedEmissiveColor`, `AnimatedShaderColor` or `AnimatedShaderFloat` is on the entity: every read of the map is a product with the material's colour and multiplier (`triangle.frag`, `rayHitEmission`), and Starfield's parked emissive settings leave the colour black. The rule reads the values at the report's instant, so an enchantment glow written later (`magic_shader.rs`) makes the map live. `tex.missing` lists unresolved textures in these roles apart from its count. Needs the device, so the console `mem` prints `?` |
@@ -694,6 +694,51 @@ a record parses to (a new sub-record decoded) moves it legitimately. Take a fres
 control at the parent of a layout change (`git worktree add`, run `--digest`), run
 it again after the change, and compare those two. The table is the control for the
 Phase 3 slices that follow, until the parser moves.
+
+## Collision Shapes (CPU-side)
+
+Placements of one mesh share one set of parry shapes, and their engine-side
+geometry is the importer's `Arc`'d buffers (Memory Residency MRS-COL-001…003;
+[PHYSAL § Shared shapes](physal.md)). Collision is the `phys.shapes` census
+(`memory_report/collision.rs`) and the `collider_bytes` owner class.
+
+### Collision parity and shapes (MRS-COL-004, -005, MRS-G-003, A6)
+
+Measured 2026-12-09 on the six wave 1 scenes with `mem-residency.sh`
+(`collision.tsv`): the HEAD control (`b4c1a16cc` plus the checkout's other
+uncommitted work, built and run in the same session) against the change, each
+run once, texture streaming off, process swap 0.
+
+| Scene | `spawn-probe:` line, control vs change | Colliders after load | Shapes held | Shape builds / placements | Physics shapes MiB | Engine copy MiB |
+|---|---|---|---|---|---:|---:|
+| FNV `GSProspectorSaloonInterior` | identical (`colliders=201`, `spawn_y=3524.0`) | 389 → 389 | 389 → 205 | 199 / 375 | 0.8 → 0.4 | 0.2 → 0.0 |
+| Skyrim SE `WhiterunBanneredMare` | identical (`colliders=384`, `spawn_y=136.0`) | 1008 → 1008 | 1008 → 361 | 271 / 756 | 2.5 → 0.8 | 0.6 → 0.1 |
+| FO4 `MedTekResearch01` | identical (`colliders=5436`, `spawn_y=68.0`) | 5650 → 5650 | 5650 → 867 | 849 / 5633 | 183.7 → 31.9 | 32.8 → 0.0 |
+| Oblivion `AnvilHeinrichOakenHallsHouse` | identical (`colliders=38`, `spawn_y=66.1`) | 191 → 191 | 191 → 130 | 100 / 163 | 0.4 → 0.3 | 0.1 → 0.0 |
+| FO3 `MegatonPlayerHouse` | identical (`colliders=79`, `spawn_y=7488.0`) | 140 → 140 | 140 → 90 | 82 / 128 | 0.3 → 0.2 | 0.1 → 0.0 |
+| FNV `WastelandNV` 0,0 | identical (`colliders=27424`, `spawn_y=8275.3`) | 41584 → 41566 | 41584 → 6190 | 5015 / 41183 | 794.7 → 290.0 | 123.8 → 24.6 |
+
+- **MRS-COL-005 holds:** the `spawn-probe:` line (result, collider count,
+  `surface_y`, `spawn_y`) is byte-identical to the control on all six scenes.
+- **MRS-COL-004 holds:** every scene's `trimesh_flags` reads
+  `FIX_INTERNAL_EDGES|ORIENTED|MERGE_DUPLICATE_VERTICES`, as the control's.
+- **MRS-G-003 holds:** on every scene the shapes the bodies of `CollisionShape`
+  rows hold (`row_shapes_held`) equal the shapes the shape cache built for the
+  keys still held (`shapes_cached`): 205, 361, 849, 130, 90 and 5062. Shapes
+  held in all (the table) also count bodies with no row: 18 on FO4 and 1128 on
+  the exterior. In production code only `build_ragdoll` inserts colliders
+  outside registration, so these are ragdoll bones, built without the cache. `shapes_expected`, the distinct keys read from the components'
+  current scales, equals the cached figure on four scenes and reads 2 and 50
+  above it on Skyrim and the exterior: those bodies were registered at a scale
+  their transform no longer has, so they fall under another key now.
+- **The exterior's collider count moves by streaming, not by the change.** At
+  the end of the run the control read 41584 and 41584 (a second control run),
+  the change 41566 and 41602 in its two runs; the second control run's authored
+  count moved by 35.
+- **What is left in the engine copy.** The 24.6 MiB on the exterior is geometry
+  only a placement holds, terrain tiles being the bulk; the model cache's
+  buffers are counted by its own row, and a placement's `CollisionShape` is a
+  handle to them.
 
 ## Texture Prefetch Store (CPU-side)
 

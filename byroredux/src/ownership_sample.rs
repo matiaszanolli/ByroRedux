@@ -54,10 +54,11 @@ pub(crate) fn sample_ecs_owners(world: &World, out: &mut OwnershipSnapshot) {
         .unwrap_or(0);
     out.precombine_mesh_rows = world.count::<PrecombinedMesh>() as u64;
 
-    out.physics_bodies = world
-        .try_resource::<byroredux_physics::PhysicsWorld>()
-        .map(|pw| pw.body_count() as u64)
-        .unwrap_or(0);
+    if let Some(physics) = world.try_resource::<byroredux_physics::PhysicsWorld>() {
+        out.physics_bodies = physics.body_count() as u64;
+        // MRS-COL-003: the shapes the colliders hold, each shared shape once.
+        out.collider_bytes = physics.shape_census().shape_bytes as u64;
+    }
 
     if let Some(audio) = world.try_resource::<byroredux_audio::AudioWorld>() {
         out.audio_active_sounds = audio.active_sound_count() as u64;

@@ -16,8 +16,11 @@ use rustc_hash::FxHashSet;
 mod memory;
 mod queries;
 mod recovery;
+mod shape_cache;
 
 pub use memory::ShapeCensus;
+pub use shape_cache::ShapeKey;
+pub(crate) use shape_cache::ShapeCache;
 pub use queries::{CharacterMoveParams, CharacterMoveResult, CharacterSweepHit};
 use recovery::{body_state_is_finite, restore_invalid_dynamic_bodies, DynamicBodySnapshot};
 #[cfg(test)]
@@ -394,6 +397,10 @@ pub struct PhysicsWorld {
     /// Shape/handle storage generations at the last scan that proved every
     /// shape had handles. Membership changes invalidate the proof (#3477).
     pub(crate) registered_shape_generations: Option<(u64, u64)>,
+    /// The shapes live bodies hold, by what they were built from: equal
+    /// placements share one (MRS-COL-001). Weak, so a shape goes with its
+    /// last body (MRS-COL-003).
+    pub(crate) shape_cache: ShapeCache,
     /// Lifetime count of solver-explosion recoveries (`restored > 0` in
     /// `step`). #4683 (PHYS-D3-2026-09-21-01): the recovery used to report
     /// itself only through one `log::error!`, invisible to every ragdoll
@@ -553,6 +560,7 @@ impl PhysicsWorld {
             pending_query_leaves: Vec::new(),
             dynamic_bodies: Vec::new(),
             registered_shape_generations: None,
+            shape_cache: ShapeCache::default(),
             recoveries_total: 0,
             bodies_restored_last_frame: 0,
             bodies_parked_total: 0,
@@ -2153,8 +2161,8 @@ mod tests {
                 Vec3::new(20.0, 100.0, 50.0),
                 Vec3::new(0.0, -100.0, 50.0),
                 Vec3::new(0.0, -100.0, -50.0),
-            ],
-            indices: vec![[0, 1, 2], [0, 2, 3]],
+            ].into(),
+            indices: vec![[0, 1, 2], [0, 2, 3]].into(),
         });
         let body = RigidBodyBuilder::fixed()
             // This steep panel crosses the capsule column as Y decreases, so

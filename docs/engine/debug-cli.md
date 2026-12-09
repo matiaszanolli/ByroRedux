@@ -521,7 +521,7 @@ anim.archetype <e> [kw|none]   → ChangeAnimArchetype from the console (Fallout
 cond                        → evaluate a CTDA condition against live ECS state
 water.dump / water.contacts → inspect water surfaces and physics contacts
 phys.census / phys.stats    → inspect nearby bodies and Rapier telemetry
-phys.shapes                 → collision census: colliders (authored / synthesized), shape keys, shapes held, engine-copy and physics-shape MiB, trimesh build flags (MRS-TEL-004)
+phys.shapes                 → collision census: colliders (authored / synthesized), shape keys, shapes expected and held, shape builds against placements, engine-copy and physics-shape MiB, trimesh build flags (MRS-TEL-004, MRS-COL-001)
 mat.list / mat.dump / mat.set → inspect and live-edit material state; `mat.dump` names the hair class and its signal, `mat.set <e> hair 0|1` switches it (HAIR-OBS-001, -004)
 ragdoll                     → inspect or control an actor ragdoll
 

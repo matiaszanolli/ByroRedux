@@ -41,7 +41,7 @@ pub(crate) fn clamp_shape_extent(value: f32) -> f32 {
 /// (zero collapses the shape, negative mirrors it) and resolves to `1.0`
 /// rather than propagating into Rapier.
 #[inline]
-fn sanitize_scale(scale: f32) -> f32 {
+pub(crate) fn sanitize_scale(scale: f32) -> f32 {
     if scale.is_finite() && scale > 0.0 {
         scale
     } else {
@@ -140,53 +140,75 @@ pub fn collision_shape_to_parts(
     default_surface_material: u32,
     leaf_surface_materials: &[u32],
 ) -> Vec<(Pose, SharedShape, u32)> {
-    let mut out: Vec<(Pose, SharedShape, u32)> = Vec::new();
-    let mut materials = MaterialSource {
-        leaf_materials: leaf_surface_materials,
-        default: default_surface_material,
-        leaf_index: 0,
-    };
-    flatten_to_parts(
-        shape,
-        Pose::IDENTITY,
-        sanitize_scale(scale),
-        cfg,
-        &mut materials,
-        &mut out,
-    );
-    if out.is_empty() {
-        out.push((
-            Pose::IDENTITY,
-            SharedShape::ball(1e-3),
-            default_surface_material,
-        ));
-    }
-    out
+    collision_shape_geometry(shape, scale, cfg)
+        .with_materials(default_surface_material, leaf_surface_materials)
 }
 
-/// The per-leaf surface-material source threaded through `flatten_to_parts`:
-/// the NIF-derived leaf-aligned sequence (`RigidBodyData::part_surface_
-/// materials`) plus the body-level default for parts past it, with the
-/// leaf cursor keeping the two aligned to the depth-first part order.
-struct MaterialSource<'a> {
-    leaf_materials: &'a [u32],
-    default: u32,
-    leaf_index: usize,
+/// The shapes of one `CollisionShape` placed at one scale: everything
+/// [`collision_shape_to_parts`] builds except the surface materials, which a
+/// collider carries in its own user-data and not in its shape. Two placements
+/// with the same shape, scale and trimesh flags build equal geometry, so
+/// physics builds it once and hands each body a clone, which clones `Arc`s
+/// and no vertices (Memory Residency PRD MRS-COL-001).
+#[derive(Clone)]
+pub struct ShapeGeometry {
+    /// One entry per collider part, depth-first: the part's pose in the body
+    /// and its shape. Never empty.
+    parts: Vec<(Pose, SharedShape)>,
+    /// The parts are the empty-compound fallback ball rather than the
+    /// shape's leaves, so no per-leaf material applies to it.
+    fallback: bool,
 }
 
-impl MaterialSource<'_> {
-    /// The surface material one leaf part carries: the authored per-leaf
-    /// entry when the producer supplies the leaf-aligned sequence, else
-    /// the body-level default.
-    fn next(&mut self) -> u32 {
-        let material = self
-            .leaf_materials
-            .get(self.leaf_index)
-            .copied()
-            .unwrap_or(self.default);
-        self.leaf_index += 1;
-        material
+impl ShapeGeometry {
+    /// Wrap parts that were built elsewhere (the cache rebuilding an entry).
+    pub(crate) fn from_parts(parts: Vec<(Pose, SharedShape)>, fallback: bool) -> Self {
+        debug_assert!(!parts.is_empty(), "a shape always has at least one part");
+        Self { parts, fallback }
     }
+
+    pub(crate) fn parts(&self) -> &[(Pose, SharedShape)] {
+        &self.parts
+    }
+
+    pub(crate) fn is_fallback(&self) -> bool {
+        self.fallback
+    }
+
+    /// The parts with their surface materials: leaf `i` takes
+    /// `leaf_surface_materials[i]` when the producer authored one and the
+    /// body-level `default_surface_material` otherwise, which is also what the
+    /// fallback ball takes.
+    pub fn with_materials(
+        &self,
+        default_surface_material: u32,
+        leaf_surface_materials: &[u32],
+    ) -> Vec<(Pose, SharedShape, u32)> {
+        self.parts
+            .iter()
+            .enumerate()
+            .map(|(leaf, (pose, shape))| {
+                let material = if self.fallback {
+                    default_surface_material
+                } else {
+                    leaf_surface_materials.get(leaf).copied().unwrap_or(default_surface_material)
+                };
+                (*pose, shape.clone(), material)
+            })
+            .collect()
+    }
+}
+
+/// Build the shapes of `shape` at `scale`: the geometry half of
+/// [`collision_shape_to_parts`], whose docs describe the mapping.
+pub fn collision_shape_geometry(shape: &CollisionShape, scale: f32, cfg: &ContactConfig) -> ShapeGeometry {
+    let mut parts: Vec<(Pose, SharedShape)> = Vec::new();
+    flatten_to_parts(shape, Pose::IDENTITY, sanitize_scale(scale), cfg, &mut parts);
+    let fallback = parts.is_empty();
+    if fallback {
+        parts.push((Pose::IDENTITY, SharedShape::ball(1e-3)));
+    }
+    ShapeGeometry { parts, fallback }
 }
 
 /// The #2862 release-profile backstop for a `Compound` child transform:
@@ -222,8 +244,7 @@ fn flatten_to_parts(
     parent_iso: Pose,
     scale: f32,
     cfg: &ContactConfig,
-    materials: &mut MaterialSource,
-    out: &mut Vec<(Pose, SharedShape, u32)>,
+    out: &mut Vec<(Pose, SharedShape)>,
 ) {
     match shape {
         CollisionShape::Compound { children } => {
@@ -248,14 +269,13 @@ fn flatten_to_parts(
                 // clamp above (#2543).
                 let (safe_t, safe_r) = sanitize_child_pose(*t, *r);
                 let composed = parent_iso * pose_from_trs(safe_t * scale, safe_r);
-                flatten_to_parts(child, composed, scale, cfg, materials, out);
+                flatten_to_parts(child, composed, scale, cfg, out);
             }
         }
         CollisionShape::Ball { radius } => {
             out.push((
                 parent_iso,
-                SharedShape::ball(clamp_shape_extent(*radius * scale)),
-                materials.next(),
+                SharedShape::ball(clamp_shape_extent(*radius * scale))
             ));
         }
         CollisionShape::Cuboid { half_extents } => {
@@ -285,8 +305,7 @@ fn flatten_to_parts(
                     clamp_shape_extent(half_extents.x * scale),
                     clamp_shape_extent(half_extents.y * scale),
                     clamp_shape_extent(half_extents.z * scale),
-                ),
-                materials.next(),
+                )
             ));
         }
         CollisionShape::Capsule {
@@ -298,8 +317,7 @@ fn flatten_to_parts(
                 SharedShape::capsule_y(
                     clamp_shape_extent(*half_height * scale),
                     clamp_shape_extent(*radius * scale),
-                ),
-                materials.next(),
+                )
             ));
         }
         CollisionShape::Cylinder {
@@ -311,8 +329,7 @@ fn flatten_to_parts(
                 SharedShape::cylinder(
                     clamp_shape_extent(*half_height * scale),
                     clamp_shape_extent(*radius * scale),
-                ),
-                materials.next(),
+                )
             ));
         }
         CollisionShape::ConvexHull { vertices } => {
@@ -359,8 +376,7 @@ fn flatten_to_parts(
             };
             out.push((
                 parent_iso,
-                shape,
-                materials.next(),
+                shape
             ));
         }
         CollisionShape::TriMesh { vertices, indices } => {
@@ -373,8 +389,7 @@ fn flatten_to_parts(
             {
                 out.push((
                     parent_iso,
-                    SharedShape::ball(1e-3),
-                    materials.next(),
+                    SharedShape::ball(1e-3)
                 ));
                 return;
             }
@@ -402,8 +417,7 @@ fn flatten_to_parts(
             if idx.is_empty() {
                 out.push((
                     parent_iso,
-                    SharedShape::ball(1e-3),
-                    materials.next(),
+                    SharedShape::ball(1e-3)
                 ));
                 return;
             }
@@ -422,8 +436,7 @@ fn flatten_to_parts(
             match SharedShape::trimesh_with_flags(pts, idx, flags) {
                 Ok(mesh) => out.push((
                     parent_iso,
-                    mesh,
-                    materials.next(),
+                    mesh
                )),
                 // Every input parry rejects outright is filtered above
                 // (`with_flags` errs only on empty indices, and `set_flags`'
@@ -434,8 +447,7 @@ fn flatten_to_parts(
                     log::warn!("collision: TriMesh rejected by parry ({err:?}); using the tiny-ball fallback");
                     out.push((
                         parent_iso,
-                        SharedShape::ball(1e-3),
-                        materials.next(),
+                        SharedShape::ball(1e-3)
                     ));
                 }
             }
@@ -967,8 +979,8 @@ mod tests {
                 Vec3::new(0.0, 0.0, 0.0),
                 Vec3::new(1.0, 0.0, 0.0),
                 Vec3::new(0.0, 0.0, 1.0),
-            ],
-            indices: vec![[0, 1, 2], [0, 1, 9]],
+            ].into(),
+            indices: vec![[0, 1, 2], [0, 1, 9]].into(),
         };
         let parts = parts(&mesh);
         assert_eq!(parts.len(), 1);
@@ -994,8 +1006,8 @@ mod tests {
                 Vec3::new(0.0, 0.0, 0.0),
                 Vec3::new(1.0, 0.0, 0.0),
                 Vec3::new(0.0, 0.0, 1.0),
-            ],
-            indices: vec![[7, 8, 9]],
+            ].into(),
+            indices: vec![[7, 8, 9]].into(),
         };
         let parts = parts(&mesh);
         assert_eq!(parts.len(), 1);
@@ -1065,7 +1077,7 @@ mod tests {
                 Vec3::new(10.0, 0.0, 0.0),
                 Vec3::new(0.0, 10.0, 0.0),
                 Vec3::new(0.0, 0.0, 10.0),
-            ],
+            ].into(),
         };
         let parts = collision_shape_to_parts(&hull, 2.0, cfg, 0, &[]);
         let aabb = parts[0].1.compute_local_aabb();
@@ -1080,8 +1092,8 @@ mod tests {
                 Vec3::new(0.0, 0.0, 0.0),
                 Vec3::new(10.0, 0.0, 0.0),
                 Vec3::new(0.0, 0.0, 10.0),
-            ],
-            indices: vec![[0, 1, 2]],
+            ].into(),
+            indices: vec![[0, 1, 2]].into(),
         };
         let parts = collision_shape_to_parts(&mesh, 3.0, cfg, 0, &[]);
         let aabb = parts[0].1.compute_local_aabb();
@@ -1108,7 +1120,7 @@ mod tests {
             vec![Vec3::ZERO, Vec3::splat(f32::EPSILON * 0.5)],
         ] {
             let count = vertices.len();
-            let shape = CollisionShape::ConvexHull { vertices };
+            let shape = CollisionShape::ConvexHull { vertices: vertices.into() };
             let parts = parts(&shape);
             assert_eq!(parts.len(), 1);
             assert_eq!(
@@ -1175,7 +1187,7 @@ mod tests {
                 Vec3::new(0.0, 0.0, 0.0),
                 Vec3::new(5.0, 1e-4, 0.0),
                 Vec3::new(10.0, 0.0, 0.0),
-            ],
+            ].into(),
         };
         assert_eq!(shape_type_of(&parts(&flat), 0), ShapeType::Capsule);
 
@@ -1186,7 +1198,7 @@ mod tests {
                 Vec3::new(0.0, 0.0, 0.0),
                 Vec3::new(0.005, 1e-4, 0.0),
                 Vec3::new(0.01, 0.0, 0.0),
-            ],
+            ].into(),
         };
         assert_eq!(
             shape_type_of(&parts(&bowed), 0),
@@ -1208,7 +1220,7 @@ mod tests {
                 Vec3::new(10.0, 0.0, -10.0),
                 Vec3::new(10.0, 0.0, 10.0),
                 Vec3::new(-10.0, 0.0, 10.0),
-            ],
+            ].into(),
         };
         assert_eq!(
             shape_type_of(&parts(&plate), 0),
@@ -1227,7 +1239,7 @@ mod tests {
                 Vec3::new(10.0, 0.0, 0.0),
                 Vec3::new(0.0, 10.0, 0.0),
                 Vec3::new(0.0, 0.0, 10.0),
-            ],
+            ].into(),
         };
         assert_eq!(
             shape_type_of(&parts(&tetra), 0),
@@ -1406,8 +1418,8 @@ mod tests {
                 Vec3::new(1.0, 0.0, 0.0),
                 Vec3::new(0.0, 1.0, 0.0),
                 Vec3::new(0.0, 0.0, 1.0),
-            ],
-            indices: vec![[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]],
+            ].into(),
+            indices: vec![[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]].into(),
         };
         let ball = CollisionShape::Ball { radius: 0.5 };
         let compound = CollisionShape::Compound {
@@ -1433,8 +1445,8 @@ mod tests {
         ];
         let idx = vec![[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]];
         let parts = parts(&CollisionShape::TriMesh {
-            vertices: verts,
-            indices: idx,
+            vertices: verts.into(),
+            indices: idx.into(),
         });
         assert_eq!(parts.len(), 1);
         let tm = parts[0].1.as_trimesh().unwrap();
@@ -1445,8 +1457,8 @@ mod tests {
     #[test]
     fn empty_trimesh_falls_back_to_ball_part() {
         let parts = parts(&CollisionShape::TriMesh {
-            vertices: vec![],
-            indices: vec![],
+            vertices: vec![].into(),
+            indices: vec![].into(),
         });
         assert_eq!(parts.len(), 1);
         assert_eq!(shape_type_of(&parts, 0), ShapeType::Ball);
@@ -1462,8 +1474,8 @@ mod tests {
                 Vec3::new(0.0, 0.0, 0.0),
                 Vec3::new(f32::NAN, 0.0, 0.0),
                 Vec3::new(0.0, 0.0, 1.0),
-            ],
-            indices: vec![[0, 1, 2]],
+            ].into(),
+            indices: vec![[0, 1, 2]].into(),
         });
         assert_eq!(parts.len(), 1);
         assert_eq!(shape_type_of(&parts, 0), ShapeType::Ball);
