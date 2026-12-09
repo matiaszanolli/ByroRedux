@@ -583,7 +583,7 @@ add a real provider-backed merge test.
 Print the translated material and one row per canonical role:
 
 - role and resolved path;
-- source: `NifTextureSet`, `TxstOverride`, `Bgsm`, `Bgem`, `Mat`, `Mswp`;
+- source: `NifTextureSet`, `MaterialSwap`, `Bgsm`, `Bgem`, `Mat`;
 - source slot/field for diagnostics only;
 - GPU material index and sampler binding;
 - 2D/cube/LUT dimensionality;
@@ -591,7 +591,7 @@ Print the translated material and one row per canonical role:
 - present, placeholder, missing, or unsupported state;
 - material flags, material kind, diffuse lobe and active BRDF lobes.
 
-Capture provenance while translating/merging. Never infer `TxstOverride` by
+Capture provenance while translating/merging. Never infer `MaterialSwap` by
 comparing final paths after the fact.
 
 ### R5.4 Lobe/role visualization

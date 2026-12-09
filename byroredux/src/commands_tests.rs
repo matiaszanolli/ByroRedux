@@ -857,7 +857,7 @@ fn mat_dump_reports_texture_path_provenance_and_binding_contract() {
     let sources = MaterialTextureSet {
         base_color: MaterialTextureSource::NifTextureSet,
         normal: MaterialTextureSource::DerivedNormal,
-        environment: MaterialTextureSource::TxstOverride,
+        environment: MaterialTextureSource::MaterialSwap,
         glass_dirt_overlay: MaterialTextureSource::Bgem,
         ..Default::default()
     };
@@ -909,7 +909,7 @@ fn mat_dump_reports_texture_path_provenance_and_binding_contract() {
     assert!(
         out.contains("environment")
             && out.contains("set=0 binding=1")
-            && out.contains("txst-override")
+            && out.contains("material-swap")
             && out.contains("cube"),
         "cubemap binding/provenance missing: {out}"
     );

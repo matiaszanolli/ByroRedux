@@ -597,7 +597,7 @@ pub(crate) struct MaterialTranslateProvenance {
 ///     BGSM v>2 PBR/translucency/model-space-normals bits
 ///     ([`crate::material_flags::pack_imported_material_flags`]), any
 ///     `extra_material_flags` the caller supplies (the cell loader's
-///     REFR-overlay model-space-normals bit; `0` for loose-NIF loads),
+///     daylight-backdrop shell bit; `0` for loose-NIF loads),
 ///     and the `_msn`-name classifier (#4548): a normal slot whose
 ///     resolved path ends `_msn.dds` sets `MODEL_SPACE_NORMALS` here at
 ///     the boundary — Bethesda's FaceGen pipeline swaps the generated
@@ -3790,10 +3790,10 @@ mod canonical_completeness_harness {
             metalness_override: Some(0.42),
             ..ImportedMaterial::default()
         };
-        // Contributor 3 — the caller's extra bits (the cell loader's REFR
-        // overlay model-space-normals bit; `0` for loose-NIF loads). The
-        // normal slot here is tangent-space (`normal.dds`), so
-        // contributor 4 contributes nothing in this call.
+        // Contributor 3 — the caller's extra bits (any bit the caller
+        // passes is ORed in; `0` for loose-NIF loads). The normal slot here
+        // is tangent-space (`normal.dds`), so contributor 4 contributes
+        // nothing in this call.
         let material = translate_material(&source, None, kitchen_sink_paths(), MODEL_SPACE_NORMALS);
 
         for (bit, who) in [

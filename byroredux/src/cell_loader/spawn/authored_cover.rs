@@ -146,7 +146,6 @@ fn spawn_template(
         // placed plant; small shapes still escalate to Clutter as usual.
         base_layer: RenderLayer::Architecture,
         mesh_cache_key: Some(&cache_key),
-        refr_overlay: None,
         light_data: None,
         light_animation_flags: 0,
         light_shadow_flags: 0,

@@ -78,7 +78,6 @@ impl PrecombinedPlacement {
             ref_scale: 1.0,
             base_layer: byroredux_core::ecs::RenderLayer::Architecture,
             mesh_cache_key: Some(path),
-            refr_overlay: None,
             light_data: None,
             light_animation_flags: 0,
             light_shadow_flags: 0,

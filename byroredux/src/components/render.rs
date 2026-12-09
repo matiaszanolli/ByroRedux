@@ -384,9 +384,11 @@ pub(crate) enum MaterialTextureSource {
     /// lied by absence; the arm returns with the Phase-2 code that fills
     /// roles, at the site that fills them, exactly as #3906 prescribed.
     Mat,
-    /// A placement-level override won: the REFR overlay, which since #7944
-    /// is filled only by a material swap's target material.
-    TxstOverride,
+    /// A placement-level material swap won: the REFR overlay, filled from a
+    /// swap's target material (`XMSP` / `XLMS`). The `XATO` / `XTXR`
+    /// texture-set overrides that once also landed here were dropped
+    /// (#7944, #7954).
+    MaterialSwap,
     /// The legacy `<base>_n.dds` convention synthesized a normal path.
     DerivedNormal,
     /// A height map generated from the material's normal map at spawn
@@ -408,7 +410,7 @@ impl MaterialTextureSource {
             Self::Bgsm => "bgsm",
             Self::Bgem => "bgem",
             Self::Mat => "mat",
-            Self::TxstOverride => "txst-override",
+            Self::MaterialSwap => "material-swap",
             Self::DerivedNormal => "derived-normal",
             Self::SyntheticHeight => "synthetic-height",
             Self::DerivedSpecularMask => "derived-specular-mask",

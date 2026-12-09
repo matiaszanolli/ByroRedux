@@ -42,10 +42,11 @@ use crate::zup_yup::euler_zup_to_quat_yup_refr;
 /// mutated — the overlay is a per-REFR shadow that respects the
 /// process-lifetime NIF import cache.
 ///
-/// The wire-slot fields (`glow`, `height`, `inner`, `specular` and the
-/// Starfield TXST roles) and `model_space_normals` were written only by the
-/// dropped `XATO` / `XTXR` texture-set overrides (#7944); nothing writes them
-/// now.
+/// Every texture field is a named canonical role that `fill_from_bgsm`
+/// writes from the swapped-in material's own field. The `XATO` / `XTXR`
+/// texture-set overrides that once wrote raw `BSShaderTextureSet` wire
+/// slots here were dropped (#7944), and their wire-slot fields with them
+/// (#7954).
 #[derive(Debug, Default, Clone)]
 pub(crate) struct RefrTextureOverlay {
     /// Texture-slot paths interned through the engine [`StringPool`]
@@ -53,53 +54,36 @@ pub(crate) struct RefrTextureOverlay {
     /// as `ImportedMesh` and avoid per-overlay heap allocations.
     pub(crate) diffuse: Option<FixedString>,
     pub(crate) normal: Option<FixedString>,
-    pub(crate) glow: Option<FixedString>,
-    pub(crate) height: Option<FixedString>,
+    /// BGSM `envmap_texture` / BGEM `envmap_texture`, bound only when the
+    /// material authors `environment_mapping` (#4428).
     pub(crate) env: Option<FixedString>,
+    /// BGEM `envmap_mask_texture`, gated like `env`.
     pub(crate) env_mask: Option<FixedString>,
-    /// Raw BSShaderTextureSet slot 6 — Skyrim MultiLayerParallax inner layer,
-    /// FO76 specular. Preserved under the wire-slot name so the shared
-    /// game-aware table chooses the canonical destination at spawn.
-    pub(crate) inner: Option<FixedString>,
     /// BGSM smoothness/specular-strength mask. This is not the standalone
     /// specular-colour role and must remain distinct through translation.
     pub(crate) smooth_spec: Option<FixedString>,
-    /// BGSM/BGEM semantic specular-colour role. Kept separate from
-    /// `specular`, which is raw BSShaderTextureSet slot 7.
+    /// BGSM/BGEM semantic specular-colour role.
     pub(crate) external_specular: Option<FixedString>,
-    pub(crate) specular: Option<FixedString>,
-    /// FO4/FO76 TX02 wrinkle texture. This is a distinct canonical role;
-    /// aliasing it to `env_mask` is the TXST/NIF ordering regression this
-    /// overlay boundary is responsible for preventing.
+    /// BGSM `wrinkles_texture`. A distinct canonical role: aliasing it to
+    /// `env_mask` is the ordering regression this overlay boundary is
+    /// responsible for preventing.
     pub(crate) wrinkle: Option<FixedString>,
-    /// Starfield TXST TX19 (SMM-SRC-009). A named role, like `wrinkle`.
-    pub(crate) opacity: Option<FixedString>,
-    /// Starfield TXST TX09 and TX08 (SMM-SRC-009), named roles likewise.
-    pub(crate) roughness: Option<FixedString>,
-    pub(crate) metalness: Option<FixedString>,
-    /// Starfield TXST TX17 (SMM-SRC-009), likewise.
-    pub(crate) occlusion: Option<FixedString>,
-    /// BGSM v>2 / BGEM `lighting_texture`. Like `wrinkle`, this has no
-    /// `BSShaderTextureSet` wire-slot analog (a raw TXST/XTXR override
-    /// can never carry it) — the only producer is `fill_from_bgsm`, on
-    /// a `.bgsm`/`.bgem` `material_path` override. See #2594.
+    /// BGSM v>2 / BGEM `lighting_texture`. See #2594.
     pub(crate) lighting: Option<FixedString>,
-    /// BGSM v>2 `flow_texture` (BGEM does not author this field). Same
-    /// no-wire-slot shape as `lighting` above. See #2594.
+    /// BGSM v>2 `flow_texture` (BGEM does not author this field). See #2594.
     pub(crate) flow: Option<FixedString>,
     // ── #4434 — BGSM/BGEM named-role output ─────────────────────────
     //
-    // `fill_from_bgsm` used to route these four into the wire-slot fields
-    // above (`glow`, `height`, `inner`), which the spawn side resolves
-    // through `slot_to_role` — so on an FO4/FO76 host a BGSM displacement
-    // map resolved as GreyscaleLut (never Height), a BGSM glow map on a
-    // tint-family shape resolved as Tint over the NIF's `_sk` mask, and a
-    // BGEM/BGSM inner layer on an FO76-layout host resolved as Specular:
-    // the exact wire-vocabulary leak #2695 closed on the NIF side. These
-    // fields carry the ROLE the BGSM field names directly (the same roles
-    // `merge_external_material` writes); the spawn side binds them
-    // without consulting the slot table. Wire-slot fields stay TXST/XTXR
-    // only.
+    // `fill_from_bgsm` used to route these four into wire-slot fields
+    // that the spawn side resolved through `slot_to_role`, so on an
+    // FO4/FO76 host a BGSM displacement map resolved as GreyscaleLut
+    // (never Height), a BGSM glow map on a tint-family shape resolved as
+    // Tint over the NIF's `_sk` mask, and a BGEM/BGSM inner layer on an
+    // FO76-layout host resolved as Specular: the exact wire-vocabulary
+    // leak #2695 closed on the NIF side. These fields carry the ROLE the
+    // BGSM field names directly (the same roles `merge_external_material`
+    // writes); the spawn side binds them without consulting the slot
+    // table.
     ///
     /// BGSM/BGEM `glow_texture` — the Emissive role.
     pub(crate) bgsm_emissive: Option<FixedString>,
@@ -124,16 +108,6 @@ pub(crate) struct RefrTextureOverlay {
     /// through so the spawn path can walk it once it knows the host
     /// mesh's per-shape material assignments.
     pub(crate) material_swaps: Vec<esm::records::MaterialSwapEntry>,
-    /// `TextureSet.flags & 0x04` — DNAM `HasModelSpaceNormals` bit
-    /// (FO4 TXST records). Set when the overlay's normal slot came
-    /// from a TXST that explicitly authors a model-space normal map
-    /// (vs the default tangent-space). Fed into the spawn-side
-    /// `effect_shader_flags` OR with the BGSM-sourced bit from
-    /// `pack_imported_material_flags` so the renderer's existing
-    /// `MAT_FLAG_BGSM_MODEL_SPACE_NORMALS` consumer at
-    /// `triangle.frag:1019` fires for direct-TXST overrides too —
-    /// not just BGSM-routed materials. See #972 / FO4-D4-NEW-09.
-    pub(crate) model_space_normals: bool,
 }
 
 impl RefrTextureOverlay {
@@ -150,8 +124,8 @@ impl RefrTextureOverlay {
 
     /// Walk the overlay's `material_path` BGSM/BGEM chain and fill any
     /// still-empty texture slot. Matches `merge_external_material`'s
-    /// first-wins policy so REFR overlays and per-mesh imports agree on
-    /// precedence for MNAM-only TXSTs. No-op when the path isn't a
+    /// first-wins policy so a material swap's target and a per-mesh import
+    /// agree on precedence. No-op when the path isn't a
     /// `.bgsm` / `.bgem` or the provider can't resolve it.
     ///
     /// #2708 (SF-D9-02) — this is a SECOND, parallel external-material

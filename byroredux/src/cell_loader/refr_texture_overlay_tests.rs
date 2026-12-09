@@ -327,10 +327,6 @@ fn fill_from_bgsm_forwards_every_bgsm_texture_role() {
         resolved(&pool, ov.bgsm_emissive),
         Some(r"textures\a\glow.dds")
     );
-    assert!(
-        ov.glow.is_none(),
-        "BGSM glow must not ride the wire-slot-2 field (#4434)"
-    );
     assert_eq!(
         resolved(&pool, ov.smooth_spec),
         Some(r"textures\a\smooth_spec.dds")
@@ -348,10 +344,6 @@ fn fill_from_bgsm_forwards_every_bgsm_texture_role() {
         resolved(&pool, ov.bgsm_height),
         Some(r"textures\a\height.dds")
     );
-    assert!(
-        ov.height.is_none(),
-        "BGSM displacement must not ride the wire-slot-3 field (#4434)"
-    );
     assert!(ov.bgsm_greyscale_lut.is_none());
     // The roles #2594 added.
     assert_eq!(
@@ -359,10 +351,6 @@ fn fill_from_bgsm_forwards_every_bgsm_texture_role() {
         Some(r"textures\a\inner.dds"),
         "inner_layer_texture must carry the InnerLayer role (#4434 — was the \
          wire-slot-6 field an FO76 host read as Specular)"
-    );
-    assert!(
-        ov.inner.is_none(),
-        "BGSM inner layer must not ride the wire-slot-6 field (#4434)"
     );
     assert_eq!(
         resolved(&pool, ov.lighting),
@@ -459,10 +447,6 @@ fn fill_from_bgsm_carries_displacement_and_greyscale_independently() {
     assert_eq!(
         resolved(&pool, ov.bgsm_greyscale_lut),
         Some(r"textures\a\gradient.dds")
-    );
-    assert!(
-        ov.height.is_none() && ov.glow.is_none() && ov.inner.is_none(),
-        "no BGSM role may leak back into the TXST/XTXR wire-slot fields (#4434)"
     );
 }
 
@@ -586,7 +570,9 @@ fn fill_from_bgsm_forwards_every_bgem_texture_role() {
 /// These pin the agreement rather than the overlay in isolation — a fix that
 /// only touched one side is exactly what #2695 is about. `slot_to_role` is now
 /// the single owner, so asserting against it *is* asserting that the overlay
-/// and the importer land in the same canonical role.
+/// and the importer land in the same canonical role. Since #7954 the overlay
+/// routes only `env` (slot 4) and `env_mask` (slot 5) through it; every other
+/// overlay field names its role directly (#4434).
 mod slot_role_agreement {
     use byroredux_nif::import::{slot_to_role, TextureRole, TextureSlotContext, TextureSlotLayout};
 
@@ -602,10 +588,10 @@ mod slot_role_agreement {
         }
     }
 
-    /// Slot indices the overlay stores, in its own field order. The overlay's
-    /// field *names* are NIF-slot names, not role names — `glow` is "slot 2",
-    /// not "the emissive role" — which is precisely how the flat table read as
-    /// correct for so long.
+    /// The `BSShaderTextureSet` wire slots, under the names the overlay's
+    /// flat table once gave them. Those were NIF-slot names, not role names —
+    /// `glow` was "slot 2", not "the emissive role" — which is precisely how
+    /// the flat table read as correct for so long.
     const OVERLAY_SLOTS: [(u32, &str); 8] = [
         (0, "diffuse"),
         (1, "normal"),

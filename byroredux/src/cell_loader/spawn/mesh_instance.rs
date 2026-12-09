@@ -13,9 +13,7 @@ use crate::scene::mesh_entity::{
     MeshWaterPlacement,
 };
 use byroredux_core::string::FixedString;
-use byroredux_nif::import::{
-    slot_to_colocated_role, slot_to_role, TextureRole, TextureSlotContext,
-};
+use byroredux_nif::import::{slot_to_role, TextureRole, TextureSlotContext};
 
 /// Effective per-mesh texture-slot paths, resolved in one StringPool
 /// lock (#882). Promoted to module scope from `spawn_placed_instances`
@@ -250,7 +248,7 @@ pub(super) fn resolve_mesh_paths_with_pre_merge(
                     if let Some(path) = override_path {
                         (
                             resolve_to_owned(&pool, Some(path)),
-                            MaterialTextureSource::TxstOverride,
+                            MaterialTextureSource::MaterialSwap,
                         )
                     } else if let Some(path) = mesh_path {
                         (resolve_to_owned(&pool, Some(path)), mesh_source)
@@ -268,10 +266,8 @@ pub(super) fn resolve_mesh_paths_with_pre_merge(
             // MSWP-swapped BGSM textures, filling slots the REFR-level
             // overlay left empty) or the plain REFR overlay when no swap
             // fired for this shape. Both report through the same
-            // `TxstOverride` source label at `mesh.info` — a per-shape MSWP
-            // fill is, from the debug command's point of view, exactly
-            // that: a REFR-scoped override winning over the mesh's own
-            // authored material. See #973.
+            // `MaterialSwap` source label at `mesh.info`: a REFR-scoped swap
+            // winning over the mesh's own authored material. See #973.
             //
             // #4229 — capture the mesh's own un-overlaid base-color path
             // BEFORE the overlay resolve below overwrites it, so
@@ -321,78 +317,37 @@ pub(super) fn resolve_mesh_paths_with_pre_merge(
                     sources.normal = MaterialTextureSource::DerivedNormal;
                 }
             }
-            // #2695 — the overlay stores its slots under NIF-slot names
-            // (`glow` IS slot 2, `height` IS slot 3, `inner` IS slot 6,
-            // `specular` IS slot 7), but which canonical role a slot means
-            // depends on the host mesh's `BSLightingShaderType`. Resolve
-            // through the SAME table the importer used, with the shader type
-            // the importer recorded, so an XTXR swap lands where the mesh's own
-            // texture set would have landed.
+            // #2695 — `env` and `env_mask` still resolve through the SAME slot
+            // table the importer used, with the shader type the importer
+            // recorded, so a swapped-in cubemap or mask lands only where the
+            // mesh's own texture set put slot 4 / slot 5. On a shape whose
+            // slot has no such role for this shader type the override is
+            // dropped rather than guessed at, matching the importer.
             //
-            // Pre-fix the overlay used a flat shader-type-agnostic table
-            // (0→diffuse, 1→normal, 2→glow, 3→height, 4→env, 5→env_mask,
-            // 6→inner, 7→specular) and the two disagreed on slots 2, 3, 4/5 and
-            // 7 — so an override on a FaceTint / SkinTint / MultiLayerParallax
-            // placement changed shading *semantics*, not just the texture.
-            //
-            // `slot_role_pick` yields the overlay path only when this slot
-            // really does carry the role being filled. A slot with no canonical
-            // role for this shader type resolves to `None`, and the override is
-            // dropped rather than guessed at — matching the importer, which
-            // parks the same slots.
-            // Computed before the slot routing because slot 7's role depends on
-            // it (alternate specular vs. nothing).
-            let effective_model_space_normals =
-                material.model_space_normals || ov.is_some_and(|o| o.model_space_normals);
+            // Every other overlay field names its canonical role directly and
+            // binds without the table (#4434). The raw wire-slot fields that
+            // went through it for slots 2, 3, 6 and 7 had only the dropped
+            // `XATO` / `XTXR` overrides as writers (#7944, #7954).
             let slot_context = TextureSlotContext {
                 layout: material.texture_slot_layout,
                 shader_type: material.shader_type,
                 glow_map: material.slot2_glow_enabled,
-                model_space_normals: effective_model_space_normals,
+                model_space_normals: material.model_space_normals,
                 soft_lighting: material.soft_lighting,
                 rim_lighting: material.rim_lighting,
                 back_lighting: material.back_lighting,
             };
-            // #3732 (NIFAL-2026-08-30-D8-01) — `slot_to_role` alone cannot
-            // express slot colocation: #3458 established that Skyrim/
-            // Starfield tint-family slot 2 is genuinely two roles at once
-            // (`Tint` AND `LightingMask`, both riding the one `*_sk.dds`
-            // texture) and introduced `slot_to_colocated_role` to return
-            // the second role. The NIF import loop
-            // (`dedicated_shader.rs`) already consults both, first-wins;
-            // this overlay path only consulted `slot_to_role`, so the
-            // `lighting_mask` pick below could never match on the exact
-            // population #3458 was about — a REFR TXST override on a
-            // tint-family mesh with soft/rim lighting silently dropped its
-            // lighting-mask override while the shader gate crossed anyway.
             let pick = |slot: u32, raw: Option<FixedString>, role: TextureRole| {
-                raw.filter(|_| {
-                    slot_to_role(slot_context, slot) == Some(role)
-                        || slot_to_colocated_role(slot_context, slot) == Some(role)
-                })
+                raw.filter(|_| slot_to_role(slot_context, slot) == Some(role))
             };
 
-            // #4434 — the four `bgsm_*` overlay fields carry their ROLE
-            // directly (fill_from_bgsm no longer routes through wire-slot
-            // fields), so they bind without `slot_to_role`; the wire-slot
-            // picks below remain the TXST/XTXR path and keep precedence,
-            // matching the old first-wins fill order between an XATO/XTXR
-            // override and the MNAM BGSM chain.
             (textures.emissive, sources.emissive) = resolve_effective(
-                ov.and_then(|o| pick(2, o.glow, TextureRole::Emissive).or(o.bgsm_emissive)),
+                ov.and_then(|o| o.bgsm_emissive),
                 material.textures.emissive,
                 sources.emissive,
             );
-            // Slot 2 on the tint family (FaceTint / SkinTint / HairTint) is the
-            // `*_sk.dds` skin-tint mask, not a glow map. (#4434 — a BGSM glow
-            // map no longer lands in `o.glow`, so it can never arrive here.)
-            (textures.tint, sources.tint) = resolve_effective(
-                ov.and_then(|o| pick(2, o.glow, TextureRole::Tint)),
-                material.textures.tint,
-                sources.tint,
-            );
             (textures.height, sources.height) = resolve_effective(
-                ov.and_then(|o| pick(3, o.height, TextureRole::Height).or(o.bgsm_height)),
+                ov.and_then(|o| o.bgsm_height),
                 material.textures.height,
                 sources.height,
             );
@@ -416,32 +371,14 @@ pub(super) fn resolve_mesh_paths_with_pre_merge(
                 }
             }
             (textures.greyscale_lut, sources.greyscale_lut) = resolve_effective(
-                ov.and_then(|o| {
-                    pick(3, o.height, TextureRole::GreyscaleLut).or(o.bgsm_greyscale_lut)
-                }),
+                ov.and_then(|o| o.bgsm_greyscale_lut),
                 material.textures.greyscale_lut,
                 sources.greyscale_lut,
             );
-            // Slot 3 on FaceTint is a complexion detail map; routing it to
-            // `height` made the shader ray-march POM over a face.
-            (textures.detail, sources.detail) = resolve_effective(
-                ov.and_then(|o| pick(3, o.height, TextureRole::Detail)),
-                material.textures.detail,
-                sources.detail,
-            );
             // BGSM authors smoothness/specular-strength separately from its
-            // standalone specular-colour map (#3234). Neither is a raw TXST
-            // slot here, so preserve the canonical role directly.
-            // #4424 — FO4 slot 7 routes to SmoothSpec (it names the same
-            // `_s.dds` file BGSM calls `smooth_spec_texture`), so a TXST
-            // override sitting in the overlay's raw slot-7 field lands in
-            // the smooth-spec lane on FO4 shapes. Skyrim keeps its own
-            // slot-7 readings (BackLighting / MSN specular) below.
+            // standalone specular-colour map (#3234); each keeps its own role.
             (textures.smooth_spec, sources.smooth_spec) = resolve_effective(
-                ov.and_then(|o| {
-                    o.smooth_spec
-                        .or_else(|| pick(7, o.specular, TextureRole::SmoothSpec))
-                }),
+                ov.and_then(|o| o.smooth_spec),
                 material.textures.smooth_spec,
                 sources.smooth_spec,
             );
@@ -450,91 +387,32 @@ pub(super) fn resolve_mesh_paths_with_pre_merge(
                 material.textures.environment,
                 sources.environment,
             );
+            // On the FO4 tint family slot 5 is the wrinkle map, so a BGEM
+            // environment mask binds there as neither role (#7954; it used to
+            // reach `Wrinkle` through a slot-5 pick that served `XTXR`).
             (textures.environment_mask, sources.environment_mask) = resolve_effective(
                 ov.and_then(|o| pick(5, o.env_mask, TextureRole::EnvironmentMask)),
                 material.textures.environment_mask,
                 sources.environment_mask,
             );
             (textures.inner_layer, sources.inner_layer) = resolve_effective(
-                ov.and_then(|o| pick(6, o.inner, TextureRole::InnerLayer).or(o.bgsm_inner_layer)),
+                ov.and_then(|o| o.bgsm_inner_layer),
                 material.textures.inner_layer,
                 sources.inner_layer,
             );
-            // Specular comes from Skyrim MSN slot 7 or FO76 slot 6. FO4 slot
-            // 7 is the smooth-spec role since #4424, so its pick moved to
-            // the smooth-spec resolve above. The overlay field names remain
-            // raw-slot names; the table chooses the source (#2998/#3085).
-            let specular_override = ov.and_then(|o| {
-                o.external_specular
-                    .or_else(|| pick(6, o.inner, TextureRole::Specular))
-                    .or_else(|| pick(7, o.specular, TextureRole::Specular))
-            });
             (textures.specular, sources.specular) = resolve_effective(
-                specular_override,
+                ov.and_then(|o| o.external_specular),
                 material.textures.specular,
                 sources.specular,
             );
-            (textures.lighting_mask, sources.lighting_mask) = resolve_effective(
-                ov.and_then(|o| pick(2, o.glow, TextureRole::LightingMask)),
-                material.textures.lighting_mask,
-                sources.lighting_mask,
-            );
-            (textures.back_lighting, sources.back_lighting) = resolve_effective(
-                ov.and_then(|o| pick(7, o.specular, TextureRole::BackLighting)),
-                material.textures.back_lighting,
-                sources.back_lighting,
-            );
-            (textures.roughness, sources.roughness) = resolve_effective(
-                ov.and_then(|o| o.roughness),
-                material.textures.roughness,
-                sources.roughness,
-            );
-            (textures.metalness, sources.metalness) = resolve_effective(
-                ov.and_then(|o| o.metalness),
-                material.textures.metalness,
-                sources.metalness,
-            );
-            (textures.occlusion, sources.occlusion) = resolve_effective(
-                ov.and_then(|o| o.occlusion),
-                material.textures.occlusion,
-                sources.occlusion,
-            );
-            // SMM-SRC-009 — a Starfield TXST override's TX19, and TX09, TX08
-            // and TX17 above. Named roles, so no wire-slot pick.
-            (textures.opacity, sources.opacity) = resolve_effective(
-                ov.and_then(|o| o.opacity),
-                material.textures.opacity,
-                sources.opacity,
-            );
-            // `wrinkle` is an FO4/FO76 TX02 role, not a BSShaderTextureSet slot
-            // index, so `merge_from_texture_set`'s direct `o.wrinkle` fill
-            // does not go through the slot table — support.rs already made
-            // the game-level TX02 routing decision, unconditionally correct
-            // regardless of shader type.
-            //
-            // #3187 — an XTXR slot-5 swap is a SECOND, ambiguous source:
-            // `apply_slot_swap` cannot know at ESM-parse time whether the
-            // TXST it swapped in stored TX02's value under `env_mask` or
-            // `wrinkle` (game-dependent), so it always lands in the
-            // overlay's `env_mask` field. Route it through `pick` here,
-            // the same way the `EnvironmentMask` pick above does for its
-            // own reading of slot 5 — `slot_to_role` resolves the real
-            // per-shape role (`Wrinkle` only on the FO4 tint family today;
-            // `EnvironmentMask` everywhere else), so exactly one of the two
-            // picks can ever accept a given slot-5 swap.
+            // `wrinkle`, `lighting` and `flow` are BGSM roles with no
+            // `BSShaderTextureSet` wire slot; `fill_from_bgsm` writes them
+            // straight from the material's own fields (#2594).
             (textures.wrinkle, sources.wrinkle) = resolve_effective(
-                ov.and_then(|o| {
-                    o.wrinkle
-                        .or_else(|| pick(5, o.env_mask, TextureRole::Wrinkle))
-                }),
+                ov.and_then(|o| o.wrinkle),
                 material.textures.wrinkle,
                 sources.wrinkle,
             );
-            // #2594 — `lighting` / `flow` are BGSM-only roles with no
-            // BSShaderTextureSet wire-slot analog either (same shape as
-            // `wrinkle` above): a raw TXST/XTXR override can never
-            // supply them, only a `.bgsm`/`.bgem` `material_path`
-            // override via `fill_from_bgsm` can.
             (textures.lighting, sources.lighting) = resolve_effective(
                 ov.and_then(|o| o.lighting),
                 material.textures.lighting,
@@ -585,7 +463,6 @@ pub(super) struct PlacementCtx<'a> {
     /// [`crate::cell_loader::nif_import_registry::CachedNifImport`]). Empty
     /// means the identity mapping, which is every path but FO4 precombines.
     pub(super) geometry_dedup: &'a [u32],
-    pub(super) refr_overlay: Option<&'a RefrTextureOverlay>,
     pub(super) light_data: Option<&'a esm::cell::LightData>,
     pub(super) light_animation_flags: u32,
     pub(super) light_shadow_flags: u32,
@@ -1161,7 +1038,6 @@ pub(super) fn spawn_mesh_instance(
         ref_scale,
         base_layer,
         mesh_cache_key: _,
-        refr_overlay,
         light_data,
         light_animation_flags,
         light_shadow_flags,
@@ -1198,14 +1074,10 @@ pub(super) fn spawn_mesh_instance(
     // #4290 — every raw-material read below sees the swap target's merged
     // material when a REFR material swap fired for this shape.
     let source_material = paths.material(mesh);
-    // The cell path contributes the REFR-overlay model-space-normals bit and the
-    // daylight-backdrop shell bit to the canonical translation; everything else
-    // is shared with the loose-NIF path.
-    let extra_material_flags = refr_overlay
-        .filter(|o| o.model_space_normals)
-        .map(|_| byroredux_renderer::vulkan::material::material_flag::MODEL_SPACE_NORMALS)
-        .unwrap_or(0)
-        | daylight_backdrop_flags(pc.interior, pc.mesh_cache_key, cached, mesh_index, paths);
+    // The cell path contributes the daylight-backdrop shell bit to the
+    // canonical translation; everything else is shared with the loose-NIF path.
+    let extra_material_flags =
+        daylight_backdrop_flags(pc.interior, pc.mesh_cache_key, cached, mesh_index, paths);
 
     // #544 — mesh entities now sit in the NIF-local frame and
     // descend from the placement root. The transform-propagation
@@ -1935,81 +1807,22 @@ mod tests {
         );
     }
 
+    /// #4434 — a material swap's BGSM roles bind by the role the BGSM
+    /// field names, whatever the host's slot table makes of the wire slot
+    /// that role shares on a NIF. On an FO4 tint-family host, wire slot 2 is
+    /// the skin-tint mask and slot 3 the palette, so routing these through
+    /// `slot_to_role` turned a glow map into Tint and displacement into
+    /// GreyscaleLut. The raw wire-slot overlay fields that did go through the
+    /// table were dropped with their `XTXR` writer (#7944, #7954).
     #[test]
-    fn xtxr_slot_six_reaches_skyrim_inner_layer_consumer() {
+    fn a_material_swaps_named_roles_ignore_the_hosts_slot_table() {
         let mut pool = StringPool::new();
-        let base = pool.intern(r"textures\ice\base_inner.dds");
-        let replacement = pool.intern(r"textures\ice\override_inner.dds");
-        let mut world = World::new();
-        world.insert_resource(pool);
-
-        let mut mesh = empty_mesh();
-        mesh.material.texture_slot_layout = TextureSlotLayout::Skyrim;
-        mesh.material.shader_type = 11; // MultiLayerParallax
-        mesh.material.textures.inner_layer = Some(base);
-        let overlay = RefrTextureOverlay {
-            inner: Some(replacement),
-            ..Default::default()
-        };
-
-        let resolved = resolve_mesh_paths(&mut world, &[mesh], Some(&overlay), None, None);
-        assert_eq!(
-            resolved[0].textures.inner_layer.as_deref(),
-            Some(r"textures\ice\override_inner.dds"),
-            "the populated RefrTextureOverlay.inner field must reach its live consumer (#2713)"
-        );
-        assert_eq!(
-            resolved[0].sources.inner_layer,
-            MaterialTextureSource::TxstOverride
-        );
-    }
-
-    #[test]
-    fn xtxr_fo4_palette_and_specular_follow_the_fo4_table() {
-        let mut pool = StringPool::new();
-        let palette = pool.intern(r"textures\fo4\palette_lgrad.dds");
-        let specular = pool.intern(r"textures\fo4\surface_s.dds");
-        let mut world = World::new();
-        world.insert_resource(pool);
-
-        let mut mesh = empty_mesh();
-        mesh.material.texture_slot_layout = TextureSlotLayout::Fallout4;
-        let overlay = RefrTextureOverlay {
-            height: Some(palette),
-            specular: Some(specular),
-            ..Default::default()
-        };
-
-        let resolved = resolve_mesh_paths(&mut world, &[mesh], Some(&overlay), None, None);
-        assert_eq!(
-            resolved[0].textures.greyscale_lut.as_deref(),
-            Some(r"textures\fo4\palette_lgrad.dds")
-        );
-        assert!(resolved[0].textures.height.is_none());
-        // #4424 — FO4 slot 7 is the smooth-spec role (the same `_s.dds`
-        // file BGSM names `smooth_spec_texture`), so the raw slot-7
-        // override lands in `smooth_spec`, and the specular-colour lane
-        // stays empty.
-        assert_eq!(
-            resolved[0].textures.smooth_spec.as_deref(),
-            Some(r"textures\fo4\surface_s.dds"),
-            "FO4 slot 7 must reach the smooth-spec lane without the MSN flag (#2998/#4424)"
-        );
-        assert!(resolved[0].textures.specular.is_none());
-    }
-
-    /// #3187 — an XTXR slot-5 swap on an FO4 tint-family shape (FaceTint /
-    /// SkinTint / HairTint) must reach the wrinkle lane, not silently no-op.
-    /// `apply_slot_swap` always lands slot 5 in the overlay's `env_mask`
-    /// field (it has no shader-type context to know the role in advance);
-    /// `slot_to_role` is what actually decides FO4 tint-family slot 5 is
-    /// `Wrinkle`, not `EnvironmentMask`, and the `pick(5, o.env_mask,
-    /// TextureRole::Wrinkle)` this test exercises is what lets that
-    /// decision reach the resolved mesh.
-    #[test]
-    fn xtxr_fo4_tint_family_slot_five_reaches_wrinkle_not_environment_mask() {
-        let mut pool = StringPool::new();
-        let wrinkle = pool.intern(r"textures\fo4\headwrinkles_n.dds");
+        let glow = pool.intern(r"textures\fo4\swap_g.dds");
+        let displacement = pool.intern(r"textures\fo4\swap_d.dds");
+        let palette = pool.intern(r"textures\fo4\swap_lgrad.dds");
+        let inner = pool.intern(r"textures\fo4\swap_inner.dds");
+        let smooth_spec = pool.intern(r"textures\fo4\swap_s.dds");
+        let specular = pool.intern(r"textures\fo4\swap_spec.dds");
         let mut world = World::new();
         world.insert_resource(pool);
 
@@ -2017,7 +1830,68 @@ mod tests {
         mesh.material.texture_slot_layout = TextureSlotLayout::Fallout4;
         mesh.material.shader_type = 4; // bs_lighting::FACE_TINT — tint family
         let overlay = RefrTextureOverlay {
-            env_mask: Some(wrinkle), // where apply_slot_swap always lands slot 5
+            bgsm_emissive: Some(glow),
+            bgsm_height: Some(displacement),
+            bgsm_greyscale_lut: Some(palette),
+            bgsm_inner_layer: Some(inner),
+            smooth_spec: Some(smooth_spec),
+            external_specular: Some(specular),
+            ..Default::default()
+        };
+
+        let resolved = resolve_mesh_paths(&mut world, &[mesh], Some(&overlay), None, None);
+        let r = &resolved[0];
+        for (role, path, source, want) in [
+            ("emissive", r.textures.emissive.as_deref(), r.sources.emissive, r"textures\fo4\swap_g.dds"),
+            ("height", r.textures.height.as_deref(), r.sources.height, r"textures\fo4\swap_d.dds"),
+            (
+                "greyscale_lut",
+                r.textures.greyscale_lut.as_deref(),
+                r.sources.greyscale_lut,
+                r"textures\fo4\swap_lgrad.dds",
+            ),
+            (
+                "inner_layer",
+                r.textures.inner_layer.as_deref(),
+                r.sources.inner_layer,
+                r"textures\fo4\swap_inner.dds",
+            ),
+            (
+                "smooth_spec",
+                r.textures.smooth_spec.as_deref(),
+                r.sources.smooth_spec,
+                r"textures\fo4\swap_s.dds",
+            ),
+            ("specular", r.textures.specular.as_deref(), r.sources.specular, r"textures\fo4\swap_spec.dds"),
+        ] {
+            assert_eq!(path, Some(want), "the swap's {role} must bind as {role}");
+            assert_eq!(source, MaterialTextureSource::MaterialSwap, "{role} provenance");
+        }
+        assert!(
+            r.textures.tint.is_none() && r.textures.detail.is_none(),
+            "no swap role may land in a slot-table reading of its wire slot"
+        );
+    }
+
+    /// #7954 — on the FO4 tint family slot 5 is the wrinkle map. A BGEM
+    /// environment mask is not a wrinkle map, so it binds as neither role
+    /// there, and the mesh's own wrinkle map survives. It used to reach
+    /// `Wrinkle` through a slot-5 pick that existed for `XTXR` (#3187),
+    /// which could not tell the two apart at parse time.
+    #[test]
+    fn a_bgem_env_mask_on_an_fo4_tint_family_shape_binds_as_neither_role() {
+        let mut pool = StringPool::new();
+        let own_wrinkle = pool.intern(r"textures\fo4\headwrinkles_n.dds");
+        let env_mask = pool.intern(r"textures\fo4\effect_m.dds");
+        let mut world = World::new();
+        world.insert_resource(pool);
+
+        let mut mesh = empty_mesh();
+        mesh.material.texture_slot_layout = TextureSlotLayout::Fallout4;
+        mesh.material.shader_type = 4; // bs_lighting::FACE_TINT — tint family
+        mesh.material.textures.wrinkle = Some(own_wrinkle);
+        let overlay = RefrTextureOverlay {
+            env_mask: Some(env_mask),
             ..Default::default()
         };
 
@@ -2025,23 +1899,19 @@ mod tests {
         assert_eq!(
             resolved[0].textures.wrinkle.as_deref(),
             Some(r"textures\fo4\headwrinkles_n.dds"),
-            "#3187: slot 5 on an FO4 tint-family shape must resolve to \
-             Wrinkle, the role slot_to_role actually assigns it"
+            "the mesh's own wrinkle map must survive a swap's environment mask"
         );
+        assert_ne!(resolved[0].sources.wrinkle, MaterialTextureSource::MaterialSwap);
         assert!(
             resolved[0].textures.environment_mask.is_none(),
-            "#3187: the same slot-5 value must NOT also bind as \
-             EnvironmentMask on a tint-family shape — exactly one pick \
-             may accept it"
+            "slot 5 is not an environment mask on the FO4 tint family"
         );
     }
 
-    /// Sibling of the test above on the OTHER side of the tint-family
-    /// gate: a non-tint FO4 shape's slot 5 is ordinary `EnvironmentMask`
-    /// (`slot_to_role`'s existing, unchanged behaviour), so the new
-    /// `Wrinkle` pick added under #3187 must NOT also claim it.
+    /// The other side of the tint-family gate: a non-tint FO4 shape's slot 5
+    /// is an ordinary environment mask, so a swap's mask binds there.
     #[test]
-    fn xtxr_fo4_non_tint_slot_five_stays_environment_mask() {
+    fn a_material_swaps_env_mask_binds_on_a_non_tint_fo4_shape() {
         let mut pool = StringPool::new();
         let mask = pool.intern(r"textures\fo4\surface_m.dds");
         let mut world = World::new();
@@ -2058,78 +1928,13 @@ mod tests {
         let resolved = resolve_mesh_paths(&mut world, &[mesh], Some(&overlay), None, None);
         assert_eq!(
             resolved[0].textures.environment_mask.as_deref(),
-            Some(r"textures\fo4\surface_m.dds"),
-            "#3187: a non-tint-family FO4 shape's slot 5 must still bind \
-             as EnvironmentMask — the new Wrinkle pick must not regress it"
+            Some(r"textures\fo4\surface_m.dds")
+        );
+        assert_eq!(
+            resolved[0].sources.environment_mask,
+            MaterialTextureSource::MaterialSwap
         );
         assert!(resolved[0].textures.wrinkle.is_none());
-    }
-
-    #[test]
-    fn xtxr_fo76_slot_six_reaches_specular_not_inner_layer() {
-        let mut pool = StringPool::new();
-        let specular = pool.intern(r"textures\fo76\surface_s.dds");
-        let mut world = World::new();
-        world.insert_resource(pool);
-
-        let mut mesh = empty_mesh();
-        mesh.material.texture_slot_layout = TextureSlotLayout::Fallout76;
-        let overlay = RefrTextureOverlay {
-            inner: Some(specular),
-            ..Default::default()
-        };
-
-        let resolved = resolve_mesh_paths(&mut world, &[mesh], Some(&overlay), None, None);
-        assert_eq!(
-            resolved[0].textures.specular.as_deref(),
-            Some(r"textures\fo76\surface_s.dds")
-        );
-        assert!(
-            resolved[0].textures.inner_layer.is_none(),
-            "FO76 slot 6 is measured specular, not Skyrim inner-layer (#3085)"
-        );
-    }
-
-    /// #3732 (NIFAL-2026-08-30-D8-01) — a REFR TXST override on a Skyrim
-    /// tint-family (FaceTint/SkinTint/HairTint) shape with soft/rim
-    /// lighting set must reach BOTH roles slot 2 colocates: `Tint` (via
-    /// `slot_to_role`) AND `LightingMask` (via `slot_to_colocated_role`,
-    /// #3458). Pre-fix `pick` consulted only `slot_to_role`, so the
-    /// `lighting_mask` arm could never match on this exact population —
-    /// the override updated `tint` but left `lighting_mask` bound to the
-    /// base mesh's original texture while the `SLSF2_Soft_Lighting` gate
-    /// crossed regardless.
-    #[test]
-    fn xtxr_skyrim_tint_family_slot_two_reaches_both_colocated_roles() {
-        let mut pool = StringPool::new();
-        let base_tint = pool.intern(r"textures\actors\character\base_sk.dds");
-        let override_tex = pool.intern(r"textures\actors\character\override_sk.dds");
-        let mut world = World::new();
-        world.insert_resource(pool);
-
-        let mut mesh = empty_mesh();
-        mesh.material.texture_slot_layout = TextureSlotLayout::Skyrim;
-        mesh.material.shader_type = 5; // SkinTint
-        mesh.material.soft_lighting = true; // SLSF2_Soft_Lighting gate set
-        mesh.material.textures.tint = Some(base_tint);
-        mesh.material.textures.lighting_mask = Some(base_tint);
-        let overlay = RefrTextureOverlay {
-            glow: Some(override_tex),
-            ..Default::default()
-        };
-
-        let resolved = resolve_mesh_paths(&mut world, &[mesh], Some(&overlay), None, None);
-        assert_eq!(
-            resolved[0].textures.tint.as_deref(),
-            Some(r"textures\actors\character\override_sk.dds"),
-            "the Tint role must still pick up the override"
-        );
-        assert_eq!(
-            resolved[0].textures.lighting_mask.as_deref(),
-            Some(r"textures\actors\character\override_sk.dds"),
-            "the colocated LightingMask role must ALSO pick up the same override — \
-             pre-fix this stayed bound to the base mesh's texture"
-        );
     }
 
     /// #2594 — `lighting` / `flow` have no `BSShaderTextureSet` wire-slot
@@ -2159,7 +1964,7 @@ mod tests {
         );
         assert_eq!(
             resolved[0].sources.lighting,
-            MaterialTextureSource::TxstOverride
+            MaterialTextureSource::MaterialSwap
         );
         assert_eq!(
             resolved[0].textures.flow.as_deref(),
@@ -2167,7 +1972,7 @@ mod tests {
         );
         assert_eq!(
             resolved[0].sources.flow,
-            MaterialTextureSource::TxstOverride
+            MaterialTextureSource::MaterialSwap
         );
     }
 
@@ -2234,9 +2039,8 @@ mod tests {
     }
 
     /// #973 / FO4-D4-NEW-08-followup — a multi-shape mesh (e.g. Raider
-    /// armour body + arm shapes) where NO XATO override
-    /// `overlay.material_path` (the common vanilla shape for a plain XMSP
-    /// swap). Pre-fix only the overlay's own single `material_path` could
+    /// armour body + arm shapes) with no `overlay.material_path` (the
+    /// common vanilla shape for a plain XMSP swap). Pre-fix only the overlay's own single `material_path` could
     /// ever swap, and it was `None` here — every shape's swap was silently
     /// dropped. Each shape must resolve its OWN authored `material_path`
     /// against `material_swaps` independently.

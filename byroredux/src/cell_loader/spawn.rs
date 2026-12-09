@@ -922,7 +922,6 @@ pub(super) fn spawn_placed_instances(
         ref_scale,
         base_layer,
         mesh_cache_key,
-        refr_overlay,
         light_data,
         light_animation_flags,
         light_shadow_flags,
