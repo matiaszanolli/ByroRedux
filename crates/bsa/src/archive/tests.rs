@@ -1529,6 +1529,30 @@ fn texture_floor_returns_unsliceable_files_whole() {
     assert_eq!(floor_of("floor_text", &text, false, false), text);
 }
 
+/// #7955 — a header whose sizes overflow `usize` is a file the floor cannot slice,
+/// so it comes back whole instead of panicking (debug) or wrapping to a bogus
+/// range (release). An uncompressed header at `u32::MAX` edges and 32 bits per
+/// texel gives `blocks * blocks * 4 > usize::MAX`, and a huge bits-per-texel value
+/// overflows the same product through `block_bytes`.
+#[test]
+fn texture_floor_returns_overflowing_headers_whole() {
+    for (tag, width, height, bits) in [
+        ("floor_ovf_mul", u32::MAX, u32::MAX, 32u32),
+        ("floor_ovf_bits", 1 << 20, 1 << 20, u32::MAX - 7),
+    ] {
+        let mut dds = vec![0u8; 128 + 64];
+        dds[..4].copy_from_slice(b"DDS ");
+        dds[4..8].copy_from_slice(&124u32.to_le_bytes());
+        dds[12..16].copy_from_slice(&height.to_le_bytes());
+        dds[16..20].copy_from_slice(&width.to_le_bytes());
+        dds[28..32].copy_from_slice(&32u32.to_le_bytes());
+        dds[80..84].copy_from_slice(&0x40u32.to_le_bytes()); // DDPF_RGB
+        dds[88..92].copy_from_slice(&bits.to_le_bytes());
+        assert_eq!(floor_of(tag, &dds, false, false), dds, "{tag} raw");
+        assert_eq!(floor_of(&format!("{tag}_lz4"), &dds, true, true), dds, "{tag} compressed");
+    }
+}
+
 /// TXS-SRC-002 on shipped archives: every texture's floor is its whole
 /// file's header followed by the tail of its payload, for New Vegas's raw
 /// bodies and Skyrim SE's LZ4 ones. Counts how many were sliced.

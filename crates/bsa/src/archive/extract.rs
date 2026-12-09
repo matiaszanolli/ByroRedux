@@ -344,13 +344,22 @@ fn dds_floor(header: &[u8], file_len: usize) -> Option<DdsFloor> {
     };
     let mip_count = u32_at(28)?.max(1).min(full_mip_chain_len(width, height));
     let first = floor_first_level(width, height, mip_count)?;
-    let level_len = |level: u32| -> usize {
+    // Width, height and the bits per texel are all header-controlled, so a crafted
+    // header can overflow the sizes; that is a file the floor cannot slice, read
+    // whole like any other (#7955).
+    let level_len = |level: u32| -> Option<usize> {
         let blocks = |edge: u32| ((edge >> level).max(1)).div_ceil(block_edge) as usize;
-        blocks(width) * blocks(height) * block_bytes as usize
+        blocks(width).checked_mul(blocks(height))?.checked_mul(block_bytes as usize)
     };
-    let start: usize = (0..first).map(level_len).sum();
-    let end: usize = start + (first..mip_count).map(level_len).sum::<usize>();
-    (header_len + end <= file_len).then_some(DdsFloor { header_len, payload: start..end })
+    let mut start = 0usize;
+    for level in 0..first {
+        start = start.checked_add(level_len(level)?)?;
+    }
+    let mut end = start;
+    for level in first..mip_count {
+        end = end.checked_add(level_len(level)?)?;
+    }
+    (header_len.checked_add(end)? <= file_len).then_some(DdsFloor { header_len, payload: start..end })
 }
 
 /// Block geometry of a legacy FourCC format, as (texels per block edge,
