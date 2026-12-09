@@ -315,10 +315,10 @@ pub(crate) fn report_strike(world: &World, player: EntityId, victim: EntityId, k
     record_crime(world, kind, victim_ref, &seen_by);
     // #7803 — the fight this strike starts is the player's on every game, with or without a bounty.
     let assaulted_before = world.get::<AssaultedByPlayer>(victim).is_some();
-    if !assaulted_before {
-        if let Some(mut marks) = world.query_mut::<AssaultedByPlayer>() {
-            marks.insert(victim, AssaultedByPlayer);
-        }
+    if !assaulted_before
+        && let Some(mut marks) = world.query_mut::<AssaultedByPlayer>()
+    {
+        marks.insert(victim, AssaultedByPlayer);
     }
     let Some(model) = world.try_resource::<CrimeModel>().map(|model| *model) else {
         return 0;
