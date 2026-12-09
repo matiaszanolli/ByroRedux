@@ -373,6 +373,7 @@ above saw no net growth in any.
 | `StringPool` | No cap and it never forgets: bounded by the distinct case-folded strings the content interns (names, EDIDs, paths), each stored once, so a cost per distinct string and not per load | `string_pool_mib` (lower bound) |
 | `ActorGraphCache`, `ObjectGraphCache`, `DecompiledPexCache`, `ObjectSequenceStore` | Keyed by content (project path, script name, model key), each decoded once and a failure remembered once: bounded by the distinct keys the load order holds. `ObjectGraphCache`'s stuck table is keyed by entity id instead, and is pruned of despawned entities whenever it reaches 256 entries, so it holds at most 256 plus the entities still stuck | `actor_graph_entries`, `object_graph_entries`, `decompiled_pex_entries`, `object_sequence_entries` (`mem.caches:`, entries not bytes) |
 | Physics world | Bodies are removed with their cell; the FO4 exterior soak's 17 stranded bodies were #6632, fixed in `dcef344e6` | `collision_mib` (row 9); `physics_bodies` in the ownership gate |
+| Physics shape cache (`ShapeCache`, `crates/physics/src/world/shape_cache.rs`) | Weak entries, one per distinct shape key (geometry, scale, trimesh flags) that a body held when it was built. The shapes belong to the bodies and are counted in `collision_mib`; an entry keeps only an allocation header and a short parts list. `register_newcomers` sweeps the entries whose last body went before it builds anything, so the map holds the live keys plus those that died since the last registration batch (#7720) | none: `phys.shapes` reads the live keys as `cached_keys` |
 | `NifImportRegistry` | 2 048 entries, a count and not a byte cap (`BYRO_NIF_CACHE_MAX` overrides; § NIF Import Cache) | `nif_import_cache_mib` |
 | `SceneImportCache` | 300 entries, a count (`DEFAULT_MAX_ENTRIES`) | `scene_import_cache_mib` |
 | `SoundCache` / `VoiceSoundCache` | Closed key space / byte budget (`DEFAULT_BUDGET_BYTES`); the voice cache's negative entries are capped at 4 096 (`VOICE_NEGATIVE_CAP`) | `audio_caches_mib` |
@@ -385,7 +386,9 @@ above saw no net growth in any.
 
 The five rows with no `mem:` field are bounded by a constant that does not move
 with the session, so a soak could not show them grow. MRS-GRW-004 asks for no
-field on them (revision 15).
+field on them (revision 15). The shape cache row has none either, though its
+keys follow the session: the sweep bounds it, and `phys.shapes` is where a soak
+would read it.
 
 ### A15 (2026-12-09)
 
