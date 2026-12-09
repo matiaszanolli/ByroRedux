@@ -519,6 +519,46 @@ The Fallout movement penalty when over-encumbered is a **0.4** speed multiplier
 GECK / Creation Kit settings and the Fallout 3 executable defaults, as
 captured by the engine settings tables.
 
+## Barter prices — LOCKED, gameplay-system input
+
+Source: GECK wiki *Barter System Formula* and *Item Condition And Value*
+(local dump `geckwiki`, read 2026-12-09), *ShowBarterMenu* for the discount.
+Fallout 3 and New Vegas price alike. Built as `SkillLineBarter::FALLOUT`
+(`crates/core/src/character/profile.rs`), with the load order's GMSTs over
+these defaults; the price path is `FalloutTrade::prices` and
+`fallout::ConditionValue::apply` (`byroredux/src/barter.rs`,
+`byroredux/src/barter/fallout.rs`).
+
+```
+Buying price  = Item Value × max(1, fBarterBuyBase  + Skill × fBarterBuyMult  / 100)
+Selling price = Item Value × min(1, fBarterSellBase + Skill × fBarterSellMult / 100)
+
+fBarterBuyBase  = 1.55    fBarterBuyMult  = −0.45
+fBarterSellBase = 0.45    fBarterSellMult =  0.45
+```
+
+`Skill` is the player's Barter skill; the vendor's skill has no effect. The
+page states the clamps: the buying price is never below the item's value and
+the selling price never above it.
+
+An item with a condition is valued first:
+
+```
+ValueMult = fItemConditionValueBase
+          + fItemConditionValueMult × 10^fItemConditionValueExp × (1 − fItemConditionValueBase) × healthPercent^fItemConditionValueExp
+
+fItemConditionValueBase = 0.0    fItemConditionValueMult = 0.0316    fItemConditionValueExp = 1.5
+```
+
+with `healthPercent` in 0..=1, so a full-health item is worth 0.0316 × 10^1.5 ≈
+0.999 of its base value. The engine computes `(10 × healthPercent)^Exp`, the
+same product.
+
+`ShowBarterMenu <discount>` takes −100..=100: the vendor sells at `discount`%
+less and buys at `discount`% more (`ShowBarterMenu 50` sells at 50% and buys at
+150%); 100 opens the inventory like a container, with no prices. The engine
+applies it after the clamps above.
+
 ## Perk rows — `add_perk_raises_rank` and the entry-point dialect (#6770)
 
 Two `CharacterRulesProfile::FALLOUT3` / `FALLOUT_NEW_VEGAS` rows, captured here so
