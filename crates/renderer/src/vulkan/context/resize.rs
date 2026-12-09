@@ -453,7 +453,8 @@ impl VulkanContext {
     /// destroyed depth view) and rewrite the AO texture binding. Extracted
     /// verbatim from `recreate_swapchain`; reads only `self` state.
     fn recreate_texture_ssao_bindings(&mut self) -> Result<()> {
-        // Recreate descriptor sets for existing textures (new swapchain image count).
+        // Recreate descriptor sets for existing textures at the new extent's
+        // material mip bias (bindless sets do not depend on the image count).
         let material_mip_bias = self
             .frame_extents
             .material_mip_bias(self.renderer_config.upscaler)
@@ -461,11 +462,7 @@ impl VulkanContext {
                 -self.device_caps.max_sampler_lod_bias,
                 self.device_caps.max_sampler_lod_bias,
             );
-        self.texture_registry.recreate_descriptor_sets(
-            &self.device,
-            self.swapchain.state.images.len() as u32,
-            material_mip_bias,
-        )?;
+        self.texture_registry.recreate_descriptor_sets(&self.device, material_mip_bias)?;
 
         // Recreate SSAO pipeline with the new depth image view and dimensions.
         // The old pipeline's descriptor sets still reference the destroyed depth

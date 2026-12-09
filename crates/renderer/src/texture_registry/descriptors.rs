@@ -422,8 +422,9 @@ impl TextureRegistry {
     /// Recreate descriptor sets for a new swapchain.
     ///
     /// With bindless textures, the descriptor sets are independent of swapchain
-    /// image count. This method recreates them to ensure a clean state and
-    /// re-writes all texture bindings.
+    /// image count, so the count is not a parameter. This method recreates them
+    /// to ensure a clean state and re-writes all texture bindings at the new
+    /// `mip_lod_bias`.
     ///
     /// #4886 — transactional: the replacement pool and sets are created (the
     /// only fallible steps) BEFORE the old pool is destroyed. Destroy-first
@@ -437,7 +438,6 @@ impl TextureRegistry {
     pub fn recreate_descriptor_sets(
         &mut self,
         device: &ash::Device,
-        _new_swapchain_image_count: u32,
         mip_lod_bias: f32,
     ) -> Result<()> {
         // Recreate pool + sets (must match new() flags: UPDATE_AFTER_BIND).
