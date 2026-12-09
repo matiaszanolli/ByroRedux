@@ -840,7 +840,7 @@ impl InteriorCellApplyJob {
             crate::components::RegionAmbientRes::resolve(&cell.regions, &index.regions);
 
         ensure_globals_resource(world, &index.globals);
-        world.insert_resource(super::LoadedCellIndex(index));
+        world.insert_resource(super::LoadedCellIndex::from_arc(index));
         world.insert_resource(super::CurrentCellRoot(Some(cell_root)));
         world.insert_resource(super::CurrentCellContext {
             cell_editor_id: cell_editor_id.clone(),

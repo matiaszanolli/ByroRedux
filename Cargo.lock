@@ -593,6 +593,7 @@ dependencies = [
  "image",
  "log",
  "nvml-wrapper",
+ "parking_lot",
  "quick-xml 0.41.0",
  "rayon",
  "rustc-hash 2.1.4",

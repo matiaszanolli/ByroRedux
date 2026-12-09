@@ -83,7 +83,7 @@ pub(crate) struct TravelData {
 
 /// The [`TravelData`] of the loaded load order.
 pub(crate) fn travel_data(world: &World) -> Option<Arc<TravelData>> {
-    let index = world.try_resource::<super::LoadedCellIndex>().map(|index| Arc::clone(&index.0))?;
+    let index = world.try_resource::<super::LoadedCellIndex>().map(|idx| Arc::clone(&idx.0))?;
     let cache = world.try_resource::<TravelIndex>()?;
     let mut slot = cache.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let key = Arc::downgrade(&index);
@@ -345,7 +345,7 @@ pub(crate) fn route_home(world: &World, actor: EntityId) -> Route {
 /// [`route_toward`] that does not care whether the target is resident.
 fn route_through_doors(world: &World, actor: EntityId, target: u32) -> Route {
     let (Some(index), Some(data)) = (
-        world.try_resource::<super::LoadedCellIndex>().map(|index| Arc::clone(&index.0)),
+        world.try_resource::<super::LoadedCellIndex>().map(|idx| Arc::clone(&idx.0)),
         travel_data(world),
     ) else {
         return Route::SameSpace;
@@ -398,7 +398,7 @@ fn route_through_doors(world: &World, actor: EntityId, target: u32) -> Route {
 /// anchors where the actor stands, as for a script-created actor ([`route_home`] takes a Travel home).
 pub(crate) fn restore_authored_placement(world: &mut World, spawned: &[(u32, EntityId)]) {
     use byroredux_core::ecs::components::EditorPlacement;
-    let Some(index) = world.try_resource::<super::LoadedCellIndex>().map(|index| Arc::clone(&index.0)) else {
+    let Some(index) = world.try_resource::<super::LoadedCellIndex>().map(|idx| Arc::clone(&idx.0)) else {
         return;
     };
     for &(form, entity) in spawned {
@@ -429,7 +429,7 @@ pub(crate) fn restore_authored_placement(world: &mut World, spawned: &[(u32, Ent
 fn plan_journey(world: &World, from: CreatedPlacement, target: u32, speed: f32) -> Result<Journey, &'static str> {
     let index = world
         .try_resource::<super::LoadedCellIndex>()
-        .map(|index| Arc::clone(&index.0))
+        .map(|idx| Arc::clone(&idx.0))
         .ok_or("no load order")?;
     let data = travel_data(world).ok_or("no load order")?;
     let route = plan(&data, &index, &from, target)?;
@@ -524,7 +524,7 @@ pub(crate) fn depart_unwatched(world: &World, victims: &[EntityId]) {
     if routing.is_empty() {
         return;
     }
-    let Some(index) = world.try_resource::<super::LoadedCellIndex>().map(|index| Arc::clone(&index.0)) else {
+    let Some(index) = world.try_resource::<super::LoadedCellIndex>().map(|idx| Arc::clone(&idx.0)) else {
         return;
     };
     for (entity, target) in routing {
@@ -593,7 +593,7 @@ pub(crate) fn player_passes_door(world: &World, destination_ref: u32, position_z
     if followers.is_empty() {
         return;
     }
-    let Some(index) = world.try_resource::<super::LoadedCellIndex>().map(|index| Arc::clone(&index.0)) else {
+    let Some(index) = world.try_resource::<super::LoadedCellIndex>().map(|idx| Arc::clone(&idx.0)) else {
         return;
     };
     let Some(placement) = placement_in_space_of(&index, destination_ref, position_zup, rotation_zup) else {
@@ -620,7 +620,7 @@ pub(crate) fn continue_hop(world: &World, relocation: &Relocation, loaded: &[Cre
     let Some((target, speed)) = relocation.onward else {
         return false;
     };
-    let Some(index) = world.try_resource::<super::LoadedCellIndex>().map(|index| Arc::clone(&index.0)) else {
+    let Some(index) = world.try_resource::<super::LoadedCellIndex>().map(|idx| Arc::clone(&idx.0)) else {
         return false;
     };
     let arrived = index.cells.space_of_refr(target).is_some_and(|there| there == space_key(&relocation.placement.cell));
@@ -677,7 +677,7 @@ pub(crate) fn resolve_actor_moves(world: &World) -> Vec<Relocation> {
     if requests.is_empty() {
         return Vec::new();
     }
-    let Some(index) = world.try_resource::<super::LoadedCellIndex>().map(|index| Arc::clone(&index.0)) else {
+    let Some(index) = world.try_resource::<super::LoadedCellIndex>().map(|idx| Arc::clone(&idx.0)) else {
         return Vec::new();
     };
     let mut moves = Vec::new();
@@ -771,7 +771,7 @@ pub(crate) fn relocated_in(
 ) -> Vec<PlacedRef> {
     let Some(index) = world
         .try_resource::<super::LoadedCellIndex>()
-        .map(|index| Arc::clone(&index.0))
+        .map(|idx| Arc::clone(&idx.0))
     else {
         return Vec::new();
     };
@@ -905,7 +905,7 @@ fn ledgered_actors(ledger: &ActorRelocations) -> BTreeSet<u32> {
 pub(crate) fn reconcile_logical_identities(world: &mut World, loaded: &[CreatedCell]) {
     let (Some(data), Some(index)) = (
         travel_data(world),
-        world.try_resource::<super::LoadedCellIndex>().map(|index| Arc::clone(&index.0)),
+        world.try_resource::<super::LoadedCellIndex>().map(|idx| Arc::clone(&idx.0)),
     ) else {
         return;
     };

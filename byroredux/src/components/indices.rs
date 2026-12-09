@@ -129,6 +129,19 @@ pub struct LoadedCellIndex(pub Arc<EsmIndex>);
 
 impl Resource for LoadedCellIndex {}
 
+impl LoadedCellIndex {
+    /// Create a new `LoadedCellIndex` from an `EsmIndex`.
+    pub fn new(index: EsmIndex) -> Self {
+        Self(Arc::new(index))
+    }
+
+    /// Create a new `LoadedCellIndex` from an `Arc<EsmIndex>`.
+    /// Useful when the index is already reference-counted (e.g., from the apply job).
+    pub fn from_arc(index: Arc<EsmIndex>) -> Self {
+        Self(index)
+    }
+}
+
 /// Plugin-load configuration captured at engine boot. The transition
 /// orchestrator re-uses this to call `load_cell_with_masters` for the
 /// destination cell without re-parsing CLI args. Set by the boot path

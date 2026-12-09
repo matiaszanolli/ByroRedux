@@ -18,7 +18,7 @@
 //! whose attenuation lives in an undecoded output model) takes the generic
 //! [`Attenuation::default`].
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{atomic::{AtomicUsize, Ordering}, Arc};
 
 use byroredux_audio::Attenuation;
 use byroredux_core::ecs::components::GlobalTransform;
@@ -95,7 +95,7 @@ pub(crate) fn scripted_sound_system(world: &World, _dt: f32) {
     }
     let Some(index) = world
         .try_resource::<crate::components::LoadedCellIndex>()
-        .map(|index| index.0.clone())
+        .map(|idx| Arc::clone(&idx.0))
     else {
         return;
     };

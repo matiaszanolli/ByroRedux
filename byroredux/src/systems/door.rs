@@ -14,6 +14,7 @@ use crate::components::{Door, DoorMotion};
 use byroredux_core::animation::{AnimationClipRegistry, AnimationPlayer};
 use byroredux_core::ecs::{EntityId, World};
 use byroredux_scripting::{TwoStateActivator, TwoStateTransition, TwoStateTransitionBatch};
+use std::sync::Arc;
 
 /// The clip that shows `open` and the clip that moves into it: a door heading open plays `Open`, heading closed `Close`.
 fn clip_for(motion: DoorMotion, open: bool) -> u32 {
@@ -40,7 +41,10 @@ fn door_sound(data: &byroredux_plugin::esm::cell::DoorData, opening: bool) -> Op
 
 /// Play `sound` (a `SOUN` or `SNDR` form) at the door, through the M44 audio path.
 fn play_door_sound(world: &World, door: EntityId, sound: u32) {
-    let Some(index) = world.try_resource::<crate::components::LoadedCellIndex>().map(|index| index.0.clone()) else {
+    let Some(index) = world
+        .try_resource::<crate::components::LoadedCellIndex>()
+        .map(|idx| Arc::clone(&idx.0))
+    else {
         return;
     };
     let Some(record) = index.played_sound(sound) else {

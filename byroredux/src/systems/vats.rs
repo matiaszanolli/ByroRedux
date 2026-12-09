@@ -504,7 +504,7 @@ fn limb_condition_name(av_enum: u8) -> Option<&'static str> {
 /// the entity is not an actor with a form id or no record index is loaded. An actor whose table did not resolve
 /// reports so in `table` with no rows - the metric of how many actors lose limb targeting.
 pub(crate) fn limb_report(world: &World, entity: EntityId) -> Option<LimbReport> {
-    let index = world.try_resource::<LoadedCellIndex>()?.0.clone();
+    let index = world.try_resource::<LoadedCellIndex>().map(|idx| Arc::clone(&idx.0))?;
     world.get::<ActorVitals>(entity)?;
     let form_id = world.get::<FormIdComponent>(entity).map(|form| form.0)?;
     let (is_creature, body_form) = actor_limb_source(world, &index, entity, form_id);
