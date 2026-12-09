@@ -2,7 +2,7 @@
 
 Moved verbatim from the [Reference-Quality Lighting PRD](../prd/reference-lighting.md)
 in its revision 74 (2026-12-07), so its tables hold conclusions and links. The text
-below was written between revisions 61 and 69.
+below was written between revisions 58 and 69; the last section moved in revision 75.
 
 ## A20 setup
 
@@ -20,3 +20,19 @@ Closed in rev 62 (#7785): yes as an ordinary texture, with three gaps. **Holds:*
 
 Correction (revision 74): the statement that a queued derived map is never installed as
 a streaming floor was not true of the batched upload until `716cb30cf` (2026-12-06).
+
+## RLT-IBL-012 before Phase 4b
+
+Moved verbatim from RLT-IBL-012 in the PRD's revision 75 (2026-12-09); written in
+revision 58.
+
+At HEAD on 2026-12-06 such a material is translated to the scalar pair roughness 0.85,
+metalness 0 (`PbrMaterial::NO_SIGNAL_NEUTRAL`) and the mask changes neither value. FNV's
+`Motorcycle01Static` outside the Goodsprings Saloon (cell −17, 0, three placements; its NIF
+authors no environment map, glossiness 10 and a white specular colour) reads roughness 0.85
+and metalness 0 in the `roughness` and `metalness` debug views, although the alpha of its
+`motorcycle01_n.dds` averages 24 / 255 and is bright on the worn edges and bare-metal chips.
+The `Motorcycle01Hulk*` wrecks share that normal map. In a 3 × 3-cell FNV ring around the
+saloon 1,595 of 2,057 material instances (78 %, the dump's `instances` column) are in this
+route at that pair ([dump](MLIGHT_legacy_mask_2026-12-06.tsv)); how many of them carry a mask
+is V14, closed in rev 61: 73 % of the FNV route's shapes do.

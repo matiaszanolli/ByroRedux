@@ -220,7 +220,7 @@ Each step ships independently with `cargo test` coverage; no step touches the Vu
 
 ## Legacy specular-mask maps
 
-The design for RLT-IBL-012…019 of the
+The design for RLT-IBL-012…020 of the
 [Reference-Quality Lighting PRD](../prd/reference-lighting.md#54-image-based-lighting-rlt-ibl)
 (Phase 4b, #7787), written 2026-12-07 from the code. The code is
 `byroredux/src/legacy_mask.rs`.
@@ -260,11 +260,14 @@ scalars until `poll_legacy_mask` binds it. The command-line screenshot, linear-c
 material-dump paths wait for pending jobs. Neither the marker nor the session verdicts are
 saved.
 
-**Known gap.** `poll_legacy_mask` queues the pair for the first waiting material's clamp
-mode only. A material with another mode that waits on the same derivation is released
-without the maps (read from the code, not reproduced).
+**Clamp modes.** The registry keys a texture by clamp mode as well as path, so a finished
+derivation is bound into each waiting material in its own mode: the first waiter of a mode
+queues the pair and later ones find it held (`0b62670ea`,
+`every_clamp_mode_waiting_on_a_source_is_bound`).
 
 **Texture streaming.** The pair is uploaded whole, because no archive can supply finer
-levels for a derived key. Its bytes enter the streaming budget only once it is resident.
+levels for a derived key. Its bytes count against the streaming budget from the moment the
+derivation is submitted (`expect_whole_bytes`), not only once resident, and are cleared when
+the job reports (`settle_expected_whole`; `0d1f7f80c`).
 
 **Reporting.** `--material-dump` names the route `legacy_mask_map`.

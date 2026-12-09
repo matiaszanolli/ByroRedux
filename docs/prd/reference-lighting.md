@@ -1,7 +1,7 @@
 # Reference-Quality Lighting — Product Requirements
 
-**Status**: ACTIVE (2026-12-07). Revision 74, whose new wording is not yet
-approved. The change history is in
+**Status**: ACTIVE (2026-12-09). Revision 75; the new wording of
+revisions 74 and 75 is not yet approved. The change history is in
 §12. Every decision in §10 is decided and every Phase 0 verify item is
 closed or filed as an issue (V16 filed in rev 60; V14 closed in rev 61; V15 closed in rev 62, its byte-cap gap decided in rev 63 as Q12).
 
@@ -31,7 +31,7 @@ phase's declared changes (§5.8) and by probes; no game scene is compared to a r
 its alternative. Most of the row's mechanisms already ship (§3.2); this PRD
 spends its requirements on the measured gap. It also covers one material
 translation (RLT-G-007): a legacy Fallout 3 / New Vegas specular mask sets
-per-texel roughness and metalness (RLT-IBL-012…019). That is not one of the
+per-texel roughness and metalness (RLT-IBL-012…020). That is not one of the
 four terms and has no reference gate (§3.3). Out of scope: both
 path-tracing modes (M51, [path-tracing-reference-mode.md](path-tracing-reference-mode.md)),
 any denoiser replacement (M54), volumetric light shafts (M55), skin and
@@ -58,7 +58,7 @@ table, or Phase 0 writes the missing design.
 | The realtime hash-grid radiance cache, and traced GI on every surface in view at any distance (rev 38; RLT-GI-008 and RLT-GI-012 point here) | [Radiance Cache and GI Coverage PRD](radiance-cache-gi-coverage.md) |
 | Component-decomposition contract, calibration, rung content policy | This PRD, §3.4 and RLT-REF-008…014 |
 | Penumbra-aware shadow filtering | [Penumbra-Aware Shadow Filter](../engine/penumbra-aware-shadow-filter.md) (RLT-SHD-003; written in Phase 0, rev 10) |
-| Legacy specular mask → per-texel roughness and metalness (RLT-IBL-012…019) | [Material Abstraction § Legacy specular-mask maps](../engine/material-abstraction.md#legacy-specular-mask-maps) |
+| Legacy specular mask → per-texel roughness and metalness (RLT-IBL-012…020) | [Material Abstraction § Legacy specular-mask maps](../engine/material-abstraction.md#legacy-specular-mask-maps) |
 
 Normative terms **MUST**, **SHOULD** and **MAY** have their RFC 2119
 meanings, as in the related designs. Requirement IDs use the `RLT-` prefix.
@@ -142,7 +142,7 @@ gate is listed in §3 as shipped-unmeasured, never as done.
 | **Settled tier** | The most frequent tier of a scene over a fixed window of frames that follows a fixed warm-up on the reference GPU, both lengths stated in the RLT-PERF-005 harness and recorded in the manifest. The share of window frames spent at any other tier is published with it as the scene's tier oscillation. |
 | **Reference GPU** | The RTX 4070 Ti that the ROADMAP bench table is measured on ([How to run a bench](../../ROADMAP.md#how-to-run-a-bench)); replaced only by the RLT-OPS-003 procedure. |
 | **Material class** | The pair (translation route, conductor or dielectric) that `byroredux/src/material_translate.rs` assigns a material: the route is the source signal the translate step read (BGSM-authored smoothness, legacy glossiness and specular, the keyword-classified legacy fallback, and any further route the Phase 1b dump finds), and the conductor side is metalness > 0.3, the cut T9 uses. The route list is closed after the Phase 1b dump with a revision row; a route found later is added only through another. Closed in rev 12: `bgsm`, `legacy_keyword`, `legacy_env_map`, `legacy_gloss_map`, `legacy_no_signal` (`--material-dump`, `PbrRoute`). Rev 58 adds one route, `legacy_mask_map` (RLT-IBL-012): a material that would be `legacy_no_signal` but carries a specular mask. |
-| **Specular mask** | The per-texel authored "where is it shiny" value of a legacy material when it lives in the alpha of the normal map: the shader's `NORMAL_ALPHA_SPEC_BIT` role, set when a lit surface has no dedicated gloss map and no environment mask but its normal carries alpha. It scales the light-loop highlight and, with no environment mask authored, the environment-reflection term (`normalAlphaSpecMask` in `triangle.frag`). On Fallout 3 and Fallout: New Vegas it also sets per-texel roughness and metalness for the materials RLT-IBL-012 covers (`byroredux/src/legacy_mask.rs`; checked at HEAD on 2026-12-07). That a normal map's alpha is its specular map is documented for Oblivion (CS wiki [Glossary](https://cs.uesp.net/wiki/Glossary), "Alpha Channel"; local dump `cs-uesp-wiki/(main)/Glossary.wiki`). For Fallout 3 and Fallout: New Vegas it is **Phase 0: verify** (V16, #7786): a GECK or shader-level source stating how those games read the alpha settles it. A dedicated gloss map is a different route (`legacy_gloss_map`) and is not a specular mask here. |
+| **Specular mask** | The per-texel authored "where is it shiny" value of a legacy material when it lives in the alpha of the normal map: the shader's `NORMAL_ALPHA_SPEC_BIT` role, set when a lit surface has no dedicated gloss map and no environment mask but its normal carries alpha. It scales the light-loop highlight and, with no environment mask authored, the environment-reflection term (`normalAlphaSpecMask` in `triangle.frag`). On Fallout 3 and Fallout: New Vegas it also sets per-texel roughness and metalness for the materials RLT-IBL-012 covers (`byroredux/src/legacy_mask.rs`; checked at HEAD on 2026-12-07). That a normal map's alpha is its specular map is documented for Oblivion (CS wiki [Glossary](https://cs.uesp.net/wiki/Glossary), "Alpha Channel"; local dump `cs-uesp-wiki/(main)/Glossary.wiki`). For Fallout 3 and Fallout: New Vegas, xEdit's FNV definition lists the texture set's slots as "Textures (RGB/A)" and names `TX01` "Normal Map / Specular", with `DNAM` bit 0 "No Specular Map"; its FO3 definition reads `DNAM` as one boolean, "No Specular" ([TES5Edit `wbDefinitionsFNV.pas` and `wbDefinitionsFO3.pas`, record TXST](https://github.com/TES5Edit/TES5Edit/tree/dev-4.1.6/Core)). The GECK wiki names the same slot "Normal/Gloss" and the flag "Has specular map" ([TextureSet](https://geckwiki.com/index.php?title=TextureSet), local dump `geck-uesp-wiki/(main)/TextureSet.wiki`). So on those titles too the normal map's alpha is where the specular map lives. How the shader uses it is **Phase 0: verify** (V16, #7786), narrowed in rev 75 to two questions: whether the FO3 / FNV shaders scale specular strength by it, as Oblivion's do, and what a texture set (TXST) with the no-specular flag set draws. The engine parses the TXST `DNAM` flags (`crates/plugin/src/esm/cell/support.rs`) and reads only the model-space-normals bit (`byroredux/src/cell_loader/refr.rs`; checked at HEAD on 2026-12-09). A shader-level source or a GECK page stating either settles it. A dedicated gloss map is a different route (`legacy_gloss_map`) and is not a specular mask here. |
 | **Benchmark scenes** | The scenes of the ROADMAP bench table: the Cornell box, FNV Prospector Saloon, Skyrim SE WhiterunBanneredMare, FO4 MedTekResearch01 and FO4 Dugout Inn ([How to run a bench](../../ROADMAP.md#how-to-run-a-bench)). |
 
 ---
@@ -217,7 +217,7 @@ instead of restating them.
 | T6 shadow reach | A far-field question, not one of the four terms | Recorded as unowned in RLT-NG-008; decided in Q4 and raised with the M35 PRD's review |
 | T13 SVGF | The denoiser is M54's (RLT-NG-004); every L4 gate measures the pre-SVGF signal (§3.4) | [neural-denoiser.md](neural-denoiser.md) |
 | T14 PT-mode bounces | A PT-mode property | M51, PTR-RT-007, checked by its A10 (RLT-NG-003) |
-| Legacy specular-mask derivation (RLT-IBL-012…019) | Not one of the four terms: it translates material data, and no game scene has a reference (RLT-NG-009). Held by unit tests, A9's route counts and the A20 report | This PRD (RLT-G-007); [design](../engine/material-abstraction.md#legacy-specular-mask-maps) |
+| Legacy specular-mask derivation (RLT-IBL-012…020) | Not one of the four terms: it translates material data, and no game scene has a reference (RLT-NG-009). Held by unit tests, A9's route counts and the A20 report | This PRD (RLT-G-007); [design](../engine/material-abstraction.md#legacy-specular-mask-maps) |
 
 ### 3.4 Component decomposition contract
 
@@ -277,7 +277,7 @@ live in the rung subsection of the exporter design (Related table).
 - **RLT-G-007 — Authored shine reaches the surface.** On Fallout 3 and
   Fallout: New Vegas, where a material gives no roughness or metalness
   signal but carries a specular mask, the mask shapes both per texel
-  without making the surface a conductor (RLT-IBL-012…019). This is a
+  without making the surface a conductor (RLT-IBL-012…020). This is a
   translation promise, not a reference-quality claim.
 
 ### 4.2 Non-goals
@@ -1038,24 +1038,20 @@ reach.
   MUST report it as route `legacy_mask_map`. The derivation MUST happen at
   the translation boundary: `triangle.frag` MUST NOT gain a branch for it,
   and no shader may branch on the source game
-  ([CLAUDE.md invariants](../../CLAUDE.md#architecture-invariants)). Added
+  ([CLAUDE.md invariants](../../CLAUDE.md#architecture-invariants)). The
+  scope to Fallout 3 and Fallout: New Vegas (§7.1) is one game check in the
+  material spawn hook (`ScriptGame::is_fallout3_nv` in
+  `bind_legacy_mask_maps`, `byroredux/src/legacy_mask.rs`; checked at HEAD
+  on 2026-12-09). It runs where the material is translated, before any GPU
+  data is written, so the per-game difference stays in the translate step
+  (R5) and nothing past it branches on the game. Added
   in rev 58 at the owner's request (2026-12-06): rusty and worn metal is
   never perfectly matte, and a legacy NIF with no environment map authors
   where a surface is shiny only in this mask (V14; what the alpha means on
-  these titles is V16, §2). At HEAD on 2026-12-06 such a material is
-  translated to the scalar pair roughness 0.85, metalness 0
-  (`PbrMaterial::NO_SIGNAL_NEUTRAL`) and the mask changes neither value.
-  FNV's `Motorcycle01Static` outside the Goodsprings Saloon (cell −17, 0,
-  three placements; its NIF authors no environment map, glossiness 10 and a
-  white specular colour) reads roughness 0.85 and metalness 0 in the
-  `roughness` and `metalness` debug views, although the alpha of its
-  `motorcycle01_n.dds` averages 24 / 255 and is bright on the worn edges
-  and bare-metal chips. The `Motorcycle01Hulk*` wrecks share that normal
-  map. In a 3 × 3-cell FNV ring around the saloon 1,595 of 2,057 material
-  instances (78 %, the dump's `instances` column) are in this route at that
-  pair ([dump](../audits/MLIGHT_legacy_mask_2026-12-06.tsv)); how many of
-  them carry a mask is
-  V14, closed in rev 61: 73 % of the FNV route's shapes do.
+  these titles is V16, §2). The state before the change, with the FNV bike
+  that prompted it and the route's share of the A20 ring, is in the
+  [Phase 4b record](../audits/MLIGHT_phase4b_a20_and_v15_record.md#rlt-ibl-012-before-phase-4b)
+  (moved in rev 75).
   Met in rev 70 (`1307508a8`, `dbcf9425b`) with one exception: the build
   also skips a material that has a height map bound
   (`bind_legacy_mask_maps`, `byroredux/src/legacy_mask.rs`), which this
@@ -1086,19 +1082,20 @@ reach.
   Met in rev 70 for the A20 ring and the interior pose; no per-route
   comparison of the other Wave 1 scenes is recorded.
 - **RLT-IBL-015.** A derived map MUST be generated once per source normal
-  map and derivation version, shared by every material that references the
-  source, registered as an ordinary texture in the registry, and cost no
-  per-frame GPU work, with A13 within its ceilings. Pinned by
-  `a_normal_map_has_one_key_per_role_however_it_is_spelled` and
-  `a_waiting_material_is_found_by_its_source_and_bound_late`. The second
-  injects the handles, so no test drives the registry's sharing: **owed**.
-  **Not met** in one case at HEAD on 2026-12-07: the registry keys a texture
-  by clamp mode as well as path, and `poll_legacy_mask` queues the pair for
-  the first waiting material's mode only, so a material with another mode
-  that waits on the same derivation is released without it (read from the
-  code, not reproduced).
-  RLT-IBL-016…019 were clauses of this requirement until rev 74; code and
-  commits that cite RLT-IBL-015 for them mean these.
+  map and derivation version and shared by every material that references
+  the source, whatever its clamp mode. Pinned by
+  `a_normal_map_has_one_key_per_role_however_it_is_spelled`,
+  `a_waiting_material_is_found_by_its_source_and_bound_late` and
+  `every_clamp_mode_waiting_on_a_source_is_bound` (`byroredux/src/legacy_mask.rs`).
+  The registry keys a texture by clamp mode as well as path; since
+  `0b62670ea` (2026-12-07) each waiting material gets or queues the pair in
+  its own mode, so a second mode is no longer released unbound (rev 74
+  recorded it as not met). The last two tests use a stand-in for the
+  registry, so no test drives the registry's own sharing: **owed**.
+  RLT-IBL-016…020 were clauses of this requirement until revs 74 and 75; code and
+  commits that cite RLT-IBL-015 for them mean these. Its clause "registered
+  as an ordinary texture in the registry" is RLT-IBL-018's DDS-path clause
+  since rev 75.
 - **RLT-IBL-016.** The derivation MUST NOT run on the thread that records
   frames: a worker derives a source's pair, and a material whose pair is not
   yet derived draws with the route's neutral scalars until it is ready and
@@ -1114,20 +1111,30 @@ reach.
 - **RLT-IBL-018.** Each derived map MUST be a BC4 texture of the source's
   dimensions and mip count, built with the engine's own BC4 encoder
   (`terrain-height`'s `bc4`) and queued through the registry's DDS path under
-  a key of its own, never as a streaming floor (Q12). On the A20 ring the
+  a key of its own, so it is an ordinary registry texture, never as a streaming floor (Q12). On the A20 ring the
   derived maps' resident bytes MUST NOT exceed the full size of the normal
   maps they derive from (Q11). A BC4 block is 8 bytes against a BC3 block's
   16, so a pair equals a BC3 source at every level
   (`the_derived_pair_costs_what_the_source_costs`). Under
   [texture streaming](texture-streaming.md) the source can sit at its floor
-  while the pair stays whole, and the pair's bytes enter the streaming budget
-  only once resident. Whole since `716cb30cf`; no resident-byte reading of the
-  A20 ring is published.
+  while the pair stays whole. The pair's bytes count against the streaming
+  budget from the moment its derivation is submitted, not only once
+  resident (`0d1f7f80c`, 2026-12-07: `expect_whole_bytes` at submission,
+  `settle_expected_whole` when the job reports;
+  `a_whole_texture_on_the_way_counts_against_budget`). Whole since
+  `716cb30cf`; no resident-byte reading of the A20 ring is published.
 - **RLT-IBL-019.** The derivation MUST reproduce its two values within 0.01
   of the exact result on the A20 bike mask. V15's emulation of the encoder
   measured 0.0076 at most; the Rust encoder is re-measured by
   `the_bike_mask_round_trips_within_one_hundredth` (ignored: needs the New
-  Vegas data).
+  Vegas data). No run of it is recorded.
+- **RLT-IBL-020.** The derivation MUST add no per-frame GPU work: no shader
+  change and no new pass, with A13 within its ceilings on the benchmark
+  scenes and the A20 bike pose while derived maps are bound. Split from
+  RLT-IBL-015 in rev 75. Met in rev 70 for Prospector and the bike pose
+  (A13's frame p50 and `gpu_main_render` unchanged within run-to-run noise);
+  rev 70 records no A13 reading of the other benchmark scenes for this
+  phase.
 
 ### 5.5 Multi-bounce diffuse GI (`RLT-GI`)
 
@@ -1371,15 +1378,24 @@ design, so content is gated against declared changes.
 - **RLT-CNT-003.** The shadow filter off / on capture pair on content
   (rev 3's A11) MUST be published as a report beside the RLT-CNT-001
   result, not gated.
-- **RLT-CNT-004.** Every A11, A13 and A20 run MUST pin
+- **RLT-CNT-004.** Every A11, A12, A13 and A20 run MUST pin
   `render.texture_streaming` in its isolated settings file to the value its
-  anchor or baseline was taken with. The anchors and baselines to date were
-  taken with streaming off, the default until 2026-12-07 (#6629); the
+  anchor, baseline or control was taken with, and its manifest MUST record
+  the value it ran with. The anchors and baselines to date were
+  taken with streaming off, the default until 2026-12-07 (#6629, the
+  [Texture Streaming PRD](texture-streaming.md)); the
   default now streams BA2 sources (Fallout 4, Starfield). Taking new anchors
-  with streaming on instead is a revision row. **Not met** at HEAD on
-  2026-12-07: `scripts/m-light/baselines.py` points the settings path at a
-  new, empty file, so a run gets the default. What that changes in the FO4
-  captures is not measured.
+  with streaming on instead is a revision row. A12 is listed since rev 75:
+  its scene is Fallout 4's. **Not met** at HEAD on
+  2026-12-09: `scripts/m-light/baselines.py` (line 116) and
+  `scripts/m-light/portal_sky.py` (line 101) each point the settings
+  path at a new file that sets nothing, so a run gets the default, and no
+  manifest records the value. What that changes in the FO4 captures is not
+  measured.
+- **RLT-CNT-005.** A11 MUST refuse to compare a capture whose recorded
+  `render.texture_streaming` value (RLT-CNT-004) differs from its anchor's,
+  and report the two values. Added in rev 75. **Not met** at HEAD on
+  2026-12-09: no anchor manifest records the value.
 
 ### 5.9 Requests to M51 (`RLT-EXP`)
 
@@ -1507,8 +1523,8 @@ Renders of game content are checked in as evidence, as
 | A8 | Traced share free of SSAO | gate | `scripts/m-light-gates.sh --gates A8`: the `traced_share` view with and without `DBG_DISABLE_AO` (`0x800`) on the box rung | none | RLT-GI-004, RLT-GI-009 |
 | A9 | Material translation and anchor luminance | report | `--material-dump <tsv>` on a bench run (`scripts/m-light-baselines.sh` runs it for the Wave 1 scenes) and `scripts/check-render-anchor.sh` on linear captures, HEAD vs the pre-IBL anchor | FNV, Skyrim SE, FO4; Wave 2 titles with an install from Phase 5 | RLT-IBL-008, RLT-IBL-009, RLT-IBL-014 |
 | A10 | Real-content bounce | report | the `scripts/renderer-eval-fnv.sh` pose, `DBG_VIZ_GI_BOUNCE` view against its no-GI-ray control ([commands](../audits/MLIGHT_gi007_floor_2026-12-05.txt)): the share of floor-mask pixels above the control | FNV | RLT-GI-007 |
-| A11 | Content non-regression against declared changes | gate | engine `--bench-frames 300 --bench-hold` (release with `BYRO_DEBUG_SERVER=1`) at the pinned bench pose, linear `final` capture compared with the anchor captured at step 4 of the current phase's entry (§9), under the phase's change declaration (`scripts/m-light/content.py compare --anchors <dir> --capture <exr> --scene <name> --declarations <tsv>`), plus the entry-time check against the previous phase's exit capture (RLT-CNT-001); the filtered-direct `r.shadowfilter off` / `on` pair and one exterior terrain-contact capture published as reports | each Wave 1–2 title's benchmark scene with an install, one exterior | RLT-CNT-001…004, RLT-SHD-009 on content, RLT-CON-009 (report), RLT-PERF-001 bracket |
-| A12 | Portal-sky escape | report | `docs/smoke-tests/m-light-portal-sky.sh` (a Show Sky interior held open, the exposure pinned, `indirect_only` and `traced_share` at noon, midnight and noon again, control and build) | FO4 `DBTechHighSchool01` (rev 48: FNV has no Show Sky interior; Skyrim SE `AbandonedShackInterior` and FNV `NellisHangar1` measured and cannot discriminate) | RLT-IBL-006 |
+| A11 | Content non-regression against declared changes | gate | engine `--bench-frames 300 --bench-hold` (release with `BYRO_DEBUG_SERVER=1`) at the pinned bench pose, linear `final` capture compared with the anchor captured at step 4 of the current phase's entry (§9), under the phase's change declaration (`scripts/m-light/content.py compare --anchors <dir> --capture <exr> --scene <name> --declarations <tsv>`), plus the entry-time check against the previous phase's exit capture (RLT-CNT-001); the filtered-direct `r.shadowfilter off` / `on` pair and one exterior terrain-contact capture published as reports | each Wave 1–2 title's benchmark scene with an install, one exterior | RLT-CNT-001…005, RLT-SHD-009 on content, RLT-CON-009 (report), RLT-PERF-001 bracket |
+| A12 | Portal-sky escape | report | `docs/smoke-tests/m-light-portal-sky.sh` (a Show Sky interior held open, the exposure pinned, `indirect_only` and `traced_share` at noon, midnight and noon again, control and build) | FO4 `DBTechHighSchool01` (rev 48: FNV has no Show Sky interior; Skyrim SE `AbandonedShackInterior` and FNV `NellisHangar1` measured and cannot discriminate) | RLT-IBL-006, RLT-CNT-004 |
 | A13 | Cost and settled tier | gate | `scripts/m-light-baselines.sh` (settled tier, pinned-tier frame time) and the `bench:` brackets (RLT-PERF-001), per ROADMAP methodology | Wave 1 benchmark scenes' games | RLT-PERF-003…006, RLT-CNT-004 |
 | A14 | Moving blocker | self-consistency gate (temporal error) | `scripts/m-light-gates.sh --gates A14` (`renderer-stepped`, `--bench-camera static`, the blocker on the bench clock; excess over the held control from frame 80, both seeds) | none | RLT-SHD-010, RLT-SHD-011 |
 | A15 | Calibration and materials | gate | test `cornell_calibration_and_material_rungs` in `byroredux/tests/m_light_gates.rs` (runs `scripts/m-light-gates.sh --gates A15`): calibration ratio 1 per emitter kind over the plane and a 3 × 3 constancy grid, each kind from the phase that first uses it; the Lambertian flat planes at three view angles from Phase 1a, the normal-mapped plane from Phase 3; the specular rows (`--gates A15-SPEC`, the `materials-spec` rung, multiple-scattering compensation off) from Phase 4 | none + reference | RLT-REF-008, RLT-REF-010, RLT-REF-014, RLT-IBL-011 |
@@ -1516,7 +1532,7 @@ Renders of game content are checked in as evidence, as
 | A17 | Sun counted once | gate | `scripts/m-light-gates.sh --gates A17` on the `sky-sun-plane` rung (linear `final`, SVGF bypassed, no jitter; rev 43) | none + reference | RLT-IBL-010, RLT-REF-012, RLT-REF-019 |
 | A18 | Apparatus cost | report | `scripts/m-light-gates.sh` prints its wall-clock at the end of every run; `--cold` empties the reference cache first. RLT-REF-016 requires the temporal gates' parked engine captures in that time from Phase 3 | none | RLT-REF-015, RLT-REF-016 |
 | A19 | Far-field sun visibility | gate (engine self-consistency) | `scripts/m-light-gates.sh --gates CON-004 --profile release` on the `far-sun` rung: a near caster darkens through the traced shadow, a far caster darkens through the screen-space term without brightening any pixel by more than 2<sup>−10</sup>, an off-screen caster and `DBG_DISABLE_DIRECT_SHADOWS` change nothing; the pass's GPU bracket reported | none | RLT-CON-004, RLT-PERF-001 |
-| A20 | Legacy specular-mask materials | report | by hand, no script: the two poses, controls and flags of the [A20 setup](../audits/MLIGHT_phase4b_a20_and_v15_record.md#a20-setup); `final`, `roughness`, `metalness` and `--material-dump`, HEAD against the `7f7d97e67` anchors | FNV. The FO3 pose due at the Phase 4b entry was never named: **owed** | RLT-IBL-012…019, RLT-CNT-004 |
+| A20 | Legacy specular-mask materials | report | by hand, no script: the two poses, controls and flags of the [A20 setup](../audits/MLIGHT_phase4b_a20_and_v15_record.md#a20-setup); `final`, `roughness`, `metalness` and `--material-dump`, HEAD against the `7f7d97e67` anchors | FNV. The FO3 pose due at the Phase 4b entry was never named: **owed** | RLT-IBL-012…020, RLT-CNT-004 |
 
 **A13 exterior sky-probe ray (#7370).** The ray runs at quality tier 1 and
 above. Tier 0 uses SSAO. The cost comparison that settled it is recorded in
@@ -1626,7 +1642,7 @@ checked in.
 | V13 | Whether the reference renderer's rough conductor and dielectric BSDFs model multiple scattering (RLT-REF-008) | Closed in rev 8: none does; engine runs `DBG_DISABLE_MULTISCATTER` (RLT-REF-008) |
 | V14 | Per title, how many `legacy_no_signal` materials carry a specular mask, the mask's histogram, and the split by texture path into clothing, skin, hair, weapons, architecture and vehicles (RLT-IBL-012, RLT-IBL-014) | Closed in rev 61 (#7784, [census](../audits/MLIGHT_v14_mask_census_2026-12-06.tsv)): most of the FNV and FO3 route's shapes carry a varying normal alpha; Oblivion's route has no normal map to read; Skyrim SE has shapes flat at 255 that would read as a full mask (§7.1). Figures and the rev 65 high-mean check: [record](../audits/MLIGHT_phase4b_a20_and_v15_record.md#v14) |
 | V15 | Whether the texture registry can hold a texture derived at run time from another texture's decoded alpha under M39 streaming and the memory-residency caps (RLT-IBL-015) | Closed in rev 62 (#7785), corrected in rev 63: yes, as an ordinary texture shared through the DDS queue; the byte cap needed a decision (Q12). Detail: [record](../audits/MLIGHT_phase4b_a20_and_v15_record.md#v15) |
-| V16 | How the original Fallout 3 and Fallout: New Vegas shaders use the normal-map alpha (§6 row 13) | Filed in rev 60 as #7786; no cited source read yet, so §6 row 13 states only what the NIF authors |
+| V16 | How the original Fallout 3 and Fallout: New Vegas shaders use the normal-map alpha (§6 row 13) | Filed in rev 60 as #7786. Rev 75: xEdit's TXST definitions name `TX01` "Normal Map / Specular" and a "No Specular Map" flag, and the GECK wiki's TextureSet page agrees (§2), so the alpha is the specular map; whether the shader reads the alpha as specular strength, and what a cleared flag draws, stay open, so §6 row 13 states only what the NIF authors |
 
 **Phase 1a — Apparatus for L4 and the global checks, proven.** Depends
 on M51's exporter and EXR-writer issues and on the acceptance of
@@ -1734,9 +1750,9 @@ four terms S3 (or L4 at S2 under Q5 Alternative B, §3), RLT-GI-005 shipped
 or re-decided by the owner, A11 passes on every Wave 1 title and on every
 Wave 2 title with an install, and A13 shows the milestone within its
 RLT-PERF-006 total on the benchmark scenes. The exit also closes what
-earlier phases left open (rev 74):
+earlier phases left open (rev 74; rev 75 adds rows):
 
-| Open item | State at HEAD on 2026-12-07 |
+| Open item | State at HEAD on 2026-12-09 |
 |---|---|
 | RLT-OPS-001 | The `m-light` workflow runs A15 and A16 only |
 | Phase 4b's exit manifest (RLT-OPS-001, §7.3) | Not checked in |
@@ -1744,8 +1760,13 @@ earlier phases left open (rev 74):
 | RLT-SHD-005, RLT-SHD-006 | No result published |
 | RLT-REF-016 | Only Phase 1a's run time is published |
 | RLT-IBL-012 | Height-mapped materials are skipped |
-| RLT-IBL-015 | No test drives the registry's sharing; a second clamp mode is released unbound |
-| RLT-CNT-004 | The harness does not pin the streaming setting |
+| RLT-IBL-014 | No per-route comparison of the Wave 1 scenes other than the A20 ring and the interior pose |
+| RLT-IBL-015 | No test drives the registry's sharing (the clamp-mode case is met, `0b62670ea`) |
+| RLT-IBL-018 | No resident-byte reading of the A20 ring |
+| RLT-IBL-019 | No recorded run of `the_bike_mask_round_trips_within_one_hundredth` |
+| RLT-IBL-020 | No A13 reading of the benchmark scenes other than Prospector for Phase 4b |
+| RLT-CNT-004 | The harness does not pin the streaming setting, and no manifest records it |
+| RLT-CNT-005 | No anchor manifest records the streaming setting |
 | A20 | No FO3 pose or capture |
 
 ---
@@ -2029,7 +2050,8 @@ Each needs the project owner. The recommendation is the first option.
 | Capture workflow and determinism contract | [Renderer Evaluation](../engine/renderer-evaluation.md#determinism-contract) |
 | Sky probe, prefilter, SH, interior portal lane, capture traps | [SKYAL](../engine/skyal.md) |
 | Interior ambient inputs | [Cell Lighting](../engine/lighting-from-cells.md) |
-| Legacy specular mask → roughness and metalness (RLT-IBL-012…019) | [Material Abstraction](../engine/material-abstraction.md#legacy-specular-mask-maps); the map slots it feeds: [Starfield Material Maps PRD](starfield-material-maps.md) (SMM-PBR-001, -002, -004) |
+| Legacy specular mask → roughness and metalness (RLT-IBL-012…020) | [Material Abstraction](../engine/material-abstraction.md#legacy-specular-mask-maps); the map slots it feeds: [Starfield Material Maps PRD](starfield-material-maps.md) (SMM-PBR-001, -002, -004) |
+| Streaming budget, the `render.texture_streaming` default, and where a derived map's bytes are counted (RLT-IBL-018, RLT-CNT-004) | [Texture Streaming PRD](texture-streaming.md) |
 | Ground-cover RT boundary | [EXAL Ground Cover §5](../engine/exal-groundcover.md#5-ray-tracing-boundary) |
 | SVGF and pass order | [Vulkan Renderer](../engine/renderer.md#svgf-temporal-denoiser) |
 | Memory rows for new buffers | [Memory Budget](../engine/memory-budget.md) |
@@ -2118,3 +2140,4 @@ Each needs the project owner. The recommendation is the first option.
 | 72 | 2026-12-06 | Owner approved the wording still open at this point: the remaining changes of revision 57 (review round 10: RLT-OPS-001 widened to A14-A19 and marked not met, §3.4's engine side, A7's box-rung command, the publication state of RLT-IBL-009, RLT-SHD-005 / -006 and RLT-REF-016, M51's acceptance of RLT-EXP, the missing Met notes, "every §8 metric" scoped to image metrics, RLT-PERF-005's wording, readings moved to links), the 1 % limit on an A5 band's lost pixels (kept at 1 %: the old map lost about half of four bands, 3014 pixels against a limit of 57 on the block band, and the fixed map loses none), and RLT-IBL-015's worker sentence (rev 71). No requirement changes | owner: approved |
 | 73 | 2026-12-06 | #7782: the A5 contact film is 0.14 px (was 0.15 px, rev 67 and 68). A sweep of 0.10 to 0.15 px in steps of 0.01 against one engine capture puts the block band's worst pixel at 0.026, 0.031, 0.037, 0.043, 0.049 and 0.055 and the plank band's p95 at 0.0115, 0.0109, 0.0104, 0.00999, 0.00970 and 0.00949 (limit 0.0101); 0.14 px is the widest that meets #7782's 0.05 and leaves the plank's gated limit a 4 % margin (0.13 px passes both with a 1 % margin). The owner chose 0.14 px on 2026-12-06. RLT-CON-001's paragraph names 0.14 px and the block band's worst pixel as 0.049; the A5 gate on that build passes every judged row and no row is re-frozen ([record](../audits/MLIGHT_filter_storage_noise_2026-12-06.md), [manifest](../audits/MLIGHT_filter_storage_noise_2026-12-06_film_0.14.tsv)). The owner approved the width; the paragraph's changed numbers follow from it | owner: approved |
 | 74 | 2026-12-07 | Review round 11 folded in. Corrected: §2's specular-mask row and §6 row 13 now state what Phase 4b built and measured, with a CS wiki source for Oblivion and **Phase 0: verify** for FO3 and FNV; Phase 4b's closure recorded; the design section written in Material Abstraction. Recorded as not met: height-mapped materials (RLT-IBL-012), a second clamp mode (RLT-IBL-015, found while folding), Phase 4b's exit manifest and the FO3 A20 pose. **New wording, not approved:** RLT-G-007 with a scope sentence and a §3.3 row; RLT-IBL-015 split into 015…019, with 018 reading the byte cap against the source's full size; RLT-CNT-004 (pin texture streaming in content captures); the open items added to Phase 5's exit; A20 as a report. V14, V15 and A20 detail moved to an audit record. No code, shader, threshold or frozen floor changes | claude: revise |
+| 75 | 2026-12-09 | Review round 12 folded in. Corrected against HEAD: RLT-IBL-015's clamp-mode case is met (`0b62670ea`, after rev 74) and RLT-IBL-018's budget sentence now says a pair counts from submission (`0d1f7f80c`); the Material Abstraction design's matching two paragraphs are corrected with it. §2's specular-mask row cites xEdit's FO3 / FNV TXST definitions (`TX01` "Normal Map / Specular", the no-specular `DNAM` flag) and the GECK wiki's TextureSet page, and V16 is narrowed to how the shader uses the alpha. RLT-IBL-012's pre-change history moved to the Phase 4b record. Phase 5's open items gain RLT-IBL-014, -018, -019, -020 and RLT-CNT-005. A document-map row for the Texture Streaming PRD. **New wording, not approved:** RLT-IBL-012 names its game check (`ScriptGame::is_fallout3_nv` in the spawn hook) as the translate step (R5); RLT-IBL-015 keeps one-per-source sharing, its registry clause folded into RLT-IBL-018, and its per-frame cost clause split out as RLT-IBL-020 (met in rev 70 for Prospector and the bike pose); RLT-CNT-004 adds A12 and requires the manifest to record the value; RLT-CNT-005 (A11 refuses a capture whose streaming value differs from its anchor's). No code, shader, threshold or frozen floor changes | claude: revise |
