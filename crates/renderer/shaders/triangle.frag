@@ -1141,7 +1141,8 @@ void main() {
         : uintBitsToFloat(renderDebug.y);
     float rtLOD = clamp(log2(rtFootprint * rtLodScale), 0.0, 3.0);
     // renderDebug.z bit 0 = RT-LOD telemetry; bit 1 = M-LIGHT RLT-GI-006's
-    // `--rt-test-no-gi-clamp` (the bounded path's luminance clamp off).
+    // `--rt-test-no-gi-clamp` (the bounded path's luminance clamp off); bit 3
+    // = the frame's static draws include a daylight-backdrop surface (#7963).
     bool rtLodTelemetryEnabled = (renderDebug.z & 1u) != 0u;
     if (rtLodTelemetryEnabled) {
         atomicAdd(rayBudget.rtLodFragments, 1u);
@@ -1965,7 +1966,13 @@ void main() {
     // outdoors) is dirt over the sky that backdrop draws, not a lens or a
     // portal: shade it as the ordinary lit, blended surface it is, so its
     // texture alpha is the dirt's coverage over that sky.
-    if (isGlass && isArchitecturalGlass && isAlphaBlend && rtEnabled) {
+    //
+    // #7963 — the answer is "no" for every scene with no such surface, which
+    // the host knows per frame (renderDebug.z bit 3), so those scenes skip the
+    // ray.
+    const bool sceneHasDaylightBackdrop = (renderDebug.z & 8u) != 0u;
+    if (sceneHasDaylightBackdrop && isGlass && isArchitecturalGlass
+        && isAlphaBlend && rtEnabled) {
         CoveredHit behind;
         traceClosestCoveredHit(
             offsetRayOriginForDirection(fragWorldPos, N_bias, -V),

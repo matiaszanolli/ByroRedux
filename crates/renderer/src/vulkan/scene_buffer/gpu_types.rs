@@ -649,7 +649,8 @@ pub struct GpuCamera {
     /// z = diagnostic bits: 0 = LOD-counter enable, 1 = bounded-path
     /// luminance clamp off (`--rt-test-no-gi-clamp`, M-LIGHT RLT-GI-006),
     /// 2 = ReSTIR reservoir `W` clamp off (`--rt-test-no-reservoir-clamp`,
-    /// RLT-SHD-005);
+    /// RLT-SHD-005), 3 = the frame's static draws include a daylight-backdrop
+    /// surface, so the architectural-glass pane ray has something to find (#7963);
     /// w = packed weather surface
     /// (low 16 bits wetness, high 16 bits snow coverage). Kept separate from `jitter.z` so
     /// named mutually-exclusive views do not consume or reinterpret the

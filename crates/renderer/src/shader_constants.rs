@@ -1633,6 +1633,34 @@ mod tests {
         );
     }
 
+    /// #7963 — the #7948 pane through-ray finds a `MAT_FLAG_DAYLIGHT_BACKDROP`
+    /// surface or nothing, and only a frame whose static draws include one can
+    /// have it. The host sends that as `renderDebug.z` bit 3, and the pane
+    /// condition tests it before anything else, so a scene without a backdrop
+    /// never traces the ray.
+    #[test]
+    fn the_pane_through_ray_runs_only_in_a_scene_with_a_daylight_backdrop() {
+        let shader = include_str!("../shaders/triangle.frag");
+        let camera = include_str!("vulkan/context/assemble_camera_and_lights.rs");
+        assert!(shader.contains(
+            "const bool sceneHasDaylightBackdrop = (renderDebug.z & 8u) != 0u;"
+        ));
+        let gate = shader
+            .find("if (sceneHasDaylightBackdrop && isGlass")
+            .expect("the pane ray condition must start with the scene bit");
+        let ray = shader[gate..]
+            .find("traceClosestCoveredHit(")
+            .expect("the pane ray follows its condition");
+        assert!(
+            ray < 400,
+            "the scene bit must gate the through-ray itself, not an earlier block"
+        );
+        assert!(
+            camera.contains("(u32::from(sky_params.interior_daylight_backdrop) << 3)"),
+            "renderDebug.z bit 3 must carry the frame's daylight-backdrop summary"
+        );
+    }
+
     #[test]
     fn rt_lod_scale_and_counters_are_explicit_diagnostic_contracts() {
         let shader = include_str!("../shaders/triangle.frag");

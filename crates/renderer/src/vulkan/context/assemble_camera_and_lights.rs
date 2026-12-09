@@ -700,10 +700,12 @@ impl VulkanContext {
                 self.renderer_config.rt_test_lod_scale_bits.unwrap_or(0),
                 // Bit 0 RT-LOD telemetry, bit 1 `--rt-test-no-gi-clamp`
                 // (M-LIGHT RLT-GI-006), bit 2 `--rt-test-no-reservoir-clamp`
-                // (RLT-SHD-005).
+                // (RLT-SHD-005), bit 3 the frame's static draws include a
+                // daylight-backdrop surface (#7963).
                 u32::from(self.renderer_config.rt_test_lod_telemetry)
                     | (u32::from(self.renderer_config.rt_test_no_gi_clamp) << 1)
-                    | (u32::from(self.renderer_config.rt_test_no_reservoir_clamp) << 2),
+                    | (u32::from(self.renderer_config.rt_test_no_reservoir_clamp) << 2)
+                    | (u32::from(sky_params.interior_daylight_backdrop) << 3),
                 // Low 16 bits = rain wetness; high 16 bits = snow coverage.
                 // The terrain shader decodes this only for exterior LAND
                 // surfaces, so the structured debug mode/telemetry lanes
