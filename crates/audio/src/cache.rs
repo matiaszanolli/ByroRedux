@@ -122,7 +122,9 @@ impl SoundFailures {
         }
     }
 
-    fn record(&self, path: &str, error: &impl std::fmt::Display) {
+    /// Report `path`'s first failure: logged once and listed by `snd.failed`. Also the report for a stream
+    /// that stopped on a decode error mid-play (#7827).
+    pub fn record(&self, path: &str, error: &impl std::fmt::Display) {
         let key = path.replace('/', "\\").to_lowercase();
         let mut entries = self.entries.lock().expect("sound failure report poisoned");
         let Entry::Vacant(entry) = entries.entry(key) else {

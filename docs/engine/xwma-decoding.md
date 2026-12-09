@@ -62,7 +62,11 @@ files is the standing test of that boundary (PRD scenario 6). [PRD decoder requi
 
 The audio caller attaches the resolved asset path and reason to decoder
 errors and deduplicates reports per session. A music decoder error ends
-the stream and changes the directive to Unresolved with its reason.
+the stream. The path and reason are logged once and listed by `snd.failed`,
+and the file is not picked again under that directive: a playlist moves to
+its next file, and one with no playable file left reports Missing with the
+path. A failed stem stays silent. A movie soundtrack's error also shows in
+`video.status` (#7827).
 The codec receives no music-stack state. [Music](music.md) owns music
 selection, looping, mixing and reporting. Translation preserves authored
 palette separators, cue points and loop data as described in the

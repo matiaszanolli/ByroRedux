@@ -646,6 +646,13 @@ impl AudioWorld {
             .is_some_and(|v| !matches!(v.handle.state(), PlaybackState::Stopped))
     }
 
+    /// The decode error that ended music voice `voice`'s stream, taken once (#7827). A short or corrupt
+    /// stream stops its sound, and kira hands the reason back only here; the caller reports it and treats
+    /// the track as unplayable.
+    pub fn take_music_voice_error(&mut self, voice: u32) -> Option<FromFileError> {
+        self.music_voices.get_mut(&voice)?.handle.pop_error()
+    }
+
     /// The music level every voice is scaled by (MUS-MIX-001).
     pub fn set_music_volume(&mut self, volume: f32) {
         self.music_volume = volume.max(0.0);
@@ -666,6 +673,12 @@ impl AudioWorld {
             return;
         };
         play_main_track(mgr, &mut self.movie_sound, streaming_sound, 0.0, 0.0, false);
+    }
+
+    /// The decode error that ended the movie's soundtrack, taken once (#7827); the picture goes on by the
+    /// wall clock.
+    pub fn take_movie_sound_error(&mut self) -> Option<FromFileError> {
+        self.movie_sound.as_mut()?.pop_error()
     }
 
     /// Stop the movie's soundtrack at once.
