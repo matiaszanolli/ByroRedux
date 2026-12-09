@@ -234,7 +234,7 @@ First step: `cargo test -p byroredux-spt placeholder`
 
 ### Dimension 3: TREE → Billboard Wiring (highest report yield)
 Paths: `byroredux/src/cell_loader/references/{synth_child,import,tree_geometry}.rs`, `byroredux/src/cell_loader/{nif_import_registry,spawn/mesh_instance}.rs`, `byroredux/src/streaming/pre_parse.rs`, `byroredux/src/scene/mesh_entity.rs`, `byroredux/src/systems/billboard.rs`, `crates/plugin/src/esm/records/tree.rs`
-First step: `cargo test -p byroredux parse_and_import_spt` and, with data, `cargo test -p byroredux vanilla_tree -- --ignored`
+First step: `cargo test -p byroredux parse_and_import_spt` and, with data, `cargo test -p byroredux vanilla_tree` (the corpus gates are env-gated, not `#[ignore]`: `-- --ignored` runs 0 tests and reports success)
 **Guards**: `references/import_tests.rs` — `vanilla_tree_models_all_resolve` and
 `vanilla_tree_icons_all_resolve` (env-gated corpus gates), the pure-closure resolver tests
 (`tree_model_resolves_leading_separator_bare_names_under_the_measured_directory`,
@@ -291,7 +291,8 @@ the attach, 811499b65, #5360; exits 0 on SKIP without data — run and reported 
   plugin and local object ID, never the load-order FormID (TREE-GEN-015; no `LoadOrderIdentity`, no
   variant); a Fallback keeps the placeholder and is not regrown (TREE-GEN-010). A panic while a
   worker-pool job grows is staged as that key's failure, never regrown on the main thread (a309daf61,
-  #7756); the inline and loose routes have no such guard. A budgeted interior load defers its
+  #7756); since `cb7775da3` the inline and loose routes grow through `grow_jobs` too, so every route
+  has the `catch_unwind` guard (`exal-trees.md` §4.4). A budgeted interior load defers its
   reference pass until the job ends, an unbudgeted one waits. The streaming worker
   must derive the same record, seed and cache key as the cell loader, or the staged variant is
   silently regrown inline (SCOL children are, by design). The cached model is marked classic-dialect
