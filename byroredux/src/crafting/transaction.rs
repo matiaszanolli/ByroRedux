@@ -32,8 +32,8 @@ use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// The player's reference FormID, which the script ledger keys by.
-const PLAYER_REFERENCE: u32 = 0x14;
+// The player's reference FormID, which the script ledger keys by.
+use byroredux_plugin::esm::records::actor::PLAYER_REFERENCE;
 
 /// What one craft would do, built without touching the world.
 #[derive(Debug, Clone, PartialEq)]

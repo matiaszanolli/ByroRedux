@@ -19,7 +19,7 @@ use crate::menuxml_container::{PendingTransfer, can_browse, source_title};
 const PATH: &str = "interface\\containermenu.swf";
 const PLAYER_LIST: &str = "PlayerInventory_mc.PlayerList_mc.entryList";
 const SOURCE_LIST: &str = "ContainerList_mc.entryList";
-const CAPS: u32 = 0xF;
+use byroredux_scripting::guards::CURRENCY_FORM as CAPS;
 
 #[derive(Clone, PartialEq)]
 struct Row {

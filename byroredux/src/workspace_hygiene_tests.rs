@@ -2619,3 +2619,46 @@ fn production_file_replacement_uses_the_shared_atomic_writer() {
         found.join("\n")
     );
 }
+
+/// #7927 / #7928 (regression of #7527) — the player's reference `0x14` and the
+/// currency form `0x0F` each have one definition
+/// (`byroredux_plugin::esm::records::actor::PLAYER_REFERENCE`,
+/// `byroredux_scripting::guards::CURRENCY_FORM`). Private copies kept returning
+/// with each new consumer, so no production source may declare a `u32` constant
+/// with either value besides those two; a per-game name aliases the shared one
+/// (`use … CURRENCY_FORM as CAPS;`). Test modules may spell the values out.
+#[test]
+fn no_production_source_redeclares_the_player_reference_or_currency_form() {
+    let canonical = [
+        "crates/plugin/src/esm/records/actor/mod.rs",
+        "crates/scripting/src/guards.rs",
+    ];
+    let mut found = Vec::new();
+    for root in production_scan_roots(false) {
+        visit_workspace_rs_files(&root, &mut |path, contents| {
+            let shown = path.to_string_lossy().replace('\\', "/");
+            if is_test_source(path) || canonical.iter().any(|c| shown.ends_with(c)) {
+                return;
+            }
+            let production = byroredux_core::source_scan::production_text_or_whole(contents);
+            for (idx, line) in production.lines().enumerate() {
+                let code = line.split("//").next().unwrap_or("");
+                let compact: String = code.split_whitespace().collect::<String>().to_ascii_lowercase();
+                if !compact.contains("const") || !compact.contains(":u32=") {
+                    continue;
+                }
+                let value = compact.rsplit(":u32=").next().unwrap_or("").trim_end_matches(';');
+                let digits: String = value.trim_start_matches("0x").chars().filter(|c| *c != '_').collect();
+                if value.starts_with("0x") && matches!(digits.trim_start_matches('0'), "14" | "f") {
+                    found.push(format!("{shown}:{}  {}", idx + 1, line.trim()));
+                }
+            }
+        });
+    }
+    assert!(
+        found.is_empty(),
+        "use PLAYER_REFERENCE / CURRENCY_FORM (alias it for a per-game name), \
+         not a private copy (#7527, #7927, #7928):\n{}",
+        found.join("\n")
+    );
+}

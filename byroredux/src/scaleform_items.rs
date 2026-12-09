@@ -384,7 +384,7 @@ fn player_info(world: &World, player: EntityId, total_weight: f32, rows: &[Row])
             "gold",
             number(
                 rows.iter()
-                    .filter(|row| row.stack.base_form_id == 0xF)
+                    .filter(|row| row.stack.base_form_id == byroredux_scripting::guards::CURRENCY_FORM)
                     .map(|row| u64::from(row.stack.count))
                     .sum::<u64>() as f64,
             ),

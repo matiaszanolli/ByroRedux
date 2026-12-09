@@ -17,7 +17,7 @@ use crate::menuxml_inventory::{INVENTORY_CODE, flag, item_action};
 
 pub(crate) const CANVAS: (u32, u32) = (1600, 900);
 const ROWS: usize = 6;
-const GOLD: u32 = 0xF;
+use byroredux_scripting::guards::CURRENCY_FORM as GOLD;
 const ROW_PREFIX: &str = "OblivionItemRow";
 
 #[derive(Clone, Copy)]

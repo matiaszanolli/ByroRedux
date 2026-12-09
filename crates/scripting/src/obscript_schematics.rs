@@ -17,6 +17,7 @@ pub mod fixture;
 pub mod takeover;
 
 use crate::obscript::{opcode, statement_frame};
+use crate::PLAYER_REFERENCE;
 use crate::obscript_vm::{ObScriptProgram, BLOCK_GAME_MODE, MAX_OBSCRIPT_VM_NESTING};
 
 const GET_ACTOR_VALUE: u16 = 0x100e;
@@ -29,7 +30,6 @@ const MOD_PC_MISC_STAT: u16 = 0x1137;
 const ADD_ACHIEVEMENT: u16 = 0x114a;
 const GET_HAS_NOTE: u16 = 0x117e;
 const ADD_ITEM_HEALTH_PERCENT: u16 = 0x11bc;
-const PLAYER: u32 = 0x14;
 /// The Repair actor value's ObScript code.
 const REPAIR: f32 = 39.0;
 
@@ -86,7 +86,7 @@ pub fn recognize(script: &ScriptRecord) -> Option<Vec<Branch>> {
     let [Node::Set { variable: condition, value: base }, Node::If(dispatch)] = &pressed_body[..] else {
         return None;
     };
-    let repair = Expr::Call { caller: Some(PLAYER), cmd: GET_ACTOR_VALUE, args: vec![Arg::Num(REPAIR)] };
+    let repair = Expr::Call { caller: Some(PLAYER_REFERENCE), cmd: GET_ACTOR_VALUE, args: vec![Arg::Num(REPAIR)] };
     if *base != op("/", repair, Expr::Num(100.0)) {
         return None;
     }
@@ -146,14 +146,14 @@ fn branch(button: i32, body: &[Node], condition: Variable) -> Result<Schematic, 
     let mut bonus = None;
     for node in commit {
         match node {
-            Node::Call { caller: Some(PLAYER), cmd: REMOVE_ITEM, args, at } => match args[..] {
+            Node::Call { caller: Some(PLAYER_REFERENCE), cmd: REMOVE_ITEM, args, at } => match args[..] {
                 [Arg::Form(item), Arg::Num(count), ..] => {
                     removed.push((item, count as u32));
                     mutations.push(*at);
                 }
                 _ => return Err("a removal without a literal item and count"),
             },
-            Node::Call { caller: Some(PLAYER), cmd: ADD_ITEM_HEALTH_PERCENT, args, at } => {
+            Node::Call { caller: Some(PLAYER_REFERENCE), cmd: ADD_ITEM_HEALTH_PERCENT, args, at } => {
                 mutations.push(*at);
                 let [Arg::Form(item), Arg::Num(count), Arg::Var(variable)] = args[..] else {
                     return Err("an add that is not one item at the computed condition");
@@ -205,7 +205,7 @@ fn branch(button: i32, body: &[Node], condition: Variable) -> Result<Schematic, 
 
 fn has_note(expr: &Expr) -> Option<u32> {
     match expr {
-        Expr::Call { caller: None | Some(PLAYER), cmd: GET_HAS_NOTE, args } => match args[..] {
+        Expr::Call { caller: None | Some(PLAYER_REFERENCE), cmd: GET_HAS_NOTE, args } => match args[..] {
             [Arg::Form(note)] => Some(note),
             _ => None,
         },
@@ -218,7 +218,7 @@ fn requirement(expr: &Expr) -> Option<(u32, u32)> {
     let Expr::Op(comparison, call, bound) = expr else {
         return None;
     };
-    let (Expr::Call { caller: Some(PLAYER), cmd: GET_ITEM_COUNT, args }, Expr::Num(bound)) = (&**call, &**bound) else {
+    let (Expr::Call { caller: Some(PLAYER_REFERENCE), cmd: GET_ITEM_COUNT, args }, Expr::Num(bound)) = (&**call, &**bound) else {
         return None;
     };
     let [Arg::Form(item)] = args[..] else {
@@ -246,7 +246,7 @@ fn adds_by_note(arms: &[Arm]) -> Option<(u32, Vec<(u32, u32)>)> {
         .iter()
         .map(|arm| {
             let note = has_note(arm.condition.as_ref()?)?;
-            let [Node::Call { caller: Some(PLAYER), cmd: ADD_ITEM_HEALTH_PERCENT, args, .. }] = &arm.body[..] else {
+            let [Node::Call { caller: Some(PLAYER_REFERENCE), cmd: ADD_ITEM_HEALTH_PERCENT, args, .. }] = &arm.body[..] else {
                 return None;
             };
             let [Arg::Form(added), Arg::Num(count), Arg::Num(percent)] = args[..] else {

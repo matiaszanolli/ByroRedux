@@ -63,7 +63,7 @@ pub(super) fn apply_player_stats_effect(
         }
         Effect::PlayerCaps { delta, silent } => {
             // `Game.GetCaps()` is `Game.GetForm(15)` in FO4's `Game.psc`.
-            const CAPS: u32 = 0x0000_000F;
+            use crate::guards::CURRENCY_FORM as CAPS;
             let player = crate::papyrus_demo::PapyrusPlayerEntity::get(world)?;
             match delta.cmp(&0) {
                 std::cmp::Ordering::Greater => {

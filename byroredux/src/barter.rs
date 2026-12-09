@@ -55,8 +55,8 @@ mod cart;
 mod fallout;
 pub(crate) use cart::{BarterCart, TradeSide, apply_cart};
 
-/// Gold (Skyrim `Gold001`) and caps (Fallout 4 `Caps001`).
-const CURRENCY: u32 = 0x0000_000F;
+// Gold (Skyrim `Gold001`) and caps (Fallout 4 `Caps001`).
+use byroredux_scripting::guards::CURRENCY_FORM as CURRENCY;
 
 /// The load order's vendors and price rules. `NOT_SAVED_BY_DESIGN`: rebuilt
 /// from the records every boot.

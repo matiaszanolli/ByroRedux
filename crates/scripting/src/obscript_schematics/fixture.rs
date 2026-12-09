@@ -140,7 +140,7 @@ pub fn workbench(extra: Vec<u8>, caps_removed: i32) -> ScriptRecord {
         script_type: ScriptType::Object,
         compiled_size: compiled.len() as u32,
         compiled,
-        refs: [PLAYER, NOTE, SCRAP, CAPS, WEAPON, BONUS, MSG].map(ScriptRef::Object).to_vec(),
+        refs: [PLAYER_REFERENCE, NOTE, SCRAP, CAPS, WEAPON, BONUS, MSG].map(ScriptRef::Object).to_vec(),
         ..Default::default()
     }
 }

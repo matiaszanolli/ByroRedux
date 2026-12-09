@@ -86,12 +86,12 @@ use crate::translate::effects::{
 
 /// The player's reference, `PlayerRef`.
 const PLAYER_REF: u32 = crate::PLAYER_REFERENCE;
-/// Fallout 4's `Caps001` (`Game.GetCaps`), form `0x0F` of `Fallout4.esm`.
-const FO4_CAPS: u32 = 0x0F;
-/// Skyrim's `Gold001` (`Actor.GetGoldAmount`), form `0x0F` of `Skyrim.esm`.
-const SKYRIM_GOLD: u32 = 0x0F;
-/// Starfield's `Credits` (`Game.GetCredits`), form `0x0F` of `Starfield.esm`.
-const STARFIELD_CREDITS: u32 = 0x0F;
+// Fallout 4's `Caps001` (`Game.GetCaps`), Skyrim's `Gold001`
+// (`Actor.GetGoldAmount`) and Starfield's `Credits` (`Game.GetCredits`) are
+// all form `0x0F` of their master: the one currency form.
+use crate::guards::CURRENCY_FORM as FO4_CAPS;
+use crate::guards::CURRENCY_FORM as SKYRIM_GOLD;
+use crate::guards::CURRENCY_FORM as STARFIELD_CREDITS;
 /// Statements one run may execute before it is stopped (a runaway loop).
 const MAX_STEPS: usize = 100_000;
 /// Script-function nesting.
