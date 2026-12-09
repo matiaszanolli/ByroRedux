@@ -102,6 +102,8 @@ mod tests {
     /// A vanilla SE line parses and the shared static loader decodes it.
     #[test]
     fn real_voice_line_parses_and_decodes() {
+        // The strict lane fails both skips, not only the missing directory (#7890).
+        let strict = std::env::var("BYROREDUX_REQUIRE_GAME_DATA").is_ok_and(|v| v != "0");
         let Some(data_dir) = std::env::var("BYROREDUX_SKYRIMSE_DATA")
             .ok()
             .filter(|v| std::path::Path::new(v).is_dir())
@@ -112,14 +114,13 @@ mod tests {
                 fallback.is_dir().then(|| fallback.to_string_lossy().into_owned())
             })
         else {
-            if std::env::var("BYROREDUX_REQUIRE_GAME_DATA").is_ok() {
-                panic!("BYROREDUX_REQUIRE_GAME_DATA set but no Skyrim SE data found");
-            }
+            assert!(!strict, "BYROREDUX_REQUIRE_GAME_DATA set but no Skyrim SE data found");
             eprintln!("[fuz] skipping: no Skyrim SE data");
             return;
         };
         let bsa_path = std::path::Path::new(&data_dir).join("Skyrim - Voices_en0.bsa");
         if !bsa_path.is_file() {
+            assert!(!strict, "BYROREDUX_REQUIRE_GAME_DATA set but {bsa_path:?} is not a file");
             eprintln!("[fuz] skipping: no Voices archive");
             return;
         }

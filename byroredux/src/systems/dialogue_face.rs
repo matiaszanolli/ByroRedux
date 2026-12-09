@@ -26,7 +26,7 @@ pub(crate) fn bind(world: &mut World, mesh: EntityId, speaker: EntityId) {
 }
 
 /// The speech targets in `bytes`, the head `.tri` at `path`. A file that is found but defective
-/// warns once per path (#7889); one in another layout, or naming no phoneme, is ordinary non-speech
+/// warns once per path (#7889); one in another layout, or without all 16 phonemes, is ordinary non-speech
 /// content and stays quiet.
 pub(crate) fn read_speech_tri(path: &str, bytes: &[u8]) -> Option<TriSpeech> {
     match TriSpeech::parse(bytes) {

@@ -605,3 +605,157 @@ fn vanilla_facegen_sidecar_census_is_exact() {
         assert!(failures.is_empty(), "[{game}] FaceGen parse/extract failures: {failures:?}");
     }
 }
+
+/// The data directory `env_var` names, else `fallback`; `None` (a skip, failing under the strict
+/// lane) when neither is a directory.
+fn data_dir_or_skip(env_var: &str, fallback: &str) -> Option<PathBuf> {
+    if let Some(value) = std::env::var(env_var).ok().filter(|s| !s.is_empty()) {
+        let path = PathBuf::from(&value);
+        assert!(path.is_dir(), "{env_var} points to {path:?}, not a directory");
+        return Some(path);
+    }
+    let path = PathBuf::from(fallback);
+    if path.is_dir() {
+        return Some(path);
+    }
+    require_game_data(env_var, &path);
+    None
+}
+
+/// The vanilla BSAs of `data` that `vanilla` accepts by file name, sorted. Named, not globbed: a
+/// mod-managed Data folder holds the mods' archives too (#7890).
+fn vanilla_archives(data: &std::path::Path, vanilla: fn(&str) -> bool) -> Vec<PathBuf> {
+    let mut archives: Vec<_> = std::fs::read_dir(data)
+        .unwrap_or_else(|e| panic!("read {data:?}: {e}"))
+        .map(|entry| entry.unwrap_or_else(|e| panic!("directory entry: {e}")).path())
+        .filter(|path| {
+            path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("bsa"))
+                && path.file_name().and_then(|name| name.to_str()).is_some_and(vanilla)
+        })
+        .collect();
+    archives.sort();
+    archives
+}
+
+/// One game of a corpus sweep: its label, data-directory variable and fallback, the vanilla
+/// archives by file name, and the expected counts.
+type Sweep<const N: usize> = (&'static str, &'static str, &'static str, fn(&str) -> bool, [usize; N]);
+
+/// The payload of a FUZE voice file: its `.lip` bytes (12-byte header, lip size at offset 8).
+fn fuze_lip(bytes: &[u8]) -> Option<&[u8]> {
+    let len = u32::from_le_bytes(bytes.get(8..12)?.try_into().ok()?) as usize;
+    (bytes.get(..4)? == b"FUZE").then_some(())?;
+    bytes.get(12..12usize.checked_add(len)?)
+}
+
+/// #7890 — every vanilla `.lip` (loose, or embedded in a Skyrim FUZE) through [`LipClip::parse`]:
+/// `(payloads, decoded, empty, another layout, defective)`. Fallout 3 sweeps `Fallout - Voices.bsa`
+/// and `Fallout - MenuVoices.bsa`. Skyrim's refusals are all `(1, 9)` in
+/// creature voice types; none decodes as `(1, 13)`, so they are another layout, not a defect.
+#[test]
+#[ignore = "sweeps every vanilla voice archive of FO3, FNV and Skyrim SE; run alone, in release"]
+fn every_vanilla_lip_decodes_or_is_another_layout() {
+    let games: [Sweep<5>; 3] = [
+        ("FO3", "BYROREDUX_FO3_DATA", "/mnt/data/SteamLibrary/steamapps/common/Fallout 3 goty/Data",
+            |name| name.contains("Voices"), [44_961, 44_961, 0, 0, 0]),
+        ("FNV", "BYROREDUX_FNV_DATA", "/mnt/data/SteamLibrary/steamapps/common/Fallout New Vegas/Data",
+            |name| name.starts_with("Fallout - ") && name.contains("Voices"), [52_581, 52_581, 0, 0, 0]),
+        ("Skyrim SE", "BYROREDUX_SKYRIMSE_DATA", "/mnt/data/SteamLibrary/steamapps/common/Skyrim Special Edition/Data",
+            |name| name.starts_with("Skyrim - Voices"), [75_408, 73_118, 1_338, 952, 0]),
+    ];
+    let mut mismatches = Vec::new();
+    for (game, env_var, fallback, vanilla, expected) in games {
+        let Some(data) = data_dir_or_skip(env_var, fallback) else {
+            eprintln!("[{game}] data unavailable; skipping");
+            continue;
+        };
+        let archives = vanilla_archives(&data, vanilla);
+        let mut counts = [0usize; 5];
+        for archive_path in &archives {
+            let archive = BsaArchive::open(archive_path).unwrap_or_else(|e| panic!("[{game}] open {archive_path:?}: {e}"));
+            for entry in archive.list_files() {
+                let ext = entry.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+                if ext != "lip" && ext != "fuz" {
+                    continue;
+                }
+                let bytes = archive.extract(entry).unwrap_or_else(|e| panic!("[{game}] extract {entry}: {e}"));
+                let lip = if ext == "fuz" {
+                    fuze_lip(&bytes).unwrap_or_else(|| panic!("[{game}] {entry}: not a FUZE container"))
+                } else {
+                    &bytes[..]
+                };
+                counts[0] += 1;
+                match LipClip::parse(lip) {
+                    _ if lip.is_empty() => counts[2] += 1,
+                    Ok(_) => counts[1] += 1,
+                    Err(byroredux_facegen::SpeechRefusal::Unsupported) => counts[3] += 1,
+                    Err(byroredux_facegen::SpeechRefusal::Defective(why)) => {
+                        eprintln!("[{game}] {entry}: {why}");
+                        counts[4] += 1;
+                    }
+                }
+            }
+        }
+        eprintln!("[{game}] {} voice archive(s): {counts:?}", archives.len());
+        if counts != expected {
+            mismatches.push(format!("[{game}] {counts:?}, expected {expected:?}"));
+        }
+    }
+    assert!(mismatches.is_empty(), "(payloads, decoded, empty, another layout, defective): {mismatches:#?}");
+}
+
+/// #7890 — every vanilla `.tri` through [`TriSpeech::parse`]: `(files, speech, not speech,
+/// defective)`. "Not speech" includes the face parts that name only the phonemes moving them
+/// (Fallout 3's mouth, tongue, teeth, brows and beards; Skyrim's `khajiitmustache01alpha.tri`).
+#[test]
+#[ignore = "sweeps every vanilla mesh archive of Oblivion, FO3, FNV and Skyrim SE; run alone, in release"]
+fn every_vanilla_tri_is_speech_or_not_speech() {
+    let games: [Sweep<4>; 4] = [
+        ("Oblivion", "BYROREDUX_OBLIVION_DATA", "/mnt/data/SteamLibrary/steamapps/common/Oblivion/Data",
+            |name| name.starts_with("Oblivion - ") || name.starts_with("DLC"), [86, 17, 69, 0]),
+        ("FO3", "BYROREDUX_FO3_DATA", "/mnt/data/SteamLibrary/steamapps/common/Fallout 3 goty/Data",
+            |_| true, [49, 23, 26, 0]),
+        ("FNV", "BYROREDUX_FNV_DATA", "/mnt/data/SteamLibrary/steamapps/common/Fallout New Vegas/Data",
+            |name| {
+                name.starts_with("Fallout - ") || name == "Update.bsa"
+                    || ["DeadMoney", "HonestHearts", "OldWorldBlues", "LonesomeRoad", "GunRunnersArsenal",
+                        "CaravanPack", "ClassicPack", "MercenaryPack", "TribalPack"]
+                        .iter()
+                        .any(|dlc| name.starts_with(&format!("{dlc} - ")))
+            }, [49, 23, 26, 0]),
+        ("Skyrim SE", "BYROREDUX_SKYRIMSE_DATA", "/mnt/data/SteamLibrary/steamapps/common/Skyrim Special Edition/Data",
+            |name| name.starts_with("Skyrim - "), [569, 100, 469, 0]),
+    ];
+    let mut mismatches = Vec::new();
+    for (game, env_var, fallback, vanilla, expected) in games {
+        let Some(data) = data_dir_or_skip(env_var, fallback) else {
+            eprintln!("[{game}] data unavailable; skipping");
+            continue;
+        };
+        let archives = vanilla_archives(&data, vanilla);
+        let mut counts = [0usize; 4];
+        for archive_path in &archives {
+            let archive = BsaArchive::open(archive_path).unwrap_or_else(|e| panic!("[{game}] open {archive_path:?}: {e}"));
+            for entry in archive.list_files() {
+                if !entry.to_ascii_lowercase().ends_with(".tri") {
+                    continue;
+                }
+                let bytes = archive.extract(entry).unwrap_or_else(|e| panic!("[{game}] extract {entry}: {e}"));
+                counts[0] += 1;
+                match TriSpeech::parse(&bytes) {
+                    Ok(_) => counts[1] += 1,
+                    Err(byroredux_facegen::SpeechRefusal::Unsupported) => counts[2] += 1,
+                    Err(byroredux_facegen::SpeechRefusal::Defective(why)) => {
+                        eprintln!("[{game}] {entry}: {why}");
+                        counts[3] += 1;
+                    }
+                }
+            }
+        }
+        eprintln!("[{game}] {} mesh archive(s): {counts:?}", archives.len());
+        if counts != expected {
+            mismatches.push(format!("[{game}] {counts:?}, expected {expected:?}"));
+        }
+    }
+    assert!(mismatches.is_empty(), "(files, speech, not speech, defective): {mismatches:#?}");
+}

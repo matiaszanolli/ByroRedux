@@ -116,9 +116,11 @@ pub struct TriSpeech {
 
 impl TriSpeech {
     /// Read the triangle-only FRTRI003 layout used by Fallout and Skyrim heads. A file in another
-    /// layout, or one whose morph table names no phoneme, is [`SpeechRefusal::Unsupported`]; one
-    /// that is truncated, indexes past its vertices, carries a non-finite target or names only
-    /// some of the 16 phonemes is [`SpeechRefusal::Defective`].
+    /// layout, or one whose morph table lacks any of the 16 phonemes, is
+    /// [`SpeechRefusal::Unsupported`]: the vanilla mouth, tongue, teeth, brow and beard parts name
+    /// only the phonemes that move them (13 such files in Fallout 3, #7890). One that is
+    /// truncated, indexes past its vertices, names a phoneme twice or carries a non-finite target
+    /// is [`SpeechRefusal::Defective`].
     pub fn parse(bytes: &[u8]) -> Result<Self, SpeechRefusal> {
         const TRUNCATED: SpeechRefusal = SpeechRefusal::Defective("truncated");
         let h = TriHeader::parse(bytes).map_err(|_| SpeechRefusal::Defective("not a FRTRI003 header"))?;
@@ -175,11 +177,8 @@ impl TriSpeech {
                 deltas[i].push(out);
             }
         }
-        if deltas.iter().all(Vec::is_empty) {
-            return Err(SpeechRefusal::Unsupported);
-        }
         if deltas.iter().any(Vec::is_empty) {
-            return Err(SpeechRefusal::Defective("names some of the 16 phonemes, not all"));
+            return Err(SpeechRefusal::Unsupported);
         }
         Ok(Self { vertex_count, indices, deltas })
     }
@@ -267,8 +266,8 @@ mod tests {
         out
     }
 
-    /// #7889 — a file in another layout, or with no phoneme in its morph table, is not speech and
-    /// its caller stays quiet; truncated bytes or a partial phoneme set are defective.
+    /// #7889 — a file in another layout, or without all 16 phonemes in its morph table, is not a
+    /// head's speech file and its caller stays quiet; truncated bytes are defective.
     #[test]
     fn refusals_tell_a_non_speech_file_from_a_defective_one() {
         assert!(TriSpeech::parse(&synth_speech_tri(&PHONEMES, 0)).is_ok());
@@ -277,6 +276,9 @@ mod tests {
 
         let all = synth_speech_tri(&PHONEMES, 0);
         assert!(matches!(TriSpeech::parse(&all[..all.len() - 1]), Err(SpeechRefusal::Defective(_))));
-        assert!(matches!(TriSpeech::parse(&synth_speech_tri(&PHONEMES[1..], 0)), Err(SpeechRefusal::Defective(_))));
+        assert_eq!(TriSpeech::parse(&synth_speech_tri(&PHONEMES[1..], 0)).err(), Some(SpeechRefusal::Unsupported), "a mouth part");
+        let mut twice = PHONEMES.to_vec();
+        twice.push("Aah");
+        assert!(matches!(TriSpeech::parse(&synth_speech_tri(&twice, 0)), Err(SpeechRefusal::Defective(_))));
     }
 }
