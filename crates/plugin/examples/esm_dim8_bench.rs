@@ -12,12 +12,18 @@
 //!   allocator, read back as each part of the index is dropped.
 //! - `--land`: the size of every `LAND` record payload as stored on disk
 //!   (MRS-IDX-003). Reads the records without building the index.
+//! - `--digest`: the digest of every placed reference, terrain record and
+//!   decoded navmesh (MRS-IDX-005, A5), as `DIGEST\t<path>\tplaced_refs=<hex>
+//!   terrain=<hex> navmeshes=<hex>`. Run before and after a change to how the
+//!   index holds records; the lines must be equal
+//!   (docs/engine/memory-budget.md § Record parity).
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::HashMap;
 use std::mem::{size_of, take};
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 
+use byroredux_plugin::esm::record_digest::record_digest;
 use byroredux_plugin::esm::records::{EsmIndex, parse_esm};
 use byroredux_plugin::esm::{CellData, EsmReader, PlacedRef};
 
@@ -469,14 +475,15 @@ fn report_land(bytes: &[u8]) -> anyhow::Result<()> {
 
 fn main() -> anyhow::Result<()> {
     const USAGE: &str =
-        "usage: esm_dim8_bench <file.esm> [--memory [--loaded-cell <editor id>] | --land]";
+        "usage: esm_dim8_bench <file.esm> [--memory [--loaded-cell <editor id>] | --land | --digest]";
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let (path, memory, land, loaded_cell) = match args[..] {
-        [path] => (path, false, false, None),
-        [path, "--land"] => (path, false, true, None),
-        [path, "--memory"] => (path, true, false, None),
-        [path, "--memory", "--loaded-cell", cell] => (path, true, false, Some(cell)),
+    let (path, memory, land, digest, loaded_cell) = match args[..] {
+        [path] => (path, false, false, false, None),
+        [path, "--land"] => (path, false, true, false, None),
+        [path, "--digest"] => (path, false, false, true, None),
+        [path, "--memory"] => (path, true, false, false, None),
+        [path, "--memory", "--loaded-cell", cell] => (path, true, false, false, Some(cell)),
         _ => anyhow::bail!(USAGE),
     };
     // Enabled after the arguments are collected, so only the parse is counted.
@@ -492,6 +499,10 @@ fn main() -> anyhow::Result<()> {
     let t = std::time::Instant::now();
     let index = parse_esm(&bytes)?;
     let parse_ms = t.elapsed().as_secs_f64() * 1000.0;
+    if digest {
+        println!("DIGEST\t{path}\t{}", record_digest(&index));
+        return Ok(());
+    }
 
     let interior = index.cells.cells.len();
     let exterior: usize = index.cells.exterior_cells.values().map(|m| m.len()).sum();

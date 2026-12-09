@@ -1871,12 +1871,14 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // Memory Residency Phase 0 (#7716) re-measure: +487 LOC, no new target — `esm_dim8_bench` gained
         // `--memory` (record-index bytes by category, the `PlacedRef` census, the parse's RSS peak;
         // MRS-IDX-011) and `--land` (stored `LAND` payload sizes, MRS-IDX-003).
+        // Memory Residency Phase 3 (#7719) re-measure: +11 LOC, no new target — `esm_dim8_bench --digest`
+        // prints the record digest A5 compares before and after each change (MRS-IDX-005).
         // Hair shading Phase 0 (#7774) re-measure: +33 LOC, no new target — `probe_cells --actors`,
         // which ranks interior cells by placed actors to name the crowd scene of acceptance A14.
         // Cloud styles Phase 0 (#7939) re-measure: +42 LOC, no new target —
         // `weather_coverage_census` also counts each master's rain, snow, thunder
         // and wind, and lists its worldspaces with their climates.
-        ("plugin", 76, 11922),
+        ("plugin", 76, 11933),
         // M47.3 result scripts — `obscript_tools avcodes` aligns the Fallout
         // misc-stat codes and `live` names the quests a script advanced
         // (no new target; the existing triage tool grew).

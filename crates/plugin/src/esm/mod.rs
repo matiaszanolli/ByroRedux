@@ -9,6 +9,7 @@ pub mod decode_probe;
 pub mod heap_bytes;
 pub mod opaque;
 pub mod raw_record;
+pub mod record_digest;
 pub mod reader;
 pub mod records;
 pub mod strings_table;

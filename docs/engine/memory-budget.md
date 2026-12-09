@@ -626,6 +626,35 @@ bound of MRS-IDX-003:
 
 Decoded terrain is 2 to 5 times the stored bytes.
 
+### Record parity (MRS-IDX-005, A5)
+
+Phase 3 changes how the index holds records, not what it holds. The digest says
+so: [`record_digest`](../../crates/plugin/src/esm/record_digest.rs) hashes every
+placed reference, every terrain record and every decoded navmesh a default parse
+builds, one hash per family, and `esm_dim8_bench <master> --digest` prints them.
+It hashes a view that destructures each record with no `..` and names each field
+once, so a layout change keeps the digest and a changed value moves it; a field
+added to `PlacedRef` or `LandscapeData` stops the build until the view lists it.
+The navmesh bodies MRS-IDX-001 drops are not in a default parse, so they are not
+in the digest.
+
+Control, taken at `2264d66eb` plus the digest alone (equal across two processes
+on each master):
+
+| Master | `placed_refs` | `terrain` | `navmeshes` |
+|---|---|---|---|
+| Oblivion | `99979a2827d10e95` | `201076b4b55c7f31` | `81a4527165f343af` |
+| Fallout 3 | `4138b8134708d14a` | `0d30d4629b00b376` | `8ab226813dc3e174` |
+| New Vegas | `8a407a8b929f2609` | `f736f1f25d73982b` | `8e7d43be9d4aa078` |
+| Skyrim SE | `66d8df5f36924fb3` | `9408011ba9e476ef` | `d6ce30710829a21c` |
+| Fallout 4 | `0254ea2387a7b9b7` | `1008c855566faf37` | `10f108759c616a8e` |
+
+A control is good only for the parser it was taken on: a commit that changes what
+a record parses to (a new sub-record decoded) moves it legitimately. Take a fresh
+control at the parent of a layout change (`git worktree add`, run `--digest`), run
+it again after the change, and compare those two. The table is the control for the
+Phase 3 slices that follow, until the parser moves.
+
 ## Texture Prefetch Store (CPU-side)
 
 [`byroredux/src/asset_provider/texture_prefetch.rs`](../../byroredux/src/asset_provider/texture_prefetch.rs)

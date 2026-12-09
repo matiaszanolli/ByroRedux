@@ -1,0 +1,247 @@
+//! Digest of the record data a master parses to: every placed reference,
+//! every terrain record and every decoded navmesh (MRS-IDX-005, A5;
+//! `docs/prd/memory-residency.md` Phase 3).
+//!
+//! Phase 3 changes how these records are held, not what they hold. The digest
+//! is what says so: it is taken before a change and after, and the two must be
+//! equal on every wave 1 master.
+//!
+//! It hashes a *view* of each record, not the record's own `Debug` text, so a
+//! change of layout (a field moved out of line, terrain stored encoded) keeps
+//! the digest while a change of value moves it. [`view!`] destructures a
+//! record with no `..`, so a field added to one stops the build until the view
+//! names it, and the view lists each field once. A layout change edits the
+//! view's reads, never its field names.
+//!
+//! The undecoded navmesh bodies MRS-IDX-001 removes are left out by taking the
+//! index a default parse builds, which never holds them. Hashing is
+//! [`structural_digest`], so a `HashMap` iterates in any order.
+
+use std::fmt;
+
+use super::cell::{CellData, LandscapeData, PlacedRef};
+use super::records::EsmIndex;
+use super::structural_digest::structural_digest;
+
+/// The digests of one parsed master, one per record family so a mismatch names
+/// the family.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RecordDigest {
+    /// Every placed reference of every cell, in file order within its cell.
+    pub placed_refs: u64,
+    /// Every cell's terrain record.
+    pub terrain: u64,
+    /// Every decoded navmesh the index holds.
+    pub navmeshes: u64,
+}
+
+impl fmt::Display for RecordDigest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "placed_refs={:016x} terrain={:016x} navmeshes={:016x}",
+            self.placed_refs, self.terrain, self.navmeshes
+        )
+    }
+}
+
+/// Destructure `$value` with no `..` and print each field under its name.
+macro_rules! view {
+    ($f:expr, $name:literal, $value:expr, $type:ident { $($field:ident),+ $(,)? }) => {{
+        let $type { $($field),+ } = $value;
+        let mut out = $f.debug_struct($name);
+        $(out.field(stringify!($field), $field);)+
+        out.finish()
+    }};
+}
+
+struct RefView<'a>(&'a PlacedRef);
+
+impl fmt::Debug for RefView<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        view!(
+            f,
+            "PlacedRef",
+            self.0,
+            PlacedRef {
+                form_id,
+                base_form_id,
+                merchant_container,
+                group_type,
+                position,
+                rotation,
+                scale,
+                enable_parent,
+                reputation_ref,
+                teleport,
+                primitive,
+                linked_refs,
+                activate_parents,
+                parent_activate_only,
+                location_ref_types,
+                rooms,
+                portals,
+                radius_override,
+                alt_texture_ref,
+                teleport_message_ref,
+                texture_slot_swaps,
+                emissive_light_ref,
+                material_swap_ref,
+                layered_material_swap_refs,
+                ownership,
+                script_instance,
+                lock,
+                open_by_default,
+                water_velocity,
+                item_count,
+                initially_disabled,
+                starts_dead,
+                starts_unconscious,
+                ragdoll_pose,
+                map_marker,
+                audio_marker,
+                encounter_zone_form,
+                level_offset,
+            }
+        )
+    }
+}
+
+struct LandView<'a>(&'a LandscapeData);
+
+impl fmt::Debug for LandView<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        view!(
+            f,
+            "LandscapeData",
+            self.0,
+            LandscapeData {
+                heights,
+                normals,
+                vertex_colors,
+                quadrants,
+            }
+        )
+    }
+}
+
+/// Where a cell sits in the index; the key of its entry in a digest.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum CellKey<'a> {
+    Interior(&'a str),
+    Exterior(&'a str, i32, i32),
+    Persistent(&'a str),
+}
+
+fn cells(index: &EsmIndex) -> Vec<(CellKey<'_>, &CellData)> {
+    let all = &index.cells;
+    let mut out: Vec<_> = all
+        .cells
+        .iter()
+        .map(|(id, cell)| (CellKey::Interior(id), cell))
+        .chain(all.exterior_cells.iter().flat_map(|(world, grid)| {
+            grid.iter()
+                .map(move |(&(x, y), cell)| (CellKey::Exterior(world, x, y), cell))
+        }))
+        .chain(
+            all.worldspace_persistent_cells
+                .iter()
+                .map(|(world, cell)| (CellKey::Persistent(world), cell)),
+        )
+        .collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
+/// Digest the records `index` holds. Take it from a default parse.
+pub fn record_digest(index: &EsmIndex) -> RecordDigest {
+    let cells = cells(index);
+    let placed_refs: Vec<_> = cells
+        .iter()
+        .map(|(key, cell)| (key, cell.references.iter().map(RefView).collect::<Vec<_>>()))
+        .collect();
+    let terrain: Vec<_> = cells
+        .iter()
+        .map(|(key, cell)| (key, cell.landscape.as_ref().map(LandView)))
+        .collect();
+    RecordDigest {
+        placed_refs: structural_digest(&placed_refs),
+        terrain: structural_digest(&terrain),
+        navmeshes: structural_digest(&index.navmeshes),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::esm::cell::TerrainQuadrant;
+
+    fn index_with(refs: Vec<PlacedRef>, landscape: Option<LandscapeData>) -> EsmIndex {
+        let mut index = EsmIndex::default();
+        let cell = CellData {
+            references: refs,
+            landscape,
+            ..CellData::default()
+        };
+        index.cells.cells.insert("cell".into(), cell);
+        index
+    }
+
+    fn land() -> LandscapeData {
+        LandscapeData {
+            heights: vec![1.0; 33 * 33],
+            normals: Some(vec![7; 33 * 33 * 3]),
+            vertex_colors: None,
+            quadrants: std::array::from_fn(|_| TerrainQuadrant::default()),
+        }
+    }
+
+    #[test]
+    fn a_digest_is_stable_and_names_the_family_that_changed() {
+        let base = || index_with(vec![PlacedRef::at(1, 2, [3.0; 3], [0.0; 3])], Some(land()));
+        let control = record_digest(&base());
+        assert_eq!(control, record_digest(&base()));
+
+        let mut moved = base();
+        moved.cells.cells.get_mut("cell").unwrap().references[0].position[1] = 4.0;
+        let moved = record_digest(&moved);
+        assert_ne!(moved.placed_refs, control.placed_refs);
+        assert_eq!(
+            (moved.terrain, moved.navmeshes),
+            (control.terrain, control.navmeshes)
+        );
+
+        let mut tilted = base();
+        tilted
+            .cells
+            .cells
+            .get_mut("cell")
+            .unwrap()
+            .landscape
+            .as_mut()
+            .unwrap()
+            .heights[5] = 2.0;
+        let tilted = record_digest(&tilted);
+        assert_ne!(tilted.terrain, control.terrain);
+        assert_eq!(tilted.placed_refs, control.placed_refs);
+    }
+
+    #[test]
+    fn an_optional_field_and_an_absent_one_digest_apart() {
+        let bare = PlacedRef::at(1, 2, [0.0; 3], [0.0; 3]);
+        let mut linked = bare.clone();
+        linked.rooms = vec![9];
+        let bare = record_digest(&index_with(vec![bare], None));
+        let linked = record_digest(&index_with(vec![linked], None));
+        assert_ne!(bare.placed_refs, linked.placed_refs);
+    }
+
+    #[test]
+    fn references_digest_in_file_order_but_cells_in_any_order() {
+        let a = PlacedRef::at(1, 2, [0.0; 3], [0.0; 3]);
+        let b = PlacedRef::at(3, 4, [0.0; 3], [0.0; 3]);
+        let forward = record_digest(&index_with(vec![a.clone(), b.clone()], None));
+        let backward = record_digest(&index_with(vec![b, a], None));
+        assert_ne!(forward.placed_refs, backward.placed_refs);
+    }
+}
