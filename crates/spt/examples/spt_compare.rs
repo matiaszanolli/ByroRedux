@@ -24,10 +24,22 @@
 //! ```
 //!
 //! Without a flag it compares the four Phase 2 species. `--tuning` compares
-//! every tuning-set model. There is no way to compare a held-out model: its
-//! result may not steer the generator (TREE-VER-013), and nothing records a
-//! held-out score yet (TREE-VER-023). Held-out reference images are read only
-//! to stand among a ranking's candidates.
+//! every tuning-set model. There is no way to compare a held-out model or see
+//! its sheet: its result may not steer the generator (TREE-VER-013).
+//! Held-out reference images are read only to stand among a ranking's
+//! candidates, and by `--score held-out`.
+//!
+//! `--score tuning|held-out` prints the set's self-recognition, written before
+//! any reference image is read, then its recognition score and the default-on
+//! gate (TREE-VER-019 to -021). A held-out run appends its result to
+//! `crates/spt/docs/held-out-scores.tsv` before printing it, passing or not
+//! (TREE-VER-022, -023), and prints the set's totals only. Run it only on the
+//! owner's go: every run is recorded for good.
+//!
+//! ```text
+//! cargo run --release -p byroredux-spt --features recon --example spt_compare -- \
+//!     --score tuning
+//! ```
 //!
 //! Exits non-zero if any input cannot be read or a sheet cannot be written.
 
@@ -36,17 +48,23 @@ use byroredux_menuxml::tex::Rgba8;
 use byroredux_spt::generate::{Choices, Outcome, Tree};
 use byroredux_spt::recon::compare::{
     Candidate, Checks, Frame, Judged, ModelReport, RENDER_SIZE, RankReport, Reference,
-    SCORING_SEEDS, Textures, VariantReport, fitted_view, fitted_window, generated_spread,
-    is_exempt, measures, rank, reference_view, render_report, shape,
+    SCORING_SEEDS, TOP_RANKS, Textures, VariantReport, fitted_view, fitted_window,
+    generated_spread, is_exempt, measures, rank, rank_among, reference_view, render_report, shape,
 };
 use byroredux_spt::recon::fit::{self, Subject};
 use byroredux_spt::recon::games::{GAMES, steam_root};
 use byroredux_spt::recon::raster::{Render, Texture};
-use byroredux_spt::recon::variants::{
-    Listing, PHASE_2, Record, SpeciesSet, approved_split, prepare, seeds_of,
+use byroredux_spt::recon::score::{
+    Gate, RECOGNITION_FLOOR, RECOGNITION_FRACTION, SELF_RECOGNITION_SEED, Score, ScoreRecord,
+    Summary,
 };
+use byroredux_spt::recon::variants::{
+    Listing, PHASE_2, Record, SpeciesSet, approved_split, hashes, prepare, seeds_of,
+};
+use byroredux_spt::review::{VariantHash, generator_version, model_hash};
 use image::{Rgba, RgbaImage, imageops};
 use std::collections::BTreeMap;
+use std::io::Write as _;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -373,22 +391,7 @@ fn rank_model(
         let own = own.ok_or("an exempt reference (TREE-VER-009)")?;
         let frame = Frame::of(record.bounds_height, record.billboard_height)
             .ok_or("its record gives no height to frame it by")?;
-        let exists = |path: &str| source.exists(path);
-        let prepared = prepare(record, &source.definition(model), &exists)?;
-        let trees = SCORING_SEEDS
-            .map(|seed| {
-                prepared
-                    .grow(seed)
-                    .map_err(|why| format!("engine seed {seed} has no geometry: {why}"))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let bark = source.texture(prepared.textures.bark.found.as_ref());
-        let foliage = source.texture(prepared.textures.foliage.found.as_ref());
-        let textures = Textures {
-            bark: bark.as_deref(),
-            foliage: foliage.as_deref(),
-        };
-        let spread = generated_spread(&trees, textures, frame).ok_or("no scoring seed")?;
+        let spread = spread_of(source, record, model, frame, SCORING_SEEDS)?;
         rank(&spread, &references.candidates, own).ok_or_else(|| "no candidate".to_owned())
     };
     RankReport {
@@ -400,6 +403,275 @@ fn rank_model(
         record: record.editor_id.clone(),
         group: listing(split, model).group,
         rank: ranked(),
+    }
+}
+
+/// A model's generated spread over `seeds` (TREE-VER-019, -020), grown from
+/// `record` and framed by it.
+fn spread_of(
+    source: &Source,
+    record: &Record,
+    model: &str,
+    frame: Frame,
+    seeds: impl Iterator<Item = u32>,
+) -> Result<Vec<f32>, String> {
+    let exists = |path: &str| source.exists(path);
+    let prepared = prepare(record, &source.definition(model), &exists)?;
+    let trees = seeds
+        .map(|seed| {
+            prepared
+                .grow(seed)
+                .map_err(|why| format!("engine seed {seed} has no geometry: {why}"))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let bark = source.texture(prepared.textures.bark.found.as_ref());
+    let foliage = source.texture(prepared.textures.foliage.found.as_ref());
+    let textures = Textures {
+        bark: bark.as_deref(),
+        foliage: foliage.as_deref(),
+    };
+    generated_spread(&trees, textures, frame).ok_or_else(|| "no seed".to_owned())
+}
+
+/// The generator version of what every record draws
+/// (`review::generator_version`), as `spt_review status` gives it.
+fn generator(sources: &[Source]) -> u64 {
+    let mut variants: BTreeMap<&str, Vec<VariantHash>> = BTreeMap::new();
+    for source in sources {
+        let exists = |path: &str| source.exists(path);
+        for (model, records) in &source.models {
+            let definition = source.definition(model);
+            let of = variants.entry(model).or_default();
+            for record in records {
+                of.extend(hashes(source.label, record, &definition, &exists));
+            }
+        }
+    }
+    let models: Vec<(String, u64)> = variants
+        .into_iter()
+        .map(|(model, of)| (model.to_owned(), model_hash(&of)))
+        .collect();
+    generator_version(&models)
+}
+
+/// The commit the run is at, `-dirty` with uncommitted changes to tracked files.
+fn commit() -> String {
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .args(args)
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+    };
+    let head = git(&["rev-parse", "--short", "HEAD"]).unwrap_or_else(|| "unknown".to_owned());
+    match git(&["status", "--porcelain", "--untracked-files=no"]) {
+        Some(changes) if changes.is_empty() => head,
+        _ => format!("{head}-dirty"),
+    }
+}
+
+fn summary_cells(summary: Option<Summary>, candidates: usize) -> String {
+    match summary {
+        Some(s) => format!(
+            "| {} | {:.1} | {:.1} % | {:.0} | {:.1} % |",
+            s.models,
+            s.median_rank,
+            s.top_five_share * 100.0,
+            (candidates as f32 + 1.0) / 2.0,
+            (TOP_RANKS as f32 / candidates.max(1) as f32).min(1.0) * 100.0
+        ),
+        None => "| 0 | | | | |".to_owned(),
+    }
+}
+
+/// `--score`: self-recognition, then recognition, for one species set
+/// (TREE-VER-019 to -023). Self-recognition is computed and written before any
+/// reference image is read. A held-out run appends its result to the record
+/// before printing it, passing or not, and prints only the set's totals.
+fn score(set: SpeciesSet) {
+    let sources = load(&steam_root());
+    let split = approved_split();
+    let mut out = std::io::stdout();
+    let title = match set {
+        SpeciesSet::Tuning => "tuning set",
+        SpeciesSet::HeldOut => "held-out set",
+    };
+    let version = generator(&sources);
+    let _ = writeln!(
+        out,
+        "# SpeedTree recognition score: {title}\n\n**Generated** by `spt_compare --score`. \
+         Method: `crates/spt/src/recon/score.rs`; limits: PRD §8.1. Generator version {version:016x}.\n"
+    );
+
+    // Self-recognition (TREE-VER-020): every model not exempt, exact copies
+    // once, each as its mean over the scoring seeds and as one tree from the
+    // seed outside them. No reference image is read for it.
+    struct Grown {
+        model: String,
+        group: &'static str,
+        set: SpeciesSet,
+        mean: Result<Vec<f32>, String>,
+        outsider: Option<Vec<f32>>,
+    }
+    let mut seen: Vec<(Vec<u8>, String)> = Vec::new();
+    let mut grown: Vec<Grown> = Vec::new();
+    for source in &sources {
+        for (model, records) in &source.models {
+            if is_exempt(model) {
+                continue;
+            }
+            let record = &records[0];
+            let key = (source.definition(model), format!("{record:?}"));
+            if seen.contains(&key) {
+                continue;
+            }
+            seen.push(key);
+            let listing = listing(&split, model);
+            let frame = Frame::of(record.bounds_height, record.billboard_height);
+            let spread = |seeds: std::ops::RangeInclusive<u32>| {
+                let frame = frame.ok_or("its record gives no height to frame it by")?;
+                spread_of(source, record, model, frame, seeds)
+            };
+            grown.push(Grown {
+                model: model.clone(),
+                group: listing.group,
+                set: listing.set,
+                mean: spread(SCORING_SEEDS),
+                outsider: spread(SELF_RECOGNITION_SEED..=SELF_RECOGNITION_SEED).ok(),
+            });
+        }
+    }
+    let candidates: Vec<(&str, &[f32])> = grown
+        .iter()
+        .filter_map(|g| Some((g.group, g.outsider.as_deref()?)))
+        .collect();
+    let mut self_ranks = Vec::new();
+    let mut unranked = Vec::new();
+    for g in grown.iter().filter(|g| g.set == set) {
+        let own = grown
+            .iter()
+            .filter(|o| o.outsider.is_some())
+            .position(|o| std::ptr::eq(o, g));
+        let ranked = match (&g.mean, own) {
+            (Ok(mean), Some(own)) => rank_among(mean, &candidates, own).ok_or("no candidate"),
+            (Err(_), _) => Err("a scoring seed has no geometry"),
+            (_, None) => Err("its outside seed has no geometry"),
+        };
+        match ranked {
+            Ok(r) => self_ranks.push(r),
+            Err(why) => unranked.push(format!("`{}`: {why}", g.model)),
+        }
+    }
+    let self_summary = Summary::of(&self_ranks);
+    let _ = writeln!(
+        out,
+        "## Self-recognition (TREE-VER-020)\n\nEach model's mean spread over engine seeds {} to \
+         {}, ranked among one tree from seed {} of\nevery model not exempt ({} trees), before any \
+         reference image is read.\n\n| Models | Median rank | Top five | Chance: median rank | \
+         Chance: top five |\n|---|---|---|---|---|\n{}\n",
+        SCORING_SEEDS.start(),
+        SCORING_SEEDS.end(),
+        SELF_RECOGNITION_SEED,
+        candidates.len(),
+        summary_cells(self_summary, candidates.len()),
+    );
+    if !unranked.is_empty() {
+        let _ = writeln!(out, "Not ranked: {}.\n", unranked.join("; "));
+    }
+    let _ = out.flush();
+
+    // Recognition (TREE-VER-019): now the reference images are read.
+    let references = references(&sources, &split);
+    let mut ranks = Vec::new();
+    let mut not_ranked = 0;
+    for (at, (_, candidate)) in references.distinct.iter().enumerate() {
+        let Some((_, model)) = references
+            .of
+            .iter()
+            .find(|(_, i)| **i == at)
+            .map(|(k, _)| k)
+        else {
+            continue;
+        };
+        if candidate.is_none() || listing(&split, model).set != set {
+            continue;
+        }
+        match rank_model(&sources, &references, &split, at).rank {
+            Ok(r) => ranks.push((model.clone(), r)),
+            Err(_) => not_ranked += 1,
+        }
+    }
+    let summary = Summary::of(&ranks.iter().map(|(_, r)| *r).collect::<Vec<_>>());
+    let gate = Gate::new(
+        summary.map_or(0.0, |s| s.top_five_share),
+        self_summary.map_or(0.0, |s| s.top_five_share),
+    );
+
+    if set == SpeciesSet::HeldOut {
+        let (Some(recognition), Some(self_recognition)) = (summary, self_summary) else {
+            die("no held-out model could be ranked: nothing to record".to_owned());
+        };
+        let score = Score {
+            generator: version,
+            commit: commit(),
+            recognition,
+            self_recognition,
+            gate,
+        };
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/held-out-scores.tsv");
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap_or_else(|e| die(format!("{}: {e}", path.display())));
+        file.write_all(ScoreRecord::line(&score).as_bytes())
+            .and_then(|()| file.sync_all())
+            .unwrap_or_else(|e| die(format!("{}: {e}", path.display())));
+        let _ = writeln!(
+            out,
+            "Recorded in `crates/spt/docs/held-out-scores.tsv` as generator version {:016x} \
+             at {}.\n",
+            score.generator, score.commit
+        );
+    }
+
+    let n = references.candidates.len();
+    let _ = writeln!(
+        out,
+        "## Recognition (TREE-VER-019)\n\nEach model's own reference ranked among the {n} \
+         references not exempt.{}\n\n| Models | Median rank | Top five | Chance: median rank | \
+         Chance: top five |\n|---|---|---|---|---|\n{}\n",
+        if not_ranked > 0 {
+            format!(" {not_ranked} could not be ranked.")
+        } else {
+            String::new()
+        },
+        summary_cells(summary, n),
+    );
+    let _ = writeln!(
+        out,
+        "## Default-on gate (TREE-VER-021)\n\nTop five at least the larger of {:.0} % and {} of \
+         self-recognition's: at least {:.1} %. {}{}\n",
+        RECOGNITION_FLOOR * 100.0,
+        RECOGNITION_FRACTION,
+        gate.threshold * 100.0,
+        if gate.passes {
+            "**Passes**"
+        } else {
+            "**Does not pass**"
+        },
+        if set == SpeciesSet::Tuning {
+            " on the tuning set, which does not decide the gate: only the held-out set does."
+        } else {
+            "."
+        },
+    );
+    if set == SpeciesSet::Tuning {
+        let _ = writeln!(out, "| Model | Own rank |\n|---|---|");
+        for (model, r) in &ranks {
+            let _ = writeln!(out, "| `{model}` | {} of {} |", r.own, r.candidates);
+        }
     }
 }
 
@@ -557,6 +829,12 @@ fn write(path: &Path, text: &str) {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        ["--score", "tuning"] => return score(SpeciesSet::Tuning),
+        ["--score", "held-out"] => return score(SpeciesSet::HeldOut),
+        ["--score", ..] => die("usage: spt_compare --score tuning|held-out".to_owned()),
+        _ => {}
+    }
     if args == ["--readings"] {
         let sources = load(&steam_root());
         let split = approved_split();
@@ -566,7 +844,10 @@ fn main() {
     let (directory, every_tuning) = match args.as_slice() {
         [directory] if !directory.starts_with("--") => (Path::new(directory), false),
         [directory, flag] if flag == "--tuning" => (Path::new(directory), true),
-        _ => die("usage: spt_compare <sheet-directory> [--tuning] | --readings".to_owned()),
+        _ => die(
+            "usage: spt_compare <sheet-directory> [--tuning] | --readings | --score tuning|held-out"
+                .to_owned(),
+        ),
     };
     std::fs::create_dir_all(directory)
         .unwrap_or_else(|e| die(format!("{}: {e}", directory.display())));

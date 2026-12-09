@@ -31,6 +31,7 @@ pub mod coverage;
 pub mod fit;
 pub mod games;
 pub mod raster;
+pub mod score;
 pub mod silhouette;
 pub mod split;
 pub mod variants;

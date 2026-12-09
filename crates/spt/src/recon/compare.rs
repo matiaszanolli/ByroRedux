@@ -451,11 +451,22 @@ pub struct Rank {
 /// against the model: its own reference goes after every other at the same
 /// distance. `None` when `own` is not a candidate.
 pub fn rank(spread: &[f32], candidates: &[Candidate], own: usize) -> Option<Rank> {
-    let group = candidates.get(own)?.group;
+    let candidates: Vec<(&str, &[f32])> = candidates
+        .iter()
+        .map(|c| (c.group, c.reference.spread()))
+        .collect();
+    rank_among(spread, &candidates, own)
+}
+
+/// [`rank`] over bare spreads, each with its species group: references for
+/// recognition (TREE-VER-019), generated trees for self-recognition
+/// (TREE-VER-020).
+pub fn rank_among(spread: &[f32], candidates: &[(&str, &[f32])], own: usize) -> Option<Rank> {
+    let group = candidates.get(own)?.0;
     let mut order: Vec<(f32, bool, usize)> = candidates
         .iter()
         .enumerate()
-        .map(|(i, c)| (spread_distance(spread, &c.reference.spread), i == own, i))
+        .map(|(i, c)| (spread_distance(spread, c.1), i == own, i))
         .collect();
     order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     let place = |wanted: &dyn Fn(usize) -> bool| {
@@ -464,8 +475,8 @@ pub fn rank(spread: &[f32], candidates: &[Candidate], own: usize) -> Option<Rank
     let own_rank = place(&|i| i == own)?;
     Some(Rank {
         own: own_rank,
-        group: place(&|i| candidates[i].group == group)?,
-        group_size: candidates.iter().filter(|c| c.group == group).count(),
+        group: place(&|i| candidates[i].0 == group)?,
+        group_size: candidates.iter().filter(|c| c.0 == group).count(),
         candidates: candidates.len(),
         distance: order[own_rank - 1].0,
     })

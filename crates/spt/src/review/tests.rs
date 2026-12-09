@@ -245,3 +245,13 @@ fn the_checked_in_files_read() {
         Manifest::parse(&text).expect("original-manifest.tsv reads");
     }
 }
+
+#[test]
+fn the_generator_version_moves_with_any_model_and_not_with_order() {
+    let a = ("oak".to_owned(), 1);
+    let b = ("pine".to_owned(), 2);
+    let v = generator_version(&[a.clone(), b.clone()]);
+    assert_eq!(v, generator_version(&[b.clone(), a.clone()]));
+    assert_ne!(v, generator_version(&[a.clone(), ("pine".to_owned(), 3)]));
+    assert_ne!(v, generator_version(&[a]));
+}

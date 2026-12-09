@@ -184,6 +184,33 @@ pub fn variants(
         .collect()
 }
 
+/// The output hash of each variant of one record (`review::variant_hash`), as
+/// the review ledger and the generator version take it. A variant with no
+/// geometry hashes as `None`.
+pub fn hashes(
+    game: &str,
+    record: &Record,
+    definition: &[u8],
+    exists: &dyn Fn(&str) -> bool,
+) -> Vec<crate::review::VariantHash> {
+    let prepared = prepare(record, definition, exists);
+    seeds_of(record, prepared.as_ref().ok().map(|p| &p.read))
+        .into_iter()
+        .map(|seed| crate::review::VariantHash {
+            game: game.to_owned(),
+            editor_id: record.editor_id.clone(),
+            seed,
+            hash: match (&prepared, seed) {
+                (Ok(p), Some(seed)) => p
+                    .grow(seed)
+                    .ok()
+                    .map(|tree| crate::review::variant_hash(&tree, &p.textures)),
+                _ => None,
+            },
+        })
+        .collect()
+}
+
 fn part_name(part: Part) -> &'static str {
     match part {
         Part::Foliage => "foliage",

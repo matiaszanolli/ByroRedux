@@ -21,19 +21,21 @@
 //!
 //! A verdict is recorded against the hash of every variant of the model, in
 //! every game that has it, so it holds only while that output is unchanged.
-//! `record` refuses a held-out model: its sheet may not be reviewed before the
-//! generator version's held-out score is recorded (TREE-VER-022), and nothing
-//! records one yet.
+//! `record` refuses a held-out model unless the current generator version's
+//! held-out score is in `crates/spt/docs/held-out-scores.tsv`: its sheet may
+//! not be reviewed before that (TREE-VER-022). The version is
+//! `review::generator_version` over every model's hash, as `status` prints it.
 //!
 //! Exits non-zero if an input cannot be read or a verdict is refused.
 
 use byroredux_bsa::BsaArchive;
 use byroredux_plugin::esm::records::TreeRecord;
 use byroredux_spt::recon::games::{GAMES, steam_root};
-use byroredux_spt::recon::variants::{Record, SpeciesSet, approved_split, prepare, seeds_of};
+use byroredux_spt::recon::score::ScoreRecord;
+use byroredux_spt::recon::variants::{Record, SpeciesSet, approved_split, hashes};
 use byroredux_spt::review::{
     Ledger, Manifest, Original, RecordFields, Status, VariantHash, Verdict, fingerprint,
-    model_hash, variant_hash,
+    generator_version, model_hash,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -140,23 +142,7 @@ fn variants_of(sources: &[Source], model: &str) -> Vec<VariantHash> {
         let definition = source.definition(model);
         let exists = |p: &str| source.exists(p);
         for record in &records {
-            let prepared = prepare(record, &definition, &exists);
-            let seeds = seeds_of(record, prepared.as_ref().ok().map(|p| &p.read));
-            for seed in seeds {
-                let hash = match (&prepared, seed) {
-                    (Ok(p), Some(seed)) => p
-                        .grow(seed)
-                        .ok()
-                        .map(|tree| variant_hash(&tree, &p.textures)),
-                    _ => None,
-                };
-                out.push(VariantHash {
-                    game: source.label.to_owned(),
-                    editor_id: record.editor_id.clone(),
-                    seed,
-                    hash,
-                });
-            }
+            out.extend(hashes(source.label, record, &definition, &exists));
         }
     }
     out
@@ -167,6 +153,27 @@ fn models(sources: &[Source]) -> BTreeSet<String> {
         .iter()
         .flat_map(|s| s.records.iter().map(|t| tree_record(t).model))
         .collect()
+}
+
+/// Every model's hash, and the generator version they make
+/// (`review::generator_version`).
+fn model_hashes(sources: &[Source]) -> (Vec<(String, u64)>, u64) {
+    let hashes: Vec<(String, u64)> = models(sources)
+        .into_iter()
+        .map(|model| {
+            let hash = model_hash(&variants_of(sources, &model));
+            (model, hash)
+        })
+        .collect();
+    let version = generator_version(&hashes);
+    (hashes, version)
+}
+
+fn read_scores() -> ScoreRecord {
+    let path = docs("held-out-scores.tsv");
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| die(format!("cannot read {}: {e}", path.display())));
+    ScoreRecord::parse(&text).unwrap_or_else(|e| die(format!("{}: {e}", path.display())))
 }
 
 fn read_ledger() -> Ledger {
@@ -201,10 +208,15 @@ fn main() {
         ["status"] => {
             let sources = load();
             let ledger = read_ledger();
+            let (hashes, version) = model_hashes(&sources);
+            let scored = read_scores().has(version);
+            println!(
+                "# generator version {version:016x}: held-out score {}",
+                if scored { "recorded" } else { "not recorded" }
+            );
             println!("model\tset\thash\tstatus");
-            for model in models(&sources) {
+            for (model, hash) in hashes {
                 let set = split.get(model.as_str()).map(|l| l.set);
-                let hash = model_hash(&variants_of(&sources, &model));
                 println!(
                     "{model}\t{}\t{hash:016x}\t{}",
                     set.map_or("unlisted", SpeciesSet::label),
@@ -221,15 +233,19 @@ fn main() {
             let Some(listing) = split.get(model) else {
                 die(format!("{model}: not in the species split"));
             };
-            if listing.set == SpeciesSet::HeldOut {
-                die(format!(
-                    "{model} is held out: TREE-VER-022 needs this generator version's held-out \
-                     score recorded before any held-out sheet is reviewed, and none is"
-                ));
-            }
             let sources = load();
             if !models(&sources).contains(model) {
                 die(format!("{model}: no `TREE` record names it"));
+            }
+            if listing.set == SpeciesSet::HeldOut {
+                let (_, version) = model_hashes(&sources);
+                if !read_scores().has(version) {
+                    die(format!(
+                        "{model} is held out: TREE-VER-022 needs the held-out score of generator \
+                         version {version:016x} recorded before any held-out sheet is reviewed, \
+                         and it is not (`spt_compare --score held-out`)"
+                    ));
+                }
             }
             let hash = model_hash(&variants_of(&sources, model));
             let mut ledger = read_ledger();

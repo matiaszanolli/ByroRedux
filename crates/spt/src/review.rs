@@ -131,6 +131,20 @@ pub fn model_hash(variants: &[VariantHash]) -> u64 {
     h.finish()
 }
 
+/// The generator version a held-out score belongs to (`TREE-VER-022`, `-023`):
+/// every model's [`model_hash`], in a fixed order. Any change to what the
+/// generator draws for any record changes it.
+pub fn generator_version(models: &[(String, u64)]) -> u64 {
+    let mut sorted: Vec<&(String, u64)> = models.iter().collect();
+    sorted.sort();
+    let mut h = Fnv1a::default();
+    h.u64(sorted.len() as u64);
+    for (model, hash) in sorted {
+        h.field(model.as_bytes()).u64(*hash);
+    }
+    h.finish()
+}
+
 /// The `TREE` fields that decide whether a tree is an original
 /// (`TREE-GEN-030`), as the record authors them.
 #[derive(Debug, Clone, Default, PartialEq)]

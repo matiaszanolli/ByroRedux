@@ -1,0 +1,2 @@
+# SpeedTree held-out recognition scores (TREE-VER-022, -023). Appended by `spt_compare --score held-out`; never edit or remove a row.
+# generator	commit	models	median rank	top-five share	self: models	self: median rank	self: top-five share	threshold	passes

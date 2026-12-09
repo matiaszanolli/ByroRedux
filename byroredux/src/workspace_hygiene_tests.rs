@@ -1909,7 +1909,10 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // TREE Phase 3 (#7449) re-measure: +1 file / +249 LOC — `spt_review.rs`, the owner's review ledger and the
         // manifest of original trees (TREE-VER-017/-018/-024): it reads the masters and archives, so it cannot
         // live in the library; its hashing and file formats are in `review.rs`.
-        ("spt", 9, 2950),
+        // TREE Phase 3 (#7449) re-measure: +297 LOC, no new target — `spt_compare --score` runs self-recognition,
+        // recognition and the default-on gate and appends each held-out run to the score record
+        // (TREE-VER-019 to -023); `spt_review` checks that record before a held-out verdict (TREE-VER-022).
+        ("spt", 9, 3247),
         // #6195 — `layer_census.rs`, the real-data check that measured each
         // game's normal-map green convention for terrain height generation.
         // NIFAL synthetic-height census (2026-11-08) re-measure: +1 — `tileability_census.rs`, which scores each

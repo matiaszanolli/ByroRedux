@@ -479,7 +479,10 @@ fn the_exemption_list_is_the_approved_one_and_the_report_names_each_with_its_rea
         .filter(|w| w.starts_with("shrub") || w.starts_with("tree"))
         .collect();
     let listed: std::collections::BTreeSet<&str> = EXEMPTIONS.iter().map(|e| e.model).collect();
-    assert_eq!(listed, named, "the exemption list differs from TREE-VER-009");
+    assert_eq!(
+        listed, named,
+        "the exemption list differs from TREE-VER-009"
+    );
     assert_eq!(listed.len(), EXEMPTIONS.len(), "a model is listed twice");
     assert!(EXEMPTIONS.iter().all(|e| !e.image.is_empty()));
     assert!(is_exempt("treems14canvasfreesu") && !is_exempt("whiteoak01"));
