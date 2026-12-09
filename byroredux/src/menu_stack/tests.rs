@@ -248,6 +248,107 @@ fn menu_mode_blocks_and_pause_follow_the_registry() {
     assert_eq!(runs(&world), (2.0, 2.0));
 }
 
+/// `Begin MenuMode / SetPCSleepHours 0 / End`, compiled: the wake-up Fallout 3's Oasis quest runs from its `MenuMode` block
+/// (`SetPCSleepHours`, `0x10bd`, one literal argument `n` + an i32).
+fn wake_block() -> Vec<u8> {
+    let wake = statement(0x10bd, &[1, 0, b'n', 0, 0, 0, 0]);
+    let mut begin = byroredux_scripting::obscript_vm::BLOCK_MENU_MODE.to_le_bytes().to_vec();
+    begin.extend_from_slice(&(wake.len() as u32).to_le_bytes());
+    [statement(0x10, &begin), wake, statement(0x11, &[])].concat()
+}
+
+/// #7834 — a bed sleep the player confirmed reaches the `Begin MenuMode` blocks that run under the rest menu before its hours
+/// are applied (the rest menu holds the game, so these paused frames are the only scripts that run), and a block that wakes the
+/// player with `SetPCSleepHours 0`, as the Oasis quest's does, cancels the sleep: the clock never runs.
+#[test]
+fn a_confirmed_bed_sleep_reaches_the_menu_mode_blocks_and_can_be_woken_there() {
+    use byroredux_core::character::{CharacterRuleset, LevelingModel};
+    use byroredux_core::ecs::components::{Furniture, FurnitureMarker, FurnitureMarkerKind};
+    use byroredux_native_ui::RestAction;
+    use byroredux_plugin::esm::records::{QustRecord, ScriptRecord, ScriptType};
+    use byroredux_scripting::obscript_more::PendingSleep;
+    use byroredux_scripting::obscript_quests::install_quest_scripts;
+    use byroredux_scripting::oblivion_skill_use::SleepCompletions;
+    use byroredux_scripting::quest_stages::{QuestFormId, QuestStageState};
+    use crate::oblivion_rest::{apply, bed_use_system, snapshot};
+    const QUEST: u32 = 0x0001_0F00;
+    const SCRIPT: u32 = 0x0001_0F01;
+
+    let publish = |world: &World, state: &NativeMenuState| {
+        let open = native_menus(&world.resource::<MenuRegistry>(), state);
+        world.resource_mut::<MenuRegistry>().publish(open);
+    };
+    // The player in a bed, asleep for six hours in the rest menu; a quest whose `MenuMode` block wakes them, or none.
+    let confirmed_sleep = |quest_wakes_the_player: bool| {
+        let mut world = World::new();
+        world.insert_resource(byroredux_scripting::ScriptGame(GameKind::Fallout3NV));
+        if quest_wakes_the_player {
+            let compiled = wake_block();
+            let script = ScriptRecord {
+                form_id: SCRIPT,
+                script_type: ScriptType::Quest,
+                compiled_size: compiled.len() as u32,
+                compiled,
+                ..Default::default()
+            };
+            let quest = QustRecord { form_id: QUEST, script_ref: SCRIPT, ..Default::default() };
+            install_quest_scripts(
+                &mut world,
+                &std::collections::HashMap::from([(QUEST, quest)]),
+                &std::collections::HashMap::from([(SCRIPT, script)]),
+            );
+            let mut stages = QuestStageState::default();
+            stages.start_quest(QuestFormId(QUEST), None);
+            world.insert_resource(stages);
+        }
+        install_menu_registry(&mut world, GameKind::Fallout3NV);
+        let player = world.spawn();
+        world.insert_resource(crate::components::PlayerEntity(Some(player)));
+        world.insert_resource(CharacterRuleset::new(LevelingModel::FO3));
+        world.insert_resource(crate::oblivion_rest::RestSession::default());
+        world.insert_resource(crate::components::GameTimeRes::frozen_at(23.0));
+        world.insert_resource(PendingSleep::default());
+        world.insert_resource(SleepCompletions::default());
+        let bed = world.spawn();
+        world.insert(
+            bed,
+            Furniture {
+                markers: vec![FurnitureMarker {
+                    local_offset: [0.0; 3],
+                    heading_z_radians: None,
+                    animation_type: 2,
+                    kind: FurnitureMarkerKind::Sleep,
+                }],
+            },
+        );
+        world.insert(bed, byroredux_scripting::ActivateEvent { activator: player });
+        bed_use_system(&world, 0.0);
+        apply(&world, RestAction::SetHours(6));
+        publish(&world, &page(GameMenuPage::SleepWait));
+        assert!(simulation_paused(&world, false), "the rest menu holds the game");
+        apply(&world, RestAction::Confirm);
+        world
+    };
+    let queued = |world: &World| world.resource::<PendingSleep>().0;
+    let clock = |world: &World| world.resource::<crate::components::GameTimeRes>().absolute_hours();
+    let completions = |world: &World| world.resource::<SleepCompletions>().0.len();
+
+    // Slept through: no script objects, so the paused frame runs the clock.
+    let world = confirmed_sleep(false);
+    assert_eq!((queued(&world), clock(&world)), (6.0, 23.0), "queued for scripts to read, the clock not yet run");
+    assert!(snapshot(&world).is_some(), "the surface stays up until the clock runs");
+    run_menu_mode_frame(&world, 10.0);
+    assert_eq!((queued(&world), clock(&world), completions(&world)), (0.0, 29.0, 1));
+    assert!(snapshot(&world).is_none(), "the session ends with the sleep");
+
+    // Woken: the quest's block ran first, emptied the queue, and the sleep never happened.
+    let world = confirmed_sleep(true);
+    assert_eq!((queued(&world), clock(&world)), (6.0, 23.0));
+    run_menu_mode_frame(&world, 10.0);
+    assert_eq!((queued(&world), clock(&world), completions(&world)), (0.0, 23.0, 0), "woken before the clock ran");
+    assert!(snapshot(&world).is_none());
+}
+
 /// #7730 — a movie's canvas is registered under a key, after the canvas a reloaded layer carried
 /// over is released: an unkeyed slot is retired for good once released, and a key that is still held
 /// yields a second slot. Tests have no GPU, so the order is pinned in the source; the registry's own

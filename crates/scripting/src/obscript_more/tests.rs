@@ -277,6 +277,24 @@ fn sleep_hours_are_queued_and_wake_up_cancels_them() {
     assert_eq!(value(run(&world, 0x10af, &[], &c)), 0.0);
 }
 
+/// #7834 — Fallout 3's Oasis quest wakes a player it forbids to rest with `SetPCSleepHours 0` from its `MenuMode` block, after
+/// `GetPCSleepHours > 0`: the hours the player confirmed are what both getters answer, and a zero empties them.
+#[test]
+fn set_pc_sleep_hours_zero_wakes_the_player() {
+    let (world, ..) = world(GameKind::Fallout3NV);
+    let c = ctx(None);
+    // IsPCSleeping 0x10af, GetPCSleepHours 0x10bc (a rest the player confirmed queues its hours in `PendingSleep`).
+    assert_eq!((value(run(&world, 0x10af, &[], &c)), value(run(&world, 0x10bc, &[], &c))), (0.0, 0.0), "no rest");
+    world.try_resource_mut::<PendingSleep>().unwrap().0 = 8.0;
+    assert_eq!((value(run(&world, 0x10af, &[], &c)), value(run(&world, 0x10bc, &[], &c))), (1.0, 8.0), "a confirmed sleep");
+    run(&world, 0x10bd, &nums(&[0.0]), &c);
+    assert_eq!(world.try_resource::<PendingSleep>().unwrap().0, 0.0);
+    assert_eq!((value(run(&world, 0x10af, &[], &c)), value(run(&world, 0x10bc, &[], &c))), (0.0, 0.0), "woken");
+    run(&world, 0x10bd, &nums(&[3.0]), &c);
+    run(&world, 0x10bd, &nums(&[2.0]), &c);
+    assert_eq!(world.try_resource::<PendingSleep>().unwrap().0, 5.0, "other hours still queue and add");
+}
+
 fn world_oblivion_sleeping(hours: f32) -> (World, EntityId, EntityId, EntityId) {
     let built = world(GameKind::Oblivion);
     built.0.try_resource_mut::<PendingSleep>().unwrap().0 = hours;

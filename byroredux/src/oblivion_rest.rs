@@ -7,6 +7,7 @@ use byroredux_native_ui::{RestAction, RestAttribute, RestView};
 use byroredux_plugin::esm::{
     records::oblivion_actor_values::OBLIVION_ACTOR_VALUES,
 };
+use byroredux_scripting::obscript_more::PendingSleep;
 use byroredux_scripting::oblivion_skill_use::{
     LEVEL_PICKS, LevelUp, SleepSource, apply_level_menu_picks,
 };
@@ -38,6 +39,8 @@ pub(crate) enum RestSession {
     #[default]
     Closed,
     Duration(RestRequest),
+    /// Confirmed, the clock still to run (#7834): the surface stays up, and a bed sleep's hours are queued where scripts
+    /// read them, until [`step_request`] runs the clock after the `MenuMode` blocks have had their frame.
     Queued(RestRequest),
     LevelUp(LevelOffer),
 }
@@ -134,13 +137,42 @@ pub(crate) fn bed_use_system(world: &World, _dt: f32) {
     }
 }
 
+/// #7834 — a confirmed bed sleep is the player sleeping from the click on: its hours are queued where a script's
+/// `SetPCSleepHours` queues them, so `GetPCSleepHours` and `IsPCSleeping` answer them to the `MenuMode` blocks that run while
+/// the rest menu holds the game (Fallout 3's `PlayerBedSCRIPT` waits for `IsPCSleeping` there before it grants Well Rested,
+/// and the Oasis quest reads `GetPCSleepHours`). A wait is no sleep, so it queues nothing.
+fn publish_sleep(world: &World, request: &RestRequest) {
+    if matches!(request.mode, RestMode::Bed(_))
+        && let Some(mut pending) = world.try_resource_mut::<PendingSleep>()
+    {
+        pending.0 += f32::from(request.hours);
+    }
+}
+
+/// The hours a confirmed rest runs: a bed sleep's are whatever is left in the queue (a script that woke the player emptied
+/// it), taken so nothing stays queued for the scripted path to sleep again. A wait never queued any.
+fn take_rest_hours(world: &World, request: &RestRequest) -> f32 {
+    match (request.mode, world.try_resource_mut::<PendingSleep>()) {
+        (RestMode::Bed(_), Some(mut pending)) => std::mem::take(&mut pending.0),
+        _ => f32::from(request.hours),
+    }
+}
+
+/// Whether a rest was confirmed and its clock has yet to run.
+pub(crate) fn confirmed(world: &World) -> bool {
+    matches!(state(world), RestSession::Queued(_))
+}
+
 /// Process one confirmed interactive request before scripted sleep. When a
-/// hostile enters combat before the clock advances, the sleep ends early.
+/// hostile enters combat before the clock advances, the sleep ends early; when a
+/// script empties the queue (`WakeUpPC`, `SetPCSleepHours 0`) the bed sleep is
+/// cancelled, as if the player had pressed Cancel.
 pub(crate) fn step_request(world: &World) -> bool {
     let RestSession::Queued(request) = state(world) else {
         return false;
     };
     set_state(world, RestSession::Closed);
+    let queued = take_rest_hours(world, &request);
     if crate::systems::PlayerEntity::get(world) != Some(request.player)
         || world.has::<Dead>(request.player)
     {
@@ -148,15 +180,12 @@ pub(crate) fn step_request(world: &World) -> bool {
     }
     let interrupted = byroredux_scripting::is_in_combat(world, request.player)
         || matches!(request.mode, RestMode::Bed(bed) if !usable_bed(world, request.player, bed));
-    let hours = if interrupted {
-        0.0
-    } else {
-        f32::from(request.hours)
-    };
+    let hours = if interrupted { 0.0 } else { queued };
     if interrupted {
         crate::notifications::push(world, "Your rest was interrupted.");
     }
     match request.mode {
+        RestMode::Bed(_) if !interrupted && hours <= 0.0 => {}
         RestMode::Bed(_) => crate::systems::script_requests::finish_sleep(
             world,
             SleepSource::Bed(request.player),
@@ -227,7 +256,7 @@ fn attribute_bases(world: &World, player: EntityId) -> Option<[Option<f32>; 8]> 
 
 pub(crate) fn snapshot(world: &World) -> Option<RestView> {
     match state(world) {
-        RestSession::Duration(request) => Some(RestView::Duration {
+        RestSession::Duration(request) | RestSession::Queued(request) => Some(RestView::Duration {
             sleeping: matches!(request.mode, RestMode::Bed(_)),
             hours: request.hours,
         }),
@@ -280,6 +309,7 @@ pub(crate) fn apply(world: &World, action: RestAction) {
             );
         }
         (RestSession::Duration(request), RestAction::Confirm) => {
+            publish_sleep(world, &request);
             set_state(world, RestSession::Queued(request))
         }
         (RestSession::LevelUp(mut offer), RestAction::ToggleAttribute(code)) => {
