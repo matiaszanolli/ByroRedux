@@ -8,7 +8,7 @@
 
 use byroredux_core::ecs::components::water::{WaterCurrentVolume, WaterFlow, WaterVolume};
 use byroredux_core::ecs::components::FormIdComponent;
-use byroredux_core::ecs::{EntityId, GlobalTransform, LightSource, Transform, World};
+use byroredux_core::ecs::{EntityId, GlobalTransform, Transform, World};
 use byroredux_core::form_id::{FormIdPair, FormIdPool, LocalFormId, PluginId};
 use byroredux_core::math::{Quat, Vec3};
 use byroredux_plugin::esm;
@@ -27,7 +27,7 @@ use super::refr::{
     build_refr_texture_overlay, build_refr_texture_overlay_over, expand_pkin_placements,
     expand_scol_placements_if, scol_cm_path, RefrTextureOverlay, SynthPlacement,
 };
-use super::spawn::{light_radius_or_default, spawn_placed_instances};
+use super::spawn::spawn_placed_instances;
 use super::FrameTimeBudget;
 
 mod attach;

@@ -329,20 +329,7 @@ fn attach_esm_light(
     ref_pos: Vec3,
     ref_rot: Quat,
 ) {
-    let geometry = crate::light_translate::translate_light(ld, game, ref_rot);
-    world.insert(
-        entity,
-        LightSource::from_legacy_world_units(
-            light_radius_or_default(ld.radius),
-            ld.color,
-            ld.flags,
-            crate::light_translate::canonical_light_falloff_exponent(game, ld.falloff_exponent),
-            geometry.kind,
-            geometry.direction,
-            geometry.outer_angle,
-            crate::light_translate::canonical_light_shadow_flags(game, ld.flags, ld.starfield_light_type),
-        ),
-    );
+    world.insert(entity, crate::light_translate::esm_light_source(ld, game, ref_rot));
     let animation_flags = crate::light_translate::canonical_light_animation_flags(game, ld.flags);
     attach_light_flicker_if_needed(world, entity, ld, ref_pos, ref_pos, animation_flags);
 }

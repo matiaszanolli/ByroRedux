@@ -124,6 +124,27 @@ pub(crate) struct LightGeometry {
     pub outer_angle: f32,
 }
 
+/// The [`byroredux_core::ecs::LightSource`] of an ESM LIGH record placed with rotation `ref_rot`:
+/// radius, falloff, cone and shadow bits translated per game. A placed light (`attach_esm_light`)
+/// and a carried one (`held_torch`, #7907) both build theirs here.
+pub(crate) fn esm_light_source(
+    ld: &byroredux_plugin::esm::cell::LightData,
+    game: GameKind,
+    ref_rot: byroredux_core::math::Quat,
+) -> byroredux_core::ecs::LightSource {
+    let geometry = translate_light(ld, game, ref_rot);
+    byroredux_core::ecs::LightSource::from_legacy_world_units(
+        crate::cell_loader::spawn::light_radius_or_default(ld.radius),
+        ld.color,
+        ld.flags,
+        canonical_light_falloff_exponent(game, ld.falloff_exponent),
+        geometry.kind,
+        geometry.direction,
+        geometry.outer_angle,
+        canonical_light_shadow_flags(game, ld.flags, ld.starfield_light_type),
+    )
+}
+
 /// See [`LightGeometry`]. `ref_rot` is the placing REFR's own rotation
 /// (already converted to the engine's Y-up quaternion convention via
 /// `euler_zup_to_quat_yup_refr`) — these ESM-sourced lights carry no

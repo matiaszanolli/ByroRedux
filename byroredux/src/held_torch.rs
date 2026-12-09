@@ -4,7 +4,8 @@ use byroredux_core::ecs::components::{EquipmentSlots, Inventory, InventoryIndex}
 use byroredux_core::ecs::resources::ItemInstancePool;
 use byroredux_core::ecs::sparse_set::SparseSetStorage;
 use byroredux_core::ecs::storage::Component;
-use byroredux_core::ecs::{EntityId, GlobalTransform, LightSource, Transform, World};
+use byroredux_core::ecs::{EntityId, GlobalTransform, Transform, World};
+use byroredux_plugin::esm::reader::GameKind;
 use byroredux_core::math::{Quat, Vec3};
 use byroredux_scripting::hands::{Hand, HandItem, hand_item};
 use byroredux_scripting::{
@@ -87,11 +88,23 @@ pub(crate) fn held_torch_light_system(world: &mut World, dt: f32) {
         let light = match current {
             Some(light) => light,
             None => {
-                let Some((source, remaining_secs)) = torch_light(world, torch) else {
+                let Some((data, game)) = torch_light_data(world, torch) else {
                     continue;
                 };
                 let light = world.spawn();
-                world.insert(light, source);
+                world.insert(light, crate::light_translate::esm_light_source(&data, game, Quat::IDENTITY));
+                // The record's Flicker / Pulse bits, as a placed light of it gets them (#7907). Jitter
+                // is off engine-wide, so the per-frame hand transform below is not fought.
+                let seed = hand_position(world, actor).unwrap_or(Vec3::ZERO);
+                crate::cell_loader::references::attach_light_flicker_if_needed(
+                    world,
+                    light,
+                    &data,
+                    seed,
+                    seed,
+                    crate::light_translate::canonical_light_animation_flags(game, data.flags),
+                );
+                let remaining_secs = (data.time_secs > 0).then_some(f64::from(data.time_secs));
                 world.insert(
                     light,
                     HeldTorchLight {
@@ -196,24 +209,9 @@ pub(crate) fn reset_held_torch_lights(world: &mut World) {
     }
 }
 
-/// The point light of the carried LIGH `torch`, as a placed light of the same record is translated.
-fn torch_light(world: &World, torch: u32) -> Option<(LightSource, Option<f64>)> {
+/// The carried LIGH `torch`'s light data and the game that authored it.
+fn torch_light_data(world: &World, torch: u32) -> Option<(byroredux_plugin::esm::cell::LightData, GameKind)> {
     let index = world.try_resource::<crate::components::LoadedCellIndex>()?;
-    let data = index.0.cells.statics.get(&torch)?.light_data.as_ref()?;
-    let falloff = crate::light_translate::canonical_light_falloff_exponent(
-        index.0.game,
-        data.falloff_exponent,
-    );
-    let source = LightSource::from_legacy_world_units(
-        data.radius,
-        data.color,
-        data.flags,
-        falloff,
-        byroredux_core::ecs::EmitterKind::Point,
-        [0.0; 3],
-        0.0,
-        0,
-    );
-    let duration = (data.time_secs > 0).then_some(f64::from(data.time_secs));
-    Some((source, duration))
+    let data = index.0.cells.statics.get(&torch)?.light_data.clone()?;
+    Some((data, index.0.game))
 }

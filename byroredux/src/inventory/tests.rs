@@ -3717,7 +3717,8 @@ fn a_held_torch_takes_the_left_hand_and_lights_it() {
                 time_secs: 2,
                 radius: 512.0,
                 color: [1.0, 0.6, 0.3],
-                flags: 2,
+                // Skyrim.esm `Torch01` (`0001D4EC`): Dynamic | Can Carry | Flicker.
+                flags: 0x0B,
                 period_secs: 0.0,
                 intensity_amplitude: 0.0,
                 movement_amplitude: 0.0,
@@ -3755,6 +3756,11 @@ fn a_held_torch_takes_the_left_hand_and_lights_it() {
     crate::held_torch::held_torch_light_system(&mut world, 0.0);
     assert_eq!(lights(&world), 1, "the held torch lights");
     let light = world.query::<LightSource>().unwrap().iter().next().unwrap().0;
+    // #7907 — it flickers as the same record placed in a sconce does.
+    assert_eq!(
+        world.get::<byroredux_core::ecs::LightFlicker>(light).map(|flicker| flicker.animation_flags),
+        Some(byroredux_core::ecs::LIGHT_FLAG_FLICKER),
+    );
     let at = world.get::<GlobalTransform>(light).unwrap().translation;
     assert!(at.distance(byroredux_core::math::Vec3::new(1000.0, 0.0, 0.0)) < 200.0, "at its holder: {at:?}");
     let bone = world.spawn();

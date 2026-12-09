@@ -1782,6 +1782,7 @@ mod tests {
         let production = byroredux_core::source_scan::production_text(here);
         let spawn = include_str!("../spawn.rs");
         let synth = include_str!("../references/synth_child.rs");
+        let translate = byroredux_core::source_scan::production_text_or_whole(include_str!("../../light_translate.rs"));
 
         // Site 3 — this file's ESM-light fallback. The lane must arrive via
         // `PlacementCtx` (destructure + call argument) and the raw field
@@ -1827,26 +1828,31 @@ mod tests {
 
         // Sites 1 + 2 — the LIGH-only and fxlight branches in synth_child
         // build their `LightSource` through the one `attach_esm_light`
-        // helper (#5740), plus the lane producer feeding
-        // `spawn_placed_instances`: two canonicalizer calls for one shared
-        // build site and one lane.
+        // helper (#5740), which since #7907 calls
+        // `light_translate::esm_light_source`, the build a held torch shares.
+        // synth_child keeps the lane producer feeding `spawn_placed_instances`.
         assert_eq!(
             synth
                 .matches("canonical_light_falloff_exponent(game, ld.falloff_exponent)")
                 .count(),
-            2,
-            "synth_child's shared attach_esm_light build and the \
-             spawn_placed_instances lane must route through the \
-             canonicalizer (#4514, #5740)"
-        );
-        assert_eq!(
-            synth
-                .matches("LightSource::from_legacy_world_units(")
-                .count(),
             1,
+            "the spawn_placed_instances lane must route through the \
+             canonicalizer (#4514)"
+        );
+        assert!(
+            !synth.contains("LightSource::from_legacy_world_units(")
+                && synth.matches("esm_light_source(ld, game, ref_rot)").count() == 1,
             "the LIGH-only and fxlight branches must share one build site — \
-             attach_esm_light; re-classify any new ESM-light spawn site \
-             before extending this guard (#4514, #5740)"
+             attach_esm_light → esm_light_source; re-classify any new \
+             ESM-light spawn site before extending this guard (#4514, #5740, #7907)"
+        );
+        assert!(
+            translate.matches("LightSource::from_legacy_world_units(").count() == 1
+                && translate
+                    .matches("canonical_light_falloff_exponent(game, ld.falloff_exponent)")
+                    .count()
+                    == 1,
+            "esm_light_source must build through the canonical falloff lane (#4514, #7907)"
         );
         assert_eq!(
             spawn
