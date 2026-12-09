@@ -646,6 +646,17 @@ impl AudioWorld {
             .is_some_and(|v| !matches!(v.handle.state(), PlaybackState::Stopped))
     }
 
+    /// The decode error that stopped music voice `voice`, once (#7827). kira hands a stream's
+    /// decode error back only through the handle, and the stream is already stopped when it does.
+    pub fn take_music_voice_error(&mut self, voice: u32) -> Option<String> {
+        self.music_voices.get_mut(&voice)?.handle.pop_error().map(|error| error.to_string())
+    }
+
+    /// The decode error that stopped the movie's soundtrack, once (#7827).
+    pub fn take_movie_sound_error(&mut self) -> Option<String> {
+        self.movie_sound.as_mut()?.pop_error().map(|error| error.to_string())
+    }
+
     /// The music level every voice is scaled by (MUS-MIX-001).
     pub fn set_music_volume(&mut self, volume: f32) {
         self.music_volume = volume.max(0.0);

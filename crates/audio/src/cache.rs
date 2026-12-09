@@ -122,6 +122,21 @@ impl SoundFailures {
         }
     }
 
+    /// Report a streamed track that began and then failed to decode (#7827): music and movie
+    /// streams reach their decoder error only while playing, through kira's `pop_error`. Logged
+    /// once per path, listed by `snd.failed`, and answered by [`Self::reason`] so a caller can
+    /// stop offering the track.
+    pub fn record_stream(&self, path: &str, reason: &str) {
+        self.record(path, &reason);
+    }
+
+    /// Why `path` failed to decode this session, if it did.
+    pub fn reason(&self, path: &str) -> Option<String> {
+        let key = path.replace('/', "\\").to_lowercase();
+        let entries = self.entries.lock().expect("sound failure report poisoned");
+        entries.get(&key).map(|(_, reason)| reason.clone())
+    }
+
     fn record(&self, path: &str, error: &impl std::fmt::Display) {
         let key = path.replace('/', "\\").to_lowercase();
         let mut entries = self.entries.lock().expect("sound failure report poisoned");

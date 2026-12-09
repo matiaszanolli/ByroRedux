@@ -25,6 +25,8 @@ pub(crate) const MUSIC_VOLUME_SETTING_ID: &str = byroredux_core::settings::built
 struct AudioOutput<'a> {
     audio: Option<&'a mut byroredux_audio::AudioWorld>,
     provider: Option<&'a crate::asset_provider::SoundArchiveProvider>,
+    /// The session's sound failures: a stream that died while playing is listed here and refused.
+    failures: Option<&'a byroredux_audio::SoundFailures>,
 }
 
 impl AudioOutput<'_> {
@@ -40,6 +42,9 @@ impl AudioOutput<'_> {
         let Some(audio) = self.audio.as_deref_mut().filter(|audio| audio.is_active()) else {
             return true; // headless: the decision stands, nothing is heard (MUS-RPT-003)
         };
+        if self.failures.is_some_and(|failures| failures.reason(key).is_some()) {
+            return false; // it decoded and then died: not offered again (#7827)
+        }
         let Some(bytes) = self.provider.and_then(|provider| provider.extract(key)) else {
             log::warn!("music: '{key}' could not be read");
             return false;
@@ -102,6 +107,21 @@ impl MusicOutput for AudioOutput<'_> {
 
     fn duration(&self, voice: u32) -> Option<f64> {
         self.audio.as_ref()?.music_voice_duration(voice)
+    }
+
+    fn take_error(&mut self, voice: u32) -> Option<String> {
+        self.audio.as_deref_mut()?.take_music_voice_error(voice)
+    }
+
+    fn mark_unplayable(&mut self, key: &str, reason: &str) {
+        match self.failures {
+            Some(failures) => failures.record_stream(key, reason),
+            None => log::warn!("music: '{key}' failed while playing: {reason}"),
+        }
+    }
+
+    fn unplayable(&self, key: &str) -> Option<String> {
+        self.failures?.reason(key)
     }
 }
 
@@ -322,7 +342,8 @@ pub(crate) fn music_system(world: &World, dt: f32) {
         };
         let mut audio = world.try_resource_mut::<byroredux_audio::AudioWorld>();
         let provider = world.try_resource::<crate::asset_provider::SoundArchiveProvider>();
-        let mut out = AudioOutput { audio: audio.as_deref_mut(), provider: provider.as_deref() };
+        let failures = world.try_resource::<byroredux_audio::SoundFailures>();
+        let mut out = AudioOutput { audio: audio.as_deref_mut(), provider: provider.as_deref(), failures: failures.as_deref() };
 
         if marker != state.marker {
             state.roll = music.roll(u64::from(u32::MAX));

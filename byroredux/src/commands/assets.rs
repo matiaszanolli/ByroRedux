@@ -179,7 +179,7 @@ impl ConsoleCommand for SndFailedCommand {
         "snd.failed"
     }
     fn description(&self) -> &str {
-        "List static sounds that failed to decode this session with their paths and reasons"
+        "List sounds that failed to decode this session, at load or while streaming, with their paths and reasons"
     }
     fn execute(&self, world: &World, _args: &str) -> CommandOutput {
         let Some(failures) = world.try_resource::<byroredux_audio::SoundFailures>() else {
