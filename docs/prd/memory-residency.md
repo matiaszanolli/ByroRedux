@@ -1,6 +1,6 @@
 # Memory Residency — Product Requirements
 
-**Status**: ACTIVE (2026-12-07). Revision 1 widened the
+**Status**: ACTIVE (2026-12-09). Revision 1 widened the
 [Starfield Memory Efficiency PRD](starfield-memory.md) to every supported
 title and superseded it. Revision 2 folds in review round 1 and adds session
 growth. Revision 3 records the owner's decisions on §10, and the owner
@@ -8,7 +8,7 @@ approved it at revision 4. Revision 6 records what Phase 0 verified.
 Revision 7 folds in review round 2. Revision 8 records that no source settles
 §6 row 5. Revision 9 makes the allocator return opt-in after A11 failed. Revision 10
 keeps texture streaming off in the reference configuration now that the
-engine default streams BA2 textures.
+engine default streams BA2 textures. Revision 11 folds in review round 3.
 Statements about how an original engine, format, tool or library behaves
 cite external sources; a claim that could not be verified is marked
 **Phase 0: verify** instead of being stated as fact.
@@ -126,12 +126,14 @@ have released, and a soak measures it per owner.
 
 ### 3.1 Memory owners
 
-The inventory below is the state at HEAD on 2026-12-03 (`a669dae7a`).
+The inventory below is the state at HEAD on 2026-12-03 (`a669dae7a`), except
+rows 1, 2 and 10, which Phase 1 changed (`0def84e78`): their Today cells are
+the state at HEAD on 2026-12-09 (`480aef153`).
 
 | # | Owner | Disposition today → target | Today | Area |
 |---|---|---|---|---|
-| 1 | Allocator-held memory | duplicate or dead → returned after loads when turned on (off by default, MRS-ALC-001) | glibc `malloc`; nothing in `byroredux/src` or `crates` calls `malloc_trim`; the only engine global allocator is the optional `dhat` profiler (`byroredux/src/main.rs`) | ALC |
-| 2 | Raw navmesh bodies | dead → not held | `parse_navm` keeps an undecoded body in `NavmRecord::packed_geometry`; its readers are the `dump_navmesh` example and tests (Fallout 4's body layout is undecoded, [Navmesh Pathfinding](../engine/navmesh-pathfinding.md)) | IDX |
+| 1 | Allocator-held memory | duplicate or dead → returned after loads when turned on (off by default, MRS-ALC-001) | glibc `malloc`; `malloc_trim(0)` runs after an interior load and an exterior arrival only with `BYROREDUX_ALLOC_RETURN=1` (`byroredux/src/memory_report/allocator.rs`); the only engine global allocator is the optional `dhat` profiler (`byroredux/src/main.rs`) | ALC |
+| 2 | Raw navmesh bodies | dead → not held | A default parse drops the undecoded body (`NavmRecord::packed_geometry`, `crates/plugin/src/esm/records/misc/world/navigation.rs`); `ParseOptions` keeps it for the `dump_navmesh` example (MRS-IDX-001). Fallout 4's body layout is undecoded ([Navmesh Pathfinding](../engine/navmesh-pathfinding.md)) | IDX |
 | 3 | Placed references | needed + deferrable → compact, then on demand | Every cell's `PlacedRef`s for the session, each `Option` and `Vec` field inline; `LoadedCellIndex` retains the index (`cell_loader/load.rs`) and `SharedParseCache` shares it | IDX |
 | 4 | Terrain records | deferrable → decoded per cell | `parse_land_record` decodes heights, normals, colours and texture layers for every cell during the parse (`crates/plugin/src/esm/cell/walkers.rs`) | IDX |
 | 5 | Other records | needed | One map per record type ([Memory Budget § ESM Index](../engine/memory-budget.md#esm-index-cpu-side)); not broken down here | TEL |
@@ -139,7 +141,7 @@ The inventory below is the state at HEAD on 2026-12-03 (`a669dae7a`).
 | 7 | Tables built by whole-index walkers | deferrable | Described below the table; scene, package and linked-route tables among them walk every placed reference when a cell finishes (`populate_scene_runtime`) | IDX |
 | 8 | Host geometry pools | duplicate → not held | Kept for the session. Three readers: the global SSBO build and rebuild (`mesh/geometry_ssbo.rs`), geometry sharing's byte comparison (`mesh/geometry_sharing.rs`) and the duplicate census behind `BYROREDUX_GEOMETRY_CENSUS` (`mesh/geometry_residency.rs`) | GEO |
 | 9 | Collision shapes | duplicate → one per shape key | The component clones the shape, with its vertex and index vectors, per placement (`cell_loader/spawn.rs`; fallback trimeshes in `synthesize_static_trimesh`) and the physics crate builds a parry shape per body (`crates/physics/src/convert.rs`) | COL |
-| 10 | Texture bytes queued for upload | needed → bounded | A yielded load flushes at `MAX_UPLOAD_BATCH_BYTES`; the unlimited-budget cell load never yields (`cell_loader/load.rs`), so its queue holds every file until the phase completes | UPL |
+| 10 | Texture bytes queued for upload | needed → bounded | Every load path uploads the queue once it reaches `MAX_UPLOAD_BATCH_BYTES`, yielding or not (`bound_upload_queue`, `byroredux/src/asset_provider/texture.rs`; MRS-UPL-001) | UPL |
 | 11 | Archetype idle clips | deferrable → on first need | `populate_archetype_idles` builds the clip of every Havok `MT` entry of the load order at cell finish | ANM |
 | 12 | Dead texture roles | dead → not uploaded | Starfield's emissive map stays bound while its emissive colour is parked (`asset_provider/material/merge.rs`); the lighting, flow and wrinkle maps are uploaded and not shaded (`crates/renderer/src/vulkan/material.rs`, #2712); the greyscale lookup is sampled only under its flags (`triangle.frag`) but uploaded without them (`map_secondary_texture_handles` resolves every authored role and checks no flag, `byroredux/src/asset_provider/texture.rs`) | TEX |
 | 13 | Material index (Starfield) | needed | [Memory Budget § Starfield Component Database](../engine/memory-budget.md#starfield-component-database-cpu-side) | TEL |
@@ -234,10 +236,11 @@ Phase 0 also found the soak using up the bindless texture slots
 
 The cause, found on 2026-12-04 (#7718), was three arrays that gain an entry
 for every new id and never release one; `a3dd81d12` fixes it. With the fix
-both arms of the soak meet the Q8 bound (MRS-G-006). `p5-soak.sh` records
-RSS, swap, the quicksave count and the texture slot count per cycle, so it
-still cannot say which owner grows (MRS-GRW-001). Separately, the FO4
-exterior soak leaves 17 physics bodies unreclaimed (#6632).
+both arms of the soak meet the Q8 bound (MRS-G-006). Since Phase 1,
+`p5-soak.sh` records the `mem:` fields of every cycle (MRS-GRW-001), and the
+growth that remains is split by owner in
+[Memory Budget § Session growth](../engine/memory-budget.md#session-growth)
+(MRS-GRW-002).
 
 ---
 
@@ -306,7 +309,7 @@ exterior soak leaves 17 physics bodies unreclaimed (#6632).
 
 - **MRS-TEL-001.** A `mem:` bench line (new) MUST carry RSS, peak RSS,
   process VRAM, allocator-held bytes, and the bytes and §3 disposition of
-  each §3.1 owner. Today no such line exists.
+  each §3.1 owner. Shipped in Phase 1 (`0def84e78`).
 - **MRS-TEL-002.** Each cell load MUST log its RSS and process VRAM deltas
   beside the `Cell load phases` line (`cell_loader/load.rs`).
 - **MRS-TEL-003.** The `mem:` line MUST print the unattributed share of RSS
@@ -316,33 +319,33 @@ exterior soak leaves 17 physics bodies unreclaimed (#6632).
   shape keys, shapes held, authored versus fallback colliders, and the bytes
   of the engine's geometry copy.
 - **MRS-TEL-005.** A `dhat-heap` build MUST write its heap profile when the
-  run reaches `bench-hold`. Today the profile is written at exit
-  (`byroredux/src/boot/mod.rs`) and a default report shows the load peak.
+  run reaches `bench-hold`. Shipped in Phase 1 (`0def84e78`,
+  `byroredux/src/memory_report/heap_profile.rs`).
 - **MRS-TEL-006.** A console command (new) MUST print the `mem:` fields on
   demand in a running session.
 
 ### 5.2 Allocator (`MRS-ALC`)
 
-- **MRS-ALC-001.** The return MUST be off by default and turned on with
-  `BYROREDUX_ALLOC_RETURN=1`. When it is on, after a completed interior load
-  and after the blocking part of an exterior load (the arrival cell, or the
-  whole radius for benches and replays), the engine MUST ask the allocator to
-  return free memory, on platforms whose allocator offers it, on the loading
-  thread before the next frame. No return runs while cells stream during play.
-  On glibc that is
-  [`malloc_trim(3)`](https://man7.org/linux/man-pages/man3/malloc_trim.3.html),
-  which since 2.8 covers all arenas. A11 failed on 2026-12-05: every placement
-  measured, including this one, raised the FNV soak's worst frame by 7–12 ms
-  for about 60 MiB of RSS still saved at the end of a run
-  ([Memory Budget § Allocator return](../engine/memory-budget.md)).
+- **MRS-ALC-001.** The allocator return MUST be off by default and turned on
+  with `BYROREDUX_ALLOC_RETURN=1` (§6 row 8 says why).
 - **MRS-ALC-002.** Each return call's duration MUST be logged. The return MAY
-  be turned on by default only once, on the streaming route of §7.2, the frame
-  times with it on stay within the range of at least three control runs. The
+  be turned on by default only once, on A11's route (`m-exteriors.sh fnv
+  soak`), the frame times with it on stay within the range of at least three
+  clean control runs (§7.2). The
   call blocks allocation on the arena it is trimming: glibc 2.44's
   `__malloc_trim` holds each arena's lock while `mtrim` releases its pages
   with `madvise`
   ([glibc 2.44 source](https://ftp.gnu.org/gnu/glibc/glibc-2.44.tar.xz),
   `malloc/malloc.c`).
+- **MRS-ALC-003.** When the return is on, the engine MUST ask the allocator to
+  return free memory only after a completed interior load and after the
+  blocking part of an exterior load (the arrival cell, or the whole radius for
+  benches and replays), on the loading thread before the next frame, on
+  platforms whose allocator offers it: the log's `Allocator return (<point>)`
+  lines name only `interior load` and `exterior arrival`, and none appears
+  while cells stream during play. On glibc the call is
+  [`malloc_trim(3)`](https://man7.org/linux/man-pages/man3/malloc_trim.3.html),
+  which since 2.8 covers all arenas.
 
 ### 5.3 Record index (`MRS-IDX`)
 
@@ -459,8 +462,8 @@ exterior soak leaves 17 physics bodies unreclaimed (#6632).
 ### 5.8 Session growth (`MRS-GRW`)
 
 - **MRS-GRW-001.** `p5-soak.sh` MUST record the `mem:` fields of every cycle
-  in `soak.csv`. At HEAD on 2026-12-04 it records RSS, swap, the quicksave
-  count and the texture slot count, and no `mem:` field.
+  in `soak.csv`. Shipped in Phase 1 (`0def84e78`; the reply parse fixed in
+  `15313481a`).
 - **MRS-GRW-002.** The growth between the mean of cycles 11–20 and the mean of
   the last ten cycles of a 30-minute soak MUST be split into owners,
   allocator-held and unattributed bytes, and published in Memory Budget.
@@ -485,7 +488,7 @@ exterior soak leaves 17 physics bodies unreclaimed (#6632).
 | 5 | No source found: whether the original shares one shape between placements is not established, so one shape per shape key is an engine choice. Consulted and silent on the games' runtime instancing: the GECK, Creation Kit, Fallout 4 CK, Oblivion CS and UESP wiki dumps, the Gamebryo 3.2 documentation (PhysX integration only) and the Havok 2007-09-19 SDK. The SDK shows only that sharing is possible (`Physics/Collide/Shape/hkpShape.h`: shape instances "can be shared within or even between" bodies; `Physics/Utilities/Collide/ShapeUtils/ShapeSharing/hkpShapeSharingUtil.h`: cloned shapes become instanced ones). A vanilla capture would settle it: memory or shape-object count for many placements of one mesh against few (#7726) | One shape per shape key | Per-placement copies | A shared shape mutated for one placement moves every sharer → shapes are immutable after build, MRS-COL-002, MRS-COL-005 |
 | 6 | — | Clips are built on first need | The load-order preload | An actor stands in the wrong pose for a moment → MRS-ANM-002 |
 | 7 | — | Dead roles are not uploaded | Uploads nothing samples | A later shader reads a role and samples the fallback → MRS-TEX-001 |
-| 8 | — | Freed memory is returned after loads, when turned on | Allocator retention | The return raises the worst frame → off by default until MRS-ALC-002's bound holds |
+| 8 | — | Freed memory is returned after loads, when turned on | Allocator retention | The return raises the worst frame: A11 failed at every placement measured ([Memory Budget § Memory report](../engine/memory-budget.md#memory-report)) → off by default (MRS-ALC-001) until MRS-ALC-002's bound holds |
 | 9 | — | Caches that outlive a cell are capped | Unbounded retention | A cap evicts something needed again and the next visit hitches → MRS-GRW-004 names each cap |
 
 ---
@@ -520,6 +523,7 @@ Every number is taken in the reference configuration:
 | Texture streaming | off, set in the isolated file (the engine default is Auto), except A10 and the streaming arm of A15 |
 | Camera | pinned `--camera-pos` / `--camera-forward` |
 | Control | the outgoing commit built and run in the same session ([ROADMAP § How to run a bench](../../ROADMAP.md#how-to-run-a-bench)) |
+| Clean run | no other engine instance running, and the rest of the machine under three cores on average over the run, as A11's runs were ([Memory Budget § Memory report](../engine/memory-budget.md#memory-report)) |
 
 The driver is [`mem-residency.sh`](../smoke-tests/mem-residency.sh), indexed
 in the smoke-test README. No game data is checked in. A budget run (A1–A3,
@@ -535,10 +539,10 @@ figures read low; the soak counts swap in its sum instead (§2).
 | A5 | Record parity | each wave 1 master | the MRS-IDX-005 digest equals the HEAD control |
 | A6 | Collision parity | every A1–A3 scene, with the MRS-TEL-004 command | MRS-COL-004, MRS-COL-005 and MRS-G-003 hold |
 | A7 | Image parity | every A1–A3 scene, `screenshot` on the change and twice on the control | pixel delta within the delta between the two control runs |
-| A8 | Unload returns memory | `docs/smoke-tests/m-exteriors.sh fnv soak` and `fo4 soak`, on the change and the control | no owner fails that passes on the control (FO4's `physics_bodies` failure is #6632); collider bytes and geometry pool bytes return to baseline each cycle |
+| A8 | Unload returns memory | `docs/smoke-tests/m-exteriors.sh fnv soak` and `fo4 soak`, on the change and the control | no owner fails that passes on the control; collider bytes and geometry pool bytes return to baseline each cycle |
 | A9 | Doors and quests across unloaded cells | FNV: `docs/smoke-tests/door-runtime.sh fnv` and `fnv-vcg02-route.sh`, on the Phase 6 build and the control | no assertion fails that passes on the control |
 | A10 | Cydonia (wave 2) | Starfield `citycydoniamainlevel`, texture streaming on | reaches `bench-hold`; peak RSS and process VRAM at or under budget (MRS-G-005) |
-| A11 | Allocator return | `m-exteriors.sh fnv soak` with `BYROREDUX_ALLOC_RETURN=1` and without, at least three clean runs each | durations logged; the return is on by default only if frame times stay within the range of the control runs (MRS-ALC-001, MRS-ALC-002) |
+| A11 | Allocator return | `m-exteriors.sh fnv soak` with `BYROREDUX_ALLOC_RETURN=1` and without, at least three clean runs each | durations logged; the return is on by default only if frame times stay within the range of the control runs (MRS-ALC-001…003) |
 | A12 | Record sizes | `esm_dim8_bench --memory` and `--land` on each wave 1 master, and a locator timing mode (new, Phase 6) | MRS-IDX-003, MRS-IDX-007 and MRS-IDX-008 hold; MRS-IDX-011's table is published |
 | A13 | Geometry rebuild | `m-exteriors.sh fnv boundary`, once normally and once with the MRS-GEO-003 switch; the census on A2's scene | the rebuild log shows the device copy in the normal run and the read-back with the switch (MRS-GEO-002); MRS-GEO-003, MRS-GEO-005 and MRS-GEO-007 hold |
 | A14 | Queue and clips | every A1–A3 scene | peak queued bytes within MRS-UPL-001; no logged frame-thread clip build over MRS-ANM-002's bound |
@@ -592,17 +596,25 @@ the four design sections are checked in, and every §10 item is **Decided**.
 engine choice. #7716 is open.
 
 **Phase 1 — Report, attribution and cheap returns.** MRS-TEL-001…006,
-MRS-ALC-001/002, MRS-IDX-001, MRS-UPL-001/002, MRS-GRW-001/002. Exit: a `mem:`
+MRS-ALC-001…003, MRS-IDX-001, MRS-UPL-001/002, MRS-GRW-001/002. Exit: a `mem:`
 line on every A1–A3 scene with the unattributed share published; per-owner
 profiles from MRS-TEL-005; the growth split published; A11 passes. The wave 1
 budgets are then added by revision, per Q1.
 
-**Open at HEAD (2026-12-04, `359e65b1c`).** Not built (#7717): there is no
-`mem:` line or allocator return, `parse_navm` still keeps undecoded bodies,
-and the unlimited-budget load still queues every file. The growth that
-MRS-GRW-002 was to split is fixed. What remains of it is the per-owner split
-from the `mem:` columns, which shows whether one owner grows while another
-shrinks.
+**Open at HEAD (2026-12-09, `480aef153`).** Every Phase 1 requirement is
+built (`0def84e78`; the soak's growth split `15313481a`, the opt-in return
+`b1641f516`). The exit's measurements are published in
+[Memory Budget § Memory report](../engine/memory-budget.md#memory-report): the
+`mem:` line and its unattributed share on every A1–A3 scene, the per-owner
+profiles (MRS-TEL-003 met), and the growth split
+([§ Session growth](../engine/memory-budget.md#session-growth)). A11 failed its
+bound, and with the return off by default its pass rule holds. Two items keep
+#7717 open: the owner's choice between NVML and the engine's `heapUsage` as
+the definition of process VRAM (§2), which read apart by a systematic margin on
+every scene and which Memory Budget returns to the owner as a revision; and
+§3.1 row 12, which does not yet count Starfield's parked emissive map. When
+both close, the exit is met and the next revision sets the wave 1 budgets
+(Q1).
 
 **Phase 2 — Session growth.** MRS-GRW-003/004, with fixes for whatever Phase 1
 attributes. Exit: A15 passes, or the remaining growth is published with the
@@ -776,3 +788,4 @@ Where the superseded draft's items went:
 | 8 | 2026-12-04 | §6 row 5 (#7726): no source found for per-placement collision instancing, sharing recorded as an engine choice; no requirement changed | — |
 | 9 | 2026-12-05 | A11 failed (the return raised the FNV soak's worst frame by 7–12 ms at every placement measured): MRS-ALC-001 makes the return opt-in and limits it to loads behind the cover, MRS-ALC-002 makes A11's bound the condition for turning it on by default; §3.1 row 1's disposition, §6 row 8, A11 and Q4 follow. The disposition change reopens review | claude: revise |
 | 10 | 2026-12-07 | §7.2 reference configuration: texture streaming stays off but is no longer the engine default (Texture Streaming decision Q6 applied, #6629), so `mem-residency.sh` sets it. No requirement changed | — |
+| 11 | 2026-12-09 | Review round 3 folded in: Phase 1 shipped state (MRS-TEL-001, -005, -GRW-001, §3.1 rows 1, 2 and 10, §3.3, §9 Phase 1 status), #6632 closed (§3.3, A8), MRS-ALC-001 split into ALC-001 and a new ALC-003 with the A11 result moved to §6 row 8 as a link, A11's route and the clean-run rule (§7.2), Phase 1 exit and the Q1 budget revision | claude: revise |

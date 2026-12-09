@@ -80,8 +80,8 @@ summary writes it at exit.
 **Allocator return** (MRS-ALC-001/002). Off by default since 2026-12-05;
 `BYROREDUX_ALLOC_RETURN=1` turns it on. Every variant measured below raised the
 FNV soak's worst frame by 7–12 ms, for about 60 MiB of RSS still saved at the
-end of a run. MRS-ALC-001 says the engine MUST return memory, so the default is
-the owner's call pending a PRD revision.
+end of a run. The PRD keeps it off by default (MRS-ALC-001, revision 9) until
+MRS-ALC-002's bound holds.
 
 When on, `malloc_trim(0)` runs only after loads the player does not play
 through: an interior load (`interior load`) and the blocking part of an exterior
