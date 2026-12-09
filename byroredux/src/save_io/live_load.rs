@@ -1275,8 +1275,6 @@ fn translator_before_reload(
     }
 }
 
-/// The plugins the running session loaded (its `--master`s and `--esm`), from whichever context it is in; `None`
-/// before any cell or worldspace loaded, when the load falls back to the save's own list.
 /// The restore put the save's own cell context back, with the plugins the save was made with; the session's are the
 /// ones it is running, and the next save must record those.
 fn reassert_session_plugins(world: &World, session_plugins: Option<&(Vec<String>, String)>) {
@@ -1293,6 +1291,8 @@ fn reassert_session_plugins(world: &World, session_plugins: Option<&(Vec<String>
     }
 }
 
+/// The plugins the running session loaded (its `--master`s and `--esm`), from whichever context it is in; `None`
+/// before any cell or worldspace loaded, when the load falls back to the save's own list.
 fn session_plugin_list(world: &World) -> Option<(Vec<String>, String)> {
     if let Some(cell) = world.try_resource::<crate::cell_loader::CurrentCellContext>() {
         return Some((cell.masters.clone(), cell.esm_path.clone()));
