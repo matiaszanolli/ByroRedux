@@ -28,9 +28,9 @@ Placement counts are references as authored: they include any that start disable
 
 ### Placements
 
-- Direct references to `.spt` bases: 141522 (interior 71, streamed exterior 141448, worldspace-persistent 3)
-- `REFR` records naming a `.spt` base anywhere in the file: 141612; in cells the cell walker does not keep: 90
-- Streamed exterior references whose position falls in their own cell: 141446 of 141448
+- Direct references to `.spt` bases: 141612 (interior 71, streamed exterior 141538, worldspace-persistent 3)
+- `REFR` records naming a `.spt` base anywhere in the file: 141612; in cells the cell walker does not keep: 0
+- Streamed exterior references whose position falls in their own cell: 141536 of 141538
 
 | Densest | Worldspace or cell | Centre | Tree references |
 |---|---|---|---:|
@@ -38,7 +38,7 @@ Placement counts are references as authored: they include any that start disable
 | exterior 1×1 cells, main world | `tamriel` | 29,31 | 54 |
 | exterior 1×1 cells, any world | `toddland` | 2,3 | 80 |
 | exterior 3×3 cells, main world | `tamriel` | -8,6 | 424 |
-| exterior 3×3 cells, any world | `toddland` | -2,-1 | 479 |
+| exterior 3×3 cells, any world | `ms37world` | 0,0 | 498 |
 | exterior 25×25 cells, main world | `tamriel` | -18,9 | 16795 |
 
 ### Density in the main world
