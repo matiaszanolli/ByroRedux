@@ -908,11 +908,15 @@ fn a_non_playable_item_is_not_listed_and_stays_on_its_source() {
     let before = world.get::<Inventory>(player).unwrap().count_of(0x5678);
     let outcome = transfer_loot(&world, player, corpse, LootSelection::All).unwrap();
     assert_eq!(outcome.rows, vec![(0x5678, 7)]);
-    let carried = world.get::<Inventory>(player).unwrap();
-    assert_eq!(carried.count_of(PIP_BOY), 0);
-    assert_eq!(carried.count_of(0x5678), before + 7);
-    let source = world.get::<Inventory>(corpse).unwrap();
-    assert_eq!(source.items, vec![ItemStack::new(PIP_BOY, 1), ItemStack::new(0x5678, 0)], "positions are kept");
+    {
+        let carried = world.get::<Inventory>(player).unwrap();
+        assert_eq!(carried.count_of(PIP_BOY), 0);
+        assert_eq!(carried.count_of(0x5678), before + 7);
+        let source = world.get::<Inventory>(corpse).unwrap();
+        assert_eq!(source.items, vec![ItemStack::new(PIP_BOY, 1), ItemStack::new(0x5678, 0)], "positions are kept");
+    }
+    // The `Inventory` guards are gone first: `transfer_loot` takes the pair `TypeId`-sorted, and holding one across the
+    // other closes a cycle under the detector whenever the sort puts `EquipmentSlots` first (the workspace build).
     assert!(world.get::<EquipmentSlots>(corpse).unwrap().is_equipped(InventoryIndex(0)), "it is still worn");
 }
 
