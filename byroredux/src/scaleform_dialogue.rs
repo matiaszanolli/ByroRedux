@@ -27,6 +27,11 @@ use byroredux_core::ecs::{EntityId, World};
 use byroredux_native_ui::DialogueTopicSnapshot;
 use byroredux_ui::{PathOp, ScaleformHostCall, ScaleformValue, UiLayer, WhenAbsent};
 
+use crate::movie_readiness::{MovieWait, Readiness};
+
+/// The menu's registry name.
+pub(crate) const MENU: &str = "Dialogue Menu";
+
 /// The movie's root clip, the `DialogueMenu` instance.
 const ROOT: &str = "_root.DialogueMenu_mc";
 
@@ -46,6 +51,8 @@ pub(crate) struct DialogueMovie {
     pub(crate) closing: bool,
     /// Frames since `closing`, so a movie that never reports `FadeDone` still closes.
     pub(crate) closing_frames: u32,
+    /// The bounded wait for the root clip before the first feed (#7861).
+    wait: MovieWait,
 }
 
 /// Frames a closing movie gets to play its fade-out before the engine closes it anyway.
@@ -118,7 +125,13 @@ pub(crate) fn feed_ops(snapshot: &DialogueTopicSnapshot) -> Vec<PathOp> {
 
 impl DialogueMovie {
     pub(crate) fn new(layer: String) -> Self {
-        Self { layer, signature: None, notified_info: None, closing: false, closing_frames: 0 }
+        Self { layer, signature: None, notified_info: None, closing: false, closing_frames: 0, wait: MovieWait::default() }
+    }
+
+    /// Whether the movie's dialogue clip exists yet (#7861); feed only once it is
+    /// [`Readiness::Ready`], fall back once it is [`Readiness::TimedOut`].
+    pub(crate) fn wait(&mut self, layer: &mut UiLayer) -> Readiness {
+        self.wait.poll(layer, ROOT)
     }
 
     /// Present `snapshot` when it changed since the last feed.

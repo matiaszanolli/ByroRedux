@@ -17,6 +17,11 @@
 use byroredux_native_ui::MessageBoxView;
 use byroredux_ui::{PathOp, ScaleformHostCall, ScaleformValue, UiLayer, WhenAbsent};
 
+use crate::movie_readiness::{MovieWait, Readiness};
+
+/// The menu's registry name.
+pub(crate) const MENU: &str = "MessageBoxMenu";
+
 /// The movie's message box clip.
 const ROOT: &str = "_root.MessageMenu";
 
@@ -30,6 +35,8 @@ pub(crate) struct MessageBoxMovie {
     pub(crate) layer: String,
     /// The last box fed, so an unchanged box is not re-sent.
     signature: Option<u64>,
+    /// The bounded wait for the message box clip before the first feed (#7861).
+    wait: MovieWait,
 }
 
 /// The button a drained host call answers with, if it is a `buttonPress`.
@@ -69,19 +76,23 @@ fn signature(message: &MessageBoxView) -> u64 {
 
 impl MessageBoxMovie {
     pub(crate) fn new(layer: String) -> Self {
-        Self { layer, signature: None }
+        Self { layer, signature: None, wait: MovieWait::default() }
     }
 
-    /// Present `message` when it changed (the next box of a queue replaces the answered one).
-    pub(crate) fn feed(&mut self, layer: &mut UiLayer, message: &MessageBoxView, ok: &str) {
+    /// Present `message` when it changed (the next box of a queue replaces the answered one),
+    /// once the movie's message box clip exists (#7861); [`Readiness::TimedOut`] when it never
+    /// appeared and the box should move to the native page.
+    pub(crate) fn feed(&mut self, layer: &mut UiLayer, message: &MessageBoxView, ok: &str) -> Readiness {
+        let readiness = self.wait.poll(layer, ROOT);
         let signature = signature(message);
-        if self.signature == Some(signature) {
-            return;
+        if readiness != Readiness::Ready || self.signature == Some(signature) {
+            return readiness;
         }
         self.signature = Some(signature);
         for op in feed_ops(message, ok) {
             layer.path_op(op, WhenAbsent::Queue);
         }
+        readiness
     }
 
     /// Forget the fed box, so the next feed re-sends even an identical one (a queue may hold the

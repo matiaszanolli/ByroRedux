@@ -166,13 +166,11 @@ impl UiLayer {
         self.paths.len()
     }
 
-    /// Retry the held path operations; the ones whose target is still missing stay held.
+    /// Retry the held path operations; the ones whose target is still missing stay held (one held
+    /// past `path::STALE_QUEUED_PATH_TICKS` is reported once, #7861).
     fn retry_queued_paths(&mut self) {
-        for op in self.paths.take() {
-            if !matches!(self.player.path_op(&op), PathOutcome::Found(_)) {
-                self.paths.hold(op);
-            }
-        }
+        let player = &mut self.player;
+        self.paths.retry(&self.menu_name, |op| matches!(player.path_op(op), PathOutcome::Found(_)));
     }
 
     /// Invoke a callback registered by the menu's ActionScript.

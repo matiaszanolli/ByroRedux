@@ -1353,7 +1353,7 @@ mod explicit_start_pin_release_tests {
 #[cfg(test)]
 mod app_scratch_telemetry_coverage_tests {
     /// Container fields of `App` that are deliberately not per-frame scratch.
-    const NOT_SCRATCH: [(&str, &str); 7] = [
+    const NOT_SCRATCH: [(&str, &str); 8] = [
         (
             "ui.reported_host_methods",
             "a dedup set capped by MAX_DISTINCT_HOST_METHOD_NAMES (#2964), not a per-frame buffer",
@@ -1369,6 +1369,10 @@ mod app_scratch_telemetry_coverage_tests {
         (
             "ui.menu_documents",
             "the menus open on their MenuXml documents (at most the dialogue document and a message box), each closed with its menu (M48 GUI-PAGE-004, Q1)",
+        ),
+        (
+            "ui.unready_movies",
+            "the registry names of the fed movies that never became ready this session (at most the dialogue and message box movies), a session latch (#7861)",
         ),
         (
             "ui.host_reports",

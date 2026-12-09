@@ -1010,7 +1010,7 @@ impl crate::App {
             if found {
                 init_movie(&self.world, &mut movie, layer, rows);
             }
-            if !movie.ready && movie.wait >= 120 {
+            if !movie.ready && movie.wait >= crate::movie_readiness::READY_FRAMES {
                 self.abandon_skyrim_items(movie, player);
                 return;
             }

@@ -119,25 +119,43 @@ pub(crate) const MAX_QUEUED_PATH_OPS: usize = 64;
 /// the engine's, but a driver can ask about many).
 pub(crate) const MAX_REPORTED_ABSENT_PATHS: usize = 256;
 
+/// Ticks a held operation may wait for its target before the queue reports it (#7861): a target
+/// that has not appeared by then (an interface override whose clip paths differ, a movie Ruffle
+/// cannot run) would otherwise be retried silently for the movie's life.
+pub(crate) const STALE_QUEUED_PATH_TICKS: u32 = 120;
+
 /// A movie's queued operations and absent-path diagnostics.
 #[derive(Debug, Default)]
 pub(crate) struct PathQueue {
-    pending: Vec<PathOp>,
+    /// Each held operation with the ticks its path has waited.
+    pending: Vec<(PathOp, u32)>,
     reported_absent: std::collections::HashSet<String>,
 }
 
 impl PathQueue {
-    /// Hold `op`, replacing a pending operation on the same path.
+    /// Hold `op`, replacing a pending operation on the same path; the path keeps the ticks it has
+    /// already waited.
     pub(crate) fn hold(&mut self, op: PathOp) {
-        self.pending.retain(|pending| pending.path() != op.path());
+        let waited = self.pending.iter().position(|(pending, _)| pending.path() == op.path()).map_or(0, |at| self.pending.remove(at).1);
         if self.pending.len() >= MAX_QUEUED_PATH_OPS {
             self.pending.remove(0);
         }
-        self.pending.push(op);
+        self.pending.push((op, waited));
     }
 
-    pub(crate) fn take(&mut self) -> Vec<PathOp> {
-        std::mem::take(&mut self.pending)
+    /// Retry every held operation after a tick: the ones `lands` applies go, the rest stay held,
+    /// and one still held after [`STALE_QUEUED_PATH_TICKS`] is reported once.
+    pub(crate) fn retry(&mut self, menu: &str, mut lands: impl FnMut(&PathOp) -> bool) {
+        for (op, waited) in std::mem::take(&mut self.pending) {
+            if lands(&op) {
+                continue;
+            }
+            let waited = waited.saturating_add(1);
+            if waited == STALE_QUEUED_PATH_TICKS {
+                log::warn!("Scaleform menu '{menu}': path '{}' is still absent after {waited} ticks; its queued {} waits on", op.path(), op_kind(&op));
+            }
+            self.pending.push((op, waited));
+        }
     }
 
     pub(crate) fn len(&self) -> usize {
@@ -149,12 +167,16 @@ impl PathQueue {
         if self.reported_absent.len() >= MAX_REPORTED_ABSENT_PATHS || !self.reported_absent.insert(op.path().to_owned()) {
             return;
         }
-        log::warn!("Scaleform menu '{menu}': path '{}' is absent ({})", op.path(), match op {
-            PathOp::Get(_) => "get",
-            PathOp::Set(..) => "set",
-            PathOp::Call(..) => "call",
-            PathOp::Attach(..) => "attach",
-        });
+        log::warn!("Scaleform menu '{menu}': path '{}' is absent ({})", op.path(), op_kind(op));
+    }
+}
+
+fn op_kind(op: &PathOp) -> &'static str {
+    match op {
+        PathOp::Get(_) => "get",
+        PathOp::Set(..) => "set",
+        PathOp::Call(..) => "call",
+        PathOp::Attach(..) => "attach",
     }
 }
 
@@ -185,10 +207,36 @@ mod tests {
         queue.hold(PathOp::Set("a.b".into(), ScaleformValue::Number(1.0)));
         queue.hold(PathOp::Set("a.c".into(), ScaleformValue::Number(2.0)));
         queue.hold(PathOp::Set("a.b".into(), ScaleformValue::Number(3.0)));
-        assert_eq!(queue.take(), vec![PathOp::Set("a.c".into(), ScaleformValue::Number(2.0)), PathOp::Set("a.b".into(), ScaleformValue::Number(3.0))]);
+        let mut held = Vec::new();
+        queue.retry("m", |op| {
+            held.push(op.clone());
+            true
+        });
+        assert_eq!(held, vec![PathOp::Set("a.c".into(), ScaleformValue::Number(2.0)), PathOp::Set("a.b".into(), ScaleformValue::Number(3.0))]);
+        assert_eq!(queue.len(), 0, "both landed");
         for i in 0..(MAX_QUEUED_PATH_OPS + 5) {
             queue.hold(PathOp::Get(format!("p{i}")));
         }
         assert_eq!(queue.len(), MAX_QUEUED_PATH_OPS);
+    }
+
+    /// #7861 — a held path counts the ticks it waited, across a re-hold of the same path, so the
+    /// report fires once at the bound rather than never (a driver re-feeding resets nothing).
+    #[test]
+    fn a_held_path_keeps_its_wait_across_a_re_hold() {
+        let mut queue = PathQueue::default();
+        queue.hold(PathOp::Call("_root.Menu.SetMessage".into(), Vec::new()));
+        for _ in 0..10 {
+            queue.retry("m", |_| false);
+        }
+        queue.hold(PathOp::Call("_root.Menu.SetMessage".into(), vec![ScaleformValue::Bool(true)]));
+        assert_eq!(queue.pending.len(), 1);
+        assert_eq!(queue.pending[0].1, 10, "the replaced operation's wait carries over");
+        for _ in 10..STALE_QUEUED_PATH_TICKS + 3 {
+            queue.retry("m", |_| false);
+        }
+        assert_eq!(queue.pending[0].1, STALE_QUEUED_PATH_TICKS + 3, "still held past the bound");
+        queue.retry("m", |_| true);
+        assert_eq!(queue.len(), 0);
     }
 }

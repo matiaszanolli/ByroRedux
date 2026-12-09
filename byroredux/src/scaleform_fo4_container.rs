@@ -434,10 +434,17 @@ impl crate::App {
         }
         if !menu.feed(layer, &self.world, player) {
             menu.wait += 1;
-            if menu.wait >= 120 {
+            if menu.wait >= crate::movie_readiness::READY_FRAMES {
                 log::warn!("Fallout 4 ContainerMenu did not expose its item lists");
+                let (source, never_shown) = (menu.source, !menu.initialized);
                 self.ui.fo4_container = Some(menu);
                 self.close_fo4_container();
+                // #7861 — lists that never appeared could not be looted: take everything, as when
+                // the movie does not load. A movie that showed them and then stalled closes, and
+                // the container can be opened again.
+                if never_shown {
+                    inventory::transfer_loot(&self.world, player, source, LootSelection::All);
+                }
                 return;
             }
         } else {

@@ -1158,6 +1158,12 @@ impl App {
             self.release_world_input_for_ui();
             return;
         }
+        self.open_native_message_box();
+    }
+
+    /// The front message box on the native page, the surface of a game without its own (or whose
+    /// movie never became ready, #7861).
+    pub(crate) fn open_native_message_box(&mut self) {
         match self.debug_ui.as_mut() {
             Some(ui) if !ui.game_menu_visible() => {
                 log::info!("the message box opens on the native page (no surface of its own)");

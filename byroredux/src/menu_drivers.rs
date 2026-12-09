@@ -211,9 +211,11 @@ impl App {
     fn open_message_box_movie(&mut self) -> bool {
         let target = self.world.try_resource::<MenuRegistry>().and_then(|registry| {
             (registry.game() == MenuGame::Skyrim)
-                .then(|| registry.table().by_name("MessageBoxMenu").cloned())
+                .then(|| registry.table().by_name(crate::scaleform_messagebox::MENU).cloned())
                 .flatten()
                 .filter(|def| def.target == TargetSurface::Movie)
+                // #7861 — a movie that never showed its clip this session stays on the native page.
+                .filter(|def| !self.ui.unready_movies.contains(def.name.as_str()))
                 .map(|def| (def, registry.game()))
         });
         let Some((def, game)) = target else {
@@ -270,8 +272,9 @@ impl App {
         let labels = crate::ui_labels(&self.world);
         let ok = labels.text("Ok");
         if let Some(movie) = self.ui.message_box_movie.as_mut() {
-            if let Some(layer) = self.ui.manager.as_mut().and_then(|manager| manager.layer_mut(&movie.layer)) {
-                movie.feed(layer, &message, ok);
+            let readiness = self.ui.manager.as_mut().and_then(|manager| manager.layer_mut(&movie.layer)).map(|layer| movie.feed(layer, &message, ok));
+            if readiness == Some(crate::movie_readiness::Readiness::TimedOut) {
+                self.abandon_message_box_movie();
             }
         } else {
             let game = self.world.try_resource::<MenuRegistry>().map(|registry| registry.game());
@@ -279,6 +282,15 @@ impl App {
                 crate::menuxml_message::feed(document, game, &message, ok);
             }
         }
+    }
+
+    /// #7861 — the movie loaded but never exposed its message box clip: the box moves to the
+    /// native page, and later boxes this session open there directly.
+    fn abandon_message_box_movie(&mut self) {
+        log::warn!("{}: the movie never exposed its message box clip; the box moves to the native page", crate::scaleform_messagebox::MENU);
+        self.ui.unready_movies.insert(crate::scaleform_messagebox::MENU);
+        self.close_message_box_surface();
+        self.open_native_message_box();
     }
 
     /// Close whichever message box surface is up.
@@ -295,7 +307,7 @@ impl App {
 }
 
 /// The movies the engine feeds (S1): the HUD driver's, and the drivers above.
-const FED_MOVIES: [&str; 6] = ["HUD Menu", "Dialogue Menu", "MessageBoxMenu", crate::scaleform_rest::MENU, crate::scaleform_loading::MENU, crate::scaleform_console::MENU];
+const FED_MOVIES: [&str; 6] = ["HUD Menu", crate::scaleform_dialogue::MENU, crate::scaleform_messagebox::MENU, crate::scaleform_rest::MENU, crate::scaleform_loading::MENU, crate::scaleform_console::MENU];
 /// Documents fed on both MenuXml tracks, by `MenuMode` code.
 const FED_DOCUMENTS: [u32; 3] = [1004, crate::menuxml_message::MESSAGE_MENU_CODE, crate::menuxml_dialogue::DIALOGUE_MENU_CODE];
 /// The native pages the engine opens from a game action or the player (S3); barter needs the

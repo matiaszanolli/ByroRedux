@@ -78,6 +78,7 @@ mod mcm_page;
 mod menu_stack;
 mod menu_xml_input;
 mod menu_drivers;
+mod movie_readiness;
 mod book_menu;
 mod level_up;
 mod menuxml_dialogue;
@@ -1646,9 +1647,11 @@ impl App {
         let target = self.world.try_resource::<byroredux_core::ecs::resources::MenuRegistry>().and_then(|registry| {
             // Wave 1 (Skyrim): the one dialogue movie whose protocol `scaleform_dialogue` serves.
             (registry.game() == byroredux_core::ecs::resources::menu_registry::MenuGame::Skyrim)
-                .then(|| registry.table().by_name("Dialogue Menu").cloned())
+                .then(|| registry.table().by_name(crate::scaleform_dialogue::MENU).cloned())
                 .flatten()
                 .filter(|def| def.target == byroredux_core::ecs::resources::menu_registry::TargetSurface::Movie)
+                // #7861 — a movie that never showed its clip this session stays on the fallback.
+                .filter(|def| !self.ui.unready_movies.contains(def.name.as_str()))
                 .map(|def| (def, registry.game()))
         });
         let Some((def, game)) = target else {
@@ -1703,9 +1706,23 @@ impl App {
             self.close_dialogue_movie();
             return;
         }
-        if let (Some(snapshot), Some(layer)) = (snapshot.as_ref(), self.ui.manager.as_mut().and_then(|manager| manager.layer_mut(&movie.layer))) {
+        let Some(layer) = self.ui.manager.as_mut().and_then(|manager| manager.layer_mut(&movie.layer)) else {
+            return;
+        };
+        if movie.wait(layer) == crate::movie_readiness::Readiness::TimedOut {
+            self.abandon_dialogue_movie();
+        } else if let Some(snapshot) = snapshot.as_ref() {
             movie.feed(layer, snapshot);
         }
+    }
+
+    /// #7861 — the movie loaded but never exposed its dialogue clip: the conversation moves to the
+    /// next surface (the native page), and later conversations this session open there directly.
+    fn abandon_dialogue_movie(&mut self) {
+        log::warn!("{}: the movie never exposed its dialogue clip; the conversation moves to the native page", crate::scaleform_dialogue::MENU);
+        self.ui.unready_movies.insert(crate::scaleform_dialogue::MENU);
+        self.close_dialogue_movie();
+        self.open_dialogue_menu();
     }
 
     /// Close the dialogue movie's layer and give the world its input back.

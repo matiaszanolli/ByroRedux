@@ -987,7 +987,8 @@ Phase 2 built the path service on both VMs:
 - **Queue or refuse** (GUI-PATH-003), chosen per call: `UiLayer::path_op(op,
   WhenAbsent::Queue)` holds an operation whose target (or adapter) is not there
   yet and retries it after every tick, a newer operation on the same path
-  replacing it (at most 64 per movie); `WhenAbsent::Refuse` answers now.
+  replacing it (at most 64 per movie); a path still held after 120 ticks is
+  logged once (#7861). `WhenAbsent::Refuse` answers now.
 - **The only route** (GUI-PATH-005). `UiLayer::path_op` is the only engine code
   that reads, writes or invokes a movie member by path. The HUD driver's older
   SkyUI-class pushes call *registered callbacks* by name, not members by path.
@@ -1031,7 +1032,9 @@ Phase 2 built the path service on both VMs:
 Q1's first menu. When the registry's game is Skyrim and its `Dialogue Menu` targets
 a movie, a conversation opens `interface\dialoguemenu.swf` through the registry's
 `open_movie_menu` instead of the native page (which stays the fallback when the
-movie does not load). `byroredux/src/scaleform_dialogue.rs` stands in for native
+movie does not load, or loads but has no `_root.DialogueMenu_mc` within 120 frames:
+the conversation then moves to the native page and later ones open there for the
+rest of the session, `movie_readiness.rs`, #7861). `byroredux/src/scaleform_dialogue.rs` stands in for native
 code on both sides, from the movie's own `InitExtensions` and `GameDelegate.call`
 sites:
 
@@ -1123,7 +1126,8 @@ surface is S1 / S2 with H1 host calls; it now opens there, the native page kept 
   class: `SetMessage(text, false)` (`setMessageText`), `SetIsCancellable(false, 0)`,
   `setupButtons(true, label…)` (`setButtons`; a `" "` label is skipped, button *i* is label
   *i*). It serves `buttonPress [index]` (H1), which answers the box. The movie shows no title
-  line.
+  line. A movie with no `_root.MessageMenu` within 120 frames hands the box to the native page,
+  and later boxes this session open there (#7861).
 - **Fallout 3 / New Vegas, `menus\message_menu.xml` (code 1001, S2).** `menuxml_message.rs`
   sets what the document marks "set in code": `MM_Title` (hidden when empty) and
   `MM_MessageText`; a pool of 10 `MM_ButtonTemplate` rows under `MM_ButtonList` (`listindex`,

@@ -43,6 +43,9 @@ pub(crate) struct UiState {
     pub(crate) skyrim_items: Option<crate::scaleform_items::ItemsMovie>,
     /// M48 Q1 — the script message box on the game's own movie (S1, Skyrim), when open.
     pub(crate) message_box_movie: Option<crate::scaleform_messagebox::MessageBoxMovie>,
+    /// #7861 — the movies (by registry name) that loaded this session but never exposed the clip
+    /// their driver feeds; their menus open on the fallback surface from then on.
+    pub(crate) unready_movies: std::collections::HashSet<&'static str>,
     pub(crate) rest_movie: Option<crate::scaleform_rest::RestMovie>,
     pub(crate) console_movie: Option<crate::scaleform_console::ConsoleMovie>,
     pub(crate) console_fallback: bool,
