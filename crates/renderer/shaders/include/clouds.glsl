@@ -225,7 +225,8 @@ vec3 cloud_authored_colour(SkyDome dome, vec3 fallback) {
 // The host integrates it (`advance_deck_drift` in `systems/weather.rs`) using
 // the resolved direction the wind blows toward. That includes the worldspace
 // fallback for weather without an authored direction. The normalized WTHR
-// speed scales cloud drift between 3 m/s and CLOUD_LAYER_MAX_DRIFT_M_PER_S.
+// speed scales cloud drift between the 10 m/s calm floor
+// (`CLOUD_DECK_CALM_DRIFT_M_PER_S`) and CLOUD_LAYER_MAX_DRIFT_M_PER_S.
 // The host wraps the sum at 50 km, where both noise volumes tile (4 base and
 // 45 detail periods), and packs X into `weather_wind.w` and Z into `cloud_origin.w`.
 // It used to be the current wind times the session time, so any change of

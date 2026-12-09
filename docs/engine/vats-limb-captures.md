@@ -109,7 +109,7 @@ Repeat rows 1 to 6 of section 3 with ordinary aimed shots (scope in; confirm the
 If the limb value falls differently, write down whether the health damage also differs: that tells
 the formula apart from a separate non-VATS rule.
 
-## 5. VATS-LIMB-005: where a restored limb stops being crippled
+## 5. VATS-LIMB-012: where a restored limb stops being crippled
 
 Cripple one arm and one leg (shoot the part until its value is at or below zero; the Pip-Boy limb
 shows crippled). Then raise the value in steps and watch both the actor value and the Pip-Boy.

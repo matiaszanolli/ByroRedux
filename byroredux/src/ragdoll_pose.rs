@@ -92,7 +92,7 @@
 //! set cannot tell apart from a humanoid (Protectron, Handy and Assaultron match no skeleton's ids).
 //!
 //! **Placement tilt (open, #6677).** The entries are poses relative to the
-//! reference, but 466 of the 971 posed FO4 human / ghoul corpses carry a large X
+//! reference, but most of the posed FO4 human / ghoul corpses carry a large X
 //! or Y rotation on the reference itself (the CK writes the settled root
 //! orientation into it; the Skyrim corpses are nearly all upright). Composed
 //! the usual way (`REFR_ROTATION_MODE_SHIP`, the same mode as the entries) the

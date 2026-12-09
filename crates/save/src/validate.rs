@@ -204,7 +204,7 @@ fn validate_equipment(world: &World, errors: &mut Vec<ValidationError>) {
     // **TypeId order** — an order no source site can predict, and which is
     // therefore the one that has to win. Any hand-ordered pair here is a
     // coin flip that closes a cycle whenever it lands the other way, which
-    // is exactly what turned the `lock-order-check` CI job red from two
+    // is exactly what turned the lock-order detector step of the `cargo-test` CI job red from two
     // different crates. Not overlapping the guards at all is what makes this
     // site order-independent.
     //

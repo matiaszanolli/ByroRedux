@@ -314,7 +314,7 @@ pub(super) fn combat_approach_line_of_sight_reaches(
     // `GlobalTransform -> PhysicsWorld` (`ragdoll_writeback_system`). Every
     // other `PhysicsWorld` site in the tree takes storages first and drops
     // them first; this was the only inversion, and it turned the
-    // `lock-order-check` CI job red.
+    // lock-order detector step of the `cargo-test` CI job red.
     let (excluded_body, owners) = match world.query::<byroredux_physics::RapierHandles>() {
         Some(handles) => {
             let excluded = handles.get(player).map(|handles| handles.body);

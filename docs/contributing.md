@@ -319,8 +319,8 @@ The following jobs run on pushes and/or pull requests:
 | `issue-traceability` | Every issue a PR closes has a commit carrying `Fix #N` (or another GitHub closing keyword) | No |
 | `source-integrity` | Tracked source/docs contain no raw NUL bytes that make grep treat a file as binary; every PRD under `docs/prd/` passes `scripts/check-prd-conformance.py` (self-test first) | No |
 | `shader-artifacts` | Recompiles every first-party `.spv` from source and diffs against the checked-in binary (shader/artifact parity) | No |
-| `cargo-test` | `cargo check`, `cargo test --workspace`, `cargo clippy -D warnings` | No |
-| `lock-order-check` | Same tests with `BYRO_LOCK_ORDER_CHECK=1` (dynamic ABBA detector; supplements the always-enforced scheduler access-report proof) | No |
+| `cargo-test` | `cargo test --workspace`, then the same tests again with `BYRO_LOCK_ORDER_CHECK=1` (dynamic ABBA detector; supplements the always-enforced scheduler access-report proof) | No |
+| `cargo-lint` | `cargo clippy --workspace --keep-going -D warnings`, the renderer unsafe-block gate, and the feature-gated `cargo check` / `cargo test` lanes | No |
 | `nif-heap-allocation-bounds` | `cargo test` under `dhat-heap` — NIF parser heap-allocation budget regression | No |
 | `vulkan-validation` | 5-frame headless bench through lavapipe + `VK_LAYER_KHRONOS_validation` | No (lavapipe) |
 

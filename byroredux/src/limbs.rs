@@ -4,7 +4,7 @@
 //! A limb is *crippled* when its condition actor value (`LeftAttackCondition`, `RightAttackCondition`,
 //! `LeftMobilityCondition`, `RightMobilityCondition`) is present and at or below zero (GECK *GetVATSValue* /
 //! *Cripple Part*: "condition changes from > 0 to <= 0"). The un-cripple threshold on FO3/FNV is a Phase 0
-//! verify item (`VATS-LIMB-005`), so this reads the documented crippling condition only.
+//! verify item (`VATS-LIMB-012`), so this reads the documented crippling condition only.
 //!
 //! The formulas and their sourced defaults are [`LimbEffectModel`]'s. This module is the world-facing half: it
 //! resolves the four actor values from the load order once ([`build_limb_effects`], present only where the
