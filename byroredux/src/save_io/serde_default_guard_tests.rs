@@ -1435,7 +1435,11 @@ fn saved_type_shape_changes_require_format_major_bump() {
     // #7775 — v158: `Material.hair` (`HairClass`), refreshed WITH the major bump above.
     // #7811 — v159: `LeveledActorPicks` joined the saved registry as a NEW resource column, refreshed WITH the
     // major bump above.
-    const BASELINE_SHAPE_FINGERPRINT: u64 = 0x8eca_6ab7_177a_3e4a;
+    // #7820 — refreshed WITHOUT a major bump: `QuestStageState` gained `state_reset`, a
+    // `#[serde(skip, default)]` process-local list like its `started` sibling, so no saved shape changed.
+    // The fingerprint hashes the declaration's text, skipped fields included; removing that one field
+    // from the hashed text gives back the previous value exactly.
+    const BASELINE_SHAPE_FINGERPRINT: u64 = 0xcfa5_39b3_d772_b486;
     // #6715 — refreshed WITHOUT a major bump: `CurrentCellContext` and
     // `CurrentExteriorContext` moved from `cell_loader/transition.rs` to
     // `components/indices.rs`, and each shape string is keyed by its file path.
