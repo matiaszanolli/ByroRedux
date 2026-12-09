@@ -555,9 +555,9 @@ fn score(set: SpeciesSet) {
             .filter(|o| o.outsider.is_some())
             .position(|o| std::ptr::eq(o, g));
         let ranked = match (&g.mean, own) {
-            (Ok(mean), Some(own)) => rank_among(mean, &candidates, own).ok_or("no candidate"),
-            (Err(_), _) => Err("a scoring seed has no geometry"),
-            (_, None) => Err("its outside seed has no geometry"),
+            (Ok(mean), Some(at)) => rank_among(mean, &candidates, at).ok_or("no candidate".into()),
+            (Err(why), _) => Err(why.clone()),
+            (_, None) => Err("its outside seed has no geometry".to_owned()),
         };
         match ranked {
             Ok(r) => self_ranks.push(r),
