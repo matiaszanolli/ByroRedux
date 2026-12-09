@@ -872,10 +872,20 @@ mod tests {
         std::fs::create_dir_all(loose_path.parent().unwrap()).unwrap();
 
         let frames = 6_144;
+        // A one-frame Fallout `.lip` (version 1, flags 1) whose first-frame number is `marker`: a
+        // clip that decodes, so the source ranking sees a usable embedded lip (#7889).
+        let embedded_lip = |marker: u8| {
+            let mut bytes = [1_u32, 16 + 8 + 132, 1].map(u32::to_le_bytes).concat();
+            bytes.extend_from_slice(&[1, 0, 3, 0, marker, 0, 3, 0, 0, 132, 0]);
+            assert!(byroredux_facegen::lip::LipClip::parse(&bytes).is_ok());
+            bytes
+        };
         let fuz = |lip_marker: u8| {
             let xwma = xwma_fixture::stream(&xwma_fixture::format(1), frames);
-            let mut bytes = b"FUZE\x01\0\0\0\x04\0\0\0".to_vec();
-            bytes.extend_from_slice(&[lip_marker, 0, 0, 0]);
+            let lip = embedded_lip(lip_marker);
+            let mut bytes = b"FUZE\x01\0\0\0".to_vec();
+            bytes.extend_from_slice(&(lip.len() as u32).to_le_bytes());
+            bytes.extend_from_slice(&lip);
             bytes.extend_from_slice(&xwma);
             bytes
         };
@@ -913,12 +923,13 @@ mod tests {
             }
             crate::plugin_activation::activate_plugin_args(args).expect("voice profile activates")
         };
+        let loose_embedded = embedded_lip(1);
         for (args, expected_audio, expected_lip) in [
             (activate(true, &[]), &archived, archived_lip.as_slice()),
-            (activate(false, &[&root]), &loose, &[1, 0, 0, 0]),
-            (activate(true, &[&root]), &loose, &[1, 0, 0, 0]),
+            (activate(false, &[&root]), &loose, loose_embedded.as_slice()),
+            (activate(true, &[&root]), &loose, loose_embedded.as_slice()),
             (activate(true, &[&overlay]), &archived, loose_lip.as_slice()),
-            (activate(true, &[&overlay, &root]), &loose, &[1, 0, 0, 0]),
+            (activate(true, &[&overlay, &root]), &loose, loose_embedded.as_slice()),
             (activate(true, &[&root, &overlay]), &loose, loose_lip.as_slice()),
         ] {
             let provider = crate::asset_provider::audio::build_sound_archive_provider(&args);

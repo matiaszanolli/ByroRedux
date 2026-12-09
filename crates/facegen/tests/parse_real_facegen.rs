@@ -213,7 +213,7 @@ fn doc_mitchell_greeting_has_playable_lip_curves_and_all_speech_shapes() {
     assert!((at_start[15] - 0.620).abs() < 0.001, "the opening W curve");
     assert_ne!(at_start, clip.sample(0.5));
     assert_eq!(clip.sample(6.0), [0.0; 16]);
-    assert!(FalloutLip::parse(&raw[..raw.len() - 1]).is_none());
+    assert!(FalloutLip::parse(&raw[..raw.len() - 1]).is_err());
 
     let bytes = game.extract(r"meshes\characters\head\headhuman.tri").unwrap();
     let speech = TriSpeech::parse(&bytes).expect("human speech targets");
@@ -281,7 +281,7 @@ fn irileth_fuz_has_speech_curves_and_a_matching_head_tri() {
     assert!((clip.sample(0.0)[0] - 0.6136).abs() < 0.001, "greeting opens with Aah");
     assert!((clip.sample(0.3)[4] - 0.8517).abs() < 0.001, "the next pose is DST");
     assert_eq!(clip.sample(4.0), [0.0; 16]);
-    assert!(LipClip::parse(&lip[..lip.len() - 1]).is_none());
+    assert!(LipClip::parse(&lip[..lip.len() - 1]).is_err());
 
     let meshes = BsaArchive::open(meshes).unwrap();
     let tri = meshes.extract(r"meshes\actors\character\character assets\femalehead.tri").unwrap();

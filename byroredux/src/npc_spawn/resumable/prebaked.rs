@@ -95,7 +95,7 @@ impl HeadSpeech {
         finding: SpeechMesh,
     ) -> Option<SpeechTarget> {
         let tri = assets.extract_mesh(&self.tri_path)
-            .and_then(|bytes| byroredux_facegen::tri::TriSpeech::parse(&bytes));
+            .and_then(|bytes| crate::systems::dialogue_face::read_speech_tri(&self.tri_path, &bytes));
         self.install_into(&mut scene.meshes, tri, finding)
     }
 

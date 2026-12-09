@@ -9,6 +9,8 @@ pub const PHONEMES: [&str; 16] = [
     "I", "K", "N", "Oh", "OohQ", "R", "Th", "W",
 ];
 
+use crate::SpeechRefusal;
+
 const ROW_BYTES: usize = 33 * size_of::<f32>();
 const HEADER_BYTES: usize = 12;
 const TIMING_BYTES: usize = 8;
@@ -28,8 +30,12 @@ pub type FnvLip = LipClip;
 pub type FalloutLip = LipClip;
 
 impl LipClip {
-    pub fn parse(bytes: &[u8]) -> Option<Self> {
-        let (header, mut input) = bytes.split_at_checked(HEADER_BYTES)?;
+    /// Decode a clip. A `(version, flags)` pair other than Fallout's `(1, 1)` and Skyrim's
+    /// `(1, 13)` is [`SpeechRefusal::Unsupported`] (Skyrim's creature voices ship `(1, 9)`, #7890);
+    /// bytes inconsistent with the accepted layout are [`SpeechRefusal::Defective`].
+    pub fn parse(bytes: &[u8]) -> Result<Self, SpeechRefusal> {
+        const TRUNCATED: SpeechRefusal = SpeechRefusal::Defective("truncated");
+        let (header, mut input) = bytes.split_at_checked(HEADER_BYTES).ok_or(TRUNCATED)?;
         let [version, size, flags] = std::array::from_fn(|i| {
             u32::from_le_bytes(header[i * 4..i * 4 + 4].try_into().expect("fixed header"))
         });
@@ -37,12 +43,14 @@ impl LipClip {
             (1, 1) => TIMING_BYTES,
             // Skyrim adds a compressed u32 phoneme count after the first frame.
             (1, 13) => TIMING_BYTES + 4,
-            _ => return None,
+            _ => return Err(SpeechRefusal::Unsupported),
         };
-        let frame_bytes = (size as usize).checked_sub(SIZE_BIAS + timing_bytes)?;
+        let frame_bytes = (size as usize)
+            .checked_sub(SIZE_BIAS + timing_bytes)
+            .ok_or(SpeechRefusal::Defective("the size word is smaller than the timing block"))?;
         let count = frame_bytes / ROW_BYTES;
         if count == 0 || count > u16::MAX as usize || frame_bytes % ROW_BYTES != 0 {
-            return None;
+            return Err(SpeechRefusal::Defective("the size word is not a whole number of frames"));
         }
         let mut decoded = Vec::new();
         let expected = timing_bytes + frame_bytes;
@@ -50,13 +58,13 @@ impl LipClip {
         // The first runs occur in the frame count, before the float rows.
         while let Some((&byte, rest)) = input.split_first() {
             if decoded.len() == expected {
-                return None;
+                return Err(SpeechRefusal::Defective("bytes past the declared size"));
             }
             input = rest;
             if byte == 0 {
-                let run = u16::from_le_bytes(input.first_chunk().copied()?) as usize;
+                let run = u16::from_le_bytes(input.first_chunk().copied().ok_or(TRUNCATED)?) as usize;
                 if run == 0 || run > expected - decoded.len() {
-                    return None;
+                    return Err(SpeechRefusal::Defective("a zero run is empty or overruns the size"));
                 }
                 decoded.resize(decoded.len() + run, 0);
                 input = &input[2..];
@@ -65,16 +73,16 @@ impl LipClip {
             }
         }
         if decoded.len() != expected {
-            return None;
+            return Err(TRUNCATED);
         }
         let declared = u32::from_le_bytes(decoded[..4].try_into().expect("decoded frame count"));
         if declared as usize != count {
-            return None;
+            return Err(SpeechRefusal::Defective("the frame count disagrees with the size word"));
         }
         if timing_bytes > TIMING_BYTES
             && decoded[TIMING_BYTES..timing_bytes] != (PHONEMES.len() as u32).to_le_bytes()
         {
-            return None;
+            return Err(SpeechRefusal::Defective("the phoneme count is not 16"));
         }
         let first_frame = i32::from_le_bytes(
             decoded[4..TIMING_BYTES].try_into().expect("decoded first frame"),
@@ -85,11 +93,11 @@ impl LipClip {
                 f32::from_le_bytes(row[i * 4..i * 4 + 4].try_into().expect("fixed row"))
             });
             if weights.iter().any(|weight| !weight.is_finite()) {
-                return None;
+                return Err(SpeechRefusal::Defective("a weight is not finite"));
             }
             frames.push(weights.map(|weight| weight.clamp(0.0, 1.0)));
         }
-        Some(Self { first_frame, frames })
+        Ok(Self { first_frame, frames })
     }
 
     /// Interpolate at the segment's actual playback position.
@@ -126,5 +134,18 @@ mod tests {
         onset[0] = 1.0;
         assert_eq!(clip.sample(0.0), onset);
         assert_eq!(clip.sample(1.0 / FRAMES_PER_SECOND), [0.0; PHONEMES.len()]);
+    }
+
+    /// #7889 — an unaccepted `(version, flags)` pair is another layout (Skyrim's creature voices
+    /// ship `(1, 9)`, #7890); a truncated clip in an accepted one is defective.
+    #[test]
+    fn refusals_tell_another_layout_from_a_defective_clip() {
+        let size = (SIZE_BIAS + TIMING_BYTES + ROW_BYTES) as u32;
+        let creature = [1_u32, size, 9].map(u32::to_le_bytes).concat();
+        assert_eq!(LipClip::parse(&creature).err(), Some(SpeechRefusal::Unsupported));
+
+        let mut truncated = [1_u32, size, 1].map(u32::to_le_bytes).concat();
+        truncated.extend([1, 0, 0]);
+        assert!(matches!(LipClip::parse(&truncated), Err(SpeechRefusal::Defective(_))));
     }
 }

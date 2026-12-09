@@ -32,7 +32,7 @@
 //! `1211, 2294, 0, 0, 0, 1211, 1, 38, 8, 238` — V/T match
 //! headhuman.nif's geometry exactly.
 
-use crate::{read_u32_le, FaceGenError};
+use crate::{read_u32_le, FaceGenError, SpeechRefusal};
 use crate::lip::PHONEMES;
 
 const TRI_MAGIC: &[u8; 8] = b"FRTRI003";
@@ -115,45 +115,54 @@ pub struct TriSpeech {
 }
 
 impl TriSpeech {
-    /// Read the triangle-only FRTRI003 layout used by Fallout and Skyrim heads.
-    pub fn parse(bytes: &[u8]) -> Option<Self> {
-        let h = TriHeader::parse(bytes).ok()?;
+    /// Read the triangle-only FRTRI003 layout used by Fallout and Skyrim heads. A file in another
+    /// layout, or one whose morph table names no phoneme, is [`SpeechRefusal::Unsupported`]; one
+    /// that is truncated, indexes past its vertices, carries a non-finite target or names only
+    /// some of the 16 phonemes is [`SpeechRefusal::Defective`].
+    pub fn parse(bytes: &[u8]) -> Result<Self, SpeechRefusal> {
+        const TRUNCATED: SpeechRefusal = SpeechRefusal::Defective("truncated");
+        let h = TriHeader::parse(bytes).map_err(|_| SpeechRefusal::Defective("not a FRTRI003 header"))?;
         if h.num_vertices == 0 || h.num_quads != 0 || h.lv != 0 || h.ls != 0
             || h.ext & !1 != 0
         {
-            return None;
+            return Err(SpeechRefusal::Unsupported);
         }
         let vertex_count = h.num_vertices as usize;
-        let triangle_bytes = (h.num_triangles as usize).checked_mul(12)?;
-        let positions = vertex_count.checked_add(h.k as usize)?.checked_mul(12)?;
-        let mut remaining = bytes.get(HEADER_BYTES.checked_add(positions)?..)?;
-        let triangles = take(&mut remaining, triangle_bytes)?;
+        let triangle_bytes = (h.num_triangles as usize).checked_mul(12).ok_or(TRUNCATED)?;
+        let positions = vertex_count.checked_add(h.k as usize).and_then(|n| n.checked_mul(12)).ok_or(TRUNCATED)?;
+        let mut remaining = HEADER_BYTES.checked_add(positions).and_then(|at| bytes.get(at..)).ok_or(TRUNCATED)?;
+        let triangles = take(&mut remaining, triangle_bytes).ok_or(TRUNCATED)?;
         let indices: Vec<_> = triangles.as_chunks::<4>().0.iter().copied()
             .map(u32::from_le_bytes).collect();
         if indices.iter().any(|&index| index >= h.num_vertices) {
-            return None;
+            return Err(SpeechRefusal::Defective("a triangle indexes past the vertex table"));
         }
         if h.ext & 1 != 0 {
             if h.x == 0 {
-                take(&mut remaining, vertex_count.checked_mul(8)?)?;
+                take(&mut remaining, vertex_count.checked_mul(8).ok_or(TRUNCATED)?).ok_or(TRUNCATED)?;
             } else {
-                take(&mut remaining, (h.x as usize).checked_mul(8)?)?;
-                take(&mut remaining, triangle_bytes)?;
+                take(&mut remaining, (h.x as usize).checked_mul(8).ok_or(TRUNCATED)?).ok_or(TRUNCATED)?;
+                take(&mut remaining, triangle_bytes).ok_or(TRUNCATED)?;
             }
         }
 
         let mut deltas: [Vec<[f32; 3]>; PHONEMES.len()] = std::array::from_fn(|_| Vec::new());
-        let delta_bytes = vertex_count.checked_mul(6)?;
+        let delta_bytes = vertex_count.checked_mul(6).ok_or(TRUNCATED)?;
         for _ in 0..h.md {
-            let name_len = number(&mut remaining)? as usize;
-            let name = take(&mut remaining, name_len)?.strip_suffix(&[0])?;
-            let scale = f32::from_bits(number(&mut remaining)?);
-            let target = take(&mut remaining, delta_bytes)?;
+            let name_len = number(&mut remaining).ok_or(TRUNCATED)? as usize;
+            let name = take(&mut remaining, name_len).ok_or(TRUNCATED)?
+                .strip_suffix(&[0])
+                .ok_or(SpeechRefusal::Defective("a morph name is not NUL-terminated"))?;
+            let scale = f32::from_bits(number(&mut remaining).ok_or(TRUNCATED)?);
+            let target = take(&mut remaining, delta_bytes).ok_or(TRUNCATED)?;
             let name = if name.eq_ignore_ascii_case(b"Eee") { b"Ee" } else { name };
             let Some(i) = PHONEMES.iter().position(|key| name.eq_ignore_ascii_case(key.as_bytes()))
             else { continue };
-            if !deltas[i].is_empty() || !scale.is_finite() {
-                return None;
+            if !deltas[i].is_empty() {
+                return Err(SpeechRefusal::Defective("a phoneme is named twice"));
+            }
+            if !scale.is_finite() {
+                return Err(SpeechRefusal::Defective("a speech target's scale is not finite"));
             }
             for delta in target.as_chunks::<6>().0 {
                 let out = std::array::from_fn(|axis| {
@@ -161,15 +170,18 @@ impl TriSpeech {
                     f32::from(i16::from_le_bytes([delta[at], delta[at + 1]])) * scale
                 });
                 if out.iter().any(|v| !v.is_finite()) {
-                    return None;
+                    return Err(SpeechRefusal::Defective("a speech target's delta is not finite"));
                 }
                 deltas[i].push(out);
             }
         }
-        if deltas.iter().any(Vec::is_empty) {
-            return None;
+        if deltas.iter().all(Vec::is_empty) {
+            return Err(SpeechRefusal::Unsupported);
         }
-        Some(Self { vertex_count, indices, deltas })
+        if deltas.iter().any(Vec::is_empty) {
+            return Err(SpeechRefusal::Defective("names some of the 16 phonemes, not all"));
+        }
+        Ok(Self { vertex_count, indices, deltas })
     }
 }
 
@@ -236,5 +248,35 @@ mod tests {
         let bytes = vec![0u8; 32];
         let err = TriHeader::parse(&bytes).unwrap_err();
         assert!(matches!(err, FaceGenError::Truncated { .. }));
+    }
+
+    /// A three-vertex, one-triangle FRTRI003 file with one difference morph per name.
+    fn synth_speech_tri(names: &[&str], quads: u32) -> Vec<u8> {
+        let mut out = synth_tri_header([3, 1, quads, 0, 0, 0, 0, names.len() as u32, 0, 0]);
+        out.extend_from_slice(&[0u8; 3 * 12]);
+        for index in [0u32, 1, 2] {
+            out.extend_from_slice(&index.to_le_bytes());
+        }
+        for name in names {
+            out.extend_from_slice(&(name.len() as u32 + 1).to_le_bytes());
+            out.extend_from_slice(name.as_bytes());
+            out.push(0);
+            out.extend_from_slice(&1.0f32.to_le_bytes());
+            out.extend_from_slice(&[0u8; 3 * 6]);
+        }
+        out
+    }
+
+    /// #7889 — a file in another layout, or with no phoneme in its morph table, is not speech and
+    /// its caller stays quiet; truncated bytes or a partial phoneme set are defective.
+    #[test]
+    fn refusals_tell_a_non_speech_file_from_a_defective_one() {
+        assert!(TriSpeech::parse(&synth_speech_tri(&PHONEMES, 0)).is_ok());
+        assert_eq!(TriSpeech::parse(&synth_speech_tri(&["Smile", "Brow"], 0)).err(), Some(SpeechRefusal::Unsupported));
+        assert_eq!(TriSpeech::parse(&synth_speech_tri(&PHONEMES, 1)).err(), Some(SpeechRefusal::Unsupported));
+
+        let all = synth_speech_tri(&PHONEMES, 0);
+        assert!(matches!(TriSpeech::parse(&all[..all.len() - 1]), Err(SpeechRefusal::Defective(_))));
+        assert!(matches!(TriSpeech::parse(&synth_speech_tri(&PHONEMES[1..], 0)), Err(SpeechRefusal::Defective(_))));
     }
 }

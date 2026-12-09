@@ -1233,8 +1233,8 @@ pub(super) fn spawn_runtime_head(
     let mut speech = state.speech_morphs
         .then(|| facegen_sidecar_path(head_path, "tri"))
         .flatten()
-        .and_then(|path| tex_provider.extract_mesh(&path))
-        .and_then(|bytes| byroredux_facegen::tri::TriSpeech::parse(&bytes));
+        .and_then(|path| tex_provider.extract_mesh(&path).map(|bytes| (path, bytes)))
+        .and_then(|(path, bytes)| crate::systems::dialogue_face::read_speech_tri(&path, &bytes));
     let mut speech_bound = false;
     let recipe = npc.runtime_facegen.as_ref();
     let egm_bytes = recipe

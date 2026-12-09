@@ -147,11 +147,13 @@ impl SoundArchiveProvider {
         let (rank, audio) = self.extract_ranked(path, 0, None)?;
         let lip = path.rsplit_once('.').and_then(|(stem, _)| {
             let minimum_rank = match parse_fuz(&audio) {
-                Some(fuz) if (1..=MAX_LIP_BYTES).contains(&fuz.lip.len()) => rank,
+                Some(fuz) if (1..=MAX_LIP_BYTES).contains(&fuz.lip.len()) && lip_is_not_defective(path, fuz.lip) => rank,
                 _ => 0,
             };
-            self.extract_ranked(&format!("{stem}.lip"), minimum_rank, Some(MAX_LIP_BYTES))
+            let lip_path = format!("{stem}.lip");
+            self.extract_ranked(&lip_path, minimum_rank, Some(MAX_LIP_BYTES))
                 .map(|(_, bytes)| bytes)
+                .filter(|bytes| lip_is_not_defective(&lip_path, bytes))
         });
         Some((audio, lip))
     }
@@ -226,6 +228,21 @@ pub(crate) fn build_sound_archive_provider(args: &[String]) -> SoundArchiveProvi
         i += 1;
     }
     provider
+}
+
+
+/// Whether `bytes`, the lip data of `path` (a `.lip` sidecar or a FUZE voice file), are not
+/// defective. A clip whose bytes do not decode in its own layout is warned about once per path and
+/// dropped, so an embedded FUZE lip under a broken sidecar still moves the face (#7889). A clip in a
+/// layout the reader does not take (Skyrim's creature voices, #7890) is kept as it was.
+fn lip_is_not_defective(path: &str, bytes: &[u8]) -> bool {
+    let Err(byroredux_facegen::SpeechRefusal::Defective(why)) = byroredux_facegen::lip::LipClip::parse(bytes) else {
+        return true;
+    };
+    if super::report_once("lip-parse", path) {
+        log::warn!("voice '{path}': its lip data does not decode ({why}); the speaker's face stays still");
+    }
+    false
 }
 
 #[cfg(test)]
@@ -368,5 +385,18 @@ mod tests {
             "/nonexistent/path/does-not-exist.bsa".to_string(),
         ]);
         assert!(provider.is_empty());
+    }
+
+    /// #7889 — only lip bytes defective in their own layout are dropped (so an embedded FUZE lip
+    /// under them is used); a clip in another layout, as Skyrim's creature voices ship, is kept.
+    #[test]
+    fn only_a_defective_lip_is_dropped() {
+        let header = |flags: u32| [1_u32, 16 + 8 + 132, flags].map(u32::to_le_bytes).concat();
+        let mut decodes = header(1);
+        decodes.extend_from_slice(&[1, 0, 7, 0, 0, 132, 0]);
+        assert!(lip_is_not_defective("sound\\voice\\a.lip", &decodes));
+
+        assert!(lip_is_not_defective("sound\\voice\\dragon.fuz", &header(9)), "another layout is kept");
+        assert!(!lip_is_not_defective("sound\\voice\\broken.lip", &header(1)), "a truncated clip is dropped");
     }
 }

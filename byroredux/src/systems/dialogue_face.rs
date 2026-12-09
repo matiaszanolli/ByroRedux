@@ -25,6 +25,22 @@ pub(crate) fn bind(world: &mut World, mesh: EntityId, speaker: EntityId) {
     world.insert(mesh, AnimatedMorphWeights(vec![0.0; PHONEMES.len()]));
 }
 
+/// The speech targets in `bytes`, the head `.tri` at `path`. A file that is found but defective
+/// warns once per path (#7889); one in another layout, or naming no phoneme, is ordinary non-speech
+/// content and stays quiet.
+pub(crate) fn read_speech_tri(path: &str, bytes: &[u8]) -> Option<TriSpeech> {
+    match TriSpeech::parse(bytes) {
+        Ok(speech) => Some(speech),
+        Err(byroredux_facegen::SpeechRefusal::Unsupported) => None,
+        Err(byroredux_facegen::SpeechRefusal::Defective(why)) => {
+            if crate::asset_provider::report_once("tri-speech", path) {
+                log::warn!("head '{path}': its speech .tri does not decode ({why}); the face does not move when it speaks");
+            }
+            None
+        }
+    }
+}
+
 pub(crate) fn install_targets(mesh: &mut ImportedMesh, tri: &mut Option<TriSpeech>) -> bool {
     install_matching_targets(mesh, tri, |a, b| a == b)
 }
@@ -84,7 +100,8 @@ impl DialogueFace {
         };
         if !self.source.as_ref().is_some_and(|old| Arc::ptr_eq(old, source)) {
             self.source = Some(Arc::clone(source));
-            self.curves = LipClip::parse(source);
+            // Defective sidecars were refused, with a warning, when the voice loaded (#7889).
+            self.curves = LipClip::parse(source).ok();
         }
         let weights = self.curves.as_ref().map_or([0.0; PHONEMES.len()], |curves| curves.sample(position));
         if !self.moved && weights.iter().any(|&weight| weight > 0.0) {

@@ -39,6 +39,21 @@ pub use egt::{EgtFile, EgtMorph};
 pub use eval::apply_morphs;
 pub use tri::TriHeader;
 
+/// Why a speech reader ([`tri::TriSpeech::parse`], [`lip::LipClip::parse`]) gave nothing (#7889).
+///
+/// The split is for the caller's log: a file in a layout the reader does not take is ordinary
+/// content (a head's chargen `.tri` names no phoneme; Skyrim's creature voices carry a
+/// `(1, 9)` `.lip`, #7890), while defective bytes are worth a warning.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum SpeechRefusal {
+    /// Not speech data in a layout this reader takes.
+    #[error("not speech data in a layout this reader takes")]
+    Unsupported,
+    /// The layout is the reader's, but the bytes are not consistent with it.
+    #[error("{0}")]
+    Defective(&'static str),
+}
+
 /// Errors surfaced by all three FaceGen sidecar parsers. Variants
 /// describe the structural failure shape (truncated, wrong magic,
 /// inconsistent counts) — the calling layer wraps them with file
