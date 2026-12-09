@@ -258,9 +258,10 @@ pub(super) fn xcll_direction_yup(azimuth: f32, elevation: f32) -> Vec3 {
 /// Shared by every cell-load entry point (this module's interior path and
 /// [`super::exterior::load_one_exterior_cell`]) so they can't drift back
 /// into disagreement. Rebuilding unconditionally on every load would
-/// silently discard any runtime `Globals::set` mutation the moment another
-/// cell loads afterward — dormant today (no production writer exists yet)
-/// but a landmine for the pending `SetGlobalValue` Papyrus writer.
+/// silently discard any runtime `Globals::set` mutation (Papyrus
+/// `GlobalVariable.SetValue`, the game clock's globals) the moment another
+/// cell loads afterward. A save load replaces the table with the saved one;
+/// `seed_globals_the_save_lacks` then adds the GLOBs the save never saw (#7856).
 pub(crate) fn ensure_globals_resource(
     world: &mut World,
     records: &std::collections::HashMap<u32, byroredux_plugin::esm::records::GlobalRecord>,

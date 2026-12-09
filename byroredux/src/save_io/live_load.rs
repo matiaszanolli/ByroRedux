@@ -847,18 +847,7 @@ pub fn execute_pending_save_loads(
     let (restored, report) =
         translated(translator.clone(), || byroredux_save::restore_resources(world, &registry, &snapshot));
     tally(report);
-    // The restore put the save's own cell context back, with the plugins the save was made with; the session's are
-    // the ones it is running, and the next save must record those.
-    if let Some((masters, esm_path)) = &session_plugins {
-        if let Some(mut cell_ctx) = world.try_resource_mut::<crate::cell_loader::CurrentCellContext>() {
-            cell_ctx.masters.clone_from(masters);
-            cell_ctx.esm_path.clone_from(esm_path);
-        }
-        if let Some(mut ext_ctx) = world.try_resource_mut::<crate::cell_loader::CurrentExteriorContext>() {
-            ext_ctx.masters.clone_from(masters);
-            ext_ctx.esm_path.clone_from(esm_path);
-        }
-    }
+    reassert_session_plugins(world, session_plugins.as_ref());
     // LMC-SAV-002 — and where the save's location is not in the session, the one the load reloaded stands.
     destination.reassert_location(world);
     if let Err(e) = restored {
@@ -869,6 +858,7 @@ pub fn execute_pending_save_loads(
     }
     // #7341 — the reload's spawns noted their Once Per Day blocks under the outgoing clock; the saved one is back.
     crate::npc_spawn::package_flags::restart_day_blocks_at_loaded_clock(world);
+    seed_globals_the_save_lacks(world);
     // #4695 — the reload above ran inside `without_parked_state`, so every
     // spawn-time `restore` call bailed with the store absent, and the saved
     // store only exists again now. Re-run the per-placement restore across
@@ -1283,6 +1273,22 @@ fn translator_before_reload(
 
 /// The plugins the running session loaded (its `--master`s and `--esm`), from whichever context it is in; `None`
 /// before any cell or worldspace loaded, when the load falls back to the save's own list.
+/// The restore put the save's own cell context back, with the plugins the save was made with; the session's are the
+/// ones it is running, and the next save must record those.
+fn reassert_session_plugins(world: &World, session_plugins: Option<&(Vec<String>, String)>) {
+    let Some((masters, esm_path)) = session_plugins else {
+        return;
+    };
+    if let Some(mut cell_ctx) = world.try_resource_mut::<crate::cell_loader::CurrentCellContext>() {
+        cell_ctx.masters.clone_from(masters);
+        cell_ctx.esm_path.clone_from(esm_path);
+    }
+    if let Some(mut ext_ctx) = world.try_resource_mut::<crate::cell_loader::CurrentExteriorContext>() {
+        ext_ctx.masters.clone_from(masters);
+        ext_ctx.esm_path.clone_from(esm_path);
+    }
+}
+
 fn session_plugin_list(world: &World) -> Option<(Vec<String>, String)> {
     if let Some(cell) = world.try_resource::<crate::cell_loader::CurrentCellContext>() {
         return Some((cell.masters.clone(), cell.esm_path.clone()));
@@ -1395,6 +1401,21 @@ pub(super) fn reinstate_spawned_item_instances(
     }
     if reinstated > 0 {
         log::debug!("save load: re-seated {reinstated} item instance(s) of inventories the save has no row for (#7817)");
+    }
+}
+
+/// #7856 / LMC-SAV-003 — `Globals` is saved whole, so the restore replaced the reload's table with the save's: a
+/// GLOB the load order has and the save never saw (a mod added since) read 0 to conditions, ObScript and Papyrus,
+/// and the next save kept it out. Its authored value goes back in; every saved value stands.
+fn seed_globals_the_save_lacks(world: &World) {
+    let Some(index) = world.try_resource::<crate::components::LoadedCellIndex>().map(|index| index.0.clone()) else {
+        return;
+    };
+    if let Some(mut globals) = world.try_resource_mut::<byroredux_scripting::globals::Globals>() {
+        let added = globals.insert_missing(&index.globals);
+        if added > 0 {
+            log::info!("save load: {added} global(s) the save does not hold take their authored values");
+        }
     }
 }
 
@@ -1904,5 +1925,33 @@ mod safe_cell_tests {
         stay.reassert_location(&mut world);
         assert!(world.try_resource::<crate::cell_loader::CurrentCellContext>().is_none());
         assert_eq!(world.resource::<crate::cell_loader::CurrentExteriorContext>().worldspace_key, "wastelandnv");
+    }
+}
+
+#[cfg(test)]
+mod globals_the_save_lacks_tests {
+    use super::seed_globals_the_save_lacks;
+    use byroredux_core::ecs::World;
+    use byroredux_plugin::esm::records::global::SettingValue;
+    use byroredux_plugin::esm::records::{EsmIndex, GlobalRecord};
+    use byroredux_scripting::globals::Globals;
+
+    /// #7856 — the session's load order has one GLOB more than the save (a mod added since): after the restore put
+    /// the saved table back, that GLOB takes its authored value, and the saved values stand.
+    #[test]
+    fn a_glob_the_save_never_saw_takes_its_authored_value() {
+        let glob = |form_id, value| GlobalRecord { form_id, editor_id: String::new(), value: SettingValue::Float(value) };
+        let mut index = EsmIndex::default();
+        index.globals.insert(0x10, glob(0x10, 1.0));
+        index.globals.insert(0x0100_0020, glob(0x0100_0020, 5.0));
+        let mut world = World::new();
+        world.insert_resource(crate::components::LoadedCellIndex(std::sync::Arc::new(index)));
+        // The saved table: the master's GLOB, written by a script before the save.
+        world.insert_resource(Globals([(0x10, 9.0)].into_iter().collect()));
+
+        seed_globals_the_save_lacks(&world);
+        let globals = world.resource::<Globals>();
+        assert_eq!(globals.get(0x10), Some(9.0), "the saved value stands");
+        assert_eq!(globals.get(0x0100_0020), Some(5.0), "the added mod's GLOB reads its authored value");
     }
 }
