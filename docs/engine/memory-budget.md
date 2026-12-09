@@ -368,7 +368,7 @@ above saw no net growth in any.
 | Structure | Cap, or bound and why it holds | `mem:` field |
 |---|---|---|
 | `SparseSetStorage` index (`crates/core/src/ecs/sparse_set.rs`) | Cost per never-reused entity id: 4 KiB a page with a live entry, freed at load boundaries once empty, plus 8 B of page table per 1 024 ids ever spawned, in each storage (#7718) | `ecs_storage_mib` |
-| Mesh and static BLAS slot tables | Cost per never-reused mesh handle (#372): 8 B in each table plus a box per live entry. About 1 474 handles a cycle in the FNV soak, so about 23 KiB a cycle | `handle_slot_tables_mib` |
+| Mesh and static BLAS slot tables | Cost per never-reused mesh handle (#372): 8 B in each table plus a box per live entry, the spines growing by capacity doubling. 1.9 → 5.9 MiB over the FNV soak's 103 cycles, about 40 KiB a cycle (§ A15) | `handle_slot_tables_mib` |
 | `AnimationClipRegistry` | Cost per released clip, never reused: one `AnimationClip` header stays as a stub (`stub_slot_count` in `stats`). Live clips are bounded by the load order's models, memoised by path (#790) | `idle_clips_mib` (row 11, the whole registry by capacity) |
 | `StringPool` | No cap and it never forgets: bounded by the distinct case-folded strings the content interns (names, EDIDs, paths), each stored once, so a cost per distinct string and not per load | `string_pool_mib` (lower bound) |
 | `ActorGraphCache`, `ObjectGraphCache`, `DecompiledPexCache`, `ObjectSequenceStore` | Keyed by content (project path, script name, model key), each decoded once and a failure remembered once: bounded by the distinct keys the load order holds. `ObjectGraphCache`'s stuck table is keyed by entity id instead, and is pruned of despawned entities whenever it reaches 256 entries, so it holds at most 256 plus the entities still stuck | `actor_graph_entries`, `object_graph_entries`, `decompiled_pex_entries`, `object_sequence_entries` (`mem.caches:`, entries not bytes) |
@@ -386,6 +386,31 @@ above saw no net growth in any.
 The five rows with no `mem:` field are bounded by a constant that does not move
 with the session, so a soak could not show them grow. MRS-GRW-004 as worded asks
 for a field on each; those fields are not built.
+
+### A15 (2026-12-09)
+
+FNV `p5-soak.sh`, 30 minutes each arm, release build of `f2cac5a04` in a clean
+worktree, both arms **PASS** the Q8 gate, no swap in any cycle. Means of the
+cycles named, MiB unless marked.
+
+| | Streaming off | Streaming on |
+|---|---:|---:|
+| Cycles | 103 | 102 |
+| Q8 ratio (last ten / cycles 11–20, RSS+swap) | **1.008** | **1.008** |
+| Peak RSS+swap | 2 577 | 2 605 |
+| `handle_slot_tables`, cycles 11–20 → last ten | 2.37 → 5.90 | 2.37 → 6.03 |
+| `ecs_storage`, first → last cycle | 7.6 → 8.7 | 7.6 → 8.7 |
+| `idle_clips` | 5.6 flat | 5.6 flat |
+| `string_pool` | 0.1 flat | 0.1 flat |
+| `object_sequence_entries` | 45 flat | 45 flat |
+| `actor_graph_entries`, `object_graph_entries`, `decompiled_pex_entries` | 0 | 0 |
+
+- **The two that climb do so by design**, as costs per never-reused id: the
+  handle slot tables and the sparse index's page table. Together about 5 MiB
+  over 30 minutes.
+- **The graph and script caches read 0**: New Vegas loads no behavior graphs
+  and no `.pex` scripts, so this soak does not exercise them. A Skyrim or FO4
+  soak would; none is run.
 
 ---
 

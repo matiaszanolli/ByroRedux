@@ -10,7 +10,8 @@ Revision 7 folds in review round 2. Revision 8 records that no source settles
 keeps texture streaming off in the reference configuration now that the
 engine default streams BA2 textures. Revision 11 folds in review round 3. Revision 12 records that §3.1 row 12
 now counts the emissive map. Revision 13 records the owner's Q9 decision
-(process VRAM is NVML's figure) and closes Phase 1.
+(process VRAM is NVML's figure) and closes Phase 1. Revision 14 records the
+Phase 2 gate and A15.
 Statements about how an original engine, format, tool or library behaves
 cite external sources; a claim that could not be verified is marked
 **Phase 0: verify** instead of being stated as fact.
@@ -272,10 +273,9 @@ growth that remains is split by owner in
   `bench-hold` within the RAM and VRAM budgets above (wave 2).
 - **MRS-G-006 — A long session does not grow.** Over a 30-minute soak, the
   last ten cycles' mean memory (§2, resident plus swapped) is at most 1.10
-  times that of cycles 11–20, with texture streaming off and on. Met by
-  measurement at HEAD on 2026-12-04
-  ([ROADMAP § Memory residency](../../ROADMAP.md#memory-residency)); the gate that
-  holds it is not built (MRS-GRW-003).
+  times that of cycles 11–20, with texture streaming off and on. Met at HEAD
+  on 2026-12-09 under the MRS-GRW-003 gate, both arms
+  ([ROADMAP § Memory residency](../../ROADMAP.md#memory-residency)).
 - **MRS-G-007 — A session does not hold the world.** On FO4
   `MedTekResearch01`, and on Starfield `aaaMarkers` in wave 2, the `mem:`
   line prints the held placed references split into loaded-cell and
@@ -471,7 +471,7 @@ growth that remains is split by owner in
   allocator-held and unattributed bytes, and published in Memory Budget.
 - **MRS-GRW-003.** The mean of `VmRSS + VmSwap` over the last ten cycles of a
   30-minute soak MUST NOT exceed 1.10 times its mean over cycles 11–20 (Q8).
-  `p5-soak.sh` gates it (new).
+  `p5-soak.sh` gates it (`f2cac5a04`).
 - **MRS-GRW-004.** Every cache that outlives a cell unload MUST have, listed
   in [Memory Budget § Session growth](../engine/memory-budget.md#session-growth),
   a byte cap or a stated bound and why it holds (a content limit, or a cost
@@ -620,9 +620,14 @@ and #7717 is closed; the next revision sets the wave 1 budgets (Q1).
 attributes. Exit: A15 passes, or the remaining growth is published with the
 owner that holds it.
 
-**Open at HEAD (2026-12-04, `359e65b1c`).** The growth fix landed ahead of
-Phase 1 (#7718, `a3dd81d12`), found with a live-heap probe in place of the
-report. MRS-GRW-003's gate and MRS-GRW-004 are not built, and #7718 is open.
+**Open at HEAD (2026-12-09, `f2cac5a04`).** The growth fix landed ahead of
+Phase 1 (#7718, `a3dd81d12`). MRS-GRW-003's gate is built and A15 ran: both
+arms pass it, and the `mem:` columns are present
+([Memory Budget § A15](../engine/memory-budget.md#a15-2026-12-09)). MRS-GRW-004
+is built for every structure whose bound moves with the session; five caches
+bounded by a constant (an entry cap or a byte budget) have their bound in the
+table but no `mem:` field, which A15's last condition asks for. #7718 stays open
+on those five fields.
 
 **Phase 3 — Compact records.** MRS-IDX-002…005. Exit: A5 passes on every wave
 1 master and the record-index owner bytes are published against Phase 1.
@@ -800,3 +805,4 @@ Where the superseded draft's items went:
 | 11 | 2026-12-09 | Review round 3 folded in: Phase 1 shipped state (MRS-TEL-001, -005, -GRW-001, §3.1 rows 1, 2 and 10, §3.3, §9 Phase 1 status), #6632 closed (§3.3, A8), MRS-ALC-001 split into ALC-001 and a new ALC-003 with the A11 result moved to §6 row 8 as a link, A11's route and the clean-run rule (§7.2), Phase 1 exit and the Q1 budget revision | claude: revise |
 | 12 | 2026-12-09 | §9 Phase 1 status: row 12's report counts the emissive map of a material that authors no emission (#7717), which closes the Starfield item; no requirement changed | — |
 | 13 | 2026-12-09 | Owner decided Q9 (added this revision): process VRAM is NVML's per-process figure, which the `mem:` line and per-load marks now read; §9 Phase 1 exit met, #7717 closed | — |
+| 14 | 2026-12-09 | Phase 2 status: MRS-GRW-003 gate shipped, A15 run (both arms pass Q8), MRS-G-006 met under the gate; MRS-GRW-004 built except five constant-bounded caches' `mem:` fields (#7718); no requirement changed | — |

@@ -192,7 +192,7 @@ Streaming off → on, release build, RTX 4070 Ti; settle is the on arm. Resident
 
 ### Memory residency
 
-Host RAM and process VRAM in MiB, release `9a2f2518c`, RTX 4070 Ti, 2026-12-03, in the reference configuration of the [PRD](docs/prd/memory-residency.md) §7.2: median of 3 runs (the exterior shows both of its valid runs; the third was paged out). Budgets follow Phase 1. [Record index by category](docs/engine/memory-budget.md#index-by-category). The 30-minute FNV soak holds flat with texture streaming off and on since the #7718 fix (2026-12-04): last ten cycles against cycles 11–20, 0.975 and 1.001 over 103 and 107 cycles, resident plus swapped ([session growth](docs/engine/memory-budget.md#session-growth)).
+Host RAM and process VRAM in MiB, release `9a2f2518c`, RTX 4070 Ti, 2026-12-03, in the reference configuration of the [PRD](docs/prd/memory-residency.md) §7.2: median of 3 runs (the exterior shows both of its valid runs; the third was paged out). Budgets follow Phase 1. [Record index by category](docs/engine/memory-budget.md#index-by-category). The 30-minute FNV soak holds flat with texture streaming off and on since the #7718 fix, and gates it since 2026-12-09 (MRS-GRW-003, Q8 bound 1.10): last ten cycles against cycles 11–20, 1.008 and 1.008 over 103 and 102 cycles, resident plus swapped, release `f2cac5a04` ([session growth](docs/engine/memory-budget.md#session-growth)).
 
 | MiB | FNV Prospector | Skyrim SE BanneredMare | FO4 MedTek 01 | FNV WastelandNV 0,0 | Oblivion Oaken Halls | FO3 Megaton house |
 |---|---:|---:|---:|---:|---:|---:|
