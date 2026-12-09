@@ -1,9 +1,7 @@
 # VATS and Action Points — Product Requirements
 
-**Status**: ACTIVE (2026-12-06). Revision 13 records the owner's approval of
-revision 12, which added VATS-NG-009 (camera shot settings the engine does not
-apply), widened VATS-SCR-003, and split VATS-LIMB-005 and VATS-PLAY-006 into
-two requirements each. The history of every revision is in §12.
+**Status**: ACTIVE (2026-12-09). Revision 14 folds in review round 6. The
+history of every revision is in §12.
 Statements about how the original engines
 behave cite external sources (the GECK and Fallout 4 CK wiki dumps under
 `/mnt/data/src/reference/`, the Fallout wiki, the games' own master files
@@ -36,7 +34,7 @@ writes the missing design.
 | FO4 Action Points and regen | [CHARAL FO4 ruleset § Action Points](../engine/charal-fo4-ruleset.md#action-points--locked) |
 | VATS runtime: mode machine, scan, queue, per-part hit routing through the combat funnel, limb damage and crippled-limb effects, body-part highlight, playback, camera | [VATS runtime](../engine/vats.md), which also names the renderer owner of the highlight |
 | Saved VATS state (die-roll state, dismemberment record) and its `FORMAT_MAJOR` bumps | [Save/Load Round-Trip § 2](../engine/save-load-roundtrip.md#2-ecs-snapshot-capture) |
-| VATS menu on MenuXml (FO3/FNV) and Scaleform (FO4) | [UI System § MenuXml](../engine/ui.md#menuxml-legacy-ui-m484-oblivion--m485-fo3), [UI System § Scaleform HUD](../engine/ui.md#scaleform-hud-m486-skyrim--m487-fallout-4) |
+| VATS menu on MenuXml (FO3/FNV) and Scaleform (FO4) | The VATS menu driver (feed, input delegation, part marker): [VATS runtime § Ownership and frame flow](../engine/vats.md#ownership-and-frame-flow); the hosts it runs on: [UI System § MenuXml](../engine/ui.md#menuxml-legacy-ui-m484-oblivion--m485-fo3), [UI System § Scaleform HUD](../engine/ui.md#scaleform-hud-m486-skyrim--m487-fallout-4) |
 | Schedule placement of `vats_mode_system` | [Game Loop § schedule](../engine/game-loop.md#the-system-schedule-m27-declared-access) |
 | `Control::Vats` input-enable domain | [Scripting § Input enable layers](../engine/scripting.md#input-enable-layers-m472) |
 | `vats.*` console commands | [Debug CLI](../engine/debug-cli.md) |
@@ -308,7 +306,9 @@ a crate.
   vanilla FNV with a known maximum and comparing to 0.06/s and 3.6/s.
 - **VATS-AP-003.** The queue SHOULD accept the non-attack VATS actions the
   engine prices (reload at `fActionPointsReload`; the GECK wiki *GetVATSValue*
-  "VATS Action" query names "Attack, Reload, Throw Grenade, etc.").
+  "VATS Action" query names "Attack, Reload, Throw Grenade, etc."),
+  observable as a queued reload row in `vats.status` priced at
+  `fActionPointsReload`.
 - **VATS-AP-004.** While VATS is active, damage the player takes MUST be
   multiplied by `fVATSPlayerDamageMult` ("All damage taken by the player is
   multiplied by this value when VATS is active", GECK wiki *VATS Settings*;
@@ -595,7 +595,7 @@ perk-specific branch.
 | 2 | Screen percentage of the limb (GECK *FVATSScreenPercentFactor*) | Three-ray occlusion fan | — | Partly covered parts priced high or low → VATS-TOHIT-004 |
 | 3 | `fActionPointsRestoreRate` in the game's own unit | FNV value read per frame at 60 Hz | — | FNV regen off by up to 60× → VATS-AP-002 |
 | 4 | A vanilla actor's limb table comes from `DefaultBodyPartData` (humanoids, GECK *GetHitLocation*), `CREA.PNAM` (FO3/FNV creatures) or `RACE.GNAM` (FO4) | An actor with no resolvable table gets one "Body" part (`vats_scan`, `byroredux/src/systems/vats.rs`) | — | Modded creatures, and every FO4 actor until VATS-FO4-007, lose limb targeting silently → `vats.limbs` (VATS-LIMB-005) reports actors without a table, and the limb-table resolution metric (§8) counts them |
-| 5 | Mode state is not part of the save (assumed; save-in-VATS behaviour **Phase 0: verify**) | `VatsState` transient | — | A save taken mid-VATS restores outside VATS with AP already charged or a queue lost → VATS-MODE-002, VATS-MODE-003 |
+| 5 | **Phase 0: verify** whether the original keeps VATS mode state in a save, settled by VATS-MODE-002's capture (quicksave in target select and in playback, then load) | `VatsState` transient | — | A save taken mid-VATS restores outside VATS with AP already charged or a queue lost → VATS-MODE-002, VATS-MODE-003 |
 | 6 | **Phase 0: verify** that each round of a VATS burst resolves as its own hit, by reading the target's health between the rounds of one automatic attack | Each queued attack lands on its own; an automatic attack's rounds land as one `HitEvent` with `HitShots` and one `PartStrike` per round, and the damage funnel applies Damage Threshold per round and the part multiplier per strike (`damage_threshold_applies_once_per_folded_shot`, `byroredux/src/combat.rs`) | — | An effect that should apply per round beyond those two is applied once: only the first round can be a sneak attack, and no round can be a critical → VATS-PLAY-008, VATS-AP-005 |
 | 7 | FO3/FNV pause, FO4 slow-down | One time-scale axis per profile row | — | None while the scale comes from the row (VATS-FO4-002); a hard-coded scale would be the per-game branch §1 forbids |
 | 8 | A severed or exploded limb is drawn gone, with gore (GECK wiki *Weapons*, On Hit: "The weapon will calculate the chance to sever and explode limbs") | Which limb is gone is recorded, not drawn (VATS-NG-005) | — | An actor scripts report as limb-gone still shows the limb → VATS-LIMB-008 keeps the record so a later gore feature reads it |
@@ -642,7 +642,7 @@ own install (`BYROREDUX_FNV_DATA` and siblings); no game file is checked in.
 | 4 | New script `vats-limbs.sh`: `vats.enter`, three `vats.queue Head`, `vats.confirm`, then `vats.limbs <entity>`; then `input.press quicksave` / `input.press quickload` (the `p5-f5-f9-quicksave.sh` route) and `vats.limbs <entity>` again | FNV, FO3; FO4 in Phase 6 under Q2 | Head condition below its pre-shot value after landed shots; `crippled` reported once it reaches 0; the value is unchanged after the quickload |
 | 5 | `docs/smoke-tests/vats-playback.sh`: `vats.confirm` then `vats.status` polled | FNV | `mode=playback` observed with the active shot's time scale, then `mode=none`; the player's `ActionPoints` (read from `ActorValues` through byro-dbg's component query) drops once, by the reservation |
 | 6 | `docs/smoke-tests/vats-menu.sh`: `ui.open` the VATS menu (`GUI-OPS-005`), queue a part by key, `vats.status`, `ui.menus`, `ui.close … cancel`; then open it with its action key, queue and confirm by key | FNV, FO3 | The override lines `vats.status` prints for the open menu (VATS-UI-002) equal its part rows for the selected target in the same frame; `ui.menus` reports no pause on the VATS menu's account (VATS-UI-007); after `cancel`, `vats.status` reports `mode=none` and the player's `ActionPoints` is unchanged; queue and cancel work at `world_time_scale=0.00` (VATS-UI-008); the keyboard route returns to `mode=none` with AP charged (VATS-G-002) |
-| 7 | New script `vats-fo4.sh`: `--game fo4` on a vanilla interior with a living NPC that Phase 0's design names, `vats.enter`, `vats.status` | FO4 (`BYROREDUX_FO4_DATA`) | `world_time_scale=0.04` (or the Phase 0 value); the NPC's race parts are listed (VATS-FO4-007), not one "Body" part; FO4 ground-truth rows pass in scenario 1 |
+| 7 | New script `vats-fo4.sh`: `--game fo4` in Dugout Inn (`DmndDugoutInn01`, CELL `00001E5D`) targeting Vadim Bobrov (ACHR `00002EFD`), the fixture of the design's [capture table](../engine/vats.md#vanilla-captures), `vats.enter`, `vats.status` | FO4 (`BYROREDUX_FO4_DATA`) | `world_time_scale=0.04` (or the Phase 0 value); the NPC's race parts are listed (VATS-FO4-007), not one "Body" part; FO4 ground-truth rows pass in scenario 1 |
 | 8 | `cargo test -p byroredux --bin byroredux vats` (the existing scan and confirm tests plus the new cancel/death/cell-change exit tests of VATS-MODE-003 and the die-roll test of VATS-MODE-001) | none | All pass |
 
 ---
@@ -720,7 +720,7 @@ values `GUI-XML-001`…`003` for FNV and, through the shared Fallout
 **Phase 5 — Perk hooks.** VATS-PERK-001 and VATS-PERK-003…006 through the
 evaluator of the [Perk Entry Points PRD](../prd/perk-entry-points.md)
 (M24.2: the phase that delivers `PERK-HOOK-003` and `PERK-HOOK-005`, its
-Phase 3 at that PRD's rev 3, and its Q6 for code 8). Exit: a
+[Phase 3](perk-entry-points.md#9-delivery-sequence), and its Q6 for code 8). Exit: a
 test with vanilla Concentrated Fire's own `PERK` record reproduces the GECK
 wiki's 63 → 68 → 73 example, and one test per entry point of VATS-PERK-003
 (if Q6 composes it), -004, -005 and -006 passes.
@@ -731,7 +731,7 @@ recommendation, VATS-LIMB-001…005 and -012 and VATS-PLAY-001…006 and -010 on
 data (the FO4 half of VATS-LIMB-001 is a `body_condition_base` on the FO4
 profile row). Depends on the CHARAL FO4 ruleset's Action Points row and,
 for VATS-UI-005, on the Game UI Integration PRD's Fallout 4 wave (its
-Phase 6 at that PRD's rev 3). Exit: scenario 7 passes, scenario 4 passes on FO4
+[Phase 6](game-ui-integration.md#9-delivery-sequence)). Exit: scenario 7 passes, scenario 4 passes on FO4
 when Q2's recommendation holds, and ground-truth agreement is 100 % for FO4.
 
 ---
@@ -844,3 +844,4 @@ Each needs the project owner. The recommendation is the first option.
 | 11 | 2026-12-04 | §6 row 12: `GetVATS*TargetVisible` (525–528) reads one level ray per side of the target, stopped by anything but the target's and the player's bodies (owner's engine rule, #7725); the dated §5 table is unchanged; no requirement changed | — |
 | 12 | 2026-12-06 | Review round 5 folded in: the state table keeps only unmet requirements, re-measured at `9a53efd08` (PLAY-004 met since `TargetVisible` landed); new VATS-NG-009 for unapplied camera shot settings; VATS-SCR-003 sourced from GECK *SetVatsTarget* and xEdit `DEST`, covers targeting off and the base setting, and is named in Phase 1; VATS-LIMB-005 split into new VATS-LIMB-012, VATS-PLAY-006 into new VATS-UI-008; VATS-UI-002's second MUST reworded as its observable; AP-001 and Concentrated Fire cited; §6 rows 6 (unsourced premise made a verify item), 12 split into 12, 14 and 15, new rows 16–18; scenarios 3 and 6 match the scripts; the §8 ROADMAP note | claude: revise |
 | 13 | 2026-12-06 | Revision 12's text approved: VATS-NG-009, the widened VATS-SCR-003, the new VATS-LIMB-012 and VATS-UI-008, §6 rows 14–18, the three new verify items and the state table of unmet requirements | owner: approved |
+| 14 | 2026-12-09 | Review round 6 folded in: §6 row 5's assumed save behaviour made a verify item; scenario 7 names the Dugout Inn fixture from the design's capture table; VATS-AP-003 observable; the VATS-menu Related row points at vats.md's ownership section; sibling-PRD phase references link their delivery sections instead of naming old revisions | claude: revise |
