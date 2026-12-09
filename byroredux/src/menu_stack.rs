@@ -180,10 +180,15 @@ pub(crate) fn simulation_paused(world: &World, cover_holds_game: bool) -> bool {
 /// The script work a paused frame still runs (GUI-EVT-006): the original runs `Begin MenuMode`
 /// blocks exactly while a menu holds the game, and the result scripts of the stages they set
 /// run with them, as a `SetStage` runs its stage's script at once in the original.
+///
+/// #7834 — a rest the player confirmed runs its clock last. The rest menu holds the game, so the scheduler's
+/// `sleep_system` never gets a frame while it is up, and the blocks above are the only scripts that see the sleep (and
+/// may wake the player) before the hours are applied.
 pub(crate) fn run_menu_mode_frame(world: &World, dt: f32) {
     byroredux_scripting::obscript_quests::obscript_quest_menu_mode_system(world, dt);
     byroredux_scripting::obscript_objects::obscript_object_menu_mode_system(world, dt);
     byroredux_scripting::obscript_results::obscript_stage_result_system(world, dt);
+    crate::oblivion_rest::step_request(world);
 }
 
 /// How `ui.close` closes a menu (GUI-OPS-005).
@@ -509,10 +514,15 @@ impl App {
             };
             let before = crate::oblivion_rest::snapshot(&self.world);
             crate::oblivion_rest::apply(&self.world, action);
-            if before.is_some() && crate::oblivion_rest::snapshot(&self.world) == before {
+            // #7834 — a confirmed rest keeps its surface: the sleep is still to run, and the `MenuMode` blocks are to
+            // see it first. The surface closes with the session (`present_rest`).
+            let resting = crate::oblivion_rest::confirmed(&self.world);
+            if before.is_some() && !resting && crate::oblivion_rest::snapshot(&self.world) == before {
                 return Err(format!("ui.close: {} needs three eligible attribute choices", entry.name));
             }
-            self.close_rest_surface();
+            if !resting {
+                self.close_rest_surface();
+            }
             return Ok(format!("ui.close: {} closed result={verdict}", entry.name));
         }
         match &entry.surface {

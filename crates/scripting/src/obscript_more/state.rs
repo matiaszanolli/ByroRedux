@@ -245,15 +245,23 @@ fn set_quest_object(_world: &World, _fallout: bool, _cmd: u16, _args: &[ObScript
 }
 
 // ── sleeping, time ─────────────────────────────────────────────────────────────────────────
-// GECK *SetPCSleepHours <hours>*: "manually forces the player to sleep the specified number of hours".
+// GECK *SetPCSleepHours <hours>*: "manually forces the player to sleep the specified number of hours". Zero is the wake-up
+// (#7834): Fallout 3's Oasis quest answers a rest it forbids with `SetPCSleepHours 0` from its `MenuMode` block, so it empties
+// the hours queued (the bed sleep the player just confirmed among them) instead of adding nothing to them.
 fn cmd_10bd(world: &World, _fallout: bool, _cmd: u16, args: &[ObScriptValue], _ctx: &Context) -> Action {
     if let Some(mut sleep) = world.try_resource_mut::<PendingSleep>() {
-        sleep.0 += num(args, 0).max(0.0);
+        let hours = num(args, 0);
+        if hours == 0.0 {
+            sleep.0 = 0.0;
+        } else {
+            sleep.0 += hours.max(0.0);
+        }
     }
     done(format!("SetPCSleepHours {}", num(args, 0)))
 }
 
-// GECK *IsPCSleeping* / *IsTimePassing* ("sleeping, resting, or traveling"): sleeping hours queued.
+// GECK *IsPCSleeping* / *IsTimePassing* ("sleeping, resting, or traveling"): sleeping hours queued — by a script, the jail
+// bed, or the bed sleep the player confirmed in the rest menu (#7834).
 fn is_pc_sleeping(world: &World, _fallout: bool, _cmd: u16, _args: &[ObScriptValue], _ctx: &Context) -> Action {
     flag(world.try_resource::<PendingSleep>().is_some_and(|sleep| sleep.0 > 0.0))
 }
