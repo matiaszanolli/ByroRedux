@@ -384,9 +384,26 @@ pub(crate) fn vitals_snapshot(
 ///
 /// [`CharacterRuleset::refresh_player_only_bases`]: byroredux_core::character::CharacterRuleset::refresh_player_only_bases
 pub(super) fn build_player_character_template(index: &EsmIndex) -> PlayerCharacterTemplate {
-    let Some(player) = index.npcs.get(&player_npc_form_id(index.game)) else {
+    build_player_character_template_as(index, None)
+}
+
+/// The Player record as a character of `race` (#7828): the record itself for `None` or its own race.
+/// A race chosen in character creation changes what the record's race feeds (skill bonuses, `SPLO`),
+/// and nothing else of the record.
+fn player_record_as(index: &EsmIndex, race: Option<u32>) -> Option<std::borrow::Cow<'_, byroredux_plugin::esm::records::NpcRecord>> {
+    let record = index.npcs.get(&player_npc_form_id(index.game))?;
+    Some(match race.filter(|race| *race != record.race_form_id) {
+        Some(race) => std::borrow::Cow::Owned(byroredux_plugin::esm::records::NpcRecord { race_form_id: race, ..record.clone() }),
+        None => std::borrow::Cow::Borrowed(record),
+    })
+}
+
+/// [`build_player_character_template`] for a Player of `race` instead of the record's.
+fn build_player_character_template_as(index: &EsmIndex, race: Option<u32>) -> PlayerCharacterTemplate {
+    let Some(player) = player_record_as(index, race) else {
         return PlayerCharacterTemplate::default();
     };
+    let player = &*player;
     // #4457 — resolve once, derive through the resolved view.
     let resolved = byroredux_plugin::equip::ResolvedNpc::resolve(player, index);
     let factions = crate::npc_spawn::faction_ranks_of(&resolved);
@@ -895,6 +912,76 @@ pub(crate) fn worn_skyrim_shields<'a>(
         matches!(index.items.get(&stack.base_form_id).map(|item| &item.kind),
             Some(ItemKind::Armor { equip_type, .. }) if slot_hands(&index.equip_slots, *equip_type) == SlotHands::Left)
     })
+}
+
+/// #7828 — the player's race changed in character creation (`Game.ShowRaceMenu`): move what the old
+/// race gave onto what the new one gives, leaving everything else the player has (SPECIAL spent on
+/// the next screen, tagged skills, gear, other spells) as it is. The stamps [`attach_to_player`] made
+/// came from the Player record's own race, and nothing else reads the chosen one.
+///
+/// - Actor values: each key's base moves by the difference between the two races' derivations, so a
+///   Nord's Illusion 15 becomes a High Elf's 25 and a skill both races share is untouched. The pools
+///   that follow the formulas are refreshed from the new bases.
+/// - Spells: the racial abilities only the old race had come off with their modifiers
+///   (`remove_spell`), the new race's go on (`add_spell`).
+/// - `RaceSpells`: the new race's set, which `AddRaceSpells` / `RemoveRaceSpells` act on.
+///
+/// The saved columns (`ActorValues`, `SpellList`) carry the result across a load; `RaceSpells` is
+/// not saved and is re-stamped from the saved identity ([`restamp_race_spells`]).
+pub(crate) fn change_player_race(world: &mut World, player: byroredux_core::ecs::EntityId, from: u32, to: u32) {
+    if from == to {
+        return;
+    }
+    let Some(index) = world.try_resource::<crate::components::LoadedCellIndex>().map(|index| index.0.clone()) else {
+        return;
+    };
+    let before = build_player_character_template_as(&index, Some(from));
+    let after = build_player_character_template_as(&index, Some(to));
+    if let (Some(old), Some(new)) = (&before.values, &after.values)
+        && let Some(mut live) = world.query_mut::<byroredux_core::ecs::components::ActorValues>()
+        && let Some(live) = live.get_mut(player)
+    {
+        let base = |values: &byroredux_core::ecs::components::ActorValues, key| values.get_base(key).map_or(0.0, |entry| entry.base);
+        let keys: std::collections::BTreeSet<u32> = old.iter().chain(new.iter()).map(|(key, _)| key).collect();
+        for key in keys {
+            let delta = base(new, key) - base(old, key);
+            if delta != 0.0 {
+                let moved = base(live, key) + delta;
+                live.set_base(key, moved);
+            }
+        }
+    }
+    for spell in before.spells.iter().filter(|spell| !after.spells.contains(spell)) {
+        byroredux_scripting::magic::remove_spell(world, player, *spell);
+    }
+    for spell in after.spells.iter().filter(|spell| !before.spells.contains(spell)) {
+        byroredux_scripting::magic::add_spell(world, player, *spell);
+    }
+    world.insert(player, byroredux_scripting::RaceSpells(after.racial_spells));
+    if let Some(mut backgrounds) = world.query_mut::<byroredux_core::character::Background>()
+        && let Some(background) = backgrounds.get_mut(player)
+    {
+        background.race_form_id = to;
+    }
+    // The pools that follow the formulas (Health, Magicka, ...) read the new bases.
+    crate::systems::player_derived_stats_system(world, 0.0);
+}
+
+/// #7828 — put the racial `SPLO` set of the race saved with the character back on the player after
+/// a load. The values and the spell list come back from the save with the new race already applied;
+/// `RaceSpells` is re-stamped at every spawn from the Player record's race.
+pub(crate) fn restamp_race_spells(world: &World, player: byroredux_core::ecs::EntityId, race: u32) {
+    let Some(index) = world.try_resource::<crate::components::LoadedCellIndex>().map(|index| index.0.clone()) else {
+        return;
+    };
+    let Some(record) = player_record_as(&index, Some(race)) else {
+        return;
+    };
+    let resolved = byroredux_plugin::equip::ResolvedNpc::resolve(&record, &index);
+    let racial = byroredux_plugin::equip::resolve_racial_spells(&resolved, &index);
+    if let Some(mut stamps) = world.query_mut::<byroredux_scripting::RaceSpells>() {
+        stamps.insert(player, byroredux_scripting::RaceSpells(racial));
+    }
 }
 
 /// Attach canonical inventory state to a newly-created player body.
