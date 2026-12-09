@@ -756,6 +756,7 @@ fn start_cli_animation(
         if let Some(kf_data) = kf_data {
             match byroredux_nif::parse_nif(&kf_data) {
                 Ok(kf_scene) => {
+                    crate::parsed_nif_cache::note_scene_health(&kf_path, &kf_scene);
                     let nif_clips = byroredux_nif::anim::import_kf(&kf_scene);
                     if nif_clips.is_empty() {
                         log::warn!("No animation clips found in '{}'", kf_path);

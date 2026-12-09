@@ -132,7 +132,10 @@ impl Spinner {
             return None;
         }
         let wheel = wheel_rect(renderer, height)?;
-        let source = byroredux_nif::parse_nif(&assets.extract_mesh(path.trim())?).ok()?;
+        let source = byroredux_nif::parse_nif(&assets.extract_mesh(path.trim())?)
+            .map_err(|error| log::warn!("loading wheel '{}' does not parse: {error}", path.trim()))
+            .ok()?;
+        crate::parsed_nif_cache::note_scene_health(path.trim(), &source);
         let raw_clip = byroredux_nif::anim::import_kf(&source)
             .into_iter()
             .find(|clip| clip.name.eq_ignore_ascii_case(animation.trim()))?;

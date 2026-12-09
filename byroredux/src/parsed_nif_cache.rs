@@ -354,22 +354,46 @@ mod scene_health_tests {
         assert!(note_scene_health("meshes\\health\\mod_recovered.nif", &recovered));
     }
     /// #6300 - every production consumer that parses a NIF and keeps what it
-    /// imports reports a partial scene. A new `parse_nif` call site in these
-    /// files without a `note_scene_health` beside it goes silent for mod content.
+    /// imports reports a partial scene. A new `parse_nif` call site without a
+    /// `note_scene_health` beside it goes silent for mod content.
+    ///
+    /// #7883 - the scan read four `cell_loader` files, so the VATS camera and
+    /// the loading wheel landed without the report unseen. It now walks every
+    /// production file of the binary.
     #[test]
     fn every_scene_consumer_reports_partial_scenes() {
         use byroredux_core::source_scan::production_text_or_whole;
-        for (file, src) in [
-            ("cell_loader/precombined.rs", include_str!("cell_loader/precombined.rs")),
-            ("cell_loader/object_lod.rs", include_str!("cell_loader/object_lod.rs")),
-            ("cell_loader/terrain_lod_btr.rs", include_str!("cell_loader/terrain_lod_btr.rs")),
-            ("cell_loader/placement_lod.rs", include_str!("cell_loader/placement_lod.rs")),
-        ] {
-            let production = production_text_or_whole(src);
-            let parses = production.matches("byroredux_nif::parse_nif(").count();
-            let reports = production.matches("note_scene_health(").count();
-            assert!(parses > 0, "{file}: no parse_nif call - the scan is stale");
-            assert!(reports >= parses, "{file}: {parses} parse_nif call(s), {reports} note_scene_health call(s)");
+        fn visit(dir: &std::path::Path, out: &mut Vec<(std::path::PathBuf, String)>) {
+            for entry in std::fs::read_dir(dir).expect("readable source directory").flatten() {
+                let path = entry.path();
+                let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                if path.is_dir() {
+                    if name != "tests" {
+                        visit(&path, out);
+                    }
+                } else if name.ends_with(".rs") && !name.ends_with("_tests.rs") && name != "tests.rs" {
+                    out.push((path.clone(), std::fs::read_to_string(&path).expect("readable source")));
+                }
+            }
         }
+        let mut files = Vec::new();
+        visit(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        let needle = ["byroredux_nif::", "parse_nif("].concat();
+        let mut scanned = 0;
+        let mut silent = Vec::new();
+        for (path, src) in &files {
+            let production = production_text_or_whole(src);
+            let parses = production.matches(needle.as_str()).count();
+            if parses == 0 {
+                continue;
+            }
+            scanned += 1;
+            let reports = production.matches("note_scene_health(").count();
+            if reports < parses {
+                silent.push(format!("{}: {parses} parse_nif call(s), {reports} note_scene_health call(s)", path.display()));
+            }
+        }
+        assert!(scanned >= 8, "only {scanned} files parse a NIF - the scan is stale");
+        assert!(silent.is_empty(), "NIF consumers that do not report a partial scene:\n{}", silent.join("\n"));
     }
 }

@@ -51,7 +51,16 @@ pub(crate) fn pending_camera_model(world: &World) -> Option<String> {
 /// Look `path` up through `extract` and remember the answer, a miss included.
 pub(crate) fn load_camera_model(world: &World, path: String, extract: impl FnOnce(&str) -> Option<Vec<u8>>) {
     let model = extract(&path)
-        .and_then(|bytes| byroredux_nif::parse_nif(&bytes).ok())
+        .and_then(|bytes| match byroredux_nif::parse_nif(&bytes) {
+            Ok(scene) => {
+                crate::parsed_nif_cache::note_scene_health(&path, &scene);
+                Some(scene)
+            }
+            Err(error) => {
+                log::warn!("VATS: camera '{path}' does not parse: {error}");
+                None
+            }
+        })
         .and_then(|scene| byroredux_nif::anim::import_camera_path(&scene));
     if model.is_none() {
         log::warn!("VATS: no camera in '{path}'; its shots keep the player's view");

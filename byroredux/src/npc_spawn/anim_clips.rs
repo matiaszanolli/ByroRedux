@@ -148,7 +148,10 @@ pub(crate) fn load_kf_clip_by_path(
         }
     };
     let nif_scene = match byroredux_nif::parse_nif(&kf_bytes) {
-        Ok(s) => s,
+        Ok(s) => {
+            crate::parsed_nif_cache::note_scene_health(kf_path, &s);
+            s
+        }
         Err(e) => {
             log::warn!("KF clip '{}' failed to parse: {}", kf_path, e);
             return None;
