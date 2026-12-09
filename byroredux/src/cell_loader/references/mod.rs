@@ -603,9 +603,7 @@ pub(super) fn load_references_budgeted(
         // instead of re-expanding from scratch on the resumed tick.
         let (synth_refs, refr_overlay) = expand_reference_children(
             &mut job,
-            world,
             tex_provider,
-            &mut mat_provider,
             index,
             load_order,
             placed_ref,
@@ -710,14 +708,7 @@ pub(super) fn load_references_budgeted(
             let child_overlay = if child_swaps.is_empty() {
                 None
             } else {
-                let mut pool = world.resource_mut::<byroredux_core::string::StringPool>();
-                build_refr_texture_overlay_over(
-                    placed_ref,
-                    child_swaps,
-                    index,
-                    mat_provider.as_deref_mut(),
-                    &mut pool,
-                )
+                build_refr_texture_overlay_over(placed_ref, child_swaps, index)
             };
             spawn_synth_child(
                 &mut job.accum,
@@ -994,9 +985,7 @@ fn advance_actor_synth(
 #[allow(clippy::too_many_arguments)]
 fn expand_reference_children(
     job: &mut ReferenceLoadJob,
-    world: &mut World,
     tex_provider: &TextureProvider,
-    mat_provider: &mut Option<&mut MaterialProvider>,
     index: &esm::cell::EsmCellIndex,
     load_order: &LoadOrder,
     placed_ref: &esm::cell::PlacedRef,
@@ -1011,15 +1000,7 @@ fn expand_reference_children(
             // synthetic SCOL child — FO4 REFRs that overlay textures at
             // the SCOL level apply the same swap to every child
             // placement. #584.
-            let refr_overlay = {
-                let mut pool = world.resource_mut::<byroredux_core::string::StringPool>();
-                build_refr_texture_overlay(
-                    placed_ref,
-                    index,
-                    mat_provider.as_deref_mut(),
-                    &mut pool,
-                )
-            };
+            let refr_overlay = build_refr_texture_overlay(placed_ref, index);
 
             // Compose REFR expansion from composite-record helpers:
             //   1. PKIN (#589) — Pack-In bundle fans out to one synth per

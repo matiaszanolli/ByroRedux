@@ -364,7 +364,7 @@ impl Component for MaterialTextureHandles {
 /// [`MaterialTextureHandles`] is the compact render-facing contract; this
 /// sibling is the correctness-oracle contract used by `mat.dump`. Keeping the
 /// two separate avoids putting owned paths on the per-frame hot path while
-/// preserving enough information to prove that an XTXR/TXST override landed
+/// preserving enough information to prove that a placement override landed
 /// in the intended semantic role.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum MaterialTextureSource {
@@ -384,7 +384,8 @@ pub(crate) enum MaterialTextureSource {
     /// lied by absence; the arm returns with the Phase-2 code that fills
     /// roles, at the site that fills them, exactly as #3906 prescribed.
     Mat,
-    /// A placement-level XATO/XTXR texture-set override won.
+    /// A placement-level override won: the REFR overlay, which since #7944
+    /// is filled only by a material swap's target material.
     TxstOverride,
     /// The legacy `<base>_n.dds` convention synthesized a normal path.
     DerivedNormal,

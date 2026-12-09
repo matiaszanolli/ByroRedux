@@ -12,7 +12,7 @@
 //! `UiState::menu_documents`; a movie is a `UiManager` layer whose host calls the frame's drain
 //! files under its layer in `UiState::movie_calls`.
 
-use byroredux_core::ecs::resources::menu_registry::{MenuGame, TargetSurface};
+use byroredux_core::ecs::resources::menu_registry::{MenuDef, MenuGame, TargetSurface};
 use byroredux_core::ecs::resources::MenuRegistry;
 
 use crate::menuxml_document::{MenuDocument, MenuState};
@@ -319,45 +319,73 @@ impl SurfaceCoverage {
     }
 }
 
-/// Measure [`SurfaceCoverage`] over `registry`'s table; `barter` says whether the game has barter
-/// rules (its barter page can open). The shared Fallout 4 table also backs Starfield and
-/// Fallout 76, so only count the container movie when this is an actual Fallout 4 load.
-pub(crate) fn surface_coverage(registry: &MenuRegistry, barter: bool, fallout4: bool) -> SurfaceCoverage {
+/// The surface the engine gives one menu of `registry`'s table (PRD §8 *Menu surface coverage*); `barter` says
+/// whether the game has barter rules (its barter page can open). The shared Fallout 4 table also backs Starfield and
+/// Fallout 76, so the container movie counts only when `fallout4` (an actual Fallout 4 load).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MenuSurfaceKind {
+    /// S1: the movie loads when the menu opens; `fed` when the engine feeds it live game state.
+    Movie { fed: bool },
+    /// S2: a document the engine opens and feeds.
+    Document,
+    /// S3: a native page stands in.
+    Native,
+    /// S4: no surface (the menu is recorded).
+    Absent,
+}
+
+impl MenuSurfaceKind {
+    /// Whether the engine reads the menu's own movie or document: a replacement of any other is never read (#7882).
+    pub(crate) fn reads_document(self) -> bool {
+        matches!(self, Self::Movie { .. } | Self::Document)
+    }
+}
+
+/// [`MenuSurfaceKind`] of `def`, one menu of `registry`'s table.
+pub(crate) fn menu_surface(registry: &MenuRegistry, def: &MenuDef, barter: bool, fallout4: bool) -> MenuSurfaceKind {
     let page_opens = |surface: &TargetSurface| match surface {
         TargetSurface::Native(page) => NATIVE_PAGES.contains(&page.as_str()) || (barter && page == "Barter"),
         _ => false,
     };
     let chargen = registry.game() == MenuGame::Fallout3NV;
+    let code = def.code.unwrap_or(0);
+    let skyrim_items = registry.game() == MenuGame::Skyrim
+        && (matches!(def.name.as_str(), "InventoryMenu" | "ContainerMenu") || (barter && def.name == "BarterMenu"));
+    let fallout4_container = fallout4 && registry.game() == MenuGame::Fallout4 && def.name == "ContainerMenu";
+    if skyrim_items || fallout4_container {
+        // These drivers open the movies from player or container state.
+        return MenuSurfaceKind::Movie { fed: true };
+    }
+    match &def.target {
+        TargetSurface::Movie if def.document.is_some() => MenuSurfaceKind::Movie { fed: FED_MOVIES.contains(&def.name.as_str()) },
+        TargetSurface::MenuXml if FED_DOCUMENTS.contains(&code)
+            || crate::menuxml_rest::supports_document(registry.game(), code)
+            || (registry.game() == MenuGame::Fallout3NV && matches!(code,
+                crate::menuxml_inventory::INVENTORY_CODE | crate::menuxml_container::CONTAINER_CODE
+                | crate::menuxml_quantity::QUANTITY_CODE | crate::menuxml_barter::BARTER_CODE
+                | crate::menuxml_loading::CODE | crate::menuxml_pause::DOCUMENT_CODE
+                | crate::menuxml_level_up::CODE | crate::menuxml_vats::CODE | crate::menuxml_recipe::RECIPE_CODE))
+            || (registry.game() == MenuGame::Oblivion && matches!(code,
+                crate::menuxml_inventory::INVENTORY_CODE | crate::menuxml_container::CONTAINER_CODE
+                | crate::menuxml_quantity::QUANTITY_CODE)) => MenuSurfaceKind::Document,
+        target if page_opens(target) || page_opens(&def.fallback) => MenuSurfaceKind::Native,
+        _ if chargen && crate::chargen::ChargenScreen::MENU_CODES.contains(&code) => MenuSurfaceKind::Native,
+        _ => MenuSurfaceKind::Absent,
+    }
+}
+
+/// Measure [`SurfaceCoverage`] over `registry`'s table ([`menu_surface`] per menu).
+pub(crate) fn surface_coverage(registry: &MenuRegistry, barter: bool, fallout4: bool) -> SurfaceCoverage {
     let mut coverage = SurfaceCoverage::default();
     for def in registry.table().menus() {
-        let code = def.code.unwrap_or(0);
-        let skyrim_items = registry.game() == MenuGame::Skyrim
-            && (matches!(def.name.as_str(), "InventoryMenu" | "ContainerMenu") || (barter && def.name == "BarterMenu"));
-        let fallout4_container = fallout4 && registry.game() == MenuGame::Fallout4 && def.name == "ContainerMenu";
-        if skyrim_items || fallout4_container {
-            // These drivers open the movies from player or container state.
-            coverage.movie += 1;
-            coverage.movie_fed += 1;
-            continue;
-        }
-        match &def.target {
-            TargetSurface::Movie if def.document.is_some() => {
+        match menu_surface(registry, def, barter, fallout4) {
+            MenuSurfaceKind::Movie { fed } => {
                 coverage.movie += 1;
-                coverage.movie_fed += usize::from(FED_MOVIES.contains(&def.name.as_str()));
+                coverage.movie_fed += usize::from(fed);
             }
-            TargetSurface::MenuXml if FED_DOCUMENTS.contains(&code)
-                || crate::menuxml_rest::supports_document(registry.game(), code)
-                || (registry.game() == MenuGame::Fallout3NV && matches!(code,
-                    crate::menuxml_inventory::INVENTORY_CODE | crate::menuxml_container::CONTAINER_CODE
-                    | crate::menuxml_quantity::QUANTITY_CODE | crate::menuxml_barter::BARTER_CODE
-                    | crate::menuxml_loading::CODE | crate::menuxml_pause::DOCUMENT_CODE
-                    | crate::menuxml_level_up::CODE | crate::menuxml_vats::CODE | crate::menuxml_recipe::RECIPE_CODE))
-                || (registry.game() == MenuGame::Oblivion && matches!(code,
-                    crate::menuxml_inventory::INVENTORY_CODE | crate::menuxml_container::CONTAINER_CODE
-                    | crate::menuxml_quantity::QUANTITY_CODE)) => coverage.document += 1,
-            target if page_opens(target) || page_opens(&def.fallback) => coverage.native += 1,
-            _ if chargen && crate::chargen::ChargenScreen::MENU_CODES.contains(&code) => coverage.native += 1,
-            _ => coverage.absent += 1,
+            MenuSurfaceKind::Document => coverage.document += 1,
+            MenuSurfaceKind::Native => coverage.native += 1,
+            MenuSurfaceKind::Absent => coverage.absent += 1,
         }
     }
     coverage

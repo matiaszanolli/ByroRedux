@@ -220,10 +220,7 @@ fn refr_embedded_form_ids_remap_to_global_space() {
     xrmr.extend_from_slice(&fid(0x107).to_le_bytes());
     let mut xpod = fid(0x108).to_le_bytes().to_vec();
     xpod.extend_from_slice(&fid(0x109).to_le_bytes());
-    let xato = fid(0x10A).to_le_bytes();
     let xtnm = fid(0x10B).to_le_bytes();
-    let mut xtxr = fid(0x10C).to_le_bytes().to_vec();
-    xtxr.extend_from_slice(&3u32.to_le_bytes());
     let xemi = fid(0x10D).to_le_bytes();
     let xmsp = fid(0x10E).to_le_bytes();
     let xown = fid(0x10F).to_le_bytes();
@@ -242,9 +239,7 @@ fn refr_embedded_form_ids_remap_to_global_space() {
             (b"XLRT", &xlrt),
             (b"XRMR", &xrmr),
             (b"XPOD", &xpod),
-            (b"XATO", &xato),
             (b"XTNM", &xtnm),
-            (b"XTXR", &xtxr),
             (b"XEMI", &xemi),
             (b"XMSP", &xmsp),
             (b"XOWN", &xown),
@@ -267,9 +262,7 @@ fn refr_embedded_form_ids_remap_to_global_space() {
     assert_eq!(placed.rooms, vec![global(0x106), global(0x107)]);
     assert_eq!(placed.portals[0].origin, global(0x108));
     assert_eq!(placed.portals[0].destination, global(0x109));
-    assert_eq!(placed.alt_texture_ref, Some(global(0x10A)));
     assert_eq!(placed.teleport_message_ref, Some(global(0x10B)));
-    assert_eq!(placed.texture_slot_swaps[0].texture_set, global(0x10C));
     assert_eq!(placed.emissive_light_ref, Some(global(0x10D)));
     assert_eq!(placed.material_swap_ref, Some(global(0x10E)));
     let ownership = placed.ownership.expect("XOWN tuple");
@@ -965,69 +958,37 @@ fn parse_refr_without_extra_subrecords_leaves_new_fields_empty() {
     assert!(r.rooms.is_empty());
     assert!(r.portals.is_empty());
     assert!(r.radius_override.is_none());
-    assert!(r.alt_texture_ref.is_none());
     assert!(r.teleport_message_ref.is_none());
-    assert!(r.texture_slot_swaps.is_empty());
     assert!(r.emissive_light_ref.is_none());
 }
 
-/// Regression for #584 — FO4 REFR override sub-records (XATO / XTXR /
-/// XEMI, plus the XTNM teleport message, which is no texture override,
-/// #7876) must populate `PlacedRef` so the
-/// cell loader's Stage-2 overlay can resolve against
-/// `EsmCellIndex.texture_sets`. Pre-fix 37 % of vanilla FO4 TXSTs
-/// (MNAM-only) were parsed but silently dropped on REFR spawn
-/// because these sub-records weren't parsed at all.
+/// #584 — the FO4 REFR sub-records `XEMI` and `XTNM` (the teleport message,
+/// no texture override, #7876) populate `PlacedRef`. #7944 — `XATO` and
+/// `XTXR` are no texture overrides in any game (New Vegas's `XATO` is the
+/// activation prompt string), so the walker reads neither: a record carrying
+/// them parses the same as one without.
 #[test]
-fn parse_refr_extracts_fo4_texture_override_subrecords() {
+fn parse_refr_extracts_fo4_override_subrecords_and_skips_xato_xtxr() {
     let xato = 0x0010_1234u32.to_le_bytes();
     let xtnm = 0x0020_5678u32.to_le_bytes();
-    let mut xtxr_a = Vec::new();
-    xtxr_a.extend_from_slice(&0x0030_0001u32.to_le_bytes()); // TXST
-    xtxr_a.extend_from_slice(&1u32.to_le_bytes()); // slot 1 (normal)
-    let mut xtxr_b = Vec::new();
-    xtxr_b.extend_from_slice(&0x0030_0002u32.to_le_bytes()); // TXST
-    xtxr_b.extend_from_slice(&2u32.to_le_bytes()); // slot 2 (glow)
+    let mut xtxr = Vec::new();
+    xtxr.extend_from_slice(&0x0030_0001u32.to_le_bytes());
+    xtxr.extend_from_slice(&1u32.to_le_bytes());
     let xemi = 0x0040_9999u32.to_le_bytes();
 
     let record = build_refr_with_subs(
         0xBEEF,
-        &[
-            (b"XATO", &xato),
-            (b"XTNM", &xtnm),
-            (b"XTXR", &xtxr_a),
-            (b"XTXR", &xtxr_b),
-            (b"XEMI", &xemi),
-        ],
+        &[(b"XATO", &xato), (b"XTNM", &xtnm), (b"XTXR", &xtxr), (b"XEMI", &xemi)],
     );
     let r = parse_one_refr(&record);
-    assert_eq!(r.alt_texture_ref, Some(0x0010_1234));
     assert_eq!(r.teleport_message_ref, Some(0x0020_5678));
-    assert_eq!(r.texture_slot_swaps.len(), 2);
-    assert_eq!(
-        r.texture_slot_swaps[0],
-        TextureSlotSwap {
-            texture_set: 0x0030_0001,
-            slot_index: 1,
-        }
-    );
-    assert_eq!(
-        r.texture_slot_swaps[1],
-        TextureSlotSwap {
-            texture_set: 0x0030_0002,
-            slot_index: 2,
-        }
-    );
     assert_eq!(r.emissive_light_ref, Some(0x0040_9999));
-}
+    let plain = parse_one_refr(&build_refr_with_subs(0xBEEF, &[(b"XTNM", &xtnm), (b"XEMI", &xemi)]));
+    assert_eq!(format!("{r:?}"), format!("{plain:?}"));
 
-/// #7329 — FO3 / FNV `XATO` is the Activation Prompt string, so its first
-/// word must not become a texture-set FormID.
-#[test]
-fn parse_refr_fnv_xato_is_a_prompt_not_a_texture_set() {
-    let record = build_refr_with_subs(0xBEEF, &[(b"XATO", b"Take\0")]);
-    let placed = parse_one_refr_for_game(&record, crate::esm::reader::GameKind::Fallout3NV);
-    assert_eq!(placed.alt_texture_ref, None);
+    let prompt = build_refr_with_subs(0xBEEF, &[(b"XATO", b"Take\0")]);
+    let placed = parse_one_refr_for_game(&prompt, crate::esm::reader::GameKind::Fallout3NV);
+    assert!(placed.extra.is_none(), "an activation prompt adds no placement data");
 }
 
 /// Regression: #396 (OBL-D3-H2) — Oblivion ACRE (placed-creature

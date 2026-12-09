@@ -10,12 +10,12 @@
 //!   return one entry per content reference. See #585 (SCOL) and #589
 //!   (PKIN / FO4-DIM4-03).
 //!
-//! * **Texture overrides** — XATO and XTXR sub-records on a REFR, and the
-//!   XMSP / XLMS material swaps, shadow specific texture slots of its base
-//!   mesh. No installed game writes the first two as overrides (#7944).
-//!   `RefrTextureOverlay` carries the resolved per-slot paths through to
-//!   spawn time, where they take precedence over the cached `ImportedMesh`
-//!   reads without mutating the cache. See #584 (FO4-DIM6-02).
+//! * **Material swaps** — the XMSP / XLMS material swaps on a REFR
+//!   substitute the base mesh's materials. `RefrTextureOverlay` carries the
+//!   swap list to spawn time, where each shape's swapped material fills its
+//!   texture roles over the cached `ImportedMesh` reads without mutating the
+//!   cache. See #584 (FO4-DIM6-02) and #971. The `XATO` / `XTXR` texture-set
+//!   overrides were dropped: no game writes them as overrides (#7944).
 //!
 //! Test coverage lives in three sibling files
 //! (`cell_loader_pkin_expansion_tests`, `cell_loader_scol_expansion_tests`,
@@ -31,24 +31,21 @@ use crate::asset_provider::MaterialProvider;
 
 use crate::zup_yup::euler_zup_to_quat_yup_refr;
 
-/// Per-REFR texture overlay computed from XATO / XTXR sub-records (#584)
-/// and the XMSP / XLMS material swaps. A populated overlay overrides specific
-/// texture slots of the REFR's base mesh; precedence is:
-///
-/// 1. XATO full-TXST overlay fills any slots the referenced `TextureSet`
-///    carries.
-/// 2. XTXR per-slot swaps override individual slots — later XTXR entries
-///    win for the same slot.
-/// 3. If the overlay picked up a `material_path` (MNAM-only TXSTs), the
-///    BGSM chain fills any still-empty slot.
+/// Per-REFR texture overlay computed from the XMSP / XLMS material swaps
+/// (#971, #5757). The REFR-level overlay carries only the swap list; at
+/// spawn, a shape whose material a swap replaces gets a clone with that
+/// target as its `material_path`, and the BGSM chain fills the clone's
+/// texture roles ([`RefrTextureOverlay::fill_from_bgsm`]).
 ///
 /// Applied at spawn time inside `spawn_placed_instances`, shadowing the
 /// cached `ImportedMesh` reads. The original `ImportedMesh` is never
 /// mutated — the overlay is a per-REFR shadow that respects the
 /// process-lifetime NIF import cache.
 ///
-/// Pre-#584, 37 % of vanilla Fallout4.esm TXSTs (140 / 382, MNAM-only)
-/// parsed cleanly into `EsmCellIndex.texture_sets` with nowhere to go.
+/// The wire-slot fields (`glow`, `height`, `inner`, `specular` and the
+/// Starfield TXST roles) and `model_space_normals` were written only by the
+/// dropped `XATO` / `XTXR` texture-set overrides (#7944); nothing writes them
+/// now.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct RefrTextureOverlay {
     /// Texture-slot paths interned through the engine [`StringPool`]
@@ -149,103 +146,6 @@ impl RefrTextureOverlay {
                 && !v.is_empty() {
                     *slot = Some(pool.intern(v));
                 }
-    }
-
-    fn merge_from_texture_set(&mut self, ts: &esm::cell::TextureSet, pool: &mut StringPool) {
-        // Capture the normal-slot state BEFORE the fill so we can detect
-        // whether this TXST actually contributed the normal (first-wins
-        // policy in `fill`). The model-space-normals flag is meaningful
-        // only when this TXST's normal slot is the one the renderer
-        // ends up sampling.
-        let normal_was_empty = self.normal.is_none();
-        Self::fill(&mut self.diffuse, ts.diffuse.as_deref(), pool);
-        Self::fill(&mut self.normal, ts.normal.as_deref(), pool);
-        Self::fill(&mut self.glow, ts.glow.as_deref(), pool);
-        Self::fill(&mut self.height, ts.height.as_deref(), pool);
-        Self::fill(&mut self.env, ts.env.as_deref(), pool);
-        Self::fill(&mut self.env_mask, ts.env_mask.as_deref(), pool);
-        Self::fill(&mut self.inner, ts.inner.as_deref(), pool);
-        Self::fill(&mut self.specular, ts.specular.as_deref(), pool);
-        Self::fill(&mut self.wrinkle, ts.wrinkle.as_deref(), pool);
-        Self::fill(&mut self.opacity, ts.opacity.as_deref(), pool);
-        Self::fill(&mut self.roughness, ts.roughness.as_deref(), pool);
-        Self::fill(&mut self.metalness, ts.metalness.as_deref(), pool);
-        Self::fill(&mut self.occlusion, ts.occlusion.as_deref(), pool);
-        Self::fill(&mut self.material_path, ts.material_path.as_deref(), pool);
-        // #972 / FO4-D4-NEW-09 — propagate `HasModelSpaceNormals` (bit 2
-        // of `TextureSet.flags`) only when this TXST actually contributed
-        // the normal slot: the source that wrote the normal owns its
-        // interpretation. Skip when the normal slot was already populated
-        // by an earlier source.
-        const TXST_FLAG_MODEL_SPACE_NORMALS: u16 = 0x04;
-        if normal_was_empty
-            && self.normal.is_some()
-            && (ts.flags & TXST_FLAG_MODEL_SPACE_NORMALS) != 0
-        {
-            self.model_space_normals = true;
-        }
-    }
-
-    /// Apply a single XTXR slot swap. `slot_index` selects a NIF texture-set
-    /// role on the host mesh. The source TXST has already been translated
-    /// from its different TXnn ordering into named roles, so this match is
-    /// intentionally NIF-role order rather than raw ESM index order. Later
-    /// XTXR for the same role overwrites.
-    ///
-    /// #3187 — slot 5 is the one exception to "one slot, one ESM field":
-    /// `esm::cell::support.rs`'s TX02 routing stores the value in
-    /// `ts.env_mask` on Skyrim but in `ts.wrinkle` on FO4/FO76/Starfield
-    /// (its own TX02→wrinkle-vs-env_mask branch, keyed on game, decided at
-    /// ESM-parse time — see that file). `apply_slot_swap` has no game
-    /// context here to pick the right field, but the two are mutually
-    /// exclusive on any single `TextureSet` (support.rs's branch always
-    /// populates exactly one), so trying both is safe. The *role* this
-    /// value actually plays (`EnvironmentMask` vs `Wrinkle`) is still
-    /// decided downstream, per-shape, by `slot_to_role` — see
-    /// `spawn/mesh_instance.rs`'s `pick(5, .., TextureRole::Wrinkle)`. This
-    /// function stays a dumb slot→field carrier; `slot_to_role` remains the
-    /// sole arbiter of what a slot means.
-    fn apply_slot_swap(
-        &mut self,
-        ts: &esm::cell::TextureSet,
-        slot_index: u32,
-        pool: &mut StringPool,
-    ) {
-        let src = match slot_index {
-            0 => ts.diffuse.as_deref(),
-            1 => ts.normal.as_deref(),
-            2 => ts.glow.as_deref(),
-            3 => ts.height.as_deref(),
-            4 => ts.env.as_deref(),
-            5 => ts.env_mask.as_deref().or(ts.wrinkle.as_deref()),
-            6 => ts.inner.as_deref(),
-            7 => ts.specular.as_deref(),
-            _ => return,
-        };
-        let Some(path) = src else { return };
-        if path.is_empty() {
-            return;
-        }
-        let dest = match slot_index {
-            0 => &mut self.diffuse,
-            1 => &mut self.normal,
-            2 => &mut self.glow,
-            3 => &mut self.height,
-            4 => &mut self.env,
-            5 => &mut self.env_mask,
-            6 => &mut self.inner,
-            7 => &mut self.specular,
-            _ => return,
-        };
-        *dest = Some(pool.intern(path));
-        // #972 / FO4-D4-NEW-09 — XTXR for slot 1 (normal) replaces the
-        // normal source, so adopt the new TXST's `HasModelSpaceNormals`
-        // bit as well. Later XTXR for the same slot wins on both the
-        // path and the flag (authoring-order semantics).
-        if slot_index == 1 {
-            const TXST_FLAG_MODEL_SPACE_NORMALS: u16 = 0x04;
-            self.model_space_normals = (ts.flags & TXST_FLAG_MODEL_SPACE_NORMALS) != 0;
-        }
     }
 
     /// Walk the overlay's `material_path` BGSM/BGEM chain and fill any
@@ -512,17 +412,15 @@ fn placed_material_swaps(placed: &esm::cell::PlacedRef) -> Vec<MaterialSwapRef> 
         .collect()
 }
 
-/// Build a texture overlay for a REFR when its parser-side override
-/// sub-records (XATO, XTXR) or material swaps give it something to do.
-/// Returns `None` when the REFR has no overrides — the hot path for interior
-/// cells where > 99 % of REFRs use their base mesh's textures verbatim.
+/// Build a texture overlay for a REFR when its material swaps give it
+/// something to do. Returns `None` when the REFR has none — the hot path for
+/// interior cells where > 99 % of REFRs use their base mesh's textures
+/// verbatim.
 pub(crate) fn build_refr_texture_overlay(
     placed: &esm::cell::PlacedRef,
     index: &esm::cell::EsmCellIndex,
-    mat_provider: Option<&mut MaterialProvider>,
-    pool: &mut StringPool,
 ) -> Option<RefrTextureOverlay> {
-    build_refr_texture_overlay_over(placed, &[], index, mat_provider, pool)
+    build_refr_texture_overlay_over(placed, &[], index)
 }
 
 /// [`build_refr_texture_overlay`] for one pack-in template child (#6260):
@@ -532,34 +430,12 @@ pub(crate) fn build_refr_texture_overlay_over(
     placed: &esm::cell::PlacedRef,
     inner: &[MaterialSwapRef],
     index: &esm::cell::EsmCellIndex,
-    mat_provider: Option<&mut MaterialProvider>,
-    pool: &mut StringPool,
 ) -> Option<RefrTextureOverlay> {
-    if placed.alt_texture_ref.is_none()
-        && placed.texture_slot_swaps.is_empty()
-        && placed.material_swap_ref.is_none()
-        && placed.layered_material_swap_refs.is_empty()
-        && inner.is_empty()
-    {
+    if placed.material_swap_ref.is_none() && placed.layered_material_swap_refs.is_empty() && inner.is_empty() {
         return None;
     }
 
     let mut ov = RefrTextureOverlay::default();
-
-    // XATO — mesh-scoped TXST override.
-    if let Some(txst_ref) = placed.alt_texture_ref
-        && let Some(ts) = index.texture_sets.get(&txst_ref) {
-            ov.merge_from_texture_set(ts, pool);
-        }
-
-    // XTXR — per-slot swaps applied after the full-TXST overlay so
-    // individual slot swaps can override what XATO set. Later XTXR
-    // for the same slot wins (authoring-order semantics).
-    for swap in &placed.texture_slot_swaps {
-        if let Some(ts) = index.texture_sets.get(&swap.texture_set) {
-            ov.apply_slot_swap(ts, swap.slot_index, pool);
-        }
-    }
 
     // XMSP — MSWP material-swap table (#971 / FO4-D4-NEW-08). Resolved
     // against `EsmCellIndex.material_swaps`. The table substitutes
@@ -594,28 +470,6 @@ pub(crate) fn build_refr_texture_overlay_over(
             }
         }
     }
-    // Apply the XATO-set material_path swap eagerly when the overlay
-    // already carries one (XATO MNAM-only TXST path). Multi-shape
-    // per-slot application happens at mesh-spawn time using
-    // `material_swaps`.
-    if let Some(current) = ov.material_path.and_then(|sym| pool.resolve(sym).map(str::to_owned)) {
-        for entry in &ov.material_swaps {
-            if !entry.target.is_empty() && mswp_source_matches(&entry.source, &current) {
-                ov.material_path = Some(pool.intern(&canonical_swap_target(&entry.target)));
-            }
-        }
-    }
-
-    // BGSM chain fill — MNAM-only TXSTs contribute nothing to the 8
-    // direct slots, but their `material_path` resolves through the BGSM
-    // template chain to real textures. Matches import-time
-    // `merge_external_material` semantics. Runs after the MSWP substitution
-    // above so the chain walks the swapped target BGSM, not the source.
-    if ov.material_path.is_some()
-        && let Some(mp) = mat_provider {
-            ov.fill_from_bgsm(mp, pool);
-        }
-
     Some(ov)
 }
 

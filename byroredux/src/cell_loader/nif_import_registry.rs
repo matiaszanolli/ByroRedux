@@ -529,7 +529,7 @@ impl CachedNifImport {
     /// (`resolve_mesh_paths_with_pre_merge`). Raw paths, in mesh order,
     /// possibly repeated — the prefetch canonicalises and deduplicates.
     ///
-    /// Overlay-driven paths (XATO / XTXR / MSWP) are deliberately absent:
+    /// Overlay-driven paths (MSWP / XLMS swaps) are deliberately absent:
     /// those resolves fall back to the inline read.
     pub(crate) fn texture_prefetch_paths(
         &self,

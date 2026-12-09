@@ -68,7 +68,6 @@ impl PlacedRef {
             + vec(&extra.location_ref_types)
             + vec(&extra.rooms)
             + vec(&extra.portals)
-            + vec(&extra.texture_slot_swaps)
             + vec(&extra.layered_material_swap_refs)
             + vec(&extra.ragdoll_pose)
             + extra

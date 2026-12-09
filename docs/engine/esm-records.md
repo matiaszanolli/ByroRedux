@@ -312,8 +312,7 @@ pub struct CellData {
 `PlacedRef` likewise carries the placement identity plus a large set of
 FO4-era REFR overrides (`XESP` enable-parent gating, `XTEL` teleport,
 `XPRM` primitive bounds, `XLKR` linked refs, `XRMR`/`XPOD` room+portal
-culling, `XRDS` light-radius override, `XATO`/`XTXR` texture
-overrides (no installed game writes them as such, #7944), `XTNM` teleport
+culling, `XRDS` light-radius override, `XTNM` teleport
 message box, `XEMI` emissive light, `XMSP` material-swap, per-ref
 ownership) — see the struct docs. Those overrides live in a boxed
 `PlacedRefExtra`, allocated only for a reference that carries one, so the
@@ -783,8 +782,9 @@ that REFRs would then mis-resolve against.
 - **`TXST`** texture sets are parsed by the cell tier into the 8-slot
   `TextureSet` (TX00 diffuse … TX07 specular, plus FO4 `MNAM` → BGSM
   path, plus `DODT` decal data + `DNAM` flags, #813/#814). Referenced by
-  `BSLightingShaderProperty`, by LAND splatting, and by the REFR `XATO`
-  / `XTXR` overrides.
+  `BSLightingShaderProperty` and by LAND splatting. The REFR `XATO` /
+  `XTXR` reads were dropped: no game writes them as texture-set overrides
+  (#7944).
 
 These all live on `EsmCellIndex` (`scols` / `movables` / `packins` /
 `material_swaps` / `texture_sets`) and are surfaced through

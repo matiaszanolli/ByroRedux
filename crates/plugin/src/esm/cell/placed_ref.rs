@@ -2,7 +2,7 @@
 //! from ../mod.rs (#5805 type-hub split).
 //!
 //! Types: `CellOwnership`, `PlacedRef`, `RagdollPoseBone`, `LockData`,
-//! `TextureSlotSwap`, `TeleportDest`, `PrimitiveBounds`, `LinkedRef`,
+//! `TeleportDest`, `PrimitiveBounds`, `LinkedRef`,
 //! `ActivateParent`, `PortalLink`, `EnableParent`.
 
 use crate::esm::records::script_instance::ScriptInstanceData;
@@ -259,25 +259,12 @@ pub struct PlacedRefExtra {
     /// fine-tune); on a New Vegas audio marker it is the radius of the
     /// marker's area ([`Self::audio_marker`], #6882).
     pub radius_override: Option<f32>,
-    /// Alternate texture set from the REFR's `XATO` sub-record — a
-    /// TXST FormID that overrides the base mesh's NIF-authored textures
-    /// at this placement. The cell loader resolves it against
-    /// `EsmCellIndex.texture_sets`. No installed game writes `XATO` this
-    /// way (New Vegas uses it for a prompt string), see #7944.
-    pub alt_texture_ref: Option<u32>,
     /// The REFR's `XTNM` sub-record: the `MESG` record a load door uses
     /// to name its teleport (xEdit "Teleport Message Box" on Skyrim,
     /// "Teleport Loc Name" on Fallout 4, "Teleport Name" on Starfield).
     /// Parsed and remapped; nothing reads it yet. Before #7876 it was
     /// taken for a land texture-set override.
     pub teleport_message_ref: Option<u32>,
-    /// Per-slot texture swaps from the REFR's `XTXR` sub-records. Each
-    /// pair is `(txst_form_id, slot_index)` where `slot_index` picks
-    /// one of TX00..TX07 — letting a REFR override a single slot of
-    /// the base mesh's texture set without replacing the whole TXST.
-    /// Multiple XTXR sub-records allowed per REFR; the cell loader
-    /// applies them in authoring order (later wins for the same slot).
-    pub texture_slot_swaps: Vec<TextureSlotSwap>,
     /// LIGH FormID attached via the REFR's `XEMI` sub-record — a
     /// per-placement emissive light that the renderer should spawn on
     /// top of (or instead of) the base LIGH. Parsed for completeness;
@@ -378,9 +365,7 @@ impl PlacedRefExtra {
         rooms: Vec::new(),
         portals: Vec::new(),
         radius_override: None,
-        alt_texture_ref: None,
         teleport_message_ref: None,
-        texture_slot_swaps: Vec::new(),
         emissive_light_ref: None,
         material_swap_ref: None,
         layered_material_swap_refs: Vec::new(),
@@ -410,9 +395,7 @@ impl PlacedRefExtra {
             rooms,
             portals,
             radius_override,
-            alt_texture_ref,
             teleport_message_ref,
-            texture_slot_swaps,
             emissive_light_ref,
             material_swap_ref,
             layered_material_swap_refs,
@@ -437,9 +420,7 @@ impl PlacedRefExtra {
             && rooms.is_empty()
             && portals.is_empty()
             && radius_override.is_none()
-            && alt_texture_ref.is_none()
             && teleport_message_ref.is_none()
-            && texture_slot_swaps.is_empty()
             && emissive_light_ref.is_none()
             && material_swap_ref.is_none()
             && layered_material_swap_refs.is_empty()
@@ -537,19 +518,6 @@ pub struct LockData {
     /// confirmed against a primary source (see struct doc) so this
     /// rides through unparsed rather than being guessed at.
     pub flags: u8,
-}
-
-/// Per-slot texture swap from one `XTXR` sub-record — a TXST form ID
-/// paired with the index of the slot (0..=7) it replaces on the host
-/// mesh's texture set. Multiple XTXR sub-records allowed per REFR.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TextureSlotSwap {
-    /// TXST FormID supplying the replacement texture.
-    pub texture_set: u32,
-    /// Slot index to replace — 0 = TX00 (diffuse), 1 = TX01 (normal),
-    /// … 7 = TX07 (specular). Values outside 0..=7 are clamped away at
-    /// consumer side so a malformed XTXR can't crash the loader.
-    pub slot_index: u32,
 }
 
 /// Teleport destination payload for `XTEL` — a door ref's target.

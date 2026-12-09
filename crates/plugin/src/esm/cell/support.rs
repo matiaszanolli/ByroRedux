@@ -719,10 +719,8 @@ pub(crate) fn matt_havok_material(game: GameKind, subs: &[SubRecord]) -> Option<
 }
 
 /// Parse TXST (Texture Set) records. Resolves TX00..TX07 into named
-/// [`TextureSet`] roles. Pre-#357 only TX00 was retained — REFR
-/// XATO/XTXR overrides referencing a TXST silently dropped 7 of 8
-/// channels (visible on Skyrim re-skinned statics as "wrong material
-/// on a re-textured prop"). See audit S6-11.
+/// [`TextureSet`] roles. Pre-#357 only TX00 was retained. See audit
+/// S6-11.
 pub(crate) fn parse_txst_group(
     reader: &mut EsmReader,
     end: usize,

@@ -228,13 +228,13 @@ These are decoder counts before playback route limits. [Phase 1 results](docs/en
 
 ### SpeedTree trees
 
-`.spt` decoding and generation (2026-11-29; [per-family, per-file and per-variant tables](crates/spt/docs/coverage.md)); the other [PRD](docs/prd/speedtree-geometry.md) §8 measures are not published yet. Consumed and Provisional tags are what the generator reads; it grows trunk, branches and leaf cards, and nothing in the engine calls it. Two names it reads, the level and leaf-map counts, are verified. About three in four Decoded tags are section markers with no value. Generation coverage counts models whose every variant is Generated and says nothing of shape: of the four Phase 2 species, counted once per game, 2 of 6 pass the [per-tree checks](crates/spt/docs/comparison.md), which do not judge likeness; the defaults behind them are [compared with their rivals](crates/spt/docs/readings.md) on the tuning set.
+`.spt` decoding and generation (2026-12-09; [per-family, per-file and per-variant tables](crates/spt/docs/coverage.md)); the other [PRD](docs/prd/speedtree-geometry.md) §8 measures are not published yet. Consumed and Provisional tags are what the generator reads; it grows trunk, branches and leaf cards, and the engine draws them in place of the placeholder only with `render.tree_geometry_preview` on (off by default; [EXAL trees](docs/engine/exal-trees.md)). Two names it reads, the level and leaf-map counts, are verified. About three in four Decoded tags are section markers with no value. Generation coverage counts models whose every variant is Generated and says nothing of shape: of the four Phase 2 species, counted once per game, 4 of 6 pass the [per-tree checks](crates/spt/docs/comparison.md), which do not judge likeness; the defaults behind them are [compared with their rivals](crates/spt/docs/readings.md) on the tuning set.
 
 | Game | Walk coverage | Tags present | Consumed (structural / generator-fit) | Provisional | Decoded | Raw | Generation coverage, models (tuning · held out) |
 |---|---|---:|---|---|---:|---:|---|
-| Oblivion, with Shivering Isles | 139 / 139 files | 38 763 | 0.7 % (278 / 0) | 29.4 % | 8 807 | 18 285 | 60 of 77 · 48 of 62 |
-| Fallout 3 | 10 / 10 files | 2 839 | 0.7 % (20 / 0) | 30.0 % | 638 | 1 330 | 3 of 6 · 3 of 3 |
-| Fallout New Vegas | 10 / 10 files | 2 839 | 0.7 % (20 / 0) | 30.0 % | 638 | 1 330 | 2 of 3 · none held out |
+| Oblivion, with Shivering Isles | 139 / 139 files | 38 763 | 0.7 % (278 / 0) | 29.4 % | 8 807 | 18 285 | 76 of 77 · 58 of 62 |
+| Fallout 3 | 10 / 10 files | 2 839 | 0.7 % (20 / 0) | 30.0 % | 638 | 1 330 | 6 of 6 · 3 of 3 |
+| Fallout New Vegas | 10 / 10 files | 2 839 | 0.7 % (20 / 0) | 30.0 % | 638 | 1 330 | 3 of 3 · none held out |
 
 ---
 
