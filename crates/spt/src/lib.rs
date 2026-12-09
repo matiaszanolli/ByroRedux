@@ -47,6 +47,7 @@ pub mod import;
 pub mod level;
 pub mod names;
 pub mod parser;
+pub mod review;
 pub mod scene;
 pub mod stream;
 pub mod tag;

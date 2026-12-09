@@ -65,11 +65,12 @@ pub struct Group {
     pub forced: Option<String>,
 }
 
-/// FNV-1a, fixed here so the order never depends on a library's hasher.
+/// FNV-1a (`review::Fnv1a`), fixed so the order never depends on a library's
+/// hasher.
 pub fn stable_hash(text: &str) -> u64 {
-    text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
-        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-    })
+    crate::review::Fnv1a::default()
+        .bytes(text.as_bytes())
+        .finish()
 }
 
 /// Assign every group a side. Forced groups go to tuning. The rest are taken

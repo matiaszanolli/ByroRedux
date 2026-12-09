@@ -1906,7 +1906,10 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // The loading all three report commands share is in `examples/common/corpus.rs`.
         // TREE Phase 2 (#7448) re-measure: +100 LOC, no new target — `spt_compare --readings` loads the tuning
         // models for the search over readings (`recon/fit.rs`).
-        ("spt", 8, 2701),
+        // TREE Phase 3 (#7449) re-measure: +1 file / +249 LOC — `spt_review.rs`, the owner's review ledger and the
+        // manifest of original trees (TREE-VER-017/-018/-024): it reads the masters and archives, so it cannot
+        // live in the library; its hashing and file formats are in `review.rs`.
+        ("spt", 9, 2950),
         // #6195 — `layer_census.rs`, the real-data check that measured each
         // game's normal-map green convention for terrain height generation.
         // NIFAL synthetic-height census (2026-11-08) re-measure: +1 — `tileability_census.rs`, which scores each

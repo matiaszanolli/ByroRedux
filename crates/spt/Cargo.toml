@@ -81,6 +81,11 @@ path = "examples/spt_compare.rs"
 required-features = ["recon"]
 
 [[example]]
+name = "spt_review"
+path = "examples/spt_review.rs"
+required-features = ["recon"]
+
+[[example]]
 name = "spt_walk"
 path = "examples/spt_walk.rs"
 required-features = ["recon"]
