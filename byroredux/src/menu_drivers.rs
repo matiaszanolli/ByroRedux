@@ -275,7 +275,7 @@ impl App {
     }
 
     /// Close whichever message box surface is up.
-    fn close_message_box_surface(&mut self) {
+    pub(crate) fn close_message_box_surface(&mut self) {
         if let Some(movie) = self.ui.message_box_movie.take() {
             self.ui.movie_calls.remove(&movie.layer);
             self.drop_movie_layer(&movie.layer);
