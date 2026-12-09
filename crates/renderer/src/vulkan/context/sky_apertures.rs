@@ -22,39 +22,40 @@ pub(super) fn is_sky_aperture(volume: &super::super::volumetrics::GpuFogVolume) 
 /// origin. Elsewhere none: a Show Sky interior's every escape sees the sky, and
 /// a sealed room (an outdoor palette with no marked opening, which is mode 2 with
 /// an empty list) has no escape that does.
+///
+/// The planes are insertion-sorted into `out` by [`NearestApertures`], the way the
+/// composite's are: nothing is collected per frame (#7964). Returns how many of
+/// `out`'s first entries are the planes, nearest first.
 pub(super) fn gi_sky_aperture_planes(
     sky_params: &super::types::SkyParams,
     volumes: &[super::super::volumetrics::GpuFogVolume],
     camera_pos: [f32; 3],
     render_origin: byroredux_core::math::Vec3,
-) -> Vec<super::super::scene_buffer::GpuSkyAperturePlane> {
+    out: &mut [super::super::scene_buffer::GpuSkyAperturePlane; super::super::composite::MAX_SKY_APERTURES],
+) -> usize {
     use byroredux_core::math::Vec3;
     if interior_sky_mode(sky_params) < crate::shader_constants::INTERIOR_SKY_BOUNDED as f32 {
-        return Vec::new();
+        return 0;
     }
     let camera = Vec3::from_array(camera_pos);
-    let mut planes: Vec<(f32, super::super::scene_buffer::GpuSkyAperturePlane)> = volumes
-        .iter()
-        .filter(|volume| is_sky_aperture(volume))
-        .filter_map(|volume| {
-            let centre = Vec3::from_slice(&volume.center_shape[..3]);
-            let half = &volume.half_extents_extinction;
-            (centre.is_finite() && half[0] > 0.0 && half[1] > 0.0).then(|| {
-                let rel = centre - render_origin;
-                (
-                    (centre - camera).length_squared(),
-                    super::super::scene_buffer::GpuSkyAperturePlane {
-                        center: [rel.x, rel.y, rel.z, 0.0],
-                        half_extents: [half[0], half[1], 0.0, 0.0],
-                        inverse_rotation: volume.inverse_rotation,
-                    },
-                )
-            })
-        })
-        .collect();
-    planes.sort_by(|a, b| a.0.total_cmp(&b.0));
-    planes.truncate(super::super::composite::MAX_SKY_APERTURES);
-    planes.into_iter().map(|(_, plane)| plane).collect()
+    let mut nearest = NearestApertures::new(&mut out[..]);
+    for volume in volumes.iter().filter(|volume| is_sky_aperture(volume)) {
+        let centre = Vec3::from_slice(&volume.center_shape[..3]);
+        let half = &volume.half_extents_extinction;
+        if !(centre.is_finite() && half[0] > 0.0 && half[1] > 0.0) {
+            continue;
+        }
+        let rel = centre - render_origin;
+        nearest.push(
+            (centre - camera).length_squared(),
+            super::super::scene_buffer::GpuSkyAperturePlane {
+                center: [rel.x, rel.y, rel.z, 0.0],
+                half_extents: [half[0], half[1], 0.0, 0.0],
+                inverse_rotation: volume.inverse_rotation,
+            },
+        );
+    }
+    nearest.finish().0
 }
 
 /// The interior sky mode: 0 none (an exterior, or an interior with no outdoor
@@ -86,21 +87,21 @@ pub(super) fn interior_sky_mode(sky_params: &super::types::SkyParams) -> f32 {
 ///
 /// The survivors are insertion-sorted straight into `out` with their distances beside them on the
 /// stack: no per-frame candidate vector (#6841; #6753 removed the second one).
-pub(super) struct NearestApertures<'a> {
-    out: &'a mut [CompositeSkyAperture],
+pub(super) struct NearestApertures<'a, T: Copy = CompositeSkyAperture> {
+    out: &'a mut [T],
     distances: [f32; super::super::composite::MAX_SKY_APERTURES],
     kept: usize,
     dropped: usize,
 }
 
-impl<'a> NearestApertures<'a> {
+impl<'a, T: Copy> NearestApertures<'a, T> {
     /// The cap is `out.len()`, at most `MAX_SKY_APERTURES`.
-    pub(super) fn new(out: &'a mut [CompositeSkyAperture]) -> Self {
+    pub(super) fn new(out: &'a mut [T]) -> Self {
         let cap = out.len().min(super::super::composite::MAX_SKY_APERTURES);
         Self { out: &mut out[..cap], distances: [0.0; super::super::composite::MAX_SKY_APERTURES], kept: 0, dropped: 0 }
     }
 
-    pub(super) fn push(&mut self, distance_sq: f32, aperture: CompositeSkyAperture) {
+    pub(super) fn push(&mut self, distance_sq: f32, aperture: T) {
         let cap = self.out.len();
         // After every kept aperture at or nearer this distance: equal distances keep submission order.
         let at = self.distances[..self.kept].partition_point(|kept| kept.total_cmp(&distance_sq).is_le());
@@ -249,8 +250,37 @@ mod sky_aperture_overflow_tests {
 mod gi_sky_aperture_tests {
     use super::*;
     use crate::vulkan::context::types::SkyParams;
+    use crate::vulkan::scene_buffer::GpuSkyAperturePlane;
     use crate::vulkan::volumetrics::{GpuFogVolume, FOG_VOLUME_PROFILE_LIGHT_SHAFT};
     use byroredux_core::math::Vec3;
+
+    /// `gi_sky_aperture_planes` as the Vec the cases read.
+    fn gi_planes(
+        sky_params: &SkyParams,
+        volumes: &[GpuFogVolume],
+        camera_pos: [f32; 3],
+        render_origin: Vec3,
+    ) -> Vec<GpuSkyAperturePlane> {
+        let mut out = [GpuSkyAperturePlane::default(); crate::vulkan::composite::MAX_SKY_APERTURES];
+        let n = gi_sky_aperture_planes(sky_params, volumes, camera_pos, render_origin, &mut out);
+        out[..n].to_vec()
+    }
+
+    /// #7964 — more openings than the cap keep the nearest, nearest first, as the composite's do.
+    #[test]
+    fn gi_planes_over_the_cap_keep_the_nearest() {
+        let bounded = SkyParams {
+            is_exterior: false,
+            portal_outdoor_sky: Some(outdoor().into()),
+            ..SkyParams::default()
+        };
+        let cap = crate::vulkan::composite::MAX_SKY_APERTURES;
+        let volumes: Vec<GpuFogVolume> = (0..cap + 5).map(|i| window(1000.0 - i as f32)).collect();
+        let planes = gi_planes(&bounded, &volumes, [0.0; 3], Vec3::ZERO);
+        assert_eq!(planes.len(), cap);
+        assert_eq!(planes[0].center[0], 1000.0 - (cap + 4) as f32, "the nearest of all of them first");
+        assert!(planes.windows(2).all(|w| w[0].center[0] <= w[1].center[0]));
+    }
 
     fn window(x: f32) -> GpuFogVolume {
         let mut volume = GpuFogVolume {
@@ -313,7 +343,7 @@ mod gi_sky_aperture_tests {
         assert_eq!(interior_sky_mode(&bounded), INTERIOR_SKY_BOUNDED as f32);
         // A sealed room is the same mode with no openings: it reads mode 2 and uploads no planes,
         // so a GI escape falls through to the authored ambient exactly as mode 0 would (#7391).
-        assert!(gi_sky_aperture_planes(&bounded, &[], [0.0; 3], Vec3::ZERO).is_empty());
+        assert!(gi_planes(&bounded, &[], [0.0; 3], Vec3::ZERO).is_empty());
     }
 
     /// Only a bounded-aperture interior uploads planes, marked openings only,
@@ -329,13 +359,13 @@ mod gi_sky_aperture_tests {
         unmarked.profile_params[3] = 0.0;
         let volumes = [window(500.0), unmarked, window(50.0)];
         let origin = Vec3::new(10.0, 0.0, 0.0);
-        let planes = gi_sky_aperture_planes(&bounded, &volumes, [0.0, 200.0, 300.0], origin);
+        let planes = gi_planes(&bounded, &volumes, [0.0, 200.0, 300.0], origin);
         assert_eq!(planes.len(), 2, "the unmarked beam is not an opening");
         assert_eq!(planes[0].center[0], 40.0, "nearest first, relative to the render origin");
         assert_eq!(planes[1].center[0], 490.0);
         assert_eq!(planes[0].half_extents[..2], [10.0, 20.0]);
         let show_sky = SkyParams { is_exterior: false, interior_show_sky: true, ..SkyParams::default() };
-        assert!(gi_sky_aperture_planes(&show_sky, &volumes, [0.0; 3], origin).is_empty());
-        assert!(gi_sky_aperture_planes(&outdoor(), &volumes, [0.0; 3], origin).is_empty());
+        assert!(gi_planes(&show_sky, &volumes, [0.0; 3], origin).is_empty());
+        assert!(gi_planes(&outdoor(), &volumes, [0.0; 3], origin).is_empty());
     }
 }

@@ -1589,13 +1589,18 @@ impl VulkanContext {
         let composite_params = build_composite_params(composite_inputs);
         // M-LIGHT RLT-IBL-006 — the openings a GI path must cross to read the
         // portal sky in a bounded-aperture interior (binding 27).
-        let gi_apertures = super::sky_apertures::gi_sky_aperture_planes(
+        let mut gi_apertures = [super::super::scene_buffer::GpuSkyAperturePlane::default();
+            super::super::composite::MAX_SKY_APERTURES];
+        let gi_aperture_count = super::sky_apertures::gi_sky_aperture_planes(
             sky_params,
             fog_volumes,
             camera_pos,
             render_origin,
+            &mut gi_apertures,
         );
-        if let Err(error) = self.scene_buffers.upload_sky_apertures(&self.device, frame, &gi_apertures) {
+        if let Err(error) =
+            self.scene_buffers.upload_sky_apertures(&self.device, frame, &gi_apertures[..gi_aperture_count])
+        {
             log::warn!("Failed to upload the GI sky apertures: {error}");
         }
         self.post_state.aperture_overflow_log.note(
