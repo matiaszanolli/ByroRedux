@@ -32,6 +32,10 @@ pub struct CellData {
     /// the catch-all match arm.
     pub display_name: Option<String>,
     pub references: Vec<PlacedRef>,
+    /// The cell released its `references` and the locator decodes them again on request
+    /// ([`EsmCellIndex::release_cell_references`](super::EsmCellIndex::release_cell_references), MRS-IDX-006).
+    /// A reader that needs the references of a cell for which this is set asks the locator, not `references`.
+    pub references_released: bool,
     pub is_interior: bool,
     /// CELL DATA bit 7: Show Sky / Behave Like Exterior. An interior with
     /// this flag deliberately exposes the outdoor sky through open geometry.

@@ -131,9 +131,54 @@ pub struct PlacedRef {
     /// (CS wiki *Reference*, #7935). `0` when absent, and on every other game:
     /// FO3/FNV's `XLCM` is a difficulty enum, not an offset.
     pub level_offset: i32,
+    /// Where this reference's record sits on disk, for the locator to decode
+    /// it again once the cell's copy is released (MRS-IDX-006, -007).
+    /// [`RefSource::NONE`] for a reference no plugin file backs (a runtime
+    /// object, a test fixture), which therefore stays where it is held.
+    pub source: RefSource,
     /// The optional data; `None` for a reference that carries none. Read it
     /// through [`Self::extra`] or `Deref`; write it with [`Self::extra_mut`].
     pub extra: Option<Box<PlacedRefExtra>>,
+}
+
+/// The record a [`PlacedRef`] was read from: the plugin's index in the load
+/// order and the record header's byte offset in that plugin's file. Six bytes,
+/// so [`PlacedRef`] stays within MRS-IDX-002's 64.
+///
+/// The offset is a `u32`: no Bethesda plugin reaches 4 GiB, and a record past
+/// it reads as [`Self::NONE`], which keeps its reference held instead of
+/// misplacing it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RefSource {
+    /// Index of the plugin in the load order (`EsmCellIndex::plugin_sources`).
+    pub plugin: u16,
+    /// Byte offset of the record header in the plugin's file.
+    pub offset: u32,
+}
+
+impl RefSource {
+    /// No plugin file backs the reference.
+    pub const NONE: Self = Self { plugin: 0, offset: u32::MAX };
+
+    /// The source of a record at `offset` in plugin `plugin`; [`Self::NONE`]
+    /// when the offset does not fit.
+    pub fn at(plugin: u16, offset: usize) -> Self {
+        match u32::try_from(offset) {
+            Ok(offset) if offset != u32::MAX => Self { plugin, offset },
+            _ => Self::NONE,
+        }
+    }
+
+    /// Whether a plugin file backs the reference.
+    pub fn is_backed(self) -> bool {
+        self.offset != u32::MAX
+    }
+}
+
+impl Default for RefSource {
+    fn default() -> Self {
+        Self::NONE
+    }
 }
 
 impl PlacedRef {
@@ -163,6 +208,7 @@ impl PlacedRef {
             starts_dead: false,
             starts_unconscious: false,
             level_offset: 0,
+            source: RefSource::NONE,
             extra: None,
         }
     }

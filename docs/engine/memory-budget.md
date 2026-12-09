@@ -1899,6 +1899,62 @@ The Q1 budgets are not set yet, so A1 and A3 read as numbers, not as a pass.
 | All scenes (A1, A3) | Read as numbers, not pass or fail | Q1 budgets, not set |
 | Starfield | No scene run; the emissive slot is parked, so its role reads dead | Wave 2 |
 
+### Phase 6 slice 1: the locator (2026-12-09)
+
+Slice 1 of [Phase 6](../prd/memory-residency.md) (#7722) builds the locator and
+proves it on every wave 1 master before any cell lets go of its references. It
+changes what a lookup can reach, not what the index holds: the index still
+holds every placed reference, so RSS is unchanged until slice 3.
+
+What it is. Every placed reference carries a `RefSource` (the plugin's
+load-order index and the record's byte offset, six bytes; `PlacedRef` is still
+64 bytes, the MRS-IDX-002 bound). A parse given `ParseOptions::backing` stamps
+it and registers a `PluginDecoder` in `EsmCellIndex::plugin_sources`: the
+plugin's file (each read opens it, reads the one record and closes it, so no
+handle is held per plugin), its dialect, game and FormID remap. The decode is
+the walker's own, extracted to `decode_placed_ref`, plus Starfield's unit lift
+(`spatial_units::lift_placement`), so a reference read late is the reference
+read at parse time. `locate_refr` is the one locator: it returns the reference
+borrowed from its cell while the cell holds it and decoded from the plugin when
+the cell has released it (`CellData::references_released`,
+`EsmCellIndex::release_cell_references`); a reference no decoder backs is never
+released. The engine's plugin walk passes the plugin's file as the backing.
+
+Measured with `esm_dim8_bench <master> --locator` (release, one master per
+process, the dev machine under other sessions' load): every placed reference is
+decoded again from the file and compared by the record digest's view with the
+one the walk read, then every cell is released and `locate_refr` is timed on a
+sample of released references (one in 97).
+
+| | Oblivion | Fallout 3 | New Vegas | Skyrim SE | Fallout 4 | Starfield |
+|---|---:|---:|---:|---:|---:|---:|
+| Placed references decoded again | 1 029 280 | 573 960 | 314 269 | 704 214 | 1 253 520 | 3 303 017 |
+| Differ from the walk's | 0 | 0 | 0 | 0 | 0 | 0 |
+| Fail to decode | 0 | 0 | 0 | 0 | 0 | 0 |
+| Still held after releasing every cell (persistent) | 4 913 | 6 974 | 7 655 | 18 846 | 33 930 | 16 172 |
+| Locator build, ms (first lookup) | 109 | 50 | 35 | 72 | 123 | 562 |
+| Lookups timed | 10 560 | 5 845 | 3 160 | 7 065 | 12 573 | 33 885 |
+| Lookup mean / p99 / max, µs | 6.5 / 8.6 / 38.9 | 6.7 / 8.8 / 28.8 | 7.3 / 10.0 / 502 | 7.1 / 10.3 / 50.6 | 6.6 / 8.5 / 372 | 7.8 / 11.4 / 756 |
+| Locator heap bytes, MiB | 46.1 | 24.2 | 12.3 | 23.0 | 46.2 | 89.3 |
+
+- **Parity holds on 7.2 million placements.** Not one differs, so the decode
+  can stand in for the held copy (MRS-IDX-007's premise, and what slice 3's
+  release rests on).
+- **The 1 ms bound holds at p99, and at the maximum in the table's runs.**
+  The slowest lookup in each table run was under 0.76 ms. Two earlier Starfield
+  runs, under heavier load from other sessions, had two and four lookups over
+  1 ms (the slowest 2.1 ms); timed a second time, the three that were logged
+  took 40 µs, 468 µs and 1.7 ms. Most were load spikes, and one record
+  (`00256F83`) is slow on every repeat, so a rare large record can exceed 1 ms.
+- **The locator costs 12–89 MiB** (41–45 bytes a reference on the four
+  smaller masters, 27 on Starfield). Against the 557 MiB Fallout 4's unloaded
+  cells' references take it is under a tenth; slice 3 prices it exactly on the
+  `mem:` line (MRS-G-007) and may pack it tighter.
+- **Left for slices 2 and 3.** The whole-index walkers still read held
+  references (MRS-IDX-009), so no cell releases yet; the parse still reads the
+  plugin whole (MRS-IDX-008); and exterior streaming's decode is not yet off the
+  frame thread (MRS-IDX-010).
+
 ---
 
 ## NIF Import Cache

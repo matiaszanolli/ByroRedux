@@ -12,6 +12,7 @@
 //! - [`land`]        — LAND (VHGT heightmap decode, VNML/VCLR storage, BTXT/ATXT/VTXT)
 //! - [`txst`]        — TXST (8 texture slots, MNAM, DODT, DNAM flags)
 //! - [`lmsw`]        — Starfield LMSW/XLMS swap flattening (#5757)
+//! - [`locator`]     — decoding a released cell's placements again from their plugin (MRS-IDX-006, -007)
 //! - [`merge`]       — Plugin merge across statics + cells + worldspaces
 //! - [`wrld`]        — WRLD (worldspace fields, parent link, truncated)
 //! - [`integration`] — Real ESM walkers: FNV / Oblivion / FO3 / Skyrim / FO4
@@ -24,6 +25,7 @@ mod integration;
 mod land;
 mod light;
 mod lmsw;
+mod locator;
 mod merge;
 mod movs;
 mod refr;

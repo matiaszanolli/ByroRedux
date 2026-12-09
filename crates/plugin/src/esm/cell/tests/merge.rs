@@ -107,6 +107,7 @@ fn child_records_still_inherit_from_the_base() {
 fn placed(form_id: u32, base_form_id: u32) -> PlacedRef {
     PlacedRef {
         level_offset: 0,
+        source: Default::default(),
         form_id,
         base_form_id,
         group_type: 0xFF,

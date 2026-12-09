@@ -1880,7 +1880,7 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // Cloud styles Phase 0 (#7939) re-measure: +42 LOC, no new target —
         // `weather_coverage_census` also counts each master's rain, snow, thunder
         // and wind, and lists its worldspaces with their climates.
-        ("plugin", 76, 11933),
+        ("plugin", 76, 12051),
         // M47.3 result scripts — `obscript_tools avcodes` aligns the Fallout
         // misc-stat codes and `live` names the quests a script advanced
         // (no new target; the existing triage tool grew).

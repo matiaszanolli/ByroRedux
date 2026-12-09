@@ -120,7 +120,7 @@ pub fn parse_esm_with_load_order(data: &[u8], remap: Option<FormIdRemap>) -> Res
 }
 
 /// What a walk gathers beyond the index's records.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct ParseOptions {
     /// Keep the sub-records no parser decodes in [`EsmIndex::opaque_subrecords`] (LMC-REC-010). Off for a game's own
     /// master, whose records are on disk and numerous; on for the plugins a mod adds.
@@ -134,6 +134,20 @@ pub struct ParseOptions {
     ///
     /// [`NavmRecord::packed_geometry`]: super::NavmRecord::packed_geometry
     pub keep_navmesh_bodies: bool,
+    /// Where the plugin can be read again, and its index in the load order. With it every placement the walk reads
+    /// carries a [`RefSource`](crate::esm::cell::RefSource) and the index holds a decoder for them
+    /// ([`EsmCellIndex::plugin_sources`]), so the locator can resolve a reference whose cell is not held
+    /// (MRS-IDX-006, -007). Without it nothing can be decoded later and every reference stays held.
+    pub backing: Option<PluginBacking>,
+}
+
+/// A plugin the locator can read again: its load-order index and its bytes.
+#[derive(Debug, Clone)]
+pub struct PluginBacking {
+    /// The plugin's index in the load order, the one every placement's `RefSource` names.
+    pub index: u16,
+    /// Where the plugin's records are read from.
+    pub source: crate::esm::cell::PluginSource,
 }
 
 /// [`parse_esm_with_load_order`] with `options`.
@@ -164,6 +178,7 @@ pub fn parse_esm_with_options(data: &[u8], remap: Option<FormIdRemap>, options: 
         reader.enable_opaque_collection(game);
     }
     reader.set_keep_navmesh_bodies(options.keep_navmesh_bodies);
+    reader.set_backed_plugin(options.backing.as_ref().map(|backing| backing.index));
     index.character_rules = character_rules_profile(game, file_header.hedr_version);
     let record_type_trace = reader.enable_record_type_trace();
     log::info!(
@@ -502,6 +517,7 @@ pub fn parse_esm_with_options(data: &[u8], remap: Option<FormIdRemap>, options: 
         }
     }
     index.opaque_subrecords = reader.take_opaque();
+    let (reader_variant, reader_remap) = (reader.variant(), reader.shared_form_id_remap());
     drop(reader);
     let record_type_trace = std::rc::Rc::try_unwrap(record_type_trace)
         .expect("record metadata trace has one owner after ESM walk")
@@ -596,6 +612,15 @@ pub fn parse_esm_with_options(data: &[u8], remap: Option<FormIdRemap>, options: 
     // (#6036). LAND needs the full set (TX01 normal, TX07 specular), not just
     // the TX00 diffuse `landscape_textures` carries.
     index.cells.resolve_landscape_texture_sets();
+    if let Some(backing) = options.backing {
+        let decoder = crate::esm::cell::PluginDecoder::new(
+            backing.source,
+            reader_variant,
+            game,
+            reader_remap,
+        );
+        index.cells.set_plugin_decoder(backing.index, decoder);
+    }
     super::spatial_units::normalize(&mut index);
     // AIP-SCHED-004: the calendar's weekday origin is decided here, from the master read, and held as one value.
     index.weekday_origin =

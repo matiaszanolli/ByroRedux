@@ -453,6 +453,10 @@ pub struct EsmReader<'a> {
     /// ([`EsmReader::set_game`]). `None` before that, and for a reader no walk has stamped
     /// (tests, header-only probes).
     game: Option<GameKind>,
+    /// This plugin's index in the load order when a decoder backs it, stamped on every placement it reads as the
+    /// [`super::cell::RefSource`] the locator decodes it from again (MRS-IDX-006). `None`: nothing can decode this
+    /// plugin's records later, so its placements carry no source and stay held.
+    backed_plugin: Option<u16>,
 }
 
 /// Optional generic record-header trace used to build read-only metadata.
@@ -838,6 +842,7 @@ impl<'a> EsmReader<'a> {
             opaque: None,
             keep_navmesh_bodies: false,
             game: None,
+            backed_plugin: None,
         }
     }
 
@@ -853,6 +858,7 @@ impl<'a> EsmReader<'a> {
             opaque: None,
             keep_navmesh_bodies: false,
             game: None,
+            backed_plugin: None,
         }
     }
 
@@ -904,6 +910,12 @@ impl<'a> EsmReader<'a> {
         self.form_id_remap.clone()
     }
 
+    /// Install a FormID remap another reader already holds, without a copy: the locator decodes each record
+    /// it is asked for with the plugin's one remap.
+    pub fn set_shared_form_id_remap(&mut self, remap: Option<Arc<FormIdRemap>>) {
+        self.form_id_remap = remap;
+    }
+
     /// The record's data section as stored, from the reader's position: what
     /// [`split_record_payload`] reads. `None` when the file ends first. Does not advance.
     pub(crate) fn record_payload(&self, header: &RecordHeader) -> Option<&'a [u8]> {
@@ -938,6 +950,20 @@ impl<'a> EsmReader<'a> {
 
     pub fn position(&self) -> usize {
         self.pos
+    }
+
+    /// Say that a decoder backs this plugin, at load-order index `index` (see the field).
+    pub fn set_backed_plugin(&mut self, index: Option<u16>) {
+        self.backed_plugin = index;
+    }
+
+    /// Where the record whose header starts at `offset` can be decoded from again;
+    /// [`super::cell::RefSource::NONE`] when no decoder backs this plugin.
+    pub fn source_at(&self, offset: usize) -> super::cell::RefSource {
+        match self.backed_plugin {
+            Some(plugin) => super::cell::RefSource::at(plugin, offset),
+            None => super::cell::RefSource::NONE,
+        }
     }
 
     /// #5819 — the bounded recursive GRUP walk the census/probe examples

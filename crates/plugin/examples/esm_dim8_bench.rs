@@ -12,6 +12,12 @@
 //!   allocator, read back as each part of the index is dropped.
 //! - `--land`: the size of every `LAND` record payload as stored on disk
 //!   (MRS-IDX-003). Reads the records without building the index.
+//! - `--locator`: the locator against the file (MRS-IDX-007, A12). Parses the
+//!   master with its file as the backing, decodes every placed reference again
+//!   and counts those that differ from the one the walk read
+//!   (`LOCATOR_PARITY`), releases every cell's references, then times
+//!   `locate_refr` on references no cell holds (`LOCATOR_TIME`, bound 1 ms) and
+//!   prints the locator's heap bytes (`LOCATOR_BYTES`).
 //! - `--digest`: the digest of every placed reference, terrain record and
 //!   decoded navmesh (MRS-IDX-005, A5), as `DIGEST\t<path>\tplaced_refs=<hex>
 //!   terrain=<hex> navmeshes=<hex>`. Run before and after a change to how the
@@ -461,14 +467,137 @@ fn report_land(bytes: &[u8]) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// MRS-IDX-007: parity of every placement decoded again, then the time `locate_refr` takes on a reference whose cell
+/// released its references.
+fn report_locator(path: &str) -> anyhow::Result<()> {
+    use byroredux_plugin::esm::cell::{CellRef, PluginSource};
+    use byroredux_plugin::esm::record_digest::locator_parity;
+    use byroredux_plugin::esm::records::{parse_esm_with_options, ParseOptions, PluginBacking};
+
+    let bytes = std::fs::read(path)?;
+    let options = ParseOptions {
+        backing: Some(PluginBacking {
+            index: 0,
+            source: PluginSource::File(std::sync::Arc::new(std::path::PathBuf::from(path))),
+        }),
+        ..Default::default()
+    };
+    let mut index = parse_esm_with_options(&bytes, None, options)?;
+    drop(bytes);
+
+    let started = std::time::Instant::now();
+    let parity = locator_parity(&index);
+    println!(
+        "LOCATOR_PARITY\t{path}\tchecked={}\tunbacked={}\tmismatched={}\tfailed={}\tfirst_mismatches={:08X?}\tseconds={:.1}",
+        parity.checked,
+        parity.unbacked,
+        parity.mismatch_count,
+        parity.failed,
+        parity.mismatched,
+        started.elapsed().as_secs_f64(),
+    );
+
+    // Sample before releasing: every 97th reference of a cell that will release.
+    let mut sample: Vec<u32> = Vec::new();
+    let mut counter = 0usize;
+    for cell in index
+        .cells
+        .cells
+        .values()
+        .chain(index.cells.exterior_cells.values().flat_map(|grids| grids.values()))
+    {
+        for placed in &cell.references {
+            counter += 1;
+            if counter.is_multiple_of(97) {
+                sample.push(placed.form_id);
+            }
+        }
+    }
+
+    let built = std::time::Instant::now();
+    let _ = index.cells.locate_refr(sample.first().copied().unwrap_or(0));
+    println!("LOCATOR_BUILD\tms={:.1}", built.elapsed().as_secs_f64() * 1000.0);
+
+    let interior: Vec<String> = index.cells.cells.keys().cloned().collect();
+    let exterior: Vec<(String, (i32, i32))> = index
+        .cells
+        .exterior_cells
+        .iter()
+        .flat_map(|(world, grids)| grids.keys().map(move |grid| (world.clone(), *grid)))
+        .collect();
+    let mut released = 0usize;
+    for key in &interior {
+        released += index.cells.release_cell_references(CellRef::Interior { editor_id: key });
+    }
+    for (world, grid) in &exterior {
+        released += index.cells.release_cell_references(CellRef::Exterior { worldspace: world, grid: *grid });
+    }
+    let held: usize = index
+        .cells
+        .cells
+        .values()
+        .chain(index.cells.exterior_cells.values().flat_map(|grids| grids.values()))
+        .chain(index.cells.worldspace_persistent_cells.values())
+        .map(|cell| cell.references.len())
+        .sum();
+    println!("LOCATOR_RELEASED\treleased={released}\tstill_held={held}\tsampled={}", sample.len());
+
+    let mut micros: Vec<f64> = Vec::with_capacity(sample.len());
+    let mut misses = 0usize;
+    let mut slow: Vec<(f64, u32, u32, u32)> = Vec::new();
+    for form_id in &sample {
+        let t = std::time::Instant::now();
+        let found = index.cells.locate_refr(*form_id).is_some();
+        let us = t.elapsed().as_secs_f64() * 1e6;
+        micros.push(us);
+        if us > 1000.0 {
+            // A second look at a lookup over the bound: a load spike does not repeat, a record does.
+            let again = std::time::Instant::now();
+            let _ = index.cells.locate_refr(*form_id);
+            let again_us = again.elapsed().as_secs_f64() * 1e6;
+            let (size, subs) = index
+                .cells
+                .locate_refr(*form_id)
+                .and_then(|(_, placed)| {
+                    use std::os::unix::fs::FileExt;
+                    let file = std::fs::File::open(path).ok()?;
+                    let mut header = [0u8; 28];
+                    file.read_exact_at(&mut header, placed.source.offset as u64).ok()?;
+                    let flags = u32::from_le_bytes(header[8..12].try_into().ok()?);
+                    Some((u32::from_le_bytes(header[4..8].try_into().ok()?), flags))
+                })
+                .unwrap_or((0, 0));
+            slow.push((again_us, *form_id, size, subs));
+        }
+        misses += usize::from(!found);
+    }
+    for (again_us, form_id, size, flags) in &slow {
+        println!("LOCATOR_SLOW\t{form_id:08X}\tagain_us={again_us:.1}\tdata_size={size}\trecord_flags={flags:08X}");
+    }
+    micros.sort_by(f64::total_cmp);
+    let at = |q: f64| micros.get(((micros.len() as f64 * q) as usize).min(micros.len().saturating_sub(1))).copied().unwrap_or(0.0);
+    println!(
+        "LOCATOR_TIME\tlookups={}\tmisses={misses}\tmean_us={:.1}\tp50_us={:.1}\tp99_us={:.1}\tmax_us={:.1}\tover_1ms={}",
+        micros.len(),
+        micros.iter().sum::<f64>() / micros.len().max(1) as f64,
+        at(0.50),
+        at(0.99),
+        at(1.0),
+        micros.iter().filter(|us| **us > 1000.0).count(),
+    );
+    println!("LOCATOR_BYTES\tmib={:.1}", mib(index.cells.locator_heap_bytes()));
+    Ok(())
+}
+
 fn main() -> anyhow::Result<()> {
     const USAGE: &str =
-        "usage: esm_dim8_bench <file.esm> [--memory [--loaded-cell <editor id>] | --land | --digest]";
+        "usage: esm_dim8_bench <file.esm> [--memory [--loaded-cell <editor id>] | --land | --digest | --locator]";
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let (path, memory, land, digest, loaded_cell) = match args[..] {
         [path] => (path, false, false, false, None),
         [path, "--land"] => (path, false, true, false, None),
+        [path, "--locator"] => return report_locator(path),
         [path, "--digest"] => (path, false, false, true, None),
         [path, "--memory"] => (path, true, false, false, None),
         [path, "--memory", "--loaded-cell", cell] => (path, true, false, false, Some(cell)),

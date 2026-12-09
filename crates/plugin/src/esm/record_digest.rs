@@ -48,10 +48,11 @@ impl fmt::Display for RecordDigest {
 }
 
 /// Destructure `$value` with no `..` and print each field under its name.
-/// `$skip` names a field the view reads through another destructure.
+/// `skip` names the fields the view leaves out: one it reads through another destructure, or a location
+/// (`PlacedRef::source`) that is not content.
 macro_rules! view {
-    ($out:ident, $value:expr, $type:ident { $($field:ident),+ $(,)? } $(, skip $skip:ident)?) => {
-        let $type { $($field,)+ $($skip: _,)? } = $value;
+    ($out:ident, $value:expr, $type:ident { $($field:ident),+ $(,)? } $(, skip $($skip:ident),+)?) => {
+        let $type { $($field,)+ $($($skip: _,)+)? } = $value;
         $($out.field(stringify!($field), $field);)+
     };
 }
@@ -74,7 +75,7 @@ impl fmt::Debug for RefView<'_> {
             starts_dead,
             starts_unconscious,
             level_offset,
-        }, skip extra);
+        }, skip extra, source);
         view!(
             out,
             self.0.extra(),
@@ -175,6 +176,53 @@ pub fn record_digest(index: &EsmIndex) -> RecordDigest {
         terrain: structural_digest(&terrain),
         navmeshes: structural_digest(&index.navmeshes),
     }
+}
+
+/// What decoding every held placement again found (MRS-IDX-007, A12).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct LocatorParity {
+    /// Placements the check decoded again.
+    pub checked: usize,
+    /// Placements with no source, which the locator cannot decode (a runtime object, a plugin parsed unbacked).
+    pub unbacked: usize,
+    /// Placements whose decoded copy differs from the one the walk read: their form IDs, the first ones.
+    pub mismatched: Vec<u32>,
+    /// How many differ, `mismatched` being capped.
+    pub mismatch_count: usize,
+    /// Placements whose record could not be decoded at all.
+    pub failed: usize,
+}
+
+/// Decode every placement `index` holds again through the locator's decoders and compare it with the held one, by
+/// the same view the record digest hashes. Take it from a parse that had a backing.
+pub fn locator_parity(index: &EsmIndex) -> LocatorParity {
+    let mut parity = LocatorParity::default();
+    for (_, cell) in cells(index) {
+        for held in &cell.references {
+            let decoder = held
+                .source
+                .is_backed()
+                .then(|| index.cells.plugin_sources.get(held.source.plugin as usize))
+                .flatten()
+                .and_then(Option::as_ref);
+            let Some(decoder) = decoder else {
+                parity.unbacked += 1;
+                continue;
+            };
+            parity.checked += 1;
+            match decoder.decode(held.source, held.group_type) {
+                Ok(Some(again)) if structural_digest(&RefView(held)) == structural_digest(&RefView(&again)) => {}
+                Ok(_) => {
+                    parity.mismatch_count += 1;
+                    if parity.mismatched.len() < 16 {
+                        parity.mismatched.push(held.form_id);
+                    }
+                }
+                Err(_) => parity.failed += 1,
+            }
+        }
+    }
+    parity
 }
 
 #[cfg(test)]

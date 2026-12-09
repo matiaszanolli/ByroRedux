@@ -543,7 +543,7 @@ fn scan_root(
                     continue;
                 }
             };
-            let index = match byroredux_plugin::esm::records::parse_esm_with_options(&bytes, None, options) {
+            let index = match byroredux_plugin::esm::records::parse_esm_with_options(&bytes, None, options.clone()) {
                 Ok(index) => index,
                 Err(error) => {
                     scan.incomplete.add(format!("{name}: cannot parse plugin for the script scan: {error}"));

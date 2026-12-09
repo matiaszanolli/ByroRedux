@@ -1433,6 +1433,7 @@ mod script_kill_tests {
         use byroredux_plugin::esm::cell::{LinkedRef, PlacedRef, PlacedRefExtra};
         PlacedRef {
             level_offset: 0,
+            source: Default::default(),
             form_id,
             base_form_id,
             group_type: 0xFF,

@@ -785,7 +785,7 @@ pub(crate) fn relocated_in(
         .filter(|(actor, _)| !alive(*actor))
         .filter_map(|(actor, placement)| {
             let (_, placed) = index.cells.locate_refr(actor)?;
-            let mut placed = placed.clone();
+            let mut placed = placed.into_owned();
             placed.position = placement.position_zup;
             placed.rotation = placement.rotation_zup;
             Some(placed)

@@ -21,7 +21,9 @@ mod helpers;
 mod index;
 mod landscape;
 mod lighting;
+mod placed_decode;
 mod placed_ref;
+mod placed_source;
 mod spaces;
 pub(crate) mod support;
 pub(crate) mod walkers;
@@ -47,8 +49,9 @@ pub use landscape::{LandscapeData, LandscapeTextureHavok, StoredLandscape, Terra
 pub use lighting::{CellLighting, HeightFogTail, StarfieldLighting};
 pub use placed_ref::{
     ActivateParent, AudioMarker, CellOwnership, EnableParent, LinkedRef, LockData, PlacedRef,
-    PlacedRefExtra, PortalLink, PrimitiveBounds, RagdollPoseBone, TeleportDest,
+    PlacedRefExtra, PortalLink, PrimitiveBounds, RagdollPoseBone, RefSource, TeleportDest,
 };
+pub use placed_source::{PluginDecoder, PluginSource};
 pub use spaces::{LoadDoor, SpaceGraph, SpaceId, SpaceKey, SpaceRoute};
 pub use worldspace::{WorldspaceRecord, worldspace_flags};
 

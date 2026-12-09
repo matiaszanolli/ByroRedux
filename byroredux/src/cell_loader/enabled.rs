@@ -175,7 +175,7 @@ pub(crate) fn enabled_withheld_placements(world: &World) -> EnabledPlacements {
             found.pending = true;
             continue;
         };
-        by_cell.entry(cell_root).or_default().push(EnabledPlacement { root, fid, placed: placed.clone() });
+        by_cell.entry(cell_root).or_default().push(EnabledPlacement { root, fid, placed: placed.into_owned() });
     }
     found.by_cell = by_cell.into_iter().collect();
     found

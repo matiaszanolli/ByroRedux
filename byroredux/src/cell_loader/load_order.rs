@@ -1159,7 +1159,13 @@ where
                         );
                     }
                 }
-                let options = esm::records::ParseOptions { collect_opaque: idx > 0, game: Some(game), ..Default::default() };
+                // MRS-IDX-006, -007 — the locator reads this plugin's placements from its file once their cell's copy is
+                // released, so the walk stamps each with where it sits and the index keeps a decoder for the plugin.
+                let backing = u16::try_from(idx).ok().map(|index| esm::records::PluginBacking {
+                    index,
+                    source: esm::cell::PluginSource::File(std::sync::Arc::new(std::path::PathBuf::from(path))),
+                });
+                let options = esm::records::ParseOptions { collect_opaque: idx > 0, game: Some(game), backing, ..Default::default() };
                 let plugin_records = esm::records::parse_esm_with_options(&bytes, Some(remap), options);
                 log::info!(
                     "Walked plugin {}/{} '{}' in {:.2} s",

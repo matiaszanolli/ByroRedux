@@ -124,8 +124,8 @@ impl SpaceGraph {
             }
             let approach = cells
                 .locate_refr(teleport.destination)
-                .and_then(|(_, partner)| partner.teleport.as_ref())
-                .map_or(reference.position, |back| back.position);
+                .and_then(|(_, partner)| partner.teleport.as_ref().map(|back| back.position))
+                .unwrap_or(reference.position);
             let (from, to) = (graph.intern(from), graph.intern(to));
             graph.leaving[from].push(graph.doors.len());
             graph.entering[to].insert(from);

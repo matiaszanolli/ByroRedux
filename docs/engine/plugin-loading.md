@@ -456,6 +456,7 @@ pub struct EsmCellIndex {
     pub material_path_forms:         HashMap<u32, String>,                             // Starfield MTPT path
     pub landscape_texture_havok:     HashMap<u32, LandscapeTextureHavok>,              // LTEX → HNAM/MNAM Havok data (#6048)
     pub material_type_havok:         HashMap<u32, u32>,                                // MATT → Havok material id, BSCRC32 of MNAM (Skyrim + FO4, #6048)
+    pub plugin_sources:              Vec<Option<Arc<PluginDecoder>>>,                  // load-order index → how that plugin's placements are decoded again (MRS-IDX-006, -007)
 }
 ```
 
@@ -469,7 +470,12 @@ in `exterior_cells`.
 ```
 
 Each `CellData` holds:
-- `references: Vec<PlacedRef>` — all REFR/ACHR placed in the cell
+- `references: Vec<PlacedRef>` — all REFR/ACHR placed in the cell, unless
+  `references_released` is set: then the cell holds none and the locator
+  (`EsmCellIndex::locate_refr`) decodes a placement from its plugin on request.
+  Each placement carries a `RefSource` (plugin index + record offset) for that;
+  a plugin parsed without `ParseOptions::backing` carries none, and its
+  placements stay held (MRS-IDX-006, -007).
 - `lighting: Option<CellLighting>` — from the XCLL sub-record
 - `landscape: Option<LandscapeData>` — LAND heightmap + splat (exterior only)
 - `water_height: Option<f32>`

@@ -233,21 +233,59 @@ pub struct EsmCellIndex {
     /// by [`EsmCellIndex::merge_from`] (#5489). Crate-private: it is derived
     /// state, so it is neither parsed nor documented as index content.
     pub(crate) cell_form_id_lookup: std::sync::OnceLock<HashMap<u32, CellLocator>>,
-    /// Placed REFR form ID → its cell slot and position in that cell's
-    /// `references`, built on first use by [`EsmCellIndex::locate_refr`] and
-    /// cleared by [`EsmCellIndex::merge_from`] (#6125). Derived state like
-    /// `cell_form_id_lookup`; priced at ~13 bytes per placed REFR.
-    pub(crate) refr_lookup: std::sync::OnceLock<RefrLookup>,
+    /// The locator: placed REFR form ID → its cell, its place in that cell's
+    /// `references` while they are held, and the record it was read from.
+    /// Built on first use by [`EsmCellIndex::locate_refr`] and cleared by
+    /// [`EsmCellIndex::merge_from`] (#6125). Derived state like
+    /// `cell_form_id_lookup`; priced at about 20 bytes per placed REFR (the
+    /// `mem:` line reports it as its own field, MRS-G-007).
+    pub(crate) refr_lookup: std::sync::OnceLock<RefLocator>,
+    /// How each plugin's records are read again, indexed by the plugin's
+    /// load-order position (`RefSource::plugin`). `None` for a plugin nothing
+    /// can read again; the references it placed stay held. The locator resolves
+    /// a reference whose cell has released its references through these
+    /// (MRS-IDX-006, -007).
+    pub plugin_sources: Vec<Option<std::sync::Arc<super::PluginDecoder>>>,
 }
 
-/// The reverse index behind [`EsmCellIndex::locate_refr`]: one entry per
-/// placed REFR, pointing into a table with one slot per CELL (so a cell's key
-/// is stored once, not once per reference).
+/// The locator behind [`EsmCellIndex::locate_refr`]: one entry per placed
+/// REFR, pointing into a table with one slot per CELL (so a cell's key is
+/// stored once, not once per reference). MRS-IDX-007's "one locator".
 #[derive(Debug, Default)]
-pub(crate) struct RefrLookup {
+pub(crate) struct RefLocator {
     cells: Vec<CellLocator>,
-    /// REFR form ID → (index into `cells`, index into that cell's `references`).
-    refs: HashMap<u32, (u32, u32)>,
+    refs: HashMap<u32, LocatorEntry>,
+}
+
+/// Where one placed REFR is: in which cell, at which position of that
+/// cell's `references` while they are held, and which record to decode when
+/// they are not.
+#[derive(Debug, Clone, Copy)]
+struct LocatorEntry {
+    /// Index into [`RefLocator::cells`].
+    cell: u32,
+    /// Index into that cell's `references` while the cell holds them.
+    position: u32,
+    /// The record to decode again once the cell has released its references.
+    source: super::RefSource,
+    /// The group type the record sits under, which the decode stamps on the reference.
+    group_type: u8,
+}
+
+impl RefLocator {
+    /// Heap bytes the locator holds, for the `mem:` line.
+    pub(crate) fn heap_bytes(&self) -> usize {
+        self.refs.capacity() * (std::mem::size_of::<u32>() + std::mem::size_of::<LocatorEntry>() + 1)
+            + self.cells.capacity() * std::mem::size_of::<CellLocator>()
+            + self
+                .cells
+                .iter()
+                .map(|cell| match cell {
+                    CellLocator::Interior(key) | CellLocator::WorldspacePersistent(key) => key.capacity(),
+                    CellLocator::Exterior(worldspace, _) => worldspace.capacity(),
+                })
+                .sum::<usize>()
+    }
 }
 
 /// Where one CELL sits in an [`EsmCellIndex`] (see
@@ -496,6 +534,8 @@ pub(super) fn merge_cell_override(base: &CellData, over: &mut CellData) {
         precombine_stale: _,
         // Child records: separate records with their own override chain.
         references: _,
+        // Both cells hold their references at the fold; the locator releases them afterwards.
+        references_released: _,
         landscape: base_landscape,
         navmeshes: base_navmeshes,
         pathgrids: base_pathgrids,
@@ -932,7 +972,16 @@ impl EsmCellIndex {
             material_type_havok,
             cell_form_id_lookup: _,
             refr_lookup: _,
+            plugin_sources,
         } = other;
+        if self.plugin_sources.len() < plugin_sources.len() {
+            self.plugin_sources.resize(plugin_sources.len(), None);
+        }
+        for (slot, decoder) in plugin_sources.into_iter().enumerate() {
+            if decoder.is_some() {
+                self.plugin_sources[slot] = decoder;
+            }
+        }
         // The lookup is derived from the cell maps this merge is about to
         // change; rebuild it on next use.
         self.cell_form_id_lookup = std::sync::OnceLock::new();
@@ -1156,52 +1205,80 @@ impl EsmCellIndex {
 
     /// The cell-map key of the interior holding `refr_form_id` (its lower-cased
     /// editor ID, or `cell_<FORMID>` for an unnamed cell); `None` for a
-    /// reference in no interior. Read from the same reverse index as
+    /// reference in no interior. Read from the same locator as
     /// [`Self::locate_refr`].
     pub(crate) fn interior_cell_key_of_refr(&self, refr_form_id: u32) -> Option<&str> {
-        self.locate_refr(refr_form_id)?;
-        let lookup = self.refr_lookup.get()?;
-        let &(slot, _) = lookup.refs.get(&refr_form_id)?;
-        match lookup.cells.get(slot as usize)? {
+        let locator = self.locator();
+        let entry = locator.refs.get(&refr_form_id)?;
+        match locator.cells.get(entry.cell as usize)? {
             CellLocator::Interior(key) => Some(key),
             _ => None,
         }
+    }
+
+    /// The locator, built on first use from the references the cells hold.
+    fn locator(&self) -> &RefLocator {
+        self.refr_lookup.get_or_init(|| {
+            let mut locator = RefLocator::default();
+            let add = |locator: &mut RefLocator, cell_locator: CellLocator, references: &[PlacedRef]| {
+                let cell = locator.cells.len() as u32;
+                locator.cells.push(cell_locator);
+                for (position, reference) in references.iter().enumerate() {
+                    // The first cell holding a form ID keeps it, in the
+                    // interior, exterior, persistent order the scan used.
+                    locator.refs.entry(reference.form_id).or_insert(LocatorEntry {
+                        cell,
+                        position: position as u32,
+                        source: reference.source,
+                        group_type: reference.group_type,
+                    });
+                }
+            };
+            for (key, cell) in &self.cells {
+                add(&mut locator, CellLocator::Interior(key.clone()), &cell.references);
+            }
+            for (worldspace, grids) in &self.exterior_cells {
+                for (&grid, cell) in grids {
+                    add(&mut locator, CellLocator::Exterior(worldspace.clone(), grid), &cell.references);
+                }
+            }
+            for (worldspace, cell) in &self.worldspace_persistent_cells {
+                add(&mut locator, CellLocator::WorldspacePersistent(worldspace.clone()), &cell.references);
+            }
+            locator
+        })
+    }
+
+    /// Heap bytes the locator holds once built (0 before it is), for the `mem:` line.
+    pub fn locator_heap_bytes(&self) -> usize {
+        self.refr_lookup.get().map_or(0, RefLocator::heap_bytes)
+    }
+
+    /// Register how plugin `index`'s records are read again. Called by the parse that read the plugin.
+    pub fn set_plugin_decoder(&mut self, index: u16, decoder: super::PluginDecoder) {
+        let slot = index as usize;
+        if self.plugin_sources.len() <= slot {
+            self.plugin_sources.resize(slot + 1, None);
+        }
+        self.plugin_sources[slot] = Some(std::sync::Arc::new(decoder));
     }
 
     /// Locate a placed REFR by its placement-level FormID, returning both
     /// its parent cell (same assignment rules as
     /// [`Self::cell_for_refr_form_id`]) and the placement record itself.
     ///
+    /// The reference is borrowed from its cell while the cell holds its
+    /// references and decoded from its plugin when the cell has released them
+    /// (MRS-IDX-007), so the caller reads it the same either way.
+    ///
     /// The interior spawn ladder reads a door's *partner* through this: the
     /// partner's own `XTEL` is the floor-level pose the engine places the
     /// player at when they walk through it into the door's cell.
-    pub fn locate_refr(&self, refr_form_id: u32) -> Option<(CellRef<'_>, &PlacedRef)> {
-        let lookup = self.refr_lookup.get_or_init(|| {
-            let mut lookup = RefrLookup::default();
-            let add = |lookup: &mut RefrLookup, locator: CellLocator, references: &[PlacedRef]| {
-                let slot = lookup.cells.len() as u32;
-                lookup.cells.push(locator);
-                for (position, reference) in references.iter().enumerate() {
-                    // The first cell holding a form ID keeps it, in the
-                    // interior, exterior, persistent order the scan used.
-                    lookup.refs.entry(reference.form_id).or_insert((slot, position as u32));
-                }
-            };
-            for (key, cell) in &self.cells {
-                add(&mut lookup, CellLocator::Interior(key.clone()), &cell.references);
-            }
-            for (worldspace, grids) in &self.exterior_cells {
-                for (&grid, cell) in grids {
-                    add(&mut lookup, CellLocator::Exterior(worldspace.clone(), grid), &cell.references);
-                }
-            }
-            for (worldspace, cell) in &self.worldspace_persistent_cells {
-                add(&mut lookup, CellLocator::WorldspacePersistent(worldspace.clone()), &cell.references);
-            }
-            lookup
-        });
-        let &(slot, position) = lookup.refs.get(&refr_form_id)?;
-        let (cell_ref, references) = match lookup.cells.get(slot as usize)? {
+    pub fn locate_refr(&self, refr_form_id: u32) -> Option<(CellRef<'_>, std::borrow::Cow<'_, PlacedRef>)> {
+        use std::borrow::Cow;
+        let locator = self.locator();
+        let entry = *locator.refs.get(&refr_form_id)?;
+        let (cell_ref, cell): (CellRef<'_>, &CellData) = match locator.cells.get(entry.cell as usize)? {
             CellLocator::Interior(key) => {
                 let (key, cell) = self.cells.get_key_value(key)?;
                 // A cell kept under a key other than its own editor ID (it shares the name with another cell,
@@ -1212,27 +1289,74 @@ impl EsmCellIndex {
                 } else {
                     cell.editor_id.as_str()
                 };
-                (CellRef::Interior { editor_id }, &cell.references)
+                (CellRef::Interior { editor_id }, cell)
             }
             CellLocator::Exterior(worldspace, grid) => {
                 let (worldspace, grids) = self.exterior_cells.get_key_value(worldspace)?;
-                (CellRef::Exterior { worldspace, grid: *grid }, &grids.get(grid)?.references)
+                (CellRef::Exterior { worldspace, grid: *grid }, grids.get(grid)?)
             }
             CellLocator::WorldspacePersistent(worldspace) => {
                 let (worldspace, cell) = self.worldspace_persistent_cells.get_key_value(worldspace)?;
-                let reference = cell.references.get(position as usize)?;
+                // A persistent cell never releases its references: they are the ones that stay resident.
+                let reference = cell.references.get(entry.position as usize)?;
                 let grid = (
                     (reference.position[0] / EXTERIOR_CELL_UNITS).floor() as i32,
                     (reference.position[1] / EXTERIOR_CELL_UNITS).floor() as i32,
                 );
                 return (reference.form_id == refr_form_id)
-                    .then_some((CellRef::Exterior { worldspace, grid }, reference));
+                    .then_some((CellRef::Exterior { worldspace, grid }, Cow::Borrowed(reference)));
             }
         };
-        let reference = references.get(position as usize)?;
+        if cell.references_released {
+            let decoder = self.plugin_sources.get(entry.source.plugin as usize)?.as_ref()?;
+            return match decoder.decode(entry.source, entry.group_type) {
+                Ok(Some(reference)) if reference.form_id == refr_form_id => Some((cell_ref, Cow::Owned(reference))),
+                Ok(_) => None,
+                Err(error) => {
+                    log::warn!("reference {refr_form_id:08X}: its record could not be decoded again: {error:#}");
+                    None
+                }
+            };
+        }
+        let reference = cell.references.get(entry.position as usize)?;
         // A stale entry (the maps were edited after the first lookup) must
         // miss, not name another reference.
-        (reference.form_id == refr_form_id).then_some((cell_ref, reference))
+        (reference.form_id == refr_form_id).then_some((cell_ref, Cow::Borrowed(reference)))
+    }
+
+    /// Release the references the cell `cell` holds, as the loader does when the cell unloads: the locator keeps
+    /// where each sits and decodes it again on request (MRS-IDX-006, -007). Does nothing for a cell that
+    /// is not found, and keeps a reference no plugin can decode again, since dropping it would lose it.
+    ///
+    /// Returns how many references were released.
+    pub fn release_cell_references(&mut self, cell: CellRef<'_>) -> usize {
+        // The locator must exist before the references go: it is built from them.
+        let _ = self.locator();
+        let sources = &self.plugin_sources;
+        let backed = |placed: &PlacedRef| {
+            placed.source.is_backed() && sources.get(placed.source.plugin as usize).is_some_and(Option::is_some)
+        };
+        let target = match cell {
+            CellRef::Interior { editor_id } => {
+                let key = editor_id.to_ascii_lowercase();
+                if self.cells.contains_key(&key) {
+                    self.cells.get_mut(&key)
+                } else {
+                    self.cells.values_mut().find(|c| c.editor_id.eq_ignore_ascii_case(editor_id))
+                }
+            }
+            CellRef::Exterior { worldspace, grid } => {
+                self.exterior_cells.get_mut(worldspace).and_then(|grids| grids.get_mut(&grid))
+            }
+        };
+        let Some(target) = target else { return 0 };
+        if target.references.iter().any(|placed| !backed(placed)) {
+            return 0;
+        }
+        let released = target.references.len();
+        target.references = Vec::new();
+        target.references_released = true;
+        released
     }
 }
 
