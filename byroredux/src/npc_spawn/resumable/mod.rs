@@ -10,6 +10,7 @@
 use super::loot_appearance::{NpcLootAppearance, RestorePart};
 use super::*;
 use crate::cell_loader::FrameTimeBudget;
+use byroredux_core::ecs::components::collision::CollisionShape;
 use byroredux_plugin::esm::records::actor::head_part;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -567,7 +568,7 @@ fn spawn_skeleton_unit(
         keyframe_live_ragdoll_bones(world, placement_root, &skel_map)
     };
     if let Some(root) = root {
-        parent_part(world, placement_root, root);
+        parent_skeleton(world, placement_root, root);
         if let Some(collider) = fallback_collider {
             // #6070 — a skeleton that authors its own articulation (FO4's
             // `bhkRagdollSystem` blob) already carries a decoded template;
@@ -658,7 +659,29 @@ fn parent_equipment_part(world: &mut World, part_root: EntityId, ownership: NpcE
     world.insert(part_root, ownership);
 }
 
+/// Attach a worn or body part to `placement_root` as a visual-only subtree (#7815).
+///
+/// A part's NIF can author a Dynamic `bhkRigidBody` on its own root — a shield's worn model is
+/// also the world object — and the import turns it into a `CollisionShape` + `RigidBodyData`. Left
+/// on, the next physics tick registers a free body whose pose is written back over the part's
+/// local `Transform`, so the part stays where the actor first stood. A worn part never owns
+/// physics, so every attach path strips it here, the part root included. The skeleton is the
+/// exception ([`parent_skeleton`]): its bones carry the ragdoll bodies.
 pub(super) fn parent_part(world: &mut World, placement_root: EntityId, part_root: EntityId) {
+    strip_part_collision(world, part_root);
+    parent_skeleton(world, placement_root, part_root);
+}
+
+/// Remove the collision components the NIF import created on `part_root` and everything below it.
+fn strip_part_collision(world: &mut World, part_root: EntityId) {
+    for entity in byroredux_core::ecs::collect_subtree(world, part_root) {
+        world.remove::<CollisionShape>(entity);
+        world.remove::<RigidBodyData>(entity);
+    }
+}
+
+/// [`parent_part`] without the collision strip, for the skeleton, whose bones keep their bodies.
+pub(super) fn parent_skeleton(world: &mut World, placement_root: EntityId, part_root: EntityId) {
     world.insert(part_root, Parent(placement_root));
     add_child(world, placement_root, part_root);
     // A yielded actor can render for several frames before finalization.
@@ -1436,6 +1459,49 @@ mod tests {
         let humanoid = prepare_prebaked_state(&mut world, &humanoid, GameKind::Skyrim, "Skyrim.esm",
             Vec3::ZERO, Quat::IDENTITY, 1.0, &index, false).placement_root;
         assert!(!world.has::<CreatureActor>(humanoid));
+    }
+
+    /// #7815 — a worn part's NIF can author a Dynamic `bhkRigidBody` on its root (a shield's
+    /// model is also the world object). Attached to an NPC it must carry no physics, at the part
+    /// root or below it, or the body stays where the actor first stood. The skeleton keeps its
+    /// bones' bodies.
+    #[test]
+    fn a_worn_part_loses_its_authored_collision_and_the_skeleton_keeps_its_own() {
+        use byroredux_core::ecs::components::MotionType;
+        use byroredux_core::ecs::components::collision::{CollisionShape, RigidBodyData};
+
+        let dynamic_body = |world: &mut World, entity: EntityId| {
+            world.insert(entity, CollisionShape::Ball { radius: 1.0 });
+            world.insert(
+                entity,
+                RigidBodyData { motion_type: MotionType::Dynamic, mass: 12.0, ..Default::default() },
+            );
+        };
+        let has_physics = |world: &World, entity: EntityId| {
+            world.get::<CollisionShape>(entity).is_some() || world.get::<RigidBodyData>(entity).is_some()
+        };
+
+        let mut world = World::new();
+        let actor = world.spawn();
+
+        let shield = world.spawn();
+        let strap = world.spawn();
+        add_child(&mut world, shield, strap);
+        dynamic_body(&mut world, shield);
+        dynamic_body(&mut world, strap);
+        parent_equipment_part(
+            &mut world,
+            shield,
+            NpcEquipmentPart { actor, form_id: 0x1234, intrinsic_skin: false, hidden_biped_mask: 0 },
+        );
+        assert!(!has_physics(&world, shield), "the part root carries no body");
+        assert!(!has_physics(&world, strap), "nor does anything under it");
+        assert_eq!(world.get::<Parent>(shield).map(|parent| parent.0), Some(actor));
+
+        let skeleton = world.spawn();
+        dynamic_body(&mut world, skeleton);
+        parent_skeleton(&mut world, actor, skeleton);
+        assert!(has_physics(&world, skeleton), "the skeleton attach is exempt");
     }
 
     #[test]

@@ -4,7 +4,6 @@
 //! until normal cell teardown, which owns their GPU/skin-slot lifetimes.
 
 use super::*;
-use byroredux_core::ecs::components::collision::CollisionShape;
 use byroredux_core::ecs::components::Dead;
 use byroredux_core::ecs::{CellRoot, Component, MeshHandle, SparseSetStorage};
 use std::collections::HashMap;
@@ -1264,15 +1263,9 @@ impl GearImportLoader {
             return;
         };
 
-        // Visual-only for the player: strip any bhk-derived collision the
-        // import created, exactly like the body attach does.
+        // `parent_part` strips any bhk-derived collision the import created: gear is visual-only
+        // for the player and the NPC alike (#7815).
         let parent_target = player_gear_parent(world, wearer);
-        if parent_target.is_some() {
-            for entity in first..last {
-                world.remove::<CollisionShape>(entity);
-                world.remove::<RigidBodyData>(entity);
-            }
-        }
         super::resumable::parent_part(world, parent_target.unwrap_or(wearer), root);
         if let Some(cell) = world.get::<CellRoot>(wearer).map(|cell| cell.0) {
             crate::cell_loader::stamp_cell_root_range(world, cell, first, last);
