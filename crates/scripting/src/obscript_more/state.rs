@@ -627,7 +627,7 @@ fn get_map_marker_visible(world: &World, _fallout: bool, _cmd: u16, _args: &[ObS
 // GECK *ShowAllMapMarkers [show] [travel] [hidden]* (the Explorer perk runs `1 0 0`): `travel` and `hidden` default
 // to 1, and so does `show`. Turning the markers off has no state to run on, so that form declines.
 fn show_all_map_markers(world: &World, _fallout: bool, _cmd: u16, args: &[ObScriptValue], _ctx: &Context) -> Action {
-    let arg = |index: usize| args.get(index).map_or(true, |_| num(args, index) != 0.0);
+    let arg = |index: usize| args.get(index).is_none_or(|_| num(args, index) != 0.0);
     if !arg(0) {
         return Action::Declined;
     }

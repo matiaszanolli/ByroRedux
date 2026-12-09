@@ -1400,59 +1400,47 @@ fn walk_leveled_items(
     globals: &dyn Fn(u32) -> Option<f32>,
     out: &mut impl FnMut(u32, u32, Option<f32>),
 ) {
-    fn walk(
-        form_id: u32,
-        count: u32,
+    // What one walk holds fixed. `path` is the chain of lists above the node
+    // being visited: it caps the depth and stops a list that names itself.
+    struct Walk<'a, F> {
         level: u16,
-        lists: &std::collections::HashMap<u32, crate::esm::records::LeveledList>,
-        condition: Option<f32>,
-        globals: &dyn Fn(u32) -> Option<f32>,
-        out: &mut impl FnMut(u32, u32, Option<f32>),
-        path: &mut Vec<u32>,
-    ) {
-        if count == 0 {
-            return;
-        }
-        let Some(list) = lists.get(&form_id) else {
-            out(form_id, count, condition);
-            return;
-        };
-        if list.effective_chance_none(globals) >= 100
-            || path.len() >= LVLI_MAX_DEPTH as usize
-            || path.contains(&form_id)
-        {
-            return;
-        }
-        path.push(form_id);
-        let eligible = list.entries.iter().filter(|entry| entry.level <= level);
-        if list.flags & 0x04 != 0 {
-            for entry in eligible {
-                walk(
-                    entry.form_id,
-                    count.saturating_mul(u32::from(entry.count)),
-                    level,
-                    lists,
-                    entry.condition.or(condition),
-                    globals,
-                    out,
-                    path,
-                );
-            }
-        } else if let Some(entry) = eligible.max_by_key(|entry| entry.level) {
-            walk(
-                entry.form_id,
-                count.saturating_mul(u32::from(entry.count)),
-                level,
-                lists,
-                entry.condition.or(condition),
-                globals,
-                out,
-                path,
-            );
-        }
-        path.pop();
+        lists: &'a std::collections::HashMap<u32, crate::esm::records::LeveledList>,
+        globals: &'a dyn Fn(u32) -> Option<f32>,
+        out: &'a mut F,
+        path: Vec<u32>,
     }
-    walk(form_id, count, level, lists, condition, globals, out, &mut Vec::new());
+
+    impl<F: FnMut(u32, u32, Option<f32>)> Walk<'_, F> {
+        fn visit(&mut self, form_id: u32, count: u32, condition: Option<f32>) {
+            if count == 0 {
+                return;
+            }
+            let lists = self.lists;
+            let Some(list) = lists.get(&form_id) else {
+                (self.out)(form_id, count, condition);
+                return;
+            };
+            if list.effective_chance_none(self.globals) >= 100
+                || self.path.len() >= LVLI_MAX_DEPTH as usize
+                || self.path.contains(&form_id)
+            {
+                return;
+            }
+            self.path.push(form_id);
+            let level = self.level;
+            let eligible = list.entries.iter().filter(|entry| entry.level <= level);
+            if list.flags & 0x04 != 0 {
+                for entry in eligible {
+                    self.visit(entry.form_id, count.saturating_mul(u32::from(entry.count)), entry.condition.or(condition));
+                }
+            } else if let Some(entry) = eligible.max_by_key(|entry| entry.level) {
+                self.visit(entry.form_id, count.saturating_mul(u32::from(entry.count)), entry.condition.or(condition));
+            }
+            self.path.pop();
+        }
+    }
+
+    Walk { level, lists, globals, out, path: Vec::new() }.visit(form_id, count, condition);
 }
 
 #[cfg(test)]
