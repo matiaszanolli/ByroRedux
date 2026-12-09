@@ -1,17 +1,18 @@
 //! Cell teardown — despawn entities + free GPU resources.
 
-use byroredux_core::ecs::components::{CellRoot, Children, Inventory, ItemInstanceId, Parent};
+use byroredux_core::ecs::components::{CellRoot, CellFormId, Children, Inventory, ItemInstanceId, Parent};
 use byroredux_core::ecs::resources::ItemInstancePool;
 use byroredux_core::ecs::storage::EntityId;
 use byroredux_core::ecs::{ActiveCamera, AnimatedTextureFlip, MeshHandle, ParticleEmitter, TextureHandle, World};
 use byroredux_renderer::VulkanContext;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use byroredux_physics::register_pending_newcomers;
 use crate::components::{
-    CellRootIndex, CinematicReAdoption, MaterialTextureHandles, NormalMapHandle, TerrainTileSlot,
-    WaterNoiseMapHandles,
+    CellRootIndex, CinematicReAdoption, LoadedCellIndex, MaterialTextureHandles, NormalMapHandle,
+    TerrainTileSlot, WaterNoiseMapHandles,
 };
 
 /// Active native vehicle chains have crossed their source cell boundary by
@@ -399,6 +400,28 @@ fn unload_cell_inner(
     protected: &HashSet<EntityId>,
 ) -> UnloadPhaseTimings {
     let mut timings = UnloadPhaseTimings::default();
+
+    // MRS-IDX-006 — release the plugin's held references for this cell
+    // before the cell's entities are despawned. Get the cell FormID from
+    // the cell_root's CellFormId component.
+    if let Some(cell_form_id) = world.get::<CellFormId>(cell_root).map(|c| c.0) {
+        if let Some(mut loaded_index) = world.try_resource_mut::<LoadedCellIndex>() {
+            // Try to get mutable access to the EsmIndex. This will succeed if
+            // this is the only Arc reference (e.g., during interior unload where
+            // the streaming system isn't holding a reference). If it fails (other
+            // Arc holders exist, e.g., exterior streaming), we skip the release
+            // and log a warning — the references will be cleaned up on next load.
+            if let Some(index) = Arc::get_mut(&mut loaded_index.0) {
+                let released = index.cells.release_cell_references_by_form_id(cell_form_id);
+                if released > 0 {
+                    log::debug!("Released {} plugin references for cell {:#08X}", released, cell_form_id);
+                }
+            } else {
+                log::warn!("Could not release cell {:#08X} references: EsmIndex is shared (exterior streaming active)", cell_form_id);
+            }
+        }
+    }
+
     let victims = prepare_cell_eviction(world, cell_root, retained, protected, &mut timings);
     let victim_count = victims.len();
     let (mesh_drops, freed_meshes, texture_drops) =

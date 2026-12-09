@@ -302,7 +302,7 @@ impl RefLocator {
 
 /// Where one CELL sits in an [`EsmCellIndex`] (see
 /// [`EsmCellIndex::cell_by_form_id`]).
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) enum CellLocator {
     Interior(String),
     Exterior(String, (i32, i32)),
@@ -847,6 +847,62 @@ impl EsmCellIndex {
             CellLocator::Interior(key) => self.cells.get(key),
             CellLocator::Exterior(world, xy) => self.exterior_cells.get(world)?.get(xy),
             CellLocator::WorldspacePersistent(world) => self.worldspace_persistent_cells.get(world),
+        }
+    }
+
+    /// Release the references of the cell identified by its FormID.
+    /// Returns how many references were released, or 0 if the cell was not found
+    /// or its references were already released / cannot be decoded again.
+    /// Used by the cell unload path (MRS-IDX-006).
+    pub fn release_cell_references_by_form_id(&mut self, form_id: u32) -> usize {
+        // Check if it's a persistent cell first — those never release references
+        let locator = {
+            let lookup = self.cell_form_id_lookup.get_or_init(|| {
+                let mut map = HashMap::with_capacity(
+                    self.cells.len()
+                        + self
+                            .exterior_cells
+                            .values()
+                            .map(HashMap::len)
+                            .sum::<usize>()
+                        + self.worldspace_persistent_cells.len(),
+                );
+                for (key, cell) in &self.cells {
+                    map.insert(cell.form_id, CellLocator::Interior(key.clone()));
+                }
+                for (world, grid) in &self.exterior_cells {
+                    for (&xy, cell) in grid {
+                        map.insert(cell.form_id, CellLocator::Exterior(world.clone(), xy));
+                    }
+                }
+                for (world, cell) in &self.worldspace_persistent_cells {
+                    map.insert(
+                        cell.form_id,
+                        CellLocator::WorldspacePersistent(world.clone()),
+                    );
+                }
+                map
+            });
+            lookup.get(&form_id).cloned()
+        };
+        let Some(locator) = locator else {
+            return 0;
+        };
+        match locator {
+            CellLocator::Interior(key) => {
+                // Get the editor_id first to avoid borrow conflict
+                let editor_id = self.cells.get(&key).expect("cell exists").editor_id.clone();
+                let cell_ref = CellRef::Interior { editor_id: editor_id.as_str() };
+                self.release_cell_references(cell_ref)
+            }
+            CellLocator::Exterior(world, grid) => {
+                let cell_ref = CellRef::Exterior { worldspace: &world, grid };
+                self.release_cell_references(cell_ref)
+            }
+            CellLocator::WorldspacePersistent(_) => {
+                // Persistent cells never release their references
+                0
+            }
         }
     }
 
