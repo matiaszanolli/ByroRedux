@@ -202,6 +202,29 @@ pub struct Tree {
     pub omitted: Vec<Part>,
 }
 
+/// Whether the box round `positions` has a finite centre and bounding-sphere
+/// radius, computed as the import computes a mesh's bound. Every vertex can be
+/// finite while the box is not: a size past ~1.8e19 squares the half extents out
+/// of `f32` (#7908), and an infinite radius would reach the mesh's `LocalBound`.
+fn bound_is_finite<'a>(positions: impl Iterator<Item = &'a [f32; 3]>) -> bool {
+    let mut min = [f32::INFINITY; 3];
+    let mut max = [f32::NEG_INFINITY; 3];
+    let mut any = false;
+    for position in positions {
+        any = true;
+        for axis in 0..3 {
+            min[axis] = min[axis].min(position[axis]);
+            max[axis] = max[axis].max(position[axis]);
+        }
+    }
+    if !any {
+        return true;
+    }
+    let half: [f32; 3] = std::array::from_fn(|axis| (max[axis] - min[axis]) * 0.5);
+    let centre_finite = (0..3).all(|axis| ((min[axis] + max[axis]) * 0.5).is_finite());
+    centre_finite && (half[0] * half[0] + half[1] * half[1] + half[2] * half[2]).sqrt().is_finite()
+}
+
 /// Generate one variant.
 pub fn generate(
     inputs: &TreeInputs<'_>,
@@ -239,6 +262,9 @@ pub fn generate(
     // The cards are placed first: the bark takes what they leave, drawn with
     // less detail if it must be.
     let bark = bark::build(inputs, &skeleton, &spend)?;
+    if !bound_is_finite(bark.positions.iter().chain(&leaves.positions)) {
+        return Err(Fallback::NotFinite);
+    }
     Ok(Tree {
         branches: skeleton.branches,
         bark,

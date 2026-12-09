@@ -1157,6 +1157,19 @@ fn changing_a_leaf_region_changes_only_card_texture_coordinates() {
     );
 }
 
+/// #7908 — a huge but finite size builds finite vertices whose bounding sphere
+/// overflows `f32`; the variant ends as a Fallback instead of reaching the
+/// mesh's bound with an infinite radius. An ordinary size still grows.
+#[test]
+fn a_size_whose_bound_overflows_ends_as_a_fallback() {
+    let mut synth = Synth::tree();
+    assert!(synth.generate(1).is_ok());
+    for size in [1e19f32, 1e22, 1e30] {
+        synth.size = size;
+        assert_eq!(synth.generate(1).expect_err("bound overflows"), Fallback::NotFinite, "size {size}");
+    }
+}
+
 #[test]
 fn leaf_quads_are_one_per_map_or_none() {
     let mut synth = Synth::tree();
