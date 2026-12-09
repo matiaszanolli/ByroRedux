@@ -2194,4 +2194,48 @@ mod initial_layout_submit_tests {
             );
         }
     }
+
+    /// #7905 — the one-time-submit init walks outside `initialize_layouts` follow the same rule: a
+    /// failed submit destroys only on `NotSubmitted`. No `try_or_cleanup!` (which destroys on every
+    /// error) wraps a step that submits, and the four sites that used to destroy unconditionally go
+    /// through `try_or_cleanup_submit!` or `release_after_failed_submit`.
+    #[test]
+    fn no_one_time_submit_init_destroys_without_the_in_flight_check() {
+        const SUBMITS: [&str; 6] =
+            ["initialize_buffer(", "initialize(", "initialize_layouts(", "zero_fill(", "with_one_time_commands", "clear_and_transition("];
+        for (name, src) in [
+            ("bloom.rs", include_str!("bloom.rs")),
+            ("caustic.rs", include_str!("caustic.rs")),
+            ("composite.rs", include_str!("composite.rs")),
+            ("compute.rs", include_str!("compute.rs")),
+            ("exposure_meter.rs", include_str!("exposure_meter.rs")),
+            ("groundcover_bench.rs", include_str!("groundcover_bench.rs")),
+            ("groundcover/construct.rs", include_str!("groundcover/construct.rs")),
+            ("radiance_cache.rs", include_str!("radiance_cache.rs")),
+            ("sky_cube.rs", include_str!("sky_cube.rs")),
+            ("ssao.rs", include_str!("ssao.rs")),
+            ("svgf.rs", include_str!("svgf.rs")),
+            ("taa.rs", include_str!("taa.rs")),
+            ("volumetrics/init.rs", include_str!("volumetrics/init.rs")),
+        ] {
+            let own = crate::source_scan::production_text_or_whole(src);
+            for (at, _) in own.match_indices("try_or_cleanup!(") {
+                let arm = &own[at..at + own[at..].find(';').unwrap_or(own.len() - at)];
+                assert!(
+                    !SUBMITS.iter().any(|submit| arm.contains(submit)),
+                    "{name}: try_or_cleanup! wraps a one-time submit, so a failed fence wait destroys what \
+                     may still be in flight; use try_or_cleanup_submit!:\n{arm}"
+                );
+            }
+        }
+        for (name, src, guard, want) in [
+            ("radiance_cache.rs", include_str!("radiance_cache.rs"), "try_or_cleanup_submit!(", 1),
+            ("exposure.rs", include_str!("exposure.rs"), "release_after_failed_submit(", 1),
+            ("placeholder.rs", include_str!("placeholder.rs"), "release_after_failed_submit(", 2),
+            ("restir.rs", include_str!("restir.rs"), "release_after_failed_submit(", 1),
+        ] {
+            let own = crate::source_scan::production_text_or_whole(src);
+            assert_eq!(own.matches(guard).count(), want, "{name}: its one-time-submit failure arms");
+        }
+    }
 }

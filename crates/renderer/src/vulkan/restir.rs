@@ -88,15 +88,24 @@ impl ReservoirBuffers {
         width: u32,
         height: u32,
     ) -> Result<Self> {
-        let mut buffers = Vec::with_capacity(MAX_FRAMES_IN_FLIGHT);
+        let mut buffers: Vec<GpuBuffer> = Vec::with_capacity(MAX_FRAMES_IN_FLIGHT);
         for _ in 0..MAX_FRAMES_IN_FLIGHT {
-            buffers.push(GpuBuffer::create_device_local_uninit(
+            match GpuBuffer::create_device_local_uninit(
                 device,
                 allocator,
                 Self::total_size(width, height),
                 // TRANSFER_DST for the zero-fill below (#2152 / CHAIN-D2-05).
                 vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_DST,
-            )?);
+            ) {
+                Ok(buffer) => buffers.push(buffer),
+                Err(error) => {
+                    // #7905 — the slots made so far: no command has referenced them.
+                    for buffer in &mut buffers {
+                        buffer.destroy(device, allocator);
+                    }
+                    return Err(error);
+                }
+            }
         }
         // #2152 / CHAIN-D2-05 — zero both slots on creation. Without this,
         // the temporal ping-pong's first-use read (and every read after a
@@ -105,7 +114,17 @@ impl ReservoirBuffers {
         // it. SVGF and TAA (the analogous history consumers) both clear
         // their history on init; this brings ReSTIR in line, near-free
         // (one-time, once per swapchain generation).
-        Self::zero_fill(device, queue, pool, &buffers)?;
+        // #7905 — on failure the slots are released by the #4891 rule: destroyed when the fill never reached
+        // the GPU, forgotten when it may be pending. Dropping them ran `GpuBuffer::Drop`'s leak net, which
+        // destroys regardless and asserts in a debug build.
+        if let Err(error) = Self::zero_fill(device, queue, pool, &buffers) {
+            super::texture::release_after_failed_submit(buffers, &error, |buffers| {
+                for mut buffer in buffers {
+                    buffer.destroy(device, allocator);
+                }
+            });
+            return Err(error);
+        }
         // PERF-D5-NEW-04 / #1814 — this is the largest single VRAM
         // addition of the Session 49 denoiser overhaul (~182 MB at
         // 1080p, ~324 MB at 1440p, ~730 MB at 4K across both FIF
@@ -385,7 +404,7 @@ mod tests {
     fn reservoir_buffers_zero_fill_on_create_and_resize() {
         let src = crate::source_scan::production_text(include_str!("restir.rs"));
         assert!(
-            src.contains("Self::zero_fill(device, queue, pool, &buffers)?;"),
+            src.contains("Self::zero_fill(device, queue, pool, &buffers)"),
             "new() must zero-fill its freshly allocated slots"
         );
         assert!(

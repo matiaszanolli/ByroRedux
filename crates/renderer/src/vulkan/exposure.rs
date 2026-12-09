@@ -155,13 +155,14 @@ impl ExposureResource {
             )?;
             gpus.push(gpu);
         }
-        let mut resource = Self {
+        let resource = Self {
             gpus,
             device: device.clone(),
             allocator: Some(allocator.clone()),
         };
         if let Err(error) = resource.initialize(queue, command_pool) {
-            resource.destroy();
+            // #7905 — destroyed only when the clear never reached the GPU (#4891).
+            super::texture::release_after_failed_submit(resource, &error, |mut resource| resource.destroy());
             return Err(error);
         }
         Ok(resource)

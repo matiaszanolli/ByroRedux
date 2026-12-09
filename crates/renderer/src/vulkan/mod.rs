@@ -15,9 +15,33 @@ macro_rules! try_or_cleanup {
                 // SAFETY: `$partial` holds only handles created by this device
                 // earlier in the calling initializer; on this error path none
                 // has been bound to an in-flight command buffer yet, so tearing
-                // them down in reverse creation order is sound.
+                // them down in reverse creation order is sound. A step that
+                // submits work is `try_or_cleanup_submit!`, not this.
                 unsafe { $partial.destroy($device, $allocator) };
                 return Err(e.into());
+            }
+        }
+    };
+}
+
+/// [`try_or_cleanup!`] for a step that submits one-time commands (#7905): the
+/// partial state is destroyed only when the submit never reached the GPU
+/// (`OneTimeCommandError::NotSubmitted`). A failed `vkQueueSubmit` or fence
+/// wait may leave the commands pending, so the partial is forgotten instead,
+/// the #4891 rule `texture::release_after_failed_submit` carries.
+macro_rules! try_or_cleanup_submit {
+    ($partial:ident, $device:expr, $allocator:expr, $expr:expr) => {
+        match $expr {
+            Ok(v) => v,
+            Err(e) => {
+                let e: anyhow::Error = e.into();
+                $crate::vulkan::texture::release_after_failed_submit($partial, &e, |mut partial| {
+                    // SAFETY: `partial` holds only handles created by this device in the
+                    // calling initializer, and `release_after_failed_submit` runs this only
+                    // when the one-time submit never reached the GPU.
+                    unsafe { partial.destroy($device, $allocator) };
+                });
+                return Err(e);
             }
         }
     };

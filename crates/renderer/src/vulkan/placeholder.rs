@@ -95,11 +95,13 @@ impl PlaceholderImage {
                 access: vk::AccessFlags::SHADER_READ,
             },
         ) {
-            // SAFETY: `p`'s handles were created just above by this device
-            // and have never been referenced by a command buffer that
-            // reached the GPU (the one-time submit either failed to record
-            // or waited on its own fence before returning).
-            unsafe { p.destroy(device, allocator) };
+            // #7905 — destroyed only when the clear never reached the GPU (#4891); a failed submit or
+            // fence wait may leave it pending, and `p` is forgotten.
+            crate::vulkan::texture::release_after_failed_submit(p, &e, |mut p| {
+                // SAFETY: `p`'s handles were created just above by this device, and the one-time
+                // submit that would reference them was never made.
+                unsafe { p.destroy(device, allocator) }
+            });
             return Err(e);
         }
 
@@ -128,7 +130,7 @@ impl PlaceholderImage {
         pool: vk::CommandPool,
         format: vk::Format,
     ) -> Result<Self> {
-        let mut p = Self::create(
+        let p = Self::create(
             device,
             allocator,
             format,
@@ -150,8 +152,11 @@ impl PlaceholderImage {
                 access: vk::AccessFlags::SHADER_WRITE,
             },
         ) {
-            // SAFETY: handles created just above; never reached the GPU.
-            unsafe { p.destroy(device, allocator) };
+            // #7905 — as `new_white_ao`: destroyed only when the clear never reached the GPU.
+            crate::vulkan::texture::release_after_failed_submit(p, &e, |mut p| {
+                // SAFETY: handles created just above; the submit that would reference them was never made.
+                unsafe { p.destroy(device, allocator) }
+            });
             return Err(e);
         }
         Ok(p)

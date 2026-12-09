@@ -132,7 +132,7 @@ impl RadianceCachePipeline {
             )
             .context("radiance cache buffer creation")
         ));
-        try_or_cleanup!(
+        try_or_cleanup_submit!(
             partial,
             device,
             allocator,
