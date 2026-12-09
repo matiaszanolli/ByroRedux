@@ -212,11 +212,18 @@ pub(crate) fn fallout_item_transfer_restriction(world: &World, form: u32) -> Opt
     let item = &index.0.items.get(&form)?.common;
     if item.quest_item {
         Some("Quest items cannot be stored.")
-    } else if item.non_playable {
+    } else if non_playable_item(&index.0, form) {
         Some("This item cannot be transferred.")
     } else {
         None
     }
+}
+
+/// Whether `form` is an item the player never holds: a Fallout `BMDT` Non-Playable armor or weapon (the NPC
+/// Pip-Boy and its glove, a creature's weapon). The inventory and container panes do not list it, a take leaves
+/// it on its source (#7837), and a deposit refuses it.
+pub(crate) fn non_playable_item(index: &EsmIndex, form: u32) -> bool {
+    index.items.get(&form).is_some_and(|item| item.common.non_playable)
 }
 
 /// Check that `Inventory::add` can merge this plain stack without saturating.
@@ -265,6 +272,9 @@ pub(crate) fn transfer_loot(
     }
     let stolen_from = foreign_owner(world, player, source);
     let stolen = stolen_from.is_some();
+    // Non-playable rows stay where they are (#7837). Read before the inventory guard.
+    let index = world.try_resource::<crate::components::LoadedCellIndex>().map(|index| index.0.clone());
+    let non_playable = |form: u32| index.as_deref().is_some_and(|index| non_playable_item(index, form));
     let mut outcome = LootOutcome {
         item_count: 0,
         rows: Vec::new(),
@@ -275,6 +285,9 @@ pub(crate) fn transfer_loot(
     // `Amount` changes one row.
     let mut changed_stack = None;
     let mut source_form_ids: Option<Vec<u32>> = None;
+    // `All` with non-playable rows kept: the source rows it emptied, each released on its own afterwards, so the
+    // kept rows keep their equipment.
+    let mut emptied_rows: Option<Vec<(InventoryIndex, u32)>> = None;
     {
         let mut inventories = world.query_mut::<Inventory>()?;
         // One storage write guard covers both inventories; validate the
@@ -286,7 +299,23 @@ pub(crate) fn transfer_loot(
         let source_inventory = inventories.get_mut(source)?;
         match selection {
             LootSelection::All => {
-                let stacks = std::mem::take(&mut source_inventory.items);
+                let mut stacks = std::mem::take(&mut source_inventory.items);
+                if stacks.iter().any(|stack| stack.count > 0 && non_playable(stack.base_form_id)) {
+                    // Rows keep their positions, since the source's `EquipmentSlots` index into them: a taken
+                    // row is zeroed in place (#7231), a non-playable one stays as it was.
+                    let mut emptied = Vec::new();
+                    let mut taken = Vec::with_capacity(stacks.len());
+                    for (position, row) in stacks.iter_mut().enumerate() {
+                        if non_playable(row.base_form_id) || (row.count == 0 && row.instance.is_none()) {
+                            continue;
+                        }
+                        emptied.push((InventoryIndex(position as u32), row.base_form_id));
+                        taken.push(std::mem::replace(row, ItemStack::new(row.base_form_id, 0)));
+                    }
+                    source_inventory.items = stacks;
+                    emptied_rows = Some(emptied);
+                    stacks = taken;
+                }
                 outcome.item_count = stacks.iter().map(|stack| u64::from(stack.count)).sum();
                 // #7231 — a row zeroed in place (a spent, sold or removed stack keeps its position) moved nothing: it
                 // reports no transfer (no OnAdd / OnDrop, no stolen row), as the one-stack arm refuses it.
@@ -311,6 +340,9 @@ pub(crate) fn transfer_loot(
                 }
             }
             LootSelection::Amount { index, expected, count } => {
+                if non_playable(expected.base_form_id) {
+                    return None;
+                }
                 let (stack, remaining) = move_stack(source_inventory, index, expected, count)?;
                 outcome.item_count = u64::from(stack.count);
                 outcome.rows.push((stack.base_form_id, stack.count));
@@ -370,7 +402,11 @@ pub(crate) fn transfer_loot(
     // Equipment points into the source inventory, not the destination.
     // Snapshot unique indices and release every storage guard before
     // acquiring the next one or publishing the script event batch.
-    if matches!(selection, LootSelection::All) {
+    if let Some(emptied) = emptied_rows {
+        for (index, form) in emptied {
+            update_transferred_equipment(world, source, index, form, 0);
+        }
+    } else if matches!(selection, LootSelection::All) {
         let mut equipped = Vec::new();
         if let Some(mut equipment) = world.query_mut::<EquipmentSlots>()
             && let Some(slots) = equipment.get_mut(source) {

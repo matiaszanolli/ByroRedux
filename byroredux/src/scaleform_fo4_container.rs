@@ -53,17 +53,12 @@ fn rows(world: &World, entity: EntityId, sort_by_value: bool, player_side: bool)
     let Some(inventory) = world.get::<Inventory>(entity) else {
         return Vec::new();
     };
-    let records = world.try_resource::<crate::components::LoadedCellIndex>();
+    // Non-playable rows are already left out of the snapshot (#7837).
     let mut rows: Vec<_> = snapshot
         .items
         .into_iter()
         .filter_map(|view| {
-            if (player_side && view.form_id == CAPS)
-                || records
-                    .as_ref()
-                    .and_then(|index| index.0.items.get(&view.form_id))
-                    .is_some_and(|record| record.common.non_playable)
-            {
+            if player_side && view.form_id == CAPS {
                 return None;
             }
             let stack = *inventory.get(InventoryIndex(view.index))?;

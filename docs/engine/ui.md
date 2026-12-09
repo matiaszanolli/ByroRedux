@@ -1212,7 +1212,9 @@ a click on a row to transfer it to the other pane, and A or Take All to empty th
 container and close the menu. Stack transfers open `menus\quantity_menu.xml`. Use
 the arrows or mouse wheel to adjust the amount, Enter to confirm, or Escape to cancel
 and return to the container. Quest items and non-playable armor are protected from
-deposit. Category filters remain open.
+deposit. Non-playable items (the NPC Pip-Boy, a creature's weapon) are not listed in
+either pane, and a take or Take All leaves them on the source, still equipped.
+Category filters remain open.
 
 Stack takes and Take All share the engine's loot transfer. That path owns inventory
 updates, quest events, theft, and corpse equipment bookkeeping. The engine validates

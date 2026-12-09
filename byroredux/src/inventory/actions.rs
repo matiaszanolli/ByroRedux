@@ -28,7 +28,8 @@ pub(crate) fn snapshot_for(world: &World, player: byroredux_core::ecs::EntityId)
 
     let mut items = Vec::with_capacity(inventory.items.len());
     for (raw_index, stack) in inventory.items.iter().enumerate() {
-        if stack.count == 0 {
+        // #7837 — a non-playable item (the NPC Pip-Boy, a creature's weapon) is not the player's to see or take.
+        if stack.count == 0 || book_index.as_deref().is_some_and(|index| super::non_playable_item(index, stack.base_form_id)) {
             continue;
         }
         let definition = catalog

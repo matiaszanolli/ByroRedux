@@ -877,6 +877,45 @@ fn take_all_reports_and_moves_only_the_rows_that_hold_items() {
     assert_eq!(inventory.count_of(0x5678), before + 7);
 }
 
+/// #7837 — a Fallout Non-Playable item (the NPC Pip-Boy a corpse wears) is not listed, cannot be taken on its own,
+/// and stays on the source, still equipped, when the rest is taken; the taken rows keep the kept row's position.
+#[test]
+fn a_non_playable_item_is_not_listed_and_stays_on_its_source() {
+    const PIP_BOY: u32 = 0x1111;
+    let (mut world, player) = fixture();
+    let mut index = EsmIndex::default();
+    index.items.insert(
+        PIP_BOY,
+        byroredux_plugin::esm::records::ItemRecord {
+            form_id: PIP_BOY,
+            common: byroredux_plugin::esm::records::common::CommonItemFields { non_playable: true, ..Default::default() },
+            kind: ItemKind::Misc,
+        },
+    );
+    world.insert_resource(crate::cell_loader::LoadedCellIndex(std::sync::Arc::new(index)));
+    let corpse = activated_container(&mut world, player);
+    world.get_mut::<Inventory>(corpse).unwrap().items = vec![ItemStack::new(PIP_BOY, 1), ItemStack::new(0x5678, 7)];
+    let mut slots = EquipmentSlots::new();
+    slots.equip_weapon(InventoryIndex(0));
+    world.insert(corpse, slots);
+
+    let listed = snapshot_for(&world, corpse).unwrap();
+    assert_eq!(listed.items.iter().map(|item| item.form_id).collect::<Vec<_>>(), vec![0x5678]);
+
+    let take = LootSelection::Amount { index: InventoryIndex(0), expected: ItemStack::new(PIP_BOY, 1), count: 1 };
+    assert!(transfer_loot(&world, player, corpse, take).is_none(), "the row cannot be taken on its own");
+
+    let before = world.get::<Inventory>(player).unwrap().count_of(0x5678);
+    let outcome = transfer_loot(&world, player, corpse, LootSelection::All).unwrap();
+    assert_eq!(outcome.rows, vec![(0x5678, 7)]);
+    let carried = world.get::<Inventory>(player).unwrap();
+    assert_eq!(carried.count_of(PIP_BOY), 0);
+    assert_eq!(carried.count_of(0x5678), before + 7);
+    let source = world.get::<Inventory>(corpse).unwrap();
+    assert_eq!(source.items, vec![ItemStack::new(PIP_BOY, 1), ItemStack::new(0x5678, 0)], "positions are kept");
+    assert!(world.get::<EquipmentSlots>(corpse).unwrap().is_equipped(InventoryIndex(0)), "it is still worn");
+}
+
 #[test]
 fn exact_container_transfers_keep_the_equipped_row_until_it_is_empty() {
     let (mut world, player) = fixture();
