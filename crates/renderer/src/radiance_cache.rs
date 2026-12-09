@@ -6,20 +6,13 @@
 //! counterpart exactly; the unit tests assert agreement on a fixed corpus of
 //! positions and document the properties the GLSL must also satisfy.
 //!
-//! The three LOD constants below are placeholder values for step 2 of the
-//! PRD; they are promoted to `shader_constants_data.rs` (and thence to the
-//! generated `shader_constants.glsl`) in step 3, at which point this module
-//! re-exports them from there instead of defining them.
+//! The three LOD constants live in `shader_constants_data.rs`, from which the
+//! generated `shader_constants.glsl` is written; this module re-exports them so
+//! the mirror and the shader cannot hold different values (#7926).
 
-/// World units per level-0 voxel (RCG-LOD-004 names it as one of the three
-/// level-scheme constants).
-pub const RADIANCE_CACHE_SCENE_SCALE: f32 = 16.0;
-
-/// Base of the logarithmic level series (RCG-LOD-004).
-pub const RADIANCE_CACHE_LOGARITHM_BASE: f32 = 2.0;
-
-/// Near-clamp bias in voxels, keeping contact-scale GI sharp (RCG-LOD-004).
-pub const RADIANCE_CACHE_LEVEL_BIAS: f32 = 1.0;
+pub use crate::shader_constants::{
+    RADIANCE_CACHE_LEVEL_BIAS, RADIANCE_CACHE_LOGARITHM_BASE, RADIANCE_CACHE_SCENE_SCALE,
+};
 
 // ── Quantization ──────────────────────────────────────────────────────
 // Mirrors `radianceCacheQuantize` in radiance_cache.glsl. Voxel size grows
