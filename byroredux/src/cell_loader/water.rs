@@ -116,8 +116,13 @@ const FULL_DETAIL_WATER_GRID_SEGMENTS: usize = 16;
 /// Deliberately scoped to the interior route. The exterior path has its own
 /// `water_height_is_explicit` sentinel handling, and an exterior cell at sea
 /// level can legitimately sit at `0.0`.
-pub(super) fn interior_water_height(authored: Option<f32>) -> Option<f32> {
-    authored.filter(|h| *h != 0.0)
+///
+/// #7843 — the rule is for an *authored* `0.0`. Oblivion omits `XCLW` when
+/// the surface sits at `0.0` and sets only the DATA Has Water bit; the parse
+/// gives such a cell `Some(0.0)` that is not explicit (20 flooded interiors of
+/// `Oblivion.esm`), and that one is a surface.
+pub(super) fn interior_water_height(height: Option<f32>, authored: bool) -> Option<f32> {
+    height.filter(|h| *h != 0.0 || !authored)
 }
 
 /// Derive a conservative horizontal placement for an interior water plane
@@ -2522,8 +2527,8 @@ mod interior_water_gate_tests {
     /// newest titles.
     #[test]
     fn a_zero_xclw_is_the_inert_default_not_a_water_surface() {
-        assert_eq!(interior_water_height(Some(0.0)), None);
-        assert_eq!(interior_water_height(Some(-0.0)), None);
+        assert_eq!(interior_water_height(Some(0.0), true), None);
+        assert_eq!(interior_water_height(Some(-0.0), true), None);
     }
 
     /// Real interior water must still spawn. These are measured vanilla
@@ -2542,7 +2547,7 @@ mod interior_water_gate_tests {
             -0.001,
         ] {
             assert_eq!(
-                interior_water_height(Some(h)),
+                interior_water_height(Some(h), true),
                 Some(h),
                 "a non-zero authored XCLW is a real water surface"
             );
@@ -2552,6 +2557,14 @@ mod interior_water_gate_tests {
     /// An absent XCLW was never water and still isn't.
     #[test]
     fn an_absent_xclw_stays_absent() {
-        assert_eq!(interior_water_height(None), None);
+        assert_eq!(interior_water_height(None, false), None);
+        assert_eq!(interior_water_height(None, true), None, "the no-water sentinel");
+    }
+
+    /// #7843 — Oblivion's flooded interior at 0 authors no XCLW, only the Has Water bit; the parse
+    /// gives it `Some(0.0)` that is not explicit, and that is a surface.
+    #[test]
+    fn an_implied_zero_surface_spawns() {
+        assert_eq!(interior_water_height(Some(0.0), false), Some(0.0));
     }
 }

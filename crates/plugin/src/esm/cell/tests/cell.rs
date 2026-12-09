@@ -1895,3 +1895,57 @@ fn a_partial_override_with_a_zeroed_data_is_still_an_interior() {
     assert!(cell.is_interior);
     assert_eq!(cell.references.iter().map(|r| r.form_id).collect::<Vec<_>>(), vec![0x0200_E816]);
 }
+
+/// Parse one interior CELL with a DATA flags byte and an optional `XCLW` under `game`.
+fn parse_interior_cell_with_water(game: crate::esm::reader::GameKind, data_flags: u8, xclw: Option<f32>) -> CellData {
+    let mut sub_data = Vec::new();
+    let edid = "FloodedCave\0";
+    sub_data.extend_from_slice(b"EDID");
+    sub_data.extend_from_slice(&(edid.len() as u16).to_le_bytes());
+    sub_data.extend_from_slice(edid.as_bytes());
+    sub_data.extend_from_slice(b"DATA");
+    sub_data.extend_from_slice(&1u16.to_le_bytes());
+    sub_data.push(data_flags);
+    if let Some(height) = xclw {
+        sub_data.extend_from_slice(b"XCLW");
+        sub_data.extend_from_slice(&4u16.to_le_bytes());
+        sub_data.extend_from_slice(&height.to_le_bytes());
+    }
+    let oblivion = game == crate::esm::reader::GameKind::Oblivion;
+    let mut buf = Vec::new();
+    buf.extend_from_slice(b"CELL");
+    buf.extend_from_slice(&(sub_data.len() as u32).to_le_bytes());
+    buf.extend_from_slice(&0u32.to_le_bytes());
+    buf.extend_from_slice(&0xDEAD_BEEFu32.to_le_bytes());
+    buf.extend_from_slice(if oblivion { &[0u8; 4][..] } else { &[0u8; 8][..] });
+    buf.extend_from_slice(&sub_data);
+    let variant = if oblivion { crate::esm::reader::EsmVariant::Oblivion } else { crate::esm::reader::EsmVariant::Tes5Plus };
+    let mut reader = super::super::super::reader::EsmReader::with_variant(&buf, variant);
+    let end = buf.len();
+    let mut cells = HashMap::new();
+    parse_cell_group(&mut reader, end, &mut cells, game).unwrap();
+    cells.remove("floodedcave").expect("interior CELL present")
+}
+
+/// #7843 — Oblivion writes XCLW only when the surface is not at 0.0 (UESP *Oblivion Mod:Mod File
+/// Format/CELL*), so a flooded interior at 0 sets only DATA's Has Water bit (0x02). Its height is 0.0,
+/// implied rather than authored; an authored height, and a cell without the bit, are unchanged. On the
+/// other titles the omitted XCLW is not given a meaning.
+#[test]
+fn an_oblivion_interior_with_has_water_and_no_xclw_is_flooded_at_zero() {
+    use crate::esm::reader::GameKind;
+    let flooded = parse_interior_cell_with_water(GameKind::Oblivion, 0x01 | 0x02, None);
+    assert_eq!(flooded.has_water, Some(true));
+    assert_eq!((flooded.water_height, flooded.water_height_is_explicit), (Some(0.0), false));
+
+    let authored = parse_interior_cell_with_water(GameKind::Oblivion, 0x01 | 0x02, Some(-368.0));
+    assert_eq!((authored.water_height, authored.water_height_is_explicit), (Some(-368.0), true));
+
+    let dry = parse_interior_cell_with_water(GameKind::Oblivion, 0x01, None);
+    assert_eq!((dry.has_water, dry.water_height), (Some(false), None));
+
+    for game in [GameKind::Fallout3NV, GameKind::Skyrim] {
+        let cell = parse_interior_cell_with_water(game, 0x01 | 0x02, None);
+        assert_eq!((cell.has_water, cell.water_height), (Some(true), None), "{game:?}");
+    }
+}

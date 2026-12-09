@@ -287,10 +287,11 @@ pub struct CellData {
     pub display_name: Option<String>,          // FULL / lstring (#624)
     pub references: Vec<PlacedRef>,
     pub is_interior: bool,
+    pub has_water: Option<bool>,               // DATA bit 0x02, interiors (#7843)
     pub grid: Option<(i32, i32)>,
     pub lighting: Option<CellLighting>,        // XCLL
     pub landscape: Option<StoredLandscape>,    // LAND (exterior), held as the stored record, decoded on read
-    pub water_height: Option<f32>,             // XCLW (#397)
+    pub water_height: Option<f32>,             // XCLW (#397); Oblivion Has Water with no XCLW is 0.0 (#7843)
     pub image_space_form: Option<u32>,         // XCIM (Skyrim+)
     pub water_type_form: Option<u32>,          // XCWT
     pub acoustic_space_form: Option<u32>,      // XCAS

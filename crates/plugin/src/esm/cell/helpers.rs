@@ -301,7 +301,7 @@ impl CellSubrecordFields {
 
     /// #5815 — the `CellData` build both CELL walkers repeat field by
     /// field: everything except `form_id`, the canonicalised `editor_id`,
-    /// the walker-specific quartet (`is_interior` / `show_sky` / `grid` /
+    /// the walker-specific fields (`is_interior` / `show_sky` / `has_water` / `grid` /
     /// `lighting`) and the empty per-cell collections is this struct's
     /// payload moved across. A new CELL sub-record (#5309's absorb arms)
     /// extends this struct and this one build instead of two hand-synced
@@ -312,6 +312,7 @@ impl CellSubrecordFields {
         editor_id: String,
         is_interior: bool,
         show_sky: Option<bool>,
+        has_water: Option<bool>,
         grid: Option<(i32, i32)>,
         lighting: Option<super::CellLighting>,
     ) -> super::CellData {
@@ -344,6 +345,7 @@ impl CellSubrecordFields {
             references: Vec::new(),
             is_interior,
             show_sky,
+            has_water,
             grid,
             land_flags: 0,
             lighting,

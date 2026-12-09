@@ -222,12 +222,14 @@ fn parse_cell_group_inner(
                 // its interior-specific arms (DATA, XCLL).
                 let mut fields = super::helpers::CellSubrecordFields::default();
                 let mut show_sky = None;
+                let mut has_water = None;
                 let mut lighting = None;
 
                 for sub in &subs {
                     match &sub.sub_type {
                         b"DATA" if !sub.data.is_empty() => {
                             show_sky = Some(sub.data[0] & 0x80 != 0);
+                            has_water = Some(sub.data[0] & 0x02 != 0);
                         }
                         b"XCLL" if sub.data.len() >= 28 => {
                             // XCLL layout (shared 28-byte prefix across all games):
@@ -433,6 +435,20 @@ fn parse_cell_group_inner(
                     }
                 }
 
+                // #7843 — Oblivion writes XCLW only when the surface is not at
+                // 0.0 (UESP *Oblivion Mod:Mod File Format/CELL*: "Water height
+                // (if not 0.00)"), so a flooded interior at 0 carries only the
+                // DATA Has Water bit: 20 of Oblivion.esm's interiors, every one
+                // placing references below z = 0 (`UndertowCavern02` 106 of 121).
+                // The height is implied, not authored, so it stays non-explicit:
+                // an authored 0.0 is the later Creation Kits' inert default.
+                // Fallout 3 sets the bit on no interior without XCLW; New Vegas on
+                // three (the Hoover Dam intake towers), where no source says what
+                // an omitted XCLW means, so they keep reading as dry.
+                if game == GameKind::Oblivion && has_water == Some(true) && !fields.water_height_is_explicit {
+                    fields.water_height = Some(0.0);
+                }
+
                 // A CELL in the top-level CELL group (the interior blocks and
                 // sub-blocks, group types 2 and 3) is an interior by where it
                 // sits: exteriors live under their WRLD. The DATA interior bit
@@ -446,7 +462,7 @@ fn parse_cell_group_inner(
                 // canonicalises its editor id (the save/game lookup key) first.
                 let canonical_id = canonical_interior_cell_id(header.form_id, &fields.editor_id);
                 let key = interior_cell_key(cells, header.form_id, &canonical_id, None);
-                let cell = fields.into_cell(header.form_id, canonical_id, true, show_sky, None, lighting.clone());
+                let cell = fields.into_cell(header.form_id, canonical_id, true, show_sky, has_water, None, lighting.clone());
                 cells.insert(key.clone(), cell);
                 current_cell = Some(key);
             } else {

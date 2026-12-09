@@ -38,6 +38,12 @@ pub struct CellData {
     /// `None` when DATA is absent in a partial override; merge inherits the
     /// base cell's flag in that case.
     pub show_sky: Option<bool>,
+    /// CELL DATA bit 1: Has Water. Read for interiors only. Oblivion omits
+    /// `XCLW` when the surface sits at 0.0 (UESP *Oblivion Mod:Mod File
+    /// Format/CELL*: "Water height (if not 0.00)"), so a flooded interior at
+    /// 0 carries only this bit (#7843). `None` when DATA is absent in a
+    /// partial override; merge inherits the base cell's flag in that case.
+    pub has_water: Option<bool>,
     /// Authored XCLC grid coordinates. For Oblivion's XCLC-less exterior
     /// cells, the exterior index supplies the inferred (0, 0) key (#7452).
     pub grid: Option<(i32, i32)>,
@@ -56,6 +62,9 @@ pub struct CellData {
     /// the "default" placeholder, or carries the no-water sentinel; use
     /// [`water_height_is_explicit`](Self::water_height_is_explicit) to
     /// distinguish those cases before applying a worldspace fallback.
+    /// One height is not authored: an Oblivion interior that sets
+    /// [`has_water`](Self::has_water) with no XCLW has its surface at 0.0
+    /// (#7843), `Some(0.0)` with `water_height_is_explicit` false.
     /// Critical for flooded Ayleid ruins, sewer interiors, and coastal
     /// exterior cells. Same f32 semantics across Oblivion / FO3 / FNV /
     /// Skyrim. See #397.

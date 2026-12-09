@@ -29,7 +29,7 @@ fn inherit_partial_cell(previous: &CellData, partial: &mut CellData, carried: &[
     inherit_omitted!(carried, previous, partial;
         b"EDID" => editor_id;
         b"FULL" => display_name;
-        b"DATA" => show_sky;
+        b"DATA" => show_sky, has_water;
         b"XCLC" => grid, land_flags;
         b"XCLL" => lighting;
         b"XCIM" => image_space_form;
@@ -467,6 +467,7 @@ pub(super) fn merge_cell_override(base: &CellData, over: &mut CellData) {
         // CELL-record fields: the winning override's, absent or not.
         display_name: _,
         show_sky: _,
+        has_water: _,
         grid: _,
         land_flags: _,
         lighting: _,

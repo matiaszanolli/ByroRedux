@@ -473,7 +473,7 @@ fn parse_wrld_children_inner(
                 // loaded XCRI bake's refs on exterior cells the same way
                 // they already did on interior ones (#5484).
                 let editor_id = std::mem::take(&mut fields.editor_id);
-                let mut cell = fields.into_cell(header.form_id, editor_id, false, None, grid, None);
+                let mut cell = fields.into_cell(header.form_id, editor_id, false, None, None, grid, None);
                 cell.land_flags = land_flags;
                 if scope == WorldCellScope::Persistent {
                     if persistent_cell.is_none() {

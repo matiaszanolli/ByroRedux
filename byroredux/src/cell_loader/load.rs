@@ -646,7 +646,7 @@ impl InteriorCellApplyJob {
         // Keep water in the atomic prefix. Its texture resolve is flushed by
         // the reference phase's completion path, so it must be present before
         // that phase can finish.
-        if let Some(water_height) = water::interior_water_height(cell.water_height) {
+        if let Some(water_height) = water::interior_water_height(cell.water_height, cell.water_height_is_explicit) {
             let (water_center, water_half_extent) = water::interior_water_placement(
                 cell.references.iter().map(|reference| reference.position),
             );
