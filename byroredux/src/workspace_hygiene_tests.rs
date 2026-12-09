@@ -837,8 +837,9 @@ fn no_production_source_restates_the_parallax_default_literals() {
 /// the helper's own home, `boot/mod.rs`'s module-name lister (not a cut),
 /// `texture_registry_tests.rs` + `dynamic_rgba.rs` (`mod.rs` declares its
 /// test modules block-less via `#[path]`, which the strong needle cannot
-/// see), and the `pex` / `facegen` crates, which do not depend on
-/// `byroredux-core` (a new dependency needs approval).
+/// see), the `facegen` crate, which does not depend on `byroredux-core`
+/// (a new dependency needs approval), and `ui/src/prepare.rs`, which spells
+/// the strong needle itself.
 #[test]
 fn no_source_scan_cuts_with_the_weak_cfg_test_needle() {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -874,7 +875,6 @@ fn no_source_scan_cuts_with_the_weak_cfg_test_needle() {
         "byroredux/src/boot/mod.rs",
         "crates/renderer/src/texture_registry_tests.rs",
         "crates/renderer/src/texture_registry/dynamic_rgba.rs",
-        "crates/pex/src/decompile/boolean.rs",
         "crates/facegen/src/lib.rs",
         // `byroredux-ui` does not depend on `byroredux-core`; its one scan
         // spells the strong needle itself (#6149).
