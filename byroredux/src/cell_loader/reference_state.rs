@@ -215,6 +215,39 @@ pub(crate) struct SavedPersistentReferenceStates {
 }
 
 impl PersistentReferenceStates {
+    /// LMC-SAV-002 — empty every parked stack whose item reads as absent (base form 0: a removed plugin's item
+    /// through the stable-FormID adapter), as the live load's sweep does for resident inventories, so a reference
+    /// that respawns later does not come back holding nameless items. The equipment slot and the parked weapon
+    /// that held an emptied stack are released with it. Stacks are emptied in place, keeping the indices the
+    /// equipment names. Returns the stacks emptied (#7906).
+    pub(crate) fn sweep_absent_stacks(&mut self) -> usize {
+        let mut emptied = 0;
+        for state in self.rows.values_mut() {
+            let Some(stacks) = state.inventory.as_mut() else {
+                continue;
+            };
+            for (index, stack) in stacks.iter_mut().enumerate() {
+                if stack.base_form_id != 0 || (stack.count == 0 && stack.instance.is_none()) {
+                    continue;
+                }
+                stack.count = 0;
+                stack.instance = None;
+                let index = byroredux_core::ecs::components::InventoryIndex(index as u32);
+                if let Some(slots) = state.equipment.as_mut() {
+                    slots.release(index);
+                }
+                if state.weapon.is_some_and(|weapon| weapon.inventory_index == index) {
+                    state.weapon = None;
+                }
+                emptied += 1;
+            }
+            if state.weapon.is_some_and(|weapon| weapon.base_form_id == 0) {
+                state.weapon = None;
+            }
+        }
+        emptied
+    }
+
     /// SAVE-5 — dry-run the actor-value codecs over every parked row and report the rows that cannot be
     /// saved, each with the parked reference's own pair. Inside `save_parked` the same failure surfaces from a
     /// codec called with the placeholder entity 0, which names neither the row nor the right column.
@@ -1723,6 +1756,34 @@ mod tests {
     use super::*;
     use byroredux_core::ecs::components::InventoryIndex;
     use byroredux_core::form_id::{LocalFormId, PluginId};
+
+    /// #7906 — a parked row's stack of a removed plugin's item (base form 0) is emptied, its equipment slot and
+    /// weapon released; the other stacks and their indices stay.
+    #[test]
+    fn the_removed_mod_sweep_reaches_parked_inventories() {
+        let mut store = PersistentReferenceStates::default();
+        let mut equipment = EquipmentSlots::default();
+        equipment.equip_weapon(InventoryIndex(1));
+        let pair = FormIdPair { plugin: PluginId::from_filename("Fixture.esm"), local: LocalFormId(0x0800) };
+        store.rows.insert(pair, ReferenceState {
+            inventory: Some(vec![
+                StoredStack { base_form_id: 0x0F, count: 25, instance: None },
+                StoredStack { base_form_id: 0, count: 1, instance: Some(ItemInstance::default()) },
+            ]),
+            equipment: Some(equipment),
+            weapon: Some(EquippedWeapon { inventory_index: InventoryIndex(1), base_form_id: 0, damage: 7.0, reach: 1.0, speed: 1.0 }),
+            ..ReferenceState::blank()
+        });
+
+        assert_eq!(store.sweep_absent_stacks(), 1);
+        let row = &store.rows[&pair];
+        let stacks = row.inventory.as_ref().unwrap();
+        assert_eq!((stacks[0].base_form_id, stacks[0].count), (0x0F, 25), "a present item stays");
+        assert_eq!((stacks[1].count, stacks[1].instance.is_none()), (0, true), "emptied in place");
+        assert!(row.weapon.is_none());
+        assert!(!row.equipment.as_ref().unwrap().is_equipped(InventoryIndex(1)));
+        assert_eq!(store.sweep_absent_stacks(), 0, "an emptied stack is not counted again");
+    }
 
     fn world() -> World {
         let mut world = World::new();

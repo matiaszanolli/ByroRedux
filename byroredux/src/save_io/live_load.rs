@@ -1400,7 +1400,9 @@ pub(super) fn reinstate_spawned_item_instances(
 
 /// LMC-SAV-002 — an inventory stack whose base form belonged to a plugin this load order lacks reads back as the null
 /// form; it is removed: its count zeroed (rows keep their indices, as a consumed stack's does), its instance freed and
-/// its equipment slots released. Returns the stacks removed.
+/// its equipment slots released. Live inventories and parked ones alike
+/// ([`crate::cell_loader::reference_state::PersistentReferenceStates::sweep_absent_stacks`], #7906). Returns the
+/// stacks removed.
 fn sweep_absent_inventory_stacks(world: &World) -> usize {
     use byroredux_core::ecs::components::{EquipmentSlots, Inventory, InventoryIndex};
     let mut released = Vec::new();
@@ -1428,7 +1430,11 @@ fn sweep_absent_inventory_stacks(world: &World) -> usize {
             }
         }
     }
-    emptied.len()
+    // #7906 — and the parked rows of references not resident: restored with the store, or parked by this load.
+    let parked = world
+        .try_resource_mut::<crate::cell_loader::reference_state::PersistentReferenceStates>()
+        .map_or(0, |mut parked| parked.sweep_absent_stacks());
+    emptied.len() + parked
 }
 
 /// The load report's lines for what the removed plugins took with them (LMC-SAV-002): per plugin, the saved forms
