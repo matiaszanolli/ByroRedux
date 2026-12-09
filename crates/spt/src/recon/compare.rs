@@ -6,10 +6,10 @@
 //! set beside the game's reference billboard. The generator never sees that
 //! image (TREE-GEN-022): everything here runs after a tree is grown.
 //!
-//! Only tuning-set models are compared. A held-out model's own result may not
-//! steer the generator (TREE-VER-013), and nothing records a held-out score
-//! yet (TREE-VER-023). Held-out reference images do stand among a ranking's
-//! candidates.
+//! A held-out model's own result may not steer the generator (TREE-VER-013),
+//! so its sheet is written only for owner review, and only once its
+//! generator version's held-out score is recorded (TREE-VER-022, `score.rs`).
+//! Held-out reference images also stand among a ranking's candidates.
 //!
 //! The limits are those of TREE PRD §8.1, which is their home; changing one
 //! takes an approved PRD revision (TREE-VER-006).

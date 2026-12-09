@@ -24,10 +24,10 @@
 //! ```
 //!
 //! Without a flag it compares the four Phase 2 species. `--tuning` compares
-//! every tuning-set model. There is no way to compare a held-out model or see
-//! its sheet: its result may not steer the generator (TREE-VER-013).
-//! Held-out reference images are read only to stand among a ranking's
-//! candidates, and by `--score held-out`.
+//! every tuning-set model. `--held-out` writes every held-out model's sheet
+//! for owner review, and refuses unless the generator version's held-out score
+//! is recorded (TREE-VER-022). A held-out sheet used to change the generator
+//! moves its group to the tuning set (TREE-VER-013).
 //!
 //! `--score tuning|held-out` prints the set's self-recognition, written before
 //! any reference image is read, then its recognition score and the default-on
@@ -620,7 +620,7 @@ fn score(set: SpeciesSet) {
             self_recognition,
             gate,
         };
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/held-out-scores.tsv");
+        let path = scores_path();
         let mut file = std::fs::OpenOptions::new()
             .append(true)
             .open(&path)
@@ -823,6 +823,27 @@ fn model_page(report: &ModelReport, ranks: &[RankReport], image: &str) -> String
     html_page(&format!("{} — {}", report.model, report.game), &body)
 }
 
+fn scores_path() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/held-out-scores.tsv")
+}
+
+/// Dies unless this generator version's held-out score is recorded: no
+/// held-out sheet may be seen before it (TREE-VER-022).
+fn require_held_out_score(sources: &[Source]) {
+    let (version, path) = (generator(sources), scores_path());
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| die(format!("cannot read {}: {e}", path.display())));
+    let record =
+        ScoreRecord::parse(&text).unwrap_or_else(|e| die(format!("{}: {e}", path.display())));
+    if !record.has(version) {
+        die(format!(
+            "generator version {version:016x} has no held-out score in {}: run \
+             `--score held-out` first (TREE-VER-022)",
+            path.display()
+        ));
+    }
+}
+
 fn write(path: &Path, text: &str) {
     std::fs::write(path, text).unwrap_or_else(|e| die(format!("{}: {e}", path.display())));
 }
@@ -841,18 +862,24 @@ fn main() {
         let references = references(&sources, &split);
         return readings(&sources, &references, &split);
     }
-    let (directory, every_tuning) = match args.as_slice() {
-        [directory] if !directory.starts_with("--") => (Path::new(directory), false),
-        [directory, flag] if flag == "--tuning" => (Path::new(directory), true),
+    let (directory, every) = match args.as_slice() {
+        [directory] if !directory.starts_with("--") => (Path::new(directory), None),
+        [directory, flag] if flag == "--tuning" => (Path::new(directory), Some(SpeciesSet::Tuning)),
+        [directory, flag] if flag == "--held-out" => {
+            (Path::new(directory), Some(SpeciesSet::HeldOut))
+        }
         _ => die(
-            "usage: spt_compare <sheet-directory> [--tuning] | --readings | --score tuning|held-out"
+            "usage: spt_compare <sheet-directory> [--tuning|--held-out] | --readings | \
+             --score tuning|held-out"
                 .to_owned(),
         ),
     };
+    let sources = load(&steam_root());
+    if every == Some(SpeciesSet::HeldOut) {
+        require_held_out_score(&sources);
+    }
     std::fs::create_dir_all(directory)
         .unwrap_or_else(|e| die(format!("{}: {e}", directory.display())));
-
-    let sources = load(&steam_root());
     let split = approved_split();
     let references = references(&sources, &split);
 
@@ -860,20 +887,19 @@ fn main() {
     for (game, source) in sources.iter().enumerate() {
         for model in source.models.keys() {
             let set = listing(&split, model).set;
-            let wanted = if every_tuning {
-                set == SpeciesSet::Tuning
-            } else {
-                PHASE_2.contains(&model.as_str())
+            let wanted = match every {
+                Some(every) => set == every,
+                None => PHASE_2.contains(&model.as_str()),
             };
             if wanted {
-                if set != SpeciesSet::Tuning {
+                if every.is_none() && set != SpeciesSet::Tuning {
                     die(format!("{model}: only tuning-set models are compared"));
                 }
                 selected.push((game, model));
             }
         }
     }
-    if !every_tuning {
+    if every.is_none() {
         for species in PHASE_2 {
             if !selected.iter().any(|(_, model)| *model == species) {
                 die(format!("{species}: no record names it"));
@@ -946,15 +972,20 @@ fn main() {
          §11](../../../docs/engine/exal-trees.md#11-resemblance-tool-and-metrics).\n"
     );
     println!(
-        "Compared: {}. All are in the tuning set. Counting a model once\nfor each game that \
+        "Compared: {}. All are in the {} set. Counting a model once\nfor each game that \
          has it, {passing} of {} pass the per-tree checks.\n\nThe generator ran with its \
          default choices (`generate/readings.rs`), a world scale of {} among\nthem (#7459). \
          The outline measures and ranks are taken in the reference framing, so a tree of\nthe \
          wrong height scores badly in them whatever its shape.\n",
-        if every_tuning {
-            "every tuning-set model"
+        match every {
+            Some(SpeciesSet::Tuning) => "every tuning-set model",
+            Some(SpeciesSet::HeldOut) => "every held-out model",
+            None => "the four Phase 2 species",
+        },
+        if every == Some(SpeciesSet::HeldOut) {
+            "held-out"
         } else {
-            "the four Phase 2 species"
+            "tuning"
         },
         models.len(),
         Choices::default().world_scale,
