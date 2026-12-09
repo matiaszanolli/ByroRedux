@@ -37,6 +37,8 @@ pub(super) struct CellSubrecordFields {
     pub(super) display_name: Option<String>,
     pub(super) water_height: Option<f32>,
     pub(super) water_height_is_explicit: bool,
+    /// The interior `DATA` Has Water bit (0x02), set by the interior walker; `None` on exteriors (#7843).
+    pub(super) has_water: Option<bool>,
     pub(super) image_space_form: Option<u32>,
     pub(super) water_type_form: Option<u32>,
     pub(super) acoustic_space_form: Option<u32>,
@@ -301,7 +303,7 @@ impl CellSubrecordFields {
 
     /// #5815 — the `CellData` build both CELL walkers repeat field by
     /// field: everything except `form_id`, the canonicalised `editor_id`,
-    /// the walker-specific fields (`is_interior` / `show_sky` / `has_water` / `grid` /
+    /// the walker-specific fields (`is_interior` / `show_sky` / `grid` /
     /// `lighting`) and the empty per-cell collections is this struct's
     /// payload moved across. A new CELL sub-record (#5309's absorb arms)
     /// extends this struct and this one build instead of two hand-synced
@@ -312,7 +314,6 @@ impl CellSubrecordFields {
         editor_id: String,
         is_interior: bool,
         show_sky: Option<bool>,
-        has_water: Option<bool>,
         grid: Option<(i32, i32)>,
         lighting: Option<super::CellLighting>,
     ) -> super::CellData {
@@ -321,6 +322,7 @@ impl CellSubrecordFields {
             display_name,
             water_height,
             water_height_is_explicit,
+            has_water,
             image_space_form,
             water_type_form,
             acoustic_space_form,
