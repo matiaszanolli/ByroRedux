@@ -101,12 +101,7 @@ pub fn parse_pkin(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>)
     let mut flags = 0u32;
     let mut filter = String::new();
 
-    let read_u32 = |bytes: &[u8]| -> Option<u32> {
-        if bytes.len() < 4 {
-            return None;
-        }
-        Some(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
-    };
+    let read_u32 = |bytes: &[u8]| byroredux_core::bytes::le_u32_at(bytes, 0);
 
     // Starfield's `BFCB … BFCE` base-form components reuse record tags: a
     // component's `CNAM` can be a string, which is no content form and must

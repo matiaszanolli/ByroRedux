@@ -690,7 +690,7 @@ pub fn parse_weap(
             // a bow's draw time divides by. The rest of the struct (reach, …) is not decoded here.
             b"DNAM" if matches!(game, GameKind::Skyrim) => {
                 anim_type = sub.data.first().copied().unwrap_or(0);
-                speed = sub.data.get(4..8).map_or(0.0, |bytes| f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]));
+                speed = byroredux_core::bytes::le_f32_at(&sub.data, 4).unwrap_or(0.0);
             }
             // FO4 WEAP DNAM is a packed, unaligned 132-byte structure. Keep
             // the game-specific byte layout here at the parser boundary and

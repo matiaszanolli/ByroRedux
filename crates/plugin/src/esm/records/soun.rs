@@ -49,7 +49,7 @@
 //! files — the record a play uses (#7804; [`SounRecord::descriptor`]).
 
 use crate::esm::reader::{FormIdRemap, SubRecord};
-use crate::esm::records::common::{read_string_sub, remap_fid, CommonNamedFields};
+use crate::esm::records::common::{read_string_sub, read_u32_sub, remap_fid, CommonNamedFields};
 
 /// Bit `0x0010` of `SNDD`/`SNDX`'s `Flags` word — "Loop". Confirmed
 /// identical across Oblivion, FO3, and FNV via xEdit's
@@ -160,11 +160,7 @@ pub fn parse_soun(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>)
         attenuation_units,
         non_positional: flags_low_byte.is_some_and(|f| f & SNDD_SNDX_NON_POSITIONAL_BITS != 0),
         variants: Vec::new(),
-        descriptor: subs
-            .iter()
-            .find(|s| s.sub_type == *b"SDSC")
-            .and_then(|s| s.data.get(..4))
-            .map(|bytes| u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+        descriptor: read_u32_sub(subs, b"SDSC")
             .filter(|&form| form != 0)
             .map(|form| remap_fid(form, remap)),
     }

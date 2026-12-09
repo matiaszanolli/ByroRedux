@@ -98,12 +98,7 @@ pub fn parse_movs(
     let mut activate_sound_form_id: Option<u32> = None;
     let mut has_destruction = false;
 
-    let read_u32 = |bytes: &[u8]| -> Option<u32> {
-        if bytes.len() < 4 {
-            return None;
-        }
-        Some(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
-    };
+    let read_u32 = |bytes: &[u8]| byroredux_core::bytes::le_u32_at(bytes, 0);
 
     for sub in subs {
         match sub.sub_type.as_slice() {
