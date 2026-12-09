@@ -206,6 +206,8 @@ fn shape_less_skeleton_gets_one_torso_fallback_collider() {
         .query::<byroredux_physics::ActorBoneCollider>()
         .unwrap()
         .contains(fallback));
+    // #7892 — the collision census counts the stand-in as engine fallback, not authored collision.
+    assert_eq!(crate::memory_report::collision::CollisionCensus::take(&world).synthesized, 1);
     assert_eq!(
         world.query::<Parent>().unwrap().get(fallback).unwrap().0,
         actor,

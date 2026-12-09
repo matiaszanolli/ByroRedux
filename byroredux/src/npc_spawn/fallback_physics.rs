@@ -135,6 +135,8 @@ pub(super) fn install_fallback_actor_collider(world: &mut World, actor_root: Ent
     world.insert(collider, byroredux_physics::ActorBoneCollider);
     world.insert(collider, byroredux_physics::ActorColliderOwner(actor_root));
     world.insert(collider, FallbackActorCollider);
+    // The census counts this stand-in as engine fallback, not authored collision (#7892).
+    world.insert(collider, byroredux_core::ecs::components::SynthesizedCollider);
     world.insert(collider, Parent(actor_root));
     add_child(world, actor_root, collider);
     collider

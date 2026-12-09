@@ -9,7 +9,8 @@ use byroredux_core::ecs::{GlobalTransform, World};
 pub(crate) struct CollisionCensus {
     /// `CollisionShape` rows: one per placed collider.
     pub(crate) component_rows: usize,
-    /// Of those, the ones the engine synthesized from render geometry.
+    /// Of those, the ones the engine synthesized (`SynthesizedCollider`): render-geometry ghosts and
+    /// the actor stand-in capsule.
     pub(crate) synthesized: usize,
     /// Distinct shape keys (geometry, placement scale) over the rows.
     pub(crate) shape_keys: usize,

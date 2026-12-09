@@ -36,9 +36,10 @@ impl Component for PhysicsSourceForm {
     const TRACK_CHANGES: bool = true;
 }
 
-/// Marks a collider the engine synthesized from render geometry (a static
-/// trimesh "ghost", `spawn_trimesh_collider_ghost`) rather than one the
-/// content authored as `bhk` collision. Read only by diagnostics: the
+/// Marks a collider the engine synthesized rather than one the content
+/// authored as `bhk` collision: a static trimesh "ghost" built from render
+/// geometry (`spawn_trimesh_collider_ghost`), or the stand-in capsule an actor
+/// with no bone collision gets (`install_fallback_actor_collider`, #7892). Read only by diagnostics: the
 /// collision census splits authored from fallback colliders by it (Memory
 /// Residency PRD MRS-TEL-004).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
