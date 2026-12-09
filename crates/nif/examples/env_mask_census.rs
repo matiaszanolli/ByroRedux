@@ -218,6 +218,12 @@ struct MaskCensus {
     rows: BTreeMap<(&'static str, &'static str), MaskRow>,
     no_signal: usize,
     parallax_alpha: usize,
+    /// RLT-IBL-012: shapes that author a separate height (parallax) map, and of those the
+    /// ones whose normal alpha is a varying mask, which `bind_legacy_mask_maps` skips.
+    height: usize,
+    height_masked: usize,
+    /// Their (base texture, normal map) pairs, with shape counts.
+    height_masked_textures: BTreeMap<(String, String), usize>,
     /// `--list-high`: the category to list, and its high-mean base textures.
     list_category: Option<String>,
     high: HashMap<String, usize>,
@@ -246,6 +252,7 @@ impl MaskCensus {
         base: &str,
         normal: Option<&str>,
         parallax_alpha: bool,
+        has_height: bool,
     ) {
         self.no_signal += 1;
         if parallax_alpha {
@@ -266,6 +273,16 @@ impl MaskCensus {
                 _ => ("alpha_varying", Some(mean)),
             },
         };
+        if has_height {
+            self.height += 1;
+            if let (Some(_), Some(normal)) = (mean, normal) {
+                self.height_masked += 1;
+                *self
+                    .height_masked_textures
+                    .entry((base.to_ascii_lowercase(), normal.to_ascii_lowercase()))
+                    .or_default() += 1;
+            }
+        }
         if let (Some(mean), Some(normal)) = (mean, normal) {
             let base = base.to_ascii_lowercase();
             if self.watch.iter().any(|word| base.contains(word.as_str())) {
@@ -329,6 +346,7 @@ fn scan(
                     inputs.texture_path.unwrap_or(""),
                     mat.textures.normal.and_then(|key| pool.resolve(key)),
                     mat.parallax_height_in_alpha,
+                    mat.textures.height.is_some(),
                 );
             }
             if mat.env_map_scale <= 0.3 || mat.textures.environment_mask.is_none() {
@@ -386,6 +404,9 @@ fn main() {
         rows: BTreeMap::new(),
         no_signal: 0,
         parallax_alpha: 0,
+        height: 0,
+        height_masked: 0,
+        height_masked_textures: BTreeMap::new(),
         list_category,
         high: HashMap::new(),
         watch,
@@ -431,6 +452,13 @@ fn main() {
             "# V14: {} legacy_no_signal shapes; {} read their normal alpha as parallax height (not a mask)",
             masks.no_signal, masks.parallax_alpha
         );
+        println!(
+            "# RLT-IBL-012: {} of them author a separate height map, {} of those with a varying normal alpha",
+            masks.height, masks.height_masked
+        );
+        for ((base, normal), shapes) in &masks.height_masked_textures {
+            println!("height_masked\t{shapes}\t{base}\t{normal}");
+        }
         println!(
             "category\tmask_state\tshapes\tmean<0.05\tmean<0.15\tmean<0.35\tmean<0.65\tmean>=0.65"
         );

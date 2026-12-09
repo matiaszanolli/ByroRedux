@@ -1812,7 +1812,9 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // `legacy_no_signal` shapes by what their normal map's alpha carries (`--textures`); no new target.
         // Reference-lighting Phase 4b entry: +49 LOC — `--list-high` and `--list-mean` list the base
         // textures behind a mask bucket or a path word, to name A20's controls; no new target.
-        ("nif", 43, 5651),
+        // Reference-lighting rev 78 re-measure: +28 LOC — env_mask_census counts and lists the masked
+        // shapes that author a separate height map (RLT-IBL-012's change declaration); no new target.
+        ("nif", 43, 5679),
         // M43 — +1: `pex_list_fns.rs`, which prints a script's typed function signatures; it read the
         // FO4 `OnStory*` event payloads out of `Quest.pex` (docs/engine/story-manager.md §6.4).
         // M48 Phase 0 (#6643) re-measure: +1 — `pex_find_call.rs`, which lists every call site of a

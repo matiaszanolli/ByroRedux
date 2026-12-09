@@ -1,0 +1,21 @@
+# M-LIGHT change declaration for RLT-IBL-012's height-map exception (docs/prd/reference-lighting.md
+# RLT-CNT-002, rev 78; a Phase 5 open item, Refs #6595). Checked in before the code it covers.
+# The change: `bind_legacy_mask_maps` (byroredux/src/legacy_mask.rs) skips a material only when its height
+# is stored in the normal map's alpha (`Material::parallax_height_in_alpha`, Oblivion's APPLY_HILIGHT2
+# route, which never fires on FO3 or FNV), not whenever any height map is bound. A Fallout 3 / New Vegas
+# material in route legacy_no_signal with a separate height map and a varying normal alpha then gets the
+# derived roughness and metalness maps every other such material gets (RLT-IBL-013's darkening).
+# Sized without a spike, from the content the change can reach:
+#   * NIF-authored height maps (`env_mask_census`, base-game meshes, per imported shape): FNV 115 shapes
+#     in the route author one, 63 of them with a varying mask; FO3 92 and 60. The FNV 63 use ten base
+#     textures, all vault walls and trim (dungeons\vault, dungeons\vaultruined), rubble piles
+#     (citadelrubblepile01, nv_noso_rowhouse_rubble, rubblepile03) and concrete impact decals.
+#     None of the ten appears in the Phase 4b material dumps of prospector, a20-bike or a20-interior,
+#     nor in the 3 x 3-cell ring dump (MLIGHT_legacy_mask_2026-12-06.tsv).
+#   * Texture-set (TXST) parallax maps: 11 of FNV's 493 TXST author TX04 (FO3: 11 of 244): six rubble
+#     piles and five impact decals. The rubble piles' materials are in route legacy_keyword in those
+#     dumps, which the hook does not read; impact decals are spawned by shots, which no bench pose fires.
+#   * Generated height maps (`render.static_parallax_depth_m`) are off by default and in every gate run.
+# So no entry: every scene is declared unchanged, and A11 fails any tile that moves. cornell, whiterun,
+# medtek and dugout are not Fallout 3 or New Vegas (RLT-IBL-014). No frozen gate is re-frozen.
+# scene	tiles	direction	expected	tolerance	note

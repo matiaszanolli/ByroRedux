@@ -1,7 +1,7 @@
 # Reference-Quality Lighting — Product Requirements
 
-**Status**: ACTIVE (2026-12-09). Revision 77; the new wording of
-revisions 74 to 77 is not yet approved. The change history is in
+**Status**: ACTIVE (2026-12-09). Revision 78; the new wording of
+revisions 74 to 78 is not yet approved. The change history is in
 §12. Every decision in §10 is decided and every Phase 0 verify item is
 closed or filed as an issue (V16 filed in rev 60; V14 closed in rev 61; V15 closed in rev 62, its byte-cap gap decided in rev 63 as Q12).
 
@@ -1058,7 +1058,15 @@ reach.
   requirement does not allow. No reason is recorded. The known conflict
   (#3567) is a height value stored in the normal alpha itself, an Oblivion
   case that is out of scope here. **Not met** for height-mapped materials at
-  HEAD on 2026-12-07; how many there are is not measured.
+  HEAD on 2026-12-09. Measured in rev 78 (`env_mask_census`, base-game
+  meshes, per imported shape): FNV 63 and FO3 60 shapes in the route have a
+  separate height map and a varying mask, and xEdit names FO3's and FNV's
+  texture-set slot TX04 "Parallax Map", apart from TX01 "Normal Map /
+  Specular" ([definitions](https://github.com/TES5Edit/TES5Edit/tree/dev-4.1.6/Core)).
+  The owner chose (2026-12-09) to narrow the check to a height stored in the
+  normal alpha (`Material::parallax_height_in_alpha`); its change
+  declaration, which declares every A11 scene unchanged, is
+  [MLIGHT_phase5_rlt012_height_declaration.tsv](../audits/MLIGHT_phase5_rlt012_height_declaration.tsv).
 - **RLT-IBL-013.** The derivation MUST be linear in the mask value, MUST
   return the `legacy_no_signal` pair (roughness 0.85, metalness 0) for a mask
   of 0, so a texel the artist left unmasked is unchanged, and MUST return
@@ -2161,3 +2169,4 @@ Each needs the project owner. The recommendation is the first option.
 | 75 | 2026-12-09 | Review round 12 folded in. Corrected against HEAD: RLT-IBL-015's clamp-mode case is met (`0b62670ea`, after rev 74) and RLT-IBL-018's budget sentence now says a pair counts from submission (`0d1f7f80c`); the Material Abstraction design's matching two paragraphs are corrected with it. §2's specular-mask row cites xEdit's FO3 / FNV TXST definitions (`TX01` "Normal Map / Specular", the no-specular `DNAM` flag) and the GECK wiki's TextureSet page, and V16 is narrowed to how the shader uses the alpha. RLT-IBL-012's pre-change history moved to the Phase 4b record. Phase 5's open items gain RLT-IBL-014, -018, -019, -020 and RLT-CNT-005. A document-map row for the Texture Streaming PRD. **New wording, not approved:** RLT-IBL-012 names its game check (`ScriptGame::is_fallout3_nv` in the spawn hook) as the translate step (R5); RLT-IBL-015 keeps one-per-source sharing, its registry clause folded into RLT-IBL-018, and its per-frame cost clause split out as RLT-IBL-020 (met in rev 70 for Prospector and the bike pose); RLT-CNT-004 adds A12 and requires the manifest to record the value; RLT-CNT-005 (A11 refuses a capture whose streaming value differs from its anchor's). No code, shader, threshold or frozen floor changes | claude: revise |
 | 76 | 2026-12-09 | RLT-CNT-004 met for A11, A12 and A13: `baselines.py` and `portal_sky.py` pin `render.texture_streaming` in every run's settings file and record it (`scripts/m-light/streaming.py`); A20 still records none. RLT-CNT-005 met: `content.py compare` refuses a capture whose recorded value differs from its anchor's, or that records none. Phase 5 rows updated. | claude: revise |
 | 77 | 2026-12-09 | RLT-IBL-015's owed registry test added: `a_derived_map_is_one_slot_per_clamp_mode_shared_by_every_material` drives the texture registry with the binding's calls (one slot and one upload per role and clamp mode, shared by every material). Its Phase 5 row removed. | claude: revise |
+| 78 | 2026-12-09 | RLT-IBL-012's height-map exception measured (FNV 63, FO3 60 masked shapes with a separate height map; 11 TXST per game author a parallax map) and, at the owner's choice, to be narrowed to a height stored in the normal alpha. Its change declaration (RLT-CNT-002) is checked in before the code: no A11 scene changes. | claude: revise |
