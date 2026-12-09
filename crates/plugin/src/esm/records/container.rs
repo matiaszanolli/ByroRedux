@@ -50,12 +50,10 @@ pub struct ContainerRecord {
     pub model_path: String,
     /// Total weight (used as carry-weight cap for player containers).
     pub weight: f32,
-    /// CONT DATA flags byte. FNV layout is `weight (f32) + flags (u8)`
-    /// = 5 bytes; pre-#376 the parser gated at `>= 4` and never read
-    /// this byte. Bit 0 = respawns (vendor restock + cell-reset loot
-    /// refresh), bit 1 = reserved/unknown. `0` on Oblivion (4-byte
-    /// DATA) and on any record where the byte was missing — the field
-    /// is the absence of the respawn flag, not an unknown state.
+    /// CONT DATA flags byte, the first byte of the 5-byte `flags (u8) +
+    /// weight (f32)` payload every game ships (Oblivion, FO3, FNV, Skyrim,
+    /// FO4; xEdit and UESP agree). Bit 1 (`0x02`, [`CONT_FLAG_RESPAWNS`]) =
+    /// respawns. #376 read the byte at offset 4 and the weight at 0 (#7886).
     pub flags: u8,
     /// Open/close sound form IDs.
     pub open_sound: u32,
@@ -70,11 +68,11 @@ pub struct ContainerRecord {
     pub contents: Vec<InventoryEntry>,
 }
 
-/// CONT DATA flag bits (FNV / FO3 / Skyrim+; absent on Oblivion).
-/// Container respawns on cell reset — vendor restock, looted-chest
-/// refresh on the cycle the cell loader applies. Pre-#376 invisible
-/// to gameplay systems.
-pub const CONT_FLAG_RESPAWNS: u8 = 0x01;
+/// CONT DATA flag bit: the container respawns on cell reset (vendor
+/// restock, looted-chest refresh). Bit `0x02` on every game: 436 of
+/// `Oblivion.esm`'s 873 containers, 158 of `FalloutNV.esm`'s and 251 of
+/// `Skyrim.esm`'s carry it (#7886).
+pub const CONT_FLAG_RESPAWNS: u8 = 0x02;
 
 #[derive(Debug, Clone)]
 pub struct LeveledList {
@@ -148,19 +146,14 @@ pub fn parse_cont_for_game(
                     condition: (game == GameKind::Fallout3NV).then(|| next_inventory_condition(subs, position)).flatten(),
                 });
             }
-            // DATA: weight(f32) + flags(u8). FNV / FO3 / Skyrim+ ship
-            // 5 bytes; Oblivion is 4 bytes (no flags trailer). Read
-            // weight from the canonical 4-byte prefix and surface the
-            // optional flags byte when present. Pre-#376 (F2-02) the
-            // gate read only the weight half — the respawn bit on
-            // every vanilla FNV trash bag / loot crate was invisible
-            // to gameplay systems.
-            b"DATA" if sub.data.len() >= 4 => {
+            // DATA: flags(u8) + weight(f32), 5 bytes on every game
+            // (every CONT in Oblivion.esm, FalloutNV.esm and Skyrim.esm).
+            // #376 read them in the opposite order, so the weight was the
+            // flags byte plus three bytes of the float (#7886).
+            b"DATA" if sub.data.len() >= 5 => {
                 let mut r = SubReader::new(&sub.data);
+                record.flags = r.u8_or_default();
                 record.weight = r.f32_or_default();
-                if sub.data.len() >= 5 {
-                    record.flags = r.u8_or_default();
-                }
             }
             // SNAM: open sound form ID
             b"SNAM" if sub.data.len() >= 4 => {
@@ -342,9 +335,8 @@ mod tests {
 
     #[test]
     fn cont_extracts_inventory_and_weight() {
-        let mut data = Vec::new();
+        let mut data = vec![0]; // flags
         data.extend_from_slice(&50.0f32.to_le_bytes());
-        data.push(0); // flags
 
         let subs = vec![
             sub(b"EDID", b"TestChest\0"),
@@ -368,55 +360,40 @@ mod tests {
         assert_eq!(r.flags, 0);
     }
 
-    /// Regression for #376 / F2-02: the FNV CONT DATA `flags` byte
-    /// (5th byte of the 5-byte payload) must surface as
-    /// `ContainerRecord.flags`. Pre-fix the gate at `>= 4` ignored
-    /// it. `GenericTrashbag01`-class containers carry bit 0 to mark
-    /// "respawns on cell reset", driving vendor restock and looted-
-    /// chest refresh — invisible to gameplay systems pre-#376.
+    /// #7886 — CONT DATA is `flags (u8) + weight (f32)`. The bytes are a
+    /// vanilla FalloutNV.esm respawning container (`02 00 00 00 00`: flags
+    /// 0x02, weight 0.0) and a weighted one built the same way. #376 read the
+    /// weight first, so `02 00 00 00` became a denormal weight and the flags
+    /// byte was the float's top byte.
     #[test]
-    fn cont_data_extracts_fnv_5byte_flags_byte() {
-        let mut data = Vec::new();
-        data.extend_from_slice(&12.5f32.to_le_bytes());
-        data.push(CONT_FLAG_RESPAWNS); // 0x01 — respawns on cell reset
+    fn cont_data_reads_flags_then_weight() {
+        let vanilla = [0x02, 0x00, 0x00, 0x00, 0x00];
+        let r = parse_cont(0xCAFE, &[sub(b"EDID", b"GenericTrashbag01\0"), sub(b"DATA", vanilla)], &None);
+        assert_eq!(r.flags, CONT_FLAG_RESPAWNS);
+        assert_eq!(r.weight, 0.0);
 
-        let subs = vec![sub(b"EDID", b"GenericTrashbag01\0"), sub(b"DATA", &data)];
-        let r = parse_cont(0xCAFE, &subs, &None);
+        let mut weighted = vec![0x00];
+        weighted.extend_from_slice(&12.5f32.to_le_bytes());
+        let r = parse_cont(0xBEEF, &[sub(b"EDID", b"HeavyChest\0"), sub(b"DATA", &weighted)], &None);
+        assert_eq!(r.flags, 0);
         assert!((r.weight - 12.5).abs() < 1e-6);
-        assert_eq!(
-            r.flags & CONT_FLAG_RESPAWNS,
-            CONT_FLAG_RESPAWNS,
-            "FNV trash-bag respawn flag must round-trip through CONT DATA",
-        );
     }
 
-    /// Oblivion CONT DATA is 4 bytes (no flags trailer). The parser
-    /// must accept the shorter shape, populate weight, and leave
-    /// `flags = 0` rather than reading past end-of-data. The default
-    /// is the *absence* of any flag, not an unknown state.
+    /// A DATA shorter than the 5 bytes every game ships is not read: no
+    /// guessed half of it.
     #[test]
-    fn cont_data_handles_oblivion_4byte_payload_without_overrun() {
-        let mut data = Vec::new();
-        data.extend_from_slice(&5.0f32.to_le_bytes()); // 4 bytes, no flags
-
-        let subs = vec![sub(b"EDID", b"OblivionChest\0"), sub(b"DATA", &data)];
-        let r = parse_cont(0x1234, &subs, &None);
-        assert!((r.weight - 5.0).abs() < 1e-6);
-        assert_eq!(
-            r.flags, 0,
-            "Oblivion 4-byte DATA must leave flags = 0, not panic on length",
-        );
+    fn cont_data_shorter_than_five_bytes_is_not_read() {
+        let r = parse_cont(0x1234, &[sub(b"EDID", b"Short\0"), sub(b"DATA", 5.0f32.to_le_bytes())], &None);
+        assert_eq!(r.weight, 0.0);
+        assert_eq!(r.flags, 0);
     }
 
-    /// Bit 1 (reserved/unknown per UESP) — defensive round-trip so a
-    /// future "what does bit 1 mean" investigation doesn't have to
-    /// re-instrument the parser. Validates that the byte goes
-    /// through verbatim, not just bit 0.
+    /// The flags byte goes through verbatim, not just the respawn bit:
+    /// Skyrim.esm authors `0x01`, `0x03` and `0x04` too.
     #[test]
-    fn cont_data_preserves_full_flags_byte_not_just_bit_zero() {
-        let mut data = Vec::new();
+    fn cont_data_preserves_full_flags_byte_not_just_the_respawn_bit() {
+        let mut data = vec![0b0000_0011];
         data.extend_from_slice(&0.0f32.to_le_bytes());
-        data.push(0b0000_0011); // bit 0 + bit 1
 
         let subs = vec![sub(b"DATA", &data)];
         let r = parse_cont(0, &subs, &None);
