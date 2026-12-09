@@ -372,7 +372,7 @@ The engine stands in for what extender patches did, and does not load the patche
 |---|---|
 | ESM parse (CELL / REFR / record types) | ✓ 99.9% vanilla records |
 | BSGeometry `.mesh` external reference resolution | ✓ |
-| Starfield CDB material system (`materialsbeta.cdb`) | ✓ Phase 1 |
+| Starfield CDB material system (`materialsbeta.cdb`) | ✓ Phase 2 (#3398) + material maps (opacity, roughness, metalness, occlusion; #7419); transmission, slot-6 height and emissive brightness parked |
 | XCLL 108-byte interior lighting (volumetric height-fog model) | ✓ |
 | Static-trimesh collider synthesize from render geometry | ✓ |
 | `.hkx` animation skeleton | ✗ — `crates/hkx` reads Skyrim's Havok 2010 and FO4's Havok 2014 packfiles, not Starfield's layout |
