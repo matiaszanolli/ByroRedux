@@ -144,6 +144,33 @@ pub enum OverEncumberedRule {
     NoSprint,
 }
 
+/// What a completed sleep in a bed gives back (#7833). Only the games whose own data says so carry a rule;
+/// waiting never does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BedSleepRestore {
+    /// No rule is sourced: the sleep only runs the clock.
+    None,
+    /// Health is restored in full and every crippled limb healed. Fallout 3's own loading screen says "Sleeping in any
+    /// bed will fully restore your Health and heal any crippled body parts"; its help text says the same of limbs.
+    Full,
+    /// As [`Self::Full`] outside Hardcore Mode. New Vegas's help text names a bed as one way to heal a crippled limb
+    /// and adds "In Hardcore Mode, you may only heal crippled limbs by using Doctor's Bags or by visiting a doctor";
+    /// whether Hardcore sleep still restores Health is unsourced, so nothing is restored there.
+    FullOutsideHardcore,
+}
+
+impl BedSleepRestore {
+    /// Whether a completed bed sleep restores, `hardcore` being whether Hardcore Mode is on.
+    #[must_use]
+    pub const fn restores(self, hardcore: bool) -> bool {
+        match self {
+            Self::None => false,
+            Self::Full => true,
+            Self::FullOutsideHardcore => !hardcore,
+        }
+    }
+}
+
 /// The perk entry-point numbering a game's `PERK` records author (#5921):
 /// which entry-point index is which hook, and which function ids exist.
 /// The value-math decode is wired for these two; every other game's
@@ -369,6 +396,8 @@ pub struct CharacterRulesProfile {
     /// use and awards none. `false` also covers a game that *does* award kill
     /// XP whose formula is uncaptured (FO4: `charal-fo4-ruleset.md`).
     kill_experience: bool,
+    /// #7833 — what a completed bed sleep restores, where the game's own data says so.
+    bed_sleep_restore: BedSleepRestore,
     /// #5921 — the engine's `fEssentialDeathTime` default (seconds an
     /// essential actor stays down), read from each executable's setting
     /// table; `None` where the executable carries no such setting. That is
@@ -467,6 +496,7 @@ impl CharacterRulesProfile {
         ruleset: RulesetBuilder::None,
         over_encumbered: OverEncumberedRule::None,
         kill_experience: false,
+        bed_sleep_restore: BedSleepRestore::None,
         essential_death_time_secs: None,
         combat_distance: None,
         barter: None,
@@ -498,6 +528,7 @@ impl CharacterRulesProfile {
         ruleset: RulesetBuilder::Oblivion,
         over_encumbered: OverEncumberedRule::None,
         kill_experience: false,
+        bed_sleep_restore: BedSleepRestore::None,
         // Oblivion.exe loads it as a constant beside the name.
         essential_death_time_secs: Some(10.0),
         combat_distance: Some(180.0),
@@ -541,6 +572,7 @@ impl CharacterRulesProfile {
         ruleset: RulesetBuilder::Fallout3,
         over_encumbered: OverEncumberedRule::SpeedMult,
         kill_experience: true,
+        bed_sleep_restore: BedSleepRestore::Full,
         // Fallout3.exe's setting table; the GECK says 10 s.
         essential_death_time_secs: Some(10.0),
         combat_distance: Some(128.0),
@@ -582,6 +614,7 @@ impl CharacterRulesProfile {
         ruleset: RulesetBuilder::FalloutNewVegas,
         over_encumbered: OverEncumberedRule::SpeedMult,
         kill_experience: true,
+        bed_sleep_restore: BedSleepRestore::FullOutsideHardcore,
         // FalloutNV.exe is encrypted on disk; New Vegas runs the Fallout 3
         // engine and the GECK page documents both.
         essential_death_time_secs: Some(10.0),
@@ -627,6 +660,7 @@ impl CharacterRulesProfile {
         ruleset: RulesetBuilder::Skyrim,
         over_encumbered: OverEncumberedRule::NoSprint,
         kill_experience: false,
+        bed_sleep_restore: BedSleepRestore::None,
         // SkyrimSE.exe's setting table.
         essential_death_time_secs: Some(30.0),
         combat_distance: Some(141.0),
@@ -676,6 +710,7 @@ impl CharacterRulesProfile {
         // encumbrance, kill XP, barter defaults"), not absent from the game.
         over_encumbered: OverEncumberedRule::None,
         kill_experience: false,
+        bed_sleep_restore: BedSleepRestore::None,
         // Fallout4.exe's setting table.
         essential_death_time_secs: Some(30.0),
         combat_distance: Some(141.0),
@@ -732,6 +767,7 @@ impl CharacterRulesProfile {
         ruleset: RulesetBuilder::None,
         over_encumbered: OverEncumberedRule::None,
         kill_experience: false,
+        bed_sleep_restore: BedSleepRestore::None,
         // No executable capture for FO76.
         essential_death_time_secs: None,
         combat_distance: Some(141.0),
@@ -773,6 +809,7 @@ impl CharacterRulesProfile {
         ruleset: RulesetBuilder::None,
         over_encumbered: OverEncumberedRule::None,
         kill_experience: false,
+        bed_sleep_restore: BedSleepRestore::None,
         // Starfield's executable carries no `fEssentialDeathTime`; its
         // recovery is data-driven (RACE `DAT2` / NPC `ONA2` bleedout data).
         // With no row here, bleedout takes the actor's authored time, an
@@ -855,6 +892,12 @@ impl CharacterRulesProfile {
     #[must_use]
     pub const fn awards_kill_experience(self) -> bool {
         self.kill_experience
+    }
+
+    /// #7833 — what a completed bed sleep restores (see [`BedSleepRestore`]).
+    #[must_use]
+    pub const fn bed_sleep_restore(self) -> BedSleepRestore {
+        self.bed_sleep_restore
     }
 
     /// #5921 — the engine's `fEssentialDeathTime` default, `None` where the
@@ -1129,6 +1172,12 @@ mod tests {
             let name = profile.name();
             assert_eq!(profile.over_encumbered(), encumbered, "{name}");
             assert_eq!(profile.awards_kill_experience(), kill_xp, "{name}");
+            let expected = match name {
+                "Fallout 3" => BedSleepRestore::Full,
+                "Fallout: New Vegas" => BedSleepRestore::FullOutsideHardcore,
+                _ => BedSleepRestore::None,
+            };
+            assert_eq!(profile.bed_sleep_restore(), expected, "{name}");
             assert_eq!(profile.essential_death_time_secs(), death_time, "{name}");
             assert_eq!(profile.barter().map(BarterModel::skill), barter_skill, "{name}");
             assert_eq!(profile.perk_entry_points(), perks, "{name}");

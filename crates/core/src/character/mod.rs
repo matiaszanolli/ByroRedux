@@ -150,7 +150,7 @@ pub use fallout::{
 };
 pub use leveling::{LevelReward, LevelingModel};
 pub use profile::{
-    BarterModel, CharacterRulesProfile, NpcHealthCurve, NpcStatModel, OverEncumberedRule,
+    BarterModel, BedSleepRestore, CharacterRulesProfile, NpcHealthCurve, NpcStatModel, OverEncumberedRule,
     PerkEntryPointDialect, PriceFactorBarter, SkillLineBarter,
 };
 pub use regen::{

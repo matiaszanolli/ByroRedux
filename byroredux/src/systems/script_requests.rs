@@ -301,6 +301,19 @@ pub(crate) fn sleep_system(world: &World, _dt: f32) {
     finish_sleep(world, byroredux_scripting::oblivion_skill_use::SleepSource::Scripted, hours, false);
 }
 
+/// #7833 — the restore a completed bed sleep gives `sleeper`: Fallout 3's Health in full and every crippled limb healed
+/// (`ResetHealth`'s own set), New Vegas's too outside Hardcore Mode. Where the profile has no such row it does nothing, and
+/// waiting never gets here.
+fn restore_on_waking(world: &World, sleeper: EntityId) {
+    let Some(index) = world.try_resource::<crate::components::LoadedCellIndex>().map(|index| index.0.clone()) else {
+        return;
+    };
+    let hardcore = world.try_resource::<byroredux_core::ecs::resources::HardcoreMode>().is_some_and(|mode| mode.enabled);
+    if index.character_rules.bed_sleep_restore().restores(hardcore) && byroredux_scripting::obscript_actor_values::reset_health(world, sleeper) {
+        log::info!("Bed sleep: Health restored and crippled limbs healed");
+    }
+}
+
 pub(crate) fn finish_sleep(world: &World, source: byroredux_scripting::oblivion_skill_use::SleepSource, hours: f32, interrupted: bool) {
     if let Some(mut time) = world.try_resource_mut::<crate::components::GameTimeRes>() {
         time.advance_hours(hours);
@@ -310,6 +323,11 @@ pub(crate) fn finish_sleep(world: &World, source: byroredux_scripting::oblivion_
         };
         log::info!("{origin}: the clock runs {hours} h to day {} {:.2}", time.day, time.hour);
     }
+    // #7833 — a bed sleep that ran to its end gives back what the game's own data says it does.
+    if let byroredux_scripting::oblivion_skill_use::SleepSource::Bed(sleeper) = source
+        && !interrupted {
+            restore_on_waking(world, sleeper);
+        }
     // #7052 (OSL-SLP-001) — a sleep that ran to its end is the one event Oblivion's level-up reads, whether a script or
     // the jail bed or the rest menu asked for it.
     if let Some(mut completions) = world.try_resource_mut::<byroredux_scripting::oblivion_skill_use::SleepCompletions>() {

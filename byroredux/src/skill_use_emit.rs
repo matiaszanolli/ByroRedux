@@ -944,6 +944,81 @@ mod tests {
         }
     }
 
+    /// #7833 — a completed bed sleep restores Health and heals crippled limbs where the game's data says so (Fallout 3;
+    /// New Vegas outside Hardcore), an interrupted one and a wait restore nothing, and Oblivion's rest is unchanged.
+    #[test]
+    fn a_completed_bed_sleep_restores_health_and_limbs_where_the_game_says_so() {
+        use byroredux_core::character::CharacterRulesProfile;
+        use byroredux_core::ecs::components::ActorValues;
+        use byroredux_core::ecs::resources::HardcoreMode;
+        use byroredux_native_ui::RestAction;
+        use byroredux_plugin::esm::reader::GameKind;
+        use byroredux_plugin::esm::records::AvifRecord;
+        use crate::oblivion_rest::{apply, bed_use_system, request_wait};
+        use crate::systems::script_requests::sleep_system;
+
+        const HEALTH: u32 = 0x450;
+        const LEG: u32 = 0x4F0; // RightMobilityCondition
+        // A Fallout-family world that has been hurt: Health down 60, the right leg crippled.
+        let hurt = |profile: CharacterRulesProfile, hardcore: bool| {
+            let (mut world, player, _) = rest_world();
+            let mut index = EsmIndex { game: GameKind::Fallout3NV, character_rules: profile, ..Default::default() };
+            for (form_id, editor_id) in [(HEALTH, "AVHealth"), (LEG, "AVRightMobilityCondition")] {
+                index.actor_values.insert(form_id, AvifRecord { form_id, editor_id: editor_id.into(), ..Default::default() });
+            }
+            byroredux_scripting::install_actor_value_names(&mut world, &index);
+            world.insert_resource(byroredux_scripting::ScriptGame(GameKind::Fallout3NV));
+            world.insert_resource(crate::components::LoadedCellIndex(std::sync::Arc::new(index)));
+            world.insert_resource(HardcoreMode { enabled: hardcore });
+            let mut values = ActorValues::from_pairs([(HEALTH, 100.0), (LEG, 100.0)]);
+            values.apply_damage(HEALTH, 60.0);
+            values.apply_damage(LEG, 100.0);
+            world.insert(player, values);
+            (world, player)
+        };
+        let state = |world: &World, player| {
+            let values = world.get::<ActorValues>(player).unwrap();
+            (values.current(HEALTH), values.current(LEG))
+        };
+        let sleep_in_bed = |world: &World| {
+            bed_use_system(world, 0.0);
+            apply(world, RestAction::Confirm);
+            sleep_system(world, 0.0);
+        };
+
+        let (world, player) = hurt(CharacterRulesProfile::FALLOUT3, false);
+        assert_eq!(state(&world, player), (40.0, 0.0));
+        request_wait(&world);
+        apply(&world, RestAction::Confirm);
+        sleep_system(&world, 0.0);
+        assert_eq!(state(&world, player), (40.0, 0.0), "waiting restores nothing");
+        sleep_in_bed(&world);
+        assert_eq!(state(&world, player), (100.0, 100.0), "Fallout 3: Health in full and the limb healed");
+
+        let (world, player) = hurt(CharacterRulesProfile::FALLOUT_NEW_VEGAS, false);
+        sleep_in_bed(&world);
+        assert_eq!(state(&world, player), (100.0, 100.0), "New Vegas outside Hardcore");
+        let (world, player) = hurt(CharacterRulesProfile::FALLOUT_NEW_VEGAS, true);
+        sleep_in_bed(&world);
+        assert_eq!(state(&world, player), (40.0, 0.0), "New Vegas in Hardcore: a bed heals no limb");
+
+        // A hostile in combat with the player ends the sleep early, and restores nothing.
+        // (It enters combat after the sleep was confirmed: a bed cannot be used while already in combat.)
+        let (mut world, player) = hurt(CharacterRulesProfile::FALLOUT3, false);
+        bed_use_system(&world, 0.0);
+        apply(&world, RestAction::Confirm);
+        let enemy = world.spawn();
+        world.insert(enemy, byroredux_scripting::AiCombatState { target: player, attack_cooldown_remaining: 0.0 });
+        sleep_system(&world, 0.0);
+        assert!(world.resource::<byroredux_scripting::oblivion_skill_use::SleepCompletions>().0[0].interrupted);
+        assert_eq!(state(&world, player), (40.0, 0.0), "an interrupted sleep");
+
+        // A game with no sourced rule (here Oblivion's profile) only runs the clock.
+        let (world, player) = hurt(CharacterRulesProfile::OBLIVION, false);
+        sleep_in_bed(&world);
+        assert_eq!(state(&world, player), (40.0, 0.0));
+    }
+
     #[test]
     fn oblivion_bed_sleep_offers_only_the_oldest_pending_level() {
         use byroredux_core::character::SkillUseLevel;
