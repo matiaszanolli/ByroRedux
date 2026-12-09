@@ -108,3 +108,41 @@ fn hoisted_base_master_supplies_the_unmanaged_loose_root() {
         assert!(report.contains("1 over unmanaged's"), "{report}");
     }
 }
+
+/// #7838 — a boot request names its plugins by file name and `--game` appends Data's base master as a later `--esm`.
+/// A mod root that ships its own copy of the base master wins bare-name resolution, but Data stays the unmanaged
+/// root, with its loose files, and the mod root keeps its priority over it.
+#[test]
+fn a_mod_root_copy_of_the_base_master_leaves_data_unmanaged() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("Data");
+    let replacer = temp.path().join("Replacer");
+    let weapons = temp.path().join("Weapons");
+    write_fnv_plugin(&data.join("FalloutNV.esm"), &[]);
+    write_fnv_plugin(&replacer.join("FalloutNV.esm"), &[]);
+    write_fnv_plugin(&weapons.join("Patch.esp"), &["FalloutNV.esm"]);
+    for dir in [&data, &replacer] {
+        std::fs::create_dir(dir.join("textures")).unwrap();
+        std::fs::write(dir.join("textures/shared.dds"), b"fixture").unwrap();
+    }
+
+    let output = Command::new(env!("CARGO_BIN_EXE_byroredux"))
+        .current_dir(temp.path())
+        .arg("--mod-root")
+        .arg(&replacer)
+        .arg("--mod-root")
+        .arg(&weapons)
+        .args(["--master", "FalloutNV.esm", "--esm", "Patch.esp", "--esm"])
+        .arg(data.join("FalloutNV.esm"))
+        .arg("--plugin-report")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let report = String::from_utf8(output.stdout).unwrap();
+    assert!(report.contains("mod roots (3), lowest priority first"), "{report}");
+    assert!(report.contains(&format!("0  unmanaged ({})", data.display())), "{report}");
+    assert!(report.contains("1  replacer: 1 plugin (1 in the profile)"), "{report}");
+    assert!(report.contains("2  weapons: 1 plugin (1 in the profile)"), "{report}");
+    assert!(report.contains("1 over unmanaged's"), "{report}");
+    assert!(!report.contains("left out (it is one root)"), "{report}");
+}

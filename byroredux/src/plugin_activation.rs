@@ -167,9 +167,14 @@ pub(crate) fn activate_plugin_args(args: Vec<String>) -> anyhow::Result<Vec<Stri
     activation.compare_duplicates(&profile, |first, later| same_file_content(Path::new(first), Path::new(later)).ok());
     let mut report = session_report(&profile, &activation)?;
     // LMC-ID-012 — the activated base master determines Data and root
-    // ownership. Activation can hoist it ahead of a listed mod.
+    // ownership. Activation can hoist it ahead of a listed mod. A mod root's
+    // copy of the base master does not (#7838).
     let unmanaged = report.order.first().map(|base| plugin_dir(base));
-    if unmanaged != data_hint {
+    let shadowed = report
+        .order
+        .first()
+        .is_some_and(|base| crate::mod_roots::base_master_shadowed_in_root(Path::new(base), &roots));
+    if unmanaged != data_hint && !shadowed {
         (roots, root_lines) = crate::mod_roots::discover(unmanaged, &given_roots);
     }
     let kept = kept_plugins(&profile, &activation);

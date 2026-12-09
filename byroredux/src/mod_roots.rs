@@ -135,6 +135,19 @@ pub(crate) fn resolve_plugin(value: &str, roots: &[ModRoot]) -> String {
         .unwrap_or_else(|| value.to_owned())
 }
 
+/// Whether the base master `base` was taken from a given mod root while the unmanaged directory (Data, as first
+/// discovered) holds a plugin of the same name (#7838). Bare-name resolution prefers the higher-priority root, as a
+/// mod manager's virtual Data does, but that copy does not make the root the game's Data directory: Data stays
+/// unmanaged, with its loose files, and the root keeps its priority.
+pub(crate) fn base_master_shadowed_in_root(base: &Path, roots: &[ModRoot]) -> bool {
+    let (Some(dir), Some(name)) = (base.parent(), base.file_name().and_then(|name| name.to_str())) else {
+        return false;
+    };
+    let key = plugin_key(name);
+    roots.iter().any(|root| !root.unmanaged && root.path == dir)
+        && roots.iter().any(|root| root.unmanaged && root.plugins.iter().any(|plugin| plugin_key(plugin) == key))
+}
+
 /// The archives at the merged top level of the enabled roots, as a mod manager's virtual `Data` presents them: each
 /// case-folded file name once, the highest-priority root that ships it winning, as `(file name, that root's path)`
 /// (LMC-AST-002, #7590). A disabled root's archives leave the session with its loose files.

@@ -136,7 +136,9 @@ What the engine does today with a legacy plugin set (`--master …` `--esm`), th
    first; the base master's directory, the game's `Data`, is the implicit unmanaged root and sorts first. Before
    activation, each root lists the plugins and archives at its top level, and a `--master` or `--esm` given as a bare
    file name that names no file resolves through the roots, the highest-priority root first and the unmanaged root
-   last (the resolved path replaces it in the effective args). A root's identity is its directory name, case-folded.
+   last (the resolved path replaces it in the effective args). A root that ships its own copy of the base master wins
+   that name, but Data, which holds it too, stays the unmanaged root and the root keeps its place (#7838). A root's
+   identity is its directory name, case-folded.
    A directory listed twice, under any spelling, is one root at its first place; two different directories with one
    identity are reported as an identity collision and both load (LMC-ID-010). After activation, each root learns which of the profile's plugins
    it ships; a root whose every such plugin was disabled is disabled with them and its loose files leave the session,
