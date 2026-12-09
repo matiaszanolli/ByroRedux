@@ -1,7 +1,7 @@
 # Reference-Quality Lighting — Product Requirements
 
-**Status**: ACTIVE (2026-12-09). Revision 78; the new wording of
-revisions 74 to 78 is not yet approved. The change history is in
+**Status**: ACTIVE (2026-12-09). Revision 79; the new wording of
+revisions 74 to 79 is not yet approved. The change history is in
 §12. Every decision in §10 is decided and every Phase 0 verify item is
 closed or filed as an issue (V16 filed in rev 60; V14 closed in rev 61; V15 closed in rev 62, its byte-cap gap decided in rev 63 as Q12).
 
@@ -1052,10 +1052,10 @@ reach.
   that prompted it and the route's share of the A20 ring, is in the
   [Phase 4b record](../audits/MLIGHT_phase4b_a20_and_v15_record.md#rlt-ibl-012-before-phase-4b)
   (moved in rev 75).
-  Met in rev 70 (`1307508a8`, `dbcf9425b`) with one exception: the build
-  also skips a material that has a height map bound
-  (`bind_legacy_mask_maps`, `byroredux/src/legacy_mask.rs`), which this
-  requirement does not allow. No reason is recorded. The known conflict
+  Met in rev 70 (`1307508a8`, `dbcf9425b`) with one exception, removed in
+  rev 79: until then the build also skipped a material that had a height map
+  bound (`bind_legacy_mask_maps`, `byroredux/src/legacy_mask.rs`), which this
+  requirement does not allow. No reason was recorded. The known conflict
   (#3567) is a height value stored in the normal alpha itself, an Oblivion
   case that is out of scope here. **Not met** for height-mapped materials at
   HEAD on 2026-12-09. Measured in rev 78 (`env_mask_census`, base-game
@@ -1067,6 +1067,9 @@ reach.
   normal alpha (`Material::parallax_height_in_alpha`); its change
   declaration, which declares every A11 scene unchanged, is
   [MLIGHT_phase5_rlt012_height_declaration.tsv](../audits/MLIGHT_phase5_rlt012_height_declaration.tsv).
+  Met since rev 79: the check is `reads_specular_mask`, pinned by
+  `a_height_map_disqualifies_only_a_height_stored_in_the_normal_alpha`. No
+  A11 run against that declaration is recorded.
 - **RLT-IBL-013.** The derivation MUST be linear in the mask value, MUST
   return the `legacy_no_signal` pair (roughness 0.85, metalness 0) for a mask
   of 0, so a texel the artist left unmasked is unchanged, and MUST return
@@ -1787,7 +1790,7 @@ remove RLT-CNT-005's and RLT-IBL-015's):
 | RLT-IBL-009 | No mean-luminance report |
 | RLT-SHD-005, RLT-SHD-006 | No result published |
 | RLT-REF-016 | Only Phase 1a's run time is published |
-| RLT-IBL-012 | Height-mapped materials are skipped |
+| RLT-IBL-012 | No A11 run against the rev 78 declaration (height-mapped materials) |
 | RLT-IBL-014 | No per-route comparison of the Wave 1 scenes other than the A20 ring and the interior pose |
 | RLT-IBL-018 | No resident-byte reading of the A20 ring |
 | RLT-IBL-019 | No recorded run of `the_bike_mask_round_trips_within_one_hundredth` |
@@ -2170,3 +2173,4 @@ Each needs the project owner. The recommendation is the first option.
 | 76 | 2026-12-09 | RLT-CNT-004 met for A11, A12 and A13: `baselines.py` and `portal_sky.py` pin `render.texture_streaming` in every run's settings file and record it (`scripts/m-light/streaming.py`); A20 still records none. RLT-CNT-005 met: `content.py compare` refuses a capture whose recorded value differs from its anchor's, or that records none. Phase 5 rows updated. | claude: revise |
 | 77 | 2026-12-09 | RLT-IBL-015's owed registry test added: `a_derived_map_is_one_slot_per_clamp_mode_shared_by_every_material` drives the texture registry with the binding's calls (one slot and one upload per role and clamp mode, shared by every material). Its Phase 5 row removed. | claude: revise |
 | 78 | 2026-12-09 | RLT-IBL-012's height-map exception measured (FNV 63, FO3 60 masked shapes with a separate height map; 11 TXST per game author a parallax map) and, at the owner's choice, to be narrowed to a height stored in the normal alpha. Its change declaration (RLT-CNT-002) is checked in before the code: no A11 scene changes. | claude: revise |
+| 79 | 2026-12-09 | RLT-IBL-012 met for height-mapped materials: `reads_specular_mask` skips only a height stored in the normal alpha, pinned by `a_height_map_disqualifies_only_a_height_stored_in_the_normal_alpha`. Its Phase 5 row now names the A11 run owed against the rev 78 declaration. | claude: revise |

@@ -225,9 +225,7 @@ fn acquire_pair(ctx: &mut VulkanContext, keys: &[String; 2], clamp: u8) -> Optio
 /// the worker and return the wait the caller attaches to the entity ([`poll_legacy_mask`] binds
 /// the pair when it lands).
 ///
-/// A no-op for every other material, which is how RLT-IBL-014 holds: only a material the
-/// translate step left with no signal of its own, no authored map in either role, and a normal
-/// map with an alpha channel is read. Oblivion, Skyrim and the BGSM titles are out of scope (V14).
+/// A no-op for every other material ([`reads_specular_mask`]).
 pub(crate) fn bind_legacy_mask_maps(
     world: &mut World,
     ctx: &mut VulkanContext,
@@ -237,14 +235,7 @@ pub(crate) fn bind_legacy_mask_maps(
     handles: &mut MaterialTextureHandles,
     sources: &mut MaterialTextureSet<MaterialTextureSource>,
 ) -> Option<PendingLegacyMask> {
-    if !byroredux_scripting::ScriptGame::is_fallout3_nv(world)
-        || handles.textures.roughness != 0
-        || handles.textures.metalness != 0
-        || handles.textures.height != 0
-        || handles.textures.normal == 0
-        || !handles.normal_has_alpha
-        || crate::material_dump::material_route(material) != "legacy_no_signal"
-    {
+    if !reads_specular_mask(byroredux_scripting::ScriptGame::is_fallout3_nv(world), material, handles) {
         return None;
     }
     let normal = textures.normal.as_deref()?;
@@ -270,6 +261,25 @@ pub(crate) fn bind_legacy_mask_maps(
         submit_derivation(&pool, keys[0].clone(), bytes);
     }
     Some(PendingLegacyMask { keys, clamp })
+}
+
+/// Whether a material's normal-map alpha is read as a specular mask, which is how RLT-IBL-014
+/// holds: only a Fallout 3 / New Vegas material the translate step left with no signal of its
+/// own, no authored map in either role, and a normal map with an alpha channel. Oblivion,
+/// Skyrim and the BGSM titles are out of scope (V14).
+///
+/// A height map does not disqualify it: on these titles the parallax map is a texture of its own
+/// (texture-set slot TX04, apart from TX01's "Normal Map / Specular"), so the alpha is still the
+/// mask (RLT-IBL-012, rev 79). Only a height stored in the normal alpha itself
+/// (`parallax_height_in_alpha`, Oblivion's `APPLY_HILIGHT2` route) is not a mask.
+fn reads_specular_mask(fallout3_nv: bool, material: &Material, handles: &MaterialTextureHandles) -> bool {
+    fallout3_nv
+        && handles.textures.roughness == 0
+        && handles.textures.metalness == 0
+        && handles.textures.normal != 0
+        && handles.normal_has_alpha
+        && !material.parallax_height_in_alpha
+        && crate::material_dump::material_route(material) == "legacy_no_signal"
 }
 
 /// Where derived pairs are held: the texture registry, or a stand-in under test. The registry
@@ -645,6 +655,44 @@ mod tests {
         tx.send(()).unwrap();
         drain_until(&mut world, 1);
         assert_eq!(crate::worker_pool::pending_jobs(&world), 0);
+    }
+
+    /// RLT-IBL-012: a separate height map leaves the normal alpha a mask; a height stored in that
+    /// alpha does not, and neither does a material on another title, an authored roughness map,
+    /// a normal map without alpha, or a route with a signal of its own.
+    #[test]
+    fn a_height_map_disqualifies_only_a_height_stored_in_the_normal_alpha() {
+        let no_signal = Material {
+            texture_path: Some("textures/dungeons/vault/vwall02.dds".to_owned()),
+            env_map_scale: 0.0,
+            ..Default::default()
+        };
+        let mut handles = MaterialTextureHandles {
+            textures: MaterialTextureSet { normal: 7, ..Default::default() },
+            normal_has_alpha: true,
+            tint_has_alpha: false,
+            parallax_height_scale: 0.04,
+            parallax_max_passes: 4.0,
+        };
+        assert!(reads_specular_mask(true, &no_signal, &handles));
+        handles.textures.height = 9;
+        assert!(reads_specular_mask(true, &no_signal, &handles), "a separate height map");
+
+        let height_in_alpha = Material { parallax_height_in_alpha: true, ..no_signal.clone() };
+        assert!(!reads_specular_mask(true, &height_in_alpha, &handles));
+        assert!(!reads_specular_mask(false, &no_signal, &handles), "not Fallout 3 / New Vegas");
+        let keyword = Material { texture_path: Some("textures/metal/plate.dds".to_owned()), ..no_signal.clone() };
+        assert!(!reads_specular_mask(true, &keyword, &handles), "a route with a signal");
+        for strip in [
+            |h: &mut MaterialTextureHandles| h.textures.roughness = 3,
+            |h: &mut MaterialTextureHandles| h.textures.metalness = 3,
+            |h: &mut MaterialTextureHandles| h.textures.normal = 0,
+            |h: &mut MaterialTextureHandles| h.normal_has_alpha = false,
+        ] {
+            let mut h = handles;
+            strip(&mut h);
+            assert!(!reads_specular_mask(true, &no_signal, &h));
+        }
     }
 
     /// A spawned material with empty roughness and metalness roles, waiting if `pending` is given.
