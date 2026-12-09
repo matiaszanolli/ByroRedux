@@ -94,6 +94,18 @@ pub(crate) struct FontConfig {
     pub maps: Vec<FontMap>,
 }
 
+/// The most distinct `fontlib` paths one configuration may name (#7826). Vanilla names one or two;
+/// a mod's configuration is archive input, and every library is inflated into memory.
+pub(crate) const MAX_FONT_LIBRARIES: usize = 16;
+
+/// The most `map` lines one configuration may carry (#7826). Each can claim a face, and face ids
+/// are `u16`.
+pub(crate) const MAX_FONT_MAPS: usize = 1024;
+
+/// The most inflated bytes the libraries of one configuration may hold at once (#7826), the
+/// same as the ceiling for a single movie. Vanilla libraries inflate to a few MiB.
+pub(crate) const MAX_FONT_LIBRARY_TOTAL_BYTES: u64 = 128 * 1024 * 1024;
+
 /// The quoted strings on a line, in order.
 fn quoted(line: &str) -> Vec<&str> {
     line.split('"').skip(1).step_by(2).collect()
@@ -107,15 +119,30 @@ pub(crate) fn parse_fontconfig(text: &str) -> FontConfig {
         let line = line.trim();
         if line.starts_with("fontlib") {
             if let Some(path) = quoted(line).first() {
-                config
-                    .libraries
-                    .push(path.replace('/', "\\").to_ascii_lowercase());
+                let path = path.replace('/', "\\").to_ascii_lowercase();
+                // A repeated path adds nothing but a second copy in memory (#7826).
+                if config.libraries.contains(&path) {
+                    continue;
+                }
+                if config.libraries.len() >= MAX_FONT_LIBRARIES {
+                    log::warn!(
+                        "Scaleform font configuration names more than {MAX_FONT_LIBRARIES} libraries; ignoring {path:?}"
+                    );
+                    continue;
+                }
+                config.libraries.push(path);
             }
         } else if line.starts_with("map") {
             let parts = quoted(line);
             let (Some(class), Some(face)) = (parts.first(), parts.get(1)) else {
                 continue;
             };
+            if config.maps.len() >= MAX_FONT_MAPS {
+                log::warn!(
+                    "Scaleform font configuration carries more than {MAX_FONT_MAPS} map lines; ignoring {class:?}"
+                );
+                continue;
+            }
             let style = line.rsplit('"').next().unwrap_or("").trim();
             let (bold, italic) = match style.to_ascii_lowercase().as_str() {
                 "normal" => (Some(false), Some(false)),
@@ -190,9 +217,19 @@ pub(crate) fn font_library(
     provider: &dyn ScaleformResourceProvider,
     spellings: &[String],
 ) -> Option<FontLibrary> {
+    font_library_within(provider, spellings, MAX_FONT_LIBRARY_TOTAL_BYTES)
+}
+
+/// [`font_library`] with the inflated bytes of every library held to `budget` in total (#7826).
+fn font_library_within(
+    provider: &dyn ScaleformResourceProvider,
+    spellings: &[String],
+    budget: u64,
+) -> Option<FontLibrary> {
     let config = load_fontconfig(provider, spellings)?;
     // Each library, decompressed; the parsed fonts borrow from these buffers.
     let mut buffers = Vec::new();
+    let mut remaining = budget;
     for path in &config.libraries {
         match provider.load(path) {
             // #5966 — archive input: refuse a declared length past the ceiling before inflating.
@@ -201,8 +238,18 @@ pub(crate) fn font_library(
             {
                 log::warn!("Scaleform font library {path:?} refused: {error}");
             }
+            // #7826 — and one past what the libraries already loaded left of the shared budget.
+            Ok(Some(bytes))
+                if let Err(error) =
+                    crate::prepare::ensure_declared_len_within(&bytes, remaining) =>
+            {
+                log::warn!("Scaleform font library {path:?} refused: {error}");
+            }
             Ok(Some(bytes)) => match swf::decompress_swf(&bytes[..]) {
-                Ok(buffer) => buffers.push(buffer),
+                Ok(buffer) => {
+                    remaining = remaining.saturating_sub(buffer.data.len() as u64);
+                    buffers.push(buffer);
+                }
                 Err(error) => {
                     log::warn!("Scaleform font library {path:?} does not decode: {error}")
                 }
@@ -259,6 +306,7 @@ pub(crate) fn font_library(
             continue;
         };
         let id = *chosen.entry(index).or_insert_with(|| {
+            // At most `MAX_FONT_MAPS` faces are chosen, so the id stays inside a `u16` (#7826).
             let id = fonts.len() as u16 + 1;
             // Preserve the glyph table and the original width flags. Re-encoding can change
             // the width of offsets or codes while leaving the flags in the original format.
@@ -384,6 +432,63 @@ mod tests {
             (None, None),
             "Roman names no GFx style"
         );
+    }
+
+    /// #7826 — a configuration is archive input: a repeated library path is read once, the
+    /// number of distinct libraries and of `map` lines is capped, and vanilla's shape is untouched.
+    #[test]
+    fn a_fontconfig_cannot_name_unbounded_libraries_or_maps() {
+        let repeated = "fontlib \"Interface\\a.swf\"\n".repeat(100);
+        assert_eq!(parse_fontconfig(&repeated).libraries, ["interface\\a.swf"]);
+
+        let many: String = (0..MAX_FONT_LIBRARIES * 4)
+            .map(|i| format!("fontlib \"Interface\\lib{i}.swf\"\n"))
+            .collect();
+        let config = parse_fontconfig(&many);
+        assert_eq!(config.libraries.len(), MAX_FONT_LIBRARIES);
+        assert_eq!(config.libraries[0], "interface\\lib0.swf", "the first ones stay");
+
+        let maps: String = (0..MAX_FONT_MAPS + 50)
+            .map(|i| format!("map \"$C{i}\" = \"Face\" Normal\n"))
+            .collect();
+        let config = parse_fontconfig(&maps);
+        assert_eq!(config.maps.len(), MAX_FONT_MAPS);
+        assert_eq!(config.maps[0].class, "$C0");
+
+        assert_eq!(parse_fontconfig(CONFIG).libraries.len(), 1);
+        assert_eq!(parse_fontconfig(CONFIG).maps.len(), 4);
+    }
+
+    /// #7826 — the libraries of one configuration share one inflated-bytes budget: a library past
+    /// what the earlier ones left is refused before it inflates, and the rest still build.
+    #[test]
+    fn the_libraries_share_one_inflated_byte_budget() {
+        let mut files = HashMap::new();
+        files.insert(
+            "interface\\fontconfig.txt".to_owned(),
+            b"fontlib \"Interface\\a.swf\"\nfontlib \"Interface\\b.swf\"\n\
+              map \"$A\" = \"Face A\" Normal\nmap \"$B\" = \"Face B\" Normal\n"
+                .to_vec(),
+        );
+        let a = library(vec![font(1, "Face A", false)]);
+        let b = library(vec![font(1, "Face B", false)]);
+        files.insert("interface\\a.swf".to_owned(), a.clone());
+        files.insert("interface\\b.swf".to_owned(), b);
+        let provider = Memory(files);
+
+        let both = font_library_within(&provider, &[], MAX_FONT_LIBRARY_TOTAL_BYTES).unwrap();
+        assert_eq!(both.classes, ["$A", "$B"]);
+        assert!(both.unresolved.is_empty());
+
+        // Room for one library and a few bytes more: the second is refused, its class unresolved.
+        let one = font_library_within(&provider, &[], a.len() as u64 + 4).unwrap();
+        assert_eq!(one.classes, ["$A"]);
+        assert_eq!(one.unresolved, ["$B"]);
+
+        // No room at all: nothing inflates and nothing is exported.
+        let none = font_library_within(&provider, &[], 0).unwrap();
+        assert!(none.classes.is_empty());
+        assert_eq!(none.unresolved, ["$A", "$B"]);
     }
 
     /// GUI-FONT-001/002 — the library exports every mapped class under its name, pointing at the

@@ -223,7 +223,7 @@ fn is_compressed_container(data: &[u8]) -> bool {
     matches!(data.get(..3), Some(b"CWS" | b"ZWS" | b"CFX"))
 }
 
-fn ensure_declared_len_within(swf_data: &[u8], ceiling: u64) -> Result<(), String> {
+pub(crate) fn ensure_declared_len_within(swf_data: &[u8], ceiling: u64) -> Result<(), String> {
     if !is_swf_container(swf_data) {
         return Ok(());
     }
