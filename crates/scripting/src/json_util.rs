@@ -34,6 +34,9 @@ pub const MAX_FILE_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_OPEN_FILES: usize = 256;
 /// `ListResize`'s longest list (`StorageUtil.psc`: "Max length when using this function is 500").
 pub const MAX_RESIZE: usize = 500;
+/// The largest array a path index may grow (#7821): `null,` is five bytes, so an array longer than this could not be
+/// written inside [`MAX_FILE_BYTES`] anyway, and an unbounded `[N]` would allocate `N` elements for one script call.
+pub const MAX_PATH_INDEX: usize = MAX_FILE_BYTES / 5;
 /// The default folder a name is relative to, under `SKSE/Plugins/`.
 const STORAGE_DIR: &str = "storageutildata";
 
@@ -296,6 +299,10 @@ impl ValueDoc {
         let Some(segments) = parse_path(path) else {
             return false;
         };
+        // #7821 — refused whole, before the document is touched: an index this far out would size the array to it.
+        if segments.iter().any(|segment| matches!(segment, Segment::Index(index) if *index >= MAX_PATH_INDEX)) {
+            return false;
+        }
         let mut node = &mut self.root;
         for segment in segments {
             node = match segment {
@@ -739,6 +746,23 @@ pub(crate) mod tests {
         assert_eq!(parse_form_string("0x800|43.FF"), None, "a temporary form has no identity");
         assert_eq!(parse_form_string("0"), None);
         assert_eq!(form_string(0x12eb7, "Skyrim.esm"), "0x12eb7|Skyrim.esm");
+    }
+
+    /// #7821 — a path index past the bound is refused without allocating or touching the document, the largest
+    /// index the bound allows still grows the array, and an index that overflows `usize` never parses.
+    #[test]
+    fn a_path_index_past_the_bound_is_refused_untouched() {
+        let mut doc = ValueDoc::from_root(serde_json::from_str(r#"{ "keep": 1 }"#).unwrap());
+        for path in [".a[2000000000]", ".a[18446744073709551615]", ".a[18446744073709551616]", ".new.b[99999999999]"] {
+            assert!(!doc.set_path(path, Json::from("x")), "{path}");
+        }
+        assert_eq!(doc.path(".a"), None, "no half-created array");
+        assert_eq!(doc.path(".new"), None, "no half-created parent");
+        assert_eq!(doc.path(".keep"), Some(&Json::from(1)));
+        let last = MAX_PATH_INDEX - 1;
+        assert!(doc.set_path(&format!(".a[{last}]"), Json::from("x")));
+        assert_eq!(doc.path(".a").and_then(Json::as_array).map(Vec::len), Some(MAX_PATH_INDEX));
+        assert!(!doc.set_path(&format!(".a[{MAX_PATH_INDEX}]"), Json::from("x")));
     }
 
     /// `JsonUtil`'s path functions over jsoncpp paths: `.member` and `[index]`, created as needed on set.
