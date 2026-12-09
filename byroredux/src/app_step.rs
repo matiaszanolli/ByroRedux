@@ -216,7 +216,7 @@ impl App {
             let (gx, gy) = state.last_player_grid.unwrap_or_default();
             log::info!(
                 "Exterior initial radius applied around ({gx}, {gy}); memory: {}",
-                crate::memory_report::MemoryMark::now(ctx).delta_since(state.memory_at_boundary),
+                crate::memory_report::MemoryMark::now().delta_since(state.memory_at_boundary),
             );
         }
         if full_detail_idle
@@ -226,7 +226,7 @@ impl App {
                     grid.0,
                     grid.1,
                     elapsed.as_secs_f64() * 1000.0,
-                    crate::memory_report::MemoryMark::now(ctx)
+                    crate::memory_report::MemoryMark::now()
                         .delta_since(state.memory_at_boundary),
                 );
                 // The completed apply is the point at which the streamed

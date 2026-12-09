@@ -131,8 +131,12 @@ impl Owner {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct MemoryReport {
     pub(crate) process: Option<ProcessMemory>,
-    /// Device-local `heapUsage` from `VK_EXT_memory_budget`.
+    /// Process VRAM (PRD §2): NVML's per-process used memory
+    /// ([`process::process_vram`]).
     pub(crate) vram: Option<u64>,
+    /// Device-local `heapUsage` from `VK_EXT_memory_budget`: the engine's own
+    /// view of the device, kept beside the definition for devices without NVML.
+    pub(crate) vram_heap_usage: Option<u64>,
     pub(crate) allocator: Option<AllocatorStats>,
     /// The last allocator return (MRS-ALC-002). `mallinfo2`'s free count does
     /// not drop when a return releases pages, so the line carries the RSS the
@@ -193,6 +197,7 @@ impl MemoryReport {
         field("peak_rss", self.process.map(|p| p.peak_rss));
         field("swap", self.process.map(|p| p.swap));
         field("vram", self.vram);
+        field("vram_heap_usage", self.vram_heap_usage);
         field("alloc_free", self.allocator.map(|a| a.free));
         field("alloc_in_use", self.allocator.map(|a| a.in_use));
         let unattributed = self.unattributed();
@@ -244,7 +249,7 @@ fn mib(bytes: Option<u64>) -> String {
 /// telemetry sample.
 pub(crate) fn collect(world: &World, renderer: Option<&VulkanContext>) -> MemoryReport {
     use byroredux_renderer::vulkan::allocator::GpuMemoryBudget;
-    let vram = match renderer {
+    let vram_heap_usage = match renderer {
         Some(ctx) => ctx.live_memory_budget().map(|(usage, _)| usage),
         None => world
             .try_resource::<GpuMemoryBudget>()
@@ -252,7 +257,8 @@ pub(crate) fn collect(world: &World, renderer: Option<&VulkanContext>) -> Memory
     };
     let mut report = MemoryReport {
         process: ProcessMemory::read(),
-        vram,
+        vram: process::process_vram(),
+        vram_heap_usage,
         allocator: allocator::stats(),
         last_return: allocator::last_return(),
         live_heap: heap_profile::live_heap_bytes(),
@@ -347,11 +353,8 @@ pub(crate) struct MemoryMark {
 }
 
 impl MemoryMark {
-    pub(crate) fn now(ctx: &VulkanContext) -> Self {
-        Self {
-            rss: ProcessMemory::read().map(|p| p.rss),
-            vram: ctx.live_memory_budget().map(|(usage, _)| usage),
-        }
+    pub(crate) fn now() -> Self {
+        Self { rss: ProcessMemory::read().map(|p| p.rss), vram: process::process_vram() }
     }
 
     /// `rss_mib=… rss_delta_mib=… vram_mib=… vram_delta_mib=…` against an

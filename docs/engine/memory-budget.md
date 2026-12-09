@@ -16,7 +16,7 @@ target is 6 GB. Constants are verified against source; byte math is shown.
 formatter (`MemoryReport::line`). In order:
 
 ```text
-mem: rss_mib peak_rss_mib swap_mib vram_mib alloc_free_mib alloc_in_use_mib
+mem: rss_mib peak_rss_mib swap_mib vram_mib vram_heap_usage_mib alloc_free_mib alloc_in_use_mib
      unattributed_mib unattributed_share last_return_ms last_return_drop_mib
      live_heap_mib peak_upload_queue_mib owner_coverage <owner>_mib=…:<disposition> …
 ```
@@ -57,14 +57,18 @@ stacks, so MRS-TEL-003's 15 % applies to the owners against *live heap* in a
 builds). `owner_coverage` is Σ host owners over live heap, printed only with a
 live heap.
 
-**VRAM.** The engine already reads `VK_EXT_memory_budget`
-(`query_live_memory_budget`, `crates/renderer/src/vulkan/allocator.rs`);
-`vram_mib` is its device-local `heapUsage`. The PRD defines process VRAM as
-NVML reports it, which `docs/smoke-tests/mem-residency.sh` reads from outside.
-Phase 1 records both on every acceptance scene; if they differ by more than the
-run-to-run range, the definition goes back to the owner as a PRD revision.
+**VRAM.** Process VRAM is NVML's per-process used memory (PRD §2; the owner
+kept that definition on 2026-12-09, PRD Q9). `vram_mib` reads it in the engine
+(`memory_report::process::process_vram`, the per-process lists of every device,
+one entry per device for a process that both draws and computes), the same
+figure `docs/smoke-tests/mem-residency.sh` reads from outside with
+`nvidia-smi -q -d PIDS`. It prints `?` without NVML, and on Windows under WDDM,
+which reports no per-process figure. `vram_heap_usage_mib` is the device-local
+`heapUsage` of `VK_EXT_memory_budget` (`query_live_memory_budget`,
+`crates/renderer/src/vulkan/allocator.rs`), the engine's own view, kept beside
+it for devices without NVML.
 
-**Per cell load** (MRS-TEL-002): `MemoryMark` reads RSS and `vram_mib` at the
+**Per cell load** (MRS-TEL-002): `MemoryMark` reads RSS and process VRAM at the
 start and end of the load. An interior load logs `Cell load memory: rss_mib=…
 rss_delta_mib=… vram_mib=… vram_delta_mib=…` after `Cell load phases`. An
 exterior session logs the same fields when its initial radius has applied
@@ -150,8 +154,9 @@ it is not MRS-TEL-003's coverage figure.
   above `heapUsage`, in the table's order. An earlier run of the same six scenes
   on a build without rows 7, 12 and 14 gave the same two VRAM columns to the MiB,
   so the gap is systematic, not run-to-run noise. Its cause is not
-  investigated. Under the rule above the choice between the two definitions
-  returns to the owner as a PRD revision.
+  investigated. The owner kept NVML as the definition (2026-12-09, PRD Q9), and
+  the `mem:` line has read it since; this table's `vram_mib` column is the
+  `heapUsage` the line printed then.
 - **Unattributed.** Five of six scenes leave 0.32–0.45 of RSS unattributed
   after every row is sized. Only the FNV exterior is below it, at 0.128, because
   its geometry pools (954.2 MiB) and collision (918.6 MiB) are large owners.

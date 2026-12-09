@@ -9,7 +9,8 @@ Revision 7 folds in review round 2. Revision 8 records that no source settles
 §6 row 5. Revision 9 makes the allocator return opt-in after A11 failed. Revision 10
 keeps texture streaming off in the reference configuration now that the
 engine default streams BA2 textures. Revision 11 folds in review round 3. Revision 12 records that §3.1 row 12
-now counts the emissive map.
+now counts the emissive map. Revision 13 records the owner's Q9 decision
+(process VRAM is NVML's figure) and closes Phase 1.
 Statements about how an original engine, format, tool or library behaves
 cite external sources; a claim that could not be verified is marked
 **Phase 0: verify** instead of being stated as fact.
@@ -609,14 +610,11 @@ built (`0def84e78`; the soak's growth split `15313481a`, the opt-in return
 `mem:` line and its unattributed share on every A1–A3 scene, the per-owner
 profiles (MRS-TEL-003 met), and the growth split
 ([§ Session growth](../engine/memory-budget.md#session-growth)). A11 failed its
-bound, and with the return off by default its pass rule holds. One item keeps
-#7717 open: the owner's choice between NVML and the engine's `heapUsage` as
-the definition of process VRAM (§2), which read apart by a systematic margin on
-every scene and which Memory Budget returns to the owner as a revision. Row
-12's report counts the emissive map of a material that authors no emission,
-Starfield's parked ones among them (Memory Budget § Memory report). When the
-choice is made, the exit is met and the next revision sets the wave 1 budgets
-(Q1).
+bound, and with the return off by default its pass rule holds. Row 12's report
+counts the emissive map of a material that authors no emission, Starfield's
+parked ones among them. Process VRAM is NVML's per-process figure (Q9), which
+the `mem:` line and the per-load marks read since revision 13. The exit is met
+and #7717 is closed; the next revision sets the wave 1 budgets (Q1).
 
 **Phase 2 — Session growth.** MRS-GRW-003/004, with fixes for whatever Phase 1
 attributes. Exit: A15 passes, or the remaining growth is published with the
@@ -736,6 +734,15 @@ numbers published, passing or not.
    resident plus swapped memory (§2). A run before the #7718 fix passed the
    soak while part of the process was swapped out
    ([Memory Budget § Session growth](../engine/memory-budget.md#session-growth)).
+9. **Q9 — Which reading is process VRAM.** Phase 1 recorded both on every
+   acceptance scene, and they differ by a systematic margin
+   ([Memory Budget § Memory report](../engine/memory-budget.md#memory-report)).
+   Recommended: keep §2's definition, NVML's per-process used memory, and have
+   the `mem:` line and the per-load marks read it in the engine; the published
+   baselines were taken with it. Alternative: the engine's `VK_EXT_memory_budget`
+   `heapUsage`, which every Vulkan device reports, but which is a device-wide
+   figure, not the process's, and would restate every published VRAM number.
+   **Decided** (2026-12-09): NVML is the definition.
 
 ---
 
@@ -792,3 +799,4 @@ Where the superseded draft's items went:
 | 10 | 2026-12-07 | §7.2 reference configuration: texture streaming stays off but is no longer the engine default (Texture Streaming decision Q6 applied, #6629), so `mem-residency.sh` sets it. No requirement changed | — |
 | 11 | 2026-12-09 | Review round 3 folded in: Phase 1 shipped state (MRS-TEL-001, -005, -GRW-001, §3.1 rows 1, 2 and 10, §3.3, §9 Phase 1 status), #6632 closed (§3.3, A8), MRS-ALC-001 split into ALC-001 and a new ALC-003 with the A11 result moved to §6 row 8 as a link, A11's route and the clean-run rule (§7.2), Phase 1 exit and the Q1 budget revision | claude: revise |
 | 12 | 2026-12-09 | §9 Phase 1 status: row 12's report counts the emissive map of a material that authors no emission (#7717), which closes the Starfield item; no requirement changed | — |
+| 13 | 2026-12-09 | Owner decided Q9 (added this revision): process VRAM is NVML's per-process figure, which the `mem:` line and per-load marks now read; §9 Phase 1 exit met, #7717 closed | — |

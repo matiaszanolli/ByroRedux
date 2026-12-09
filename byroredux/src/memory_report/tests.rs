@@ -70,3 +70,39 @@ fn a_load_delta_prints_signed_mib_and_unknowns_as_question_marks() {
         "rss_mib=90.0 rss_delta_mib=-10.0 vram_mib=1.0 vram_delta_mib=?"
     );
 }
+
+/// Process VRAM is NVML's per-process figure (PRD §2). A process that draws and
+/// computes appears in both lists with the same memory, so one device's charge
+/// is the larger entry, not the sum; other processes and unavailable entries
+/// are not charged.
+#[test]
+fn process_vram_takes_this_process_once_per_device() {
+    use nvml_wrapper::enums::device::UsedGpuMemory;
+    use nvml_wrapper::struct_wrappers::device::ProcessInfo;
+    let info = |pid, used| ProcessInfo {
+        pid,
+        used_gpu_memory: used,
+        gpu_instance_id: None,
+        compute_instance_id: None,
+    };
+    let graphics = [info(7, UsedGpuMemory::Used(300)), info(9, UsedGpuMemory::Used(1_000))];
+    let compute = [info(7, UsedGpuMemory::Used(300))];
+    assert_eq!(super::process::used_by(7, &graphics, &compute), Some(300));
+    assert_eq!(super::process::used_by(8, &graphics, &compute), None, "not listed");
+    assert_eq!(
+        super::process::used_by(7, &[info(7, UsedGpuMemory::Unavailable)], &[]),
+        None,
+        "WDDM reports no per-process figure"
+    );
+}
+
+#[test]
+fn the_line_carries_process_vram_and_heap_usage_apart() {
+    let report = MemoryReport {
+        vram: Some(3 * 1024 * 1024),
+        vram_heap_usage: Some(2 * 1024 * 1024),
+        ..Default::default()
+    };
+    let line = report.line();
+    assert!(line.contains(" vram_mib=3.0 vram_heap_usage_mib=2.0 "), "{line}");
+}

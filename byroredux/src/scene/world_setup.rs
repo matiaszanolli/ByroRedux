@@ -1613,7 +1613,7 @@ pub(crate) fn assemble_exterior_streaming(
     // `step_streaming_session` reports the initial radius once it has finished
     // applying. The record index was
     // parsed before this point, so the delta starts here, not at the parse.
-    state.memory_at_boundary = crate::memory_report::MemoryMark::now(ctx);
+    state.memory_at_boundary = crate::memory_report::MemoryMark::now();
     state.initial_load_open = true;
     // Size the geometry-pool reserve for the radius about to stream: the ground
     // (terrain, water, terrain LOD) must always fit, then actors, before props.

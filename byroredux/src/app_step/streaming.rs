@@ -135,7 +135,7 @@ pub(super) fn dispatch_boundary_crossing(
     // A crossing before the initial radius finished keeps the session's mark,
     // so the crossing's settle reports the initial load's growth too.
     if !std::mem::take(&mut state.initial_load_open) {
-        state.memory_at_boundary = crate::memory_report::MemoryMark::now(ctx);
+        state.memory_at_boundary = crate::memory_report::MemoryMark::now();
     }
     state
         .telemetry

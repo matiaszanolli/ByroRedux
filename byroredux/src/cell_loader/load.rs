@@ -581,7 +581,7 @@ impl InteriorCellApplyJob {
             .map(String::as_str)
             .chain(std::iter::once(esm_path))
             .collect();
-        let memory_started = crate::memory_report::MemoryMark::now(ctx);
+        let memory_started = crate::memory_report::MemoryMark::now();
         let mut phases = CellLoadPhaseTimings::default();
         let phase_started = Instant::now();
         // #6123 — a door within the session's own plugin set finds its index
@@ -871,7 +871,7 @@ impl InteriorCellApplyJob {
         );
         log::info!(
             "Cell load memory: {}",
-            crate::memory_report::MemoryMark::now(ctx).delta_since(memory_started)
+            crate::memory_report::MemoryMark::now().delta_since(memory_started)
         );
         crate::memory_report::allocator::return_free_memory(
             crate::memory_report::allocator::ReturnPoint::InteriorLoad,
