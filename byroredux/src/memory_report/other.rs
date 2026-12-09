@@ -24,8 +24,11 @@ pub(crate) struct OtherParts {
     /// The mesh and static BLAS slot tables, indexed by mesh handle: 8 bytes
     /// per handle ever issued in each, plus the live entries (MRS-GRW-004).
     /// GPU-side, so read from the last ownership sample (at most one cadence
-    /// old), which the console command also has.
-    pub(crate) handle_slot_tables: u64,
+    /// old), which the console command also has. `None` until a sample with a
+    /// renderer has run (the first second, or a run with no renderer): the
+    /// sample's zero then means unmeasured, and prints as `?` (#7966). With a
+    /// renderer the tables are never empty, so a measured figure is non-zero.
+    pub(crate) handle_slot_tables: Option<u64>,
 }
 
 impl OtherParts {
@@ -55,7 +58,8 @@ impl OtherParts {
                 .map_or(0, |pool| pool.heap_bytes() as u64),
             handle_slot_tables: world
                 .try_resource::<byroredux_core::ecs::OwnershipTelemetry>()
-                .map_or(0, |t| t.current.handle_slot_table_bytes),
+                .map(|t| t.current.handle_slot_table_bytes)
+                .filter(|&bytes| bytes > 0),
         }
     }
 
@@ -66,23 +70,23 @@ impl OtherParts {
             + self.audio_caches
             + self.archive_tables
             + self.string_pool
-            + self.handle_slot_tables
+            + self.handle_slot_tables.unwrap_or(0)
     }
 
     /// `mem.other:` and each part in MiB, for the `mem` command.
     pub(crate) fn line(&self) -> String {
         let parts = [
-            ("ecs_storage", self.ecs_storage),
-            ("nif_import_cache", self.nif_import_cache),
-            ("scene_import_cache", self.scene_import_cache),
-            ("audio_caches", self.audio_caches),
-            ("archive_tables", self.archive_tables),
-            ("string_pool", self.string_pool),
+            ("ecs_storage", Some(self.ecs_storage)),
+            ("nif_import_cache", Some(self.nif_import_cache)),
+            ("scene_import_cache", Some(self.scene_import_cache)),
+            ("audio_caches", Some(self.audio_caches)),
+            ("archive_tables", Some(self.archive_tables)),
+            ("string_pool", Some(self.string_pool)),
             ("handle_slot_tables", self.handle_slot_tables),
         ];
         let mut line = String::from("mem.other:");
         for (key, bytes) in parts {
-            line.push_str(&format!(" {key}_mib={}", super::mib(Some(bytes))));
+            line.push_str(&format!(" {key}_mib={}", super::mib(bytes)));
         }
         line
     }
@@ -176,12 +180,31 @@ mod tests {
         }
     }
 
+    /// #7966 — the slot tables are read from the last ownership sample, whose
+    /// default is all zeros: before a sample with a renderer has run the part is
+    /// unmeasured and prints `?`, not `0.0`, and counts nothing in the row total.
+    #[test]
+    fn slot_tables_are_unmeasured_until_a_sample_has_run() {
+        let mut world = World::new();
+        world.insert_resource(byroredux_core::ecs::OwnershipTelemetry::default());
+        let parts = OtherParts::take(&world);
+        assert_eq!(parts.handle_slot_tables, None);
+        assert!(parts.line().contains("handle_slot_tables_mib=?"), "{}", parts.line());
+        world
+            .resource_mut::<byroredux_core::ecs::OwnershipTelemetry>()
+            .current
+            .handle_slot_table_bytes = 3 << 20;
+        let parts = OtherParts::take(&world);
+        assert_eq!(parts.handle_slot_tables, Some(3 << 20));
+        assert!(parts.line().contains("handle_slot_tables_mib=3.0"), "{}", parts.line());
+    }
+
     /// The new parts count toward row 14, so they leave the unattributed share.
     #[test]
     fn the_string_pool_and_slot_tables_count_in_the_row_total() {
         let mut parts = OtherParts::default();
         parts.string_pool = 5;
-        parts.handle_slot_tables = 7;
+        parts.handle_slot_tables = Some(7);
         assert_eq!(parts.total(), 12);
     }
 
