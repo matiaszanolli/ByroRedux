@@ -391,10 +391,15 @@ impl CommonNamedFields {
         remap: &Option<crate::esm::reader::FormIdRemap>,
     ) -> Self {
         let mut out = Self::default();
+        // An Oblivion script effect names itself with a FULL after its SCIT, so a FULL after the first EFID is an
+        // effect's name, never the record's: 143 Oblivion.esm ENCH / SPEL / INGR / ALCH records (Greenmote's would
+        // read "Greenmote Rapture"; 54 have no name of their own). No later game's master places a FULL there.
+        let mut in_effects = false;
         for sub in subs {
             match &sub.sub_type {
                 b"EDID" => out.editor_id = read_zstring(&sub.data),
-                b"FULL" => out.full_name = read_lstring_or_zstring(&sub.data),
+                b"EFID" => in_effects = true,
+                b"FULL" if !in_effects => out.full_name = read_lstring_or_zstring(&sub.data),
                 b"MODL" => out.model_path = read_zstring(&sub.data),
                 b"ICON" => out.icon_path = read_zstring(&sub.data),
                 b"SCRI" if sub.data.len() >= 4 => {
@@ -927,5 +932,18 @@ mod tests {
         let arm = &arm[..arm.find("b\"TREE\" =>").unwrap_or(arm.len())];
         assert!(arm.contains("kwda_keywords(subs, &remap)"), "the FURN arm must call the helper");
         assert!(!arm.contains("chunks_exact(4)"), "the FURN arm must not re-spell the KWDA loop");
+    }
+
+    /// An Oblivion script effect's FULL (after its SCIT) is the effect's name, not the record's: Greenmote keeps its
+    /// own name, and an enchantment with no FULL of its own stays unnamed.
+    #[test]
+    fn a_script_effect_full_does_not_rename_the_record() {
+        let effect = |name: &'static [u8]| [sub(b"EFID", b"SEFF"), sub(b"EFIT", [0u8; 24]), sub(b"SCIT", [0u8; 16]), sub(b"FULL", name)];
+        let mut ingredient = vec![sub(b"EDID", b"Greenmote\0"), sub(b"FULL", b"Greenmote\0"), sub(b"ENIT", [0u8; 8])];
+        ingredient.extend(effect(b"Greenmote Rapture\0"));
+        assert_eq!(CommonItemFields::from_subs_with_remap(&ingredient, &None).full_name, "Greenmote");
+        let mut enchantment = vec![sub(b"EDID", b"EnTestScripted\0"), sub(b"ENIT", [0u8; 16])];
+        enchantment.extend(effect(b"Script Effect\0"));
+        assert_eq!(CommonNamedFields::from_subs_with_remap(&enchantment, &None).full_name, "");
     }
 }
