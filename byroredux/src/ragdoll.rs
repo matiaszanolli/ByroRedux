@@ -2134,10 +2134,30 @@ mod tests {
             "the retired capsule must not re-register"
         );
 
+        // #7850 — the bones went down in water: the buoyancy scan left them
+        // wet contacts it stops refreshing once the ragdoll is gone.
+        let wet = byroredux_core::ecs::components::water::WaterContact {
+            submerged_fraction: 0.495,
+            ..Default::default()
+        };
+        for bone in &bones {
+            world.insert(*bone, wet);
+        }
+
         // Stand-up (revive / end of knockdown) puts the capsule's recipe back,
         // exactly as parked (#6326), and invents no row for the shape-less
         // template bones, which never had one.
         crate::systems::revive::stand_up(&world, actor);
+        {
+            let contacts = world.query::<byroredux_core::ecs::components::water::WaterContact>().unwrap();
+            for bone in &bones {
+                assert_eq!(
+                    contacts.get(*bone).map(|contact| contact.submerged_fraction),
+                    Some(0.0),
+                    "a freed bone's water contact is dried, not left latched (#7850)"
+                );
+            }
+        }
         {
             assert!(
                 matches!(

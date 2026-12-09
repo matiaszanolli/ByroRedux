@@ -63,6 +63,10 @@ pub(crate) fn stand_up(world: &World, actor: EntityId) -> Vec<String> {
     if let Some(ragdoll) = world.get::<Ragdoll>(root).map(|ragdoll| ragdoll.clone()) {
         world.resource_mut::<PhysicsWorld>().remove_ragdoll(&ragdoll);
         notes.push(format!("ragdoll freed ({} bodies)", ragdoll.bodies.len()));
+        // The buoyancy scan stops seeing the bones once the ragdoll is gone: a contact it left wet would stay
+        // wet, and ripple where the actor fell, for as long as the cell is loaded (#7850).
+        let bones: Vec<EntityId> = ragdoll.bodies.iter().map(|(bone, _, _)| *bone).collect();
+        byroredux_physics::release_water_contacts(world, &bones);
     }
     if let Some(mut ragdolls) = world.query_mut::<Ragdoll>() {
         ragdolls.remove(root);

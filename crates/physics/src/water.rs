@@ -758,6 +758,62 @@ fn clear_stale_water_contacts(world: &World) {
     }
 }
 
+/// Dry out the `WaterContact` of bodies that just left the buoyancy scan's
+/// target set: ragdoll bones once the actor stands up (the `Ragdoll` is
+/// removed), or a body a script turned from Dynamic into Keyframed / Static.
+/// The scan writes contacts only for its targets, so without this a wet one
+/// stayed latched for good and the interaction system kept emitting a ripple
+/// at the spot every frame (#7850). A listed body that still has a live
+/// Rapier row gets its authored damping back and its water forces dropped,
+/// as [`clear_stale_water_contacts`] does. Dry or contact-less entities are
+/// left as they are.
+pub fn release_water_contacts(world: &World, entities: &[EntityId]) {
+    let wet: Vec<EntityId> = {
+        let Some(contact_q) = world.query::<WaterContact>() else {
+            return;
+        };
+        entities
+            .iter()
+            .copied()
+            .filter(|entity| contact_q.get(*entity).is_some_and(|contact| contact.submerged_fraction > 0.0))
+            .collect()
+    };
+    if wet.is_empty() {
+        return;
+    }
+    let restore: Vec<(RapierHandles, f32, f32)> = {
+        let handles_q = world.query::<RapierHandles>();
+        let body_q = world.query::<RigidBodyData>();
+        match (handles_q, body_q) {
+            (Some(handles_q), Some(body_q)) => wet
+                .iter()
+                .filter_map(|entity| {
+                    let handles = handles_q.get(*entity).copied()?;
+                    let body = body_q.get(*entity)?;
+                    Some((handles, body.linear_damping, body.angular_damping))
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    };
+    if !restore.is_empty() {
+        if let Some(mut pw) = world.try_resource_mut::<PhysicsWorld>() {
+            for (handles, linear_damping, angular_damping) in &restore {
+                if let Some(body) = pw.bodies.get_mut(handles.body) {
+                    body.set_linear_damping(*linear_damping);
+                    body.set_angular_damping(*angular_damping);
+                    body.reset_forces(false);
+                }
+            }
+        }
+    }
+    if let Some(mut q) = world.query_mut::<WaterContact>() {
+        for entity in wet {
+            q.insert(entity, WaterContact::default());
+        }
+    }
+}
+
 /// Whether animated surface displacement can change an existing body's
 /// contact state while the rigid-body scene itself is otherwise quiescent.
 ///
@@ -2488,6 +2544,41 @@ mod tests {
                 .is_some_and(|contact| contact.submerged_fraction > 0.0),
             "a body the helper registered must be seen submerged on the first tick"
         );
+    }
+
+    /// #7850 — a body that leaves the scan's target set (here: a script turns
+    /// it Keyframed) is dried by `release_water_contacts`, gets its authored
+    /// damping back, and an unlisted wet body is left alone.
+    #[test]
+    fn release_water_contacts_dries_only_the_listed_wet_bodies() {
+        use crate::RapierHandles;
+        use byroredux_core::ecs::components::collision::MotionType;
+        use byroredux_core::ecs::components::water::WaterContact;
+
+        let (world, _water, body) = submerged_ball_world(-60.0);
+        crate::physics_sync_system(&world, PHYSICS_DT);
+        assert!(
+            world.get::<WaterContact>(body).is_some_and(|contact| contact.submerged_fraction > 0.0),
+            "precondition: the ball is wet"
+        );
+        let handle = world.get::<RapierHandles>(body).map(|handles| handles.body).expect("live body");
+        assert!(
+            world.resource::<PhysicsWorld>().bodies.get(handle).expect("body").linear_damping() > 0.0,
+            "precondition: submerged damping is on"
+        );
+
+        release_water_contacts(&world, &[]);
+        assert!(
+            world.get::<WaterContact>(body).is_some_and(|contact| contact.submerged_fraction > 0.0),
+            "an unlisted body keeps its contact"
+        );
+
+        world.resource_mut::<PhysicsWorld>().set_motion_type(handle, MotionType::Keyframed, false);
+        release_water_contacts(&world, &[body]);
+        assert_eq!(world.get::<WaterContact>(body).map(|contact| contact.submerged_fraction), Some(0.0));
+        let pw = world.resource::<PhysicsWorld>();
+        let live = pw.bodies.get(handle).expect("body");
+        assert_eq!((live.linear_damping(), live.angular_damping()), (0.0, 0.0), "authored damping is back");
     }
 
     /// WATAL §7.3 Phase 2 test gate, end-to-end through the LIVE

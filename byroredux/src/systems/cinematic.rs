@@ -565,6 +565,15 @@ pub(crate) fn scripted_motion_type_system(world: &World, _dt: f32) {
             }
         }
     }
+
+    // The buoyancy scan sees Dynamic bodies only: one turned Keyframed or Static in water would keep its last
+    // contact for good (#7850).
+    let left_dynamic: Vec<EntityId> = requests
+        .iter()
+        .filter(|(_, request, _)| request.motion_type != byroredux_core::ecs::components::collision::MotionType::Dynamic)
+        .map(|(entity, _, _)| *entity)
+        .collect();
+    byroredux_physics::release_water_contacts(world, &left_dynamic);
 }
 
 /// Skyrim's Havok scale (Bethesda units per Havok metre), as the NIF importer
