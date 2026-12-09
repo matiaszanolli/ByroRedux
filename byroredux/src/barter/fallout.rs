@@ -11,7 +11,8 @@ pub(super) fn services(index: &EsmIndex, actor: u32) -> Option<u32> {
     if npc.ai_data.acbs_flags & AUTO_CALC_SERVICE != 0
         && let Some(services) = index
             .classes
-            .get(&npc.r#traits.class_form_id)
+            // Class rides "Use Stats" with SPECIAL and level, as every other class reader takes it (#7868).
+            .get(&npc.stats.class_form_id)
             .and_then(|class| class.fallout_services)
     {
         return Some(services);

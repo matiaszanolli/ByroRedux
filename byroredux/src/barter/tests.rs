@@ -352,3 +352,30 @@ fn barter_rules_follow_the_profile_not_the_game() {
     install_barter_rules(&mut world, &no_row);
     assert!(world.try_resource::<BarterRules>().is_none());
 }
+
+/// #7868 — an auto-calc vendor's services come from the class of its "Use Stats" terminal, not its
+/// "Use Traits" one: here the shell inherits stats from a template whose class sells chems, and keeps
+/// its own class, which sells weapons.
+#[test]
+fn auto_calc_services_read_the_use_stats_class() {
+    use byroredux_plugin::equip::TEMPLATE_FLAG_USE_STATS;
+    use byroredux_plugin::esm::records::{ClassRecord, NpcRecord};
+    const SHELL: u32 = 0x0100;
+    const TEMPLATE: u32 = 0x0101;
+    const CHEMS_CLASS: u32 = 0x0200;
+    const WEAPONS_CLASS: u32 = 0x0201;
+    let mut index = EsmIndex { game: GameKind::Fallout3NV, ..Default::default() };
+    for (class, services) in [(CHEMS_CLASS, 1 << 5), (WEAPONS_CLASS, 1 << 0)] {
+        index.classes.insert(class, ClassRecord { form_id: class, fallout_services: Some(services), ..Default::default() });
+    }
+    index.npcs.insert(TEMPLATE, NpcRecord { form_id: TEMPLATE, class_form_id: CHEMS_CLASS, ..Default::default() });
+    index.npcs.insert(SHELL, NpcRecord {
+        form_id: SHELL,
+        class_form_id: WEAPONS_CLASS,
+        acbs_flags: 1 << 23,
+        template_form_id: TEMPLATE,
+        template_flags: TEMPLATE_FLAG_USE_STATS,
+        ..Default::default()
+    });
+    assert_eq!(fallout::services(&index, SHELL), Some(1 << 5));
+}
