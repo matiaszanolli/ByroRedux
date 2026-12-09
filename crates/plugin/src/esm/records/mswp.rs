@@ -39,12 +39,11 @@
 //! `EsmCellIndex.material_swaps` is the lookup the cell loader consults
 //! once a REFR's `XMSP` sub-record is parsed — see
 //! `byroredux/src/cell_loader/refr.rs`. The XMSP value is a FormID
-//! pointing at an MSWP record; the cell loader resolves it there, eagerly
-//! applies it to an already-set `material_path` (the XATO MNAM-only TXST
-//! case), and preserves the resolved `swaps` list on the overlay as
-//! `material_swaps` for the spawn path's per-shape, later-entry-wins
-//! substitution. Both compare through `mswp_source_matches`, which
-//! canonicalizes the bare `BNAM` and the NIF's spelling alike.
+//! pointing at an MSWP record; the cell loader resolves it there and keeps
+//! the resolved `swaps` list on the overlay as `material_swaps` for the
+//! spawn path's per-shape, later-entry-wins substitution, which compares
+//! through `mswp_source_matches` (canonicalizing the bare `BNAM` and the
+//! NIF's spelling alike).
 //!
 //! See audit FO4-DIM6-05 / #590.
 

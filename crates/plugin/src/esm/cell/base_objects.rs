@@ -119,10 +119,7 @@ pub struct LightData {
 /// to decal rendering, and no decal-consuming milestone is tracked
 /// anywhere. 303 vanilla FO4 `DODT` payloads
 /// (width/height/depth/shininess/parallax/flags/RGB) parse cleanly and
-/// ride through unused on the `TextureSet` — the DNAM sibling from the
-/// same #813/#814 pair IS consumed (`TXST_FLAG_MODEL_SPACE_NORMALS` in
-/// `byroredux/src/cell_loader/refr.rs`), so this is a real, measured
-/// asymmetry, not a design choice.
+/// ride through unused on the `TextureSet`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DecalData {
     pub min_width: f32,

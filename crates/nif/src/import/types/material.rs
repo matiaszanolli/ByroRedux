@@ -709,13 +709,14 @@ pub struct ImportedMaterial {
     pub luminance: Option<byroredux_core::ecs::components::material::LuminanceShading>,
     pub material_kind: u32,
     /// Normalised `BSLightingShaderType` this material's texture slots were
-    /// resolved with (#2695). The REFR texture overlay reads it back so an
-    /// `XTXR` slot swap lands in the same canonical role
+    /// resolved with (#2695). The cell loader's overlay picks read it back so
+    /// a material swap's environment slots land in the same canonical role
     /// [`crate::import::material::slot_to_role`] gave the mesh's own slot.
     /// `0` (Default) for materials with no dedicated BSLightingShaderProperty
     /// — legacy FO3/FNV/Oblivion property chains, BGSM/BGEM-only, synthesized.
     pub shader_type: u32,
-    /// Per-game slot vocabulary used by `BSShaderTextureSet` and REFR XTXR.
+    /// Per-game slot vocabulary used by `BSShaderTextureSet` and the cell
+    /// loader's overlay picks.
     pub texture_slot_layout: crate::import::TextureSlotLayout,
     /// Host material's explicit slot-2 glow enable. Required because Skyrim
     /// also puts soft/rim masks in slot 2 (#3068).

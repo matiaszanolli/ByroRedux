@@ -469,8 +469,9 @@ pub(super) struct MaterialInfo {
     /// Normalised `BSLightingShaderType` (#2695) — the value
     /// `slot_role::slot_to_role` was resolved with, including
     /// `ShaderTypeData`-derived corrections that the raw numeric type misses.
-    /// Rides through to `ImportedMaterial` so the REFR texture overlay can
-    /// resolve an `XTXR` slot the same way the mesh's own texture set was.
+    /// Rides through to `ImportedMaterial`, where the cell loader's overlay
+    /// picks route a material swap's environment slots the same way the
+    /// mesh's own texture set was.
     /// `0` (Default) when no dedicated BSLightingShaderProperty was seen.
     pub shader_type: u32,
     /// FO3/FNV `BSShaderProperty.shader_type` — nif.xml's `BSShaderType`
