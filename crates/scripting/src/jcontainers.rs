@@ -27,6 +27,13 @@ use serde_json::{Map, Value as Json};
 pub const TEMPORARY_SECONDS: f64 = 10.0;
 /// The most live objects (an engine bound; Q5 "bounded size").
 pub const MAX_OBJECTS: usize = 262_144;
+/// The deepest nesting `to_json` writes (#7822): serde_json's own reading limit, so what is written can be read back,
+/// and a depth the recursive JSON value and its writer can hold. `__reference|` links let a flat file chain objects
+/// as deep as its object count; a graph past this is declined, not walked.
+pub const MAX_DEPTH: usize = 128;
+/// The most elements an array may hold (#7822): the most a file within the 4 MiB bound (`json_util::MAX_FILE_BYTES`) can
+/// hold at two bytes an element, so `addFromArray(a, a)` cannot double an array without limit.
+pub const MAX_ARRAY_ITEMS: usize = 2 * 1024 * 1024;
 /// The fewest objects before the heap sweeps as it grows.
 const FIRST_SWEEP: usize = 4_096;
 /// The source a form outside the load order is kept under: its session FormID is the local id (JContainers writes
@@ -335,27 +342,43 @@ impl JcHeap {
         if !deep {
             return self.create(object, now);
         }
-        let mut copies: HashMap<i32, i32> = HashMap::new();
-        self.deep_copy(handle, &mut copies, now).unwrap_or(0)
+        self.deep_copy(handle, now).unwrap_or(0)
     }
 
-    fn deep_copy(&mut self, handle: i32, copies: &mut HashMap<i32, i32>, now: f64) -> Option<i32> {
-        if let Some(&copy) = copies.get(&handle) {
-            return Some(copy);
+    /// Copy `root` and every object it reaches, once each (a shared object stays shared, a cycle stays a cycle), with
+    /// an explicit stack: the graph can be as deep as the heap is large (#7822). A child that cannot be copied (past
+    /// [`MAX_OBJECTS`], or no longer alive) reads as none in the copy.
+    fn deep_copy(&mut self, root: i32, now: f64) -> Option<i32> {
+        let mut copies: HashMap<i32, i32> = HashMap::new();
+        let mut pending = vec![root];
+        while let Some(handle) = pending.pop() {
+            if copies.contains_key(&handle) {
+                continue;
+            }
+            let Some(object) = self.objects.get(&handle).cloned() else {
+                continue;
+            };
+            let copy = self.create(object.clone(), now);
+            if copy == 0 {
+                continue;
+            }
+            copies.insert(handle, copy);
+            pending.extend(object.values().filter_map(|value| match value {
+                JcValue::Object(child) if !copies.contains_key(child) => Some(*child),
+                _ => None,
+            }));
         }
-        let mut object = self.objects.get(&handle)?.clone();
-        let copy = self.create(object.clone(), now);
-        if copy == 0 {
-            return None;
-        }
-        copies.insert(handle, copy);
-        for value in object.values_mut() {
-            if let JcValue::Object(child) = value {
-                *child = self.deep_copy(*child, copies, now).unwrap_or(0);
+        // Every copy still points at the originals; point each at the copies.
+        for copy in copies.values() {
+            if let Some(object) = self.objects.get_mut(copy) {
+                for value in object.values_mut() {
+                    if let JcValue::Object(child) = value {
+                        *child = copies.get(child).copied().unwrap_or(0);
+                    }
+                }
             }
         }
-        self.objects.insert(copy, object);
-        Some(copy)
+        copies.get(&root).copied()
     }
 
     /// The value at `key` of `handle`.
@@ -494,14 +517,30 @@ impl JcHeap {
     /// An object (and what it holds) as JContainers writes JSON (wiki *Serialization*): an array `[]`, a map `{}`,
     /// a `JFormMap` / `JIntMap` an object marked `"__metaInfo": {"typeName": …}`, a form `"__formData|Plugin|0x…"`,
     /// none `null`, and an object met again a `"__reference|<path>"` link.
-    pub fn to_json(&self, handle: i32, form_text: &dyn Fn(FormRef) -> String) -> Json {
+    ///
+    /// `None` when the graph nests deeper than [`MAX_DEPTH`] (#7822): the walk would recurse as deep as the graph.
+    pub fn to_json(&self, handle: i32, form_text: &dyn Fn(FormRef) -> String) -> Option<Json> {
         let mut seen: HashMap<i32, String> = HashMap::new();
-        self.object_json(handle, String::new(), &mut seen, form_text)
+        let mut too_deep = false;
+        let json = self.object_json(handle, String::new(), 0, &mut too_deep, &mut seen, form_text);
+        (!too_deep).then_some(json)
     }
 
-    fn object_json(&self, handle: i32, path: String, seen: &mut HashMap<i32, String>, form_text: &dyn Fn(FormRef) -> String) -> Json {
+    fn object_json(
+        &self,
+        handle: i32,
+        path: String,
+        depth: usize,
+        too_deep: &mut bool,
+        seen: &mut HashMap<i32, String>,
+        form_text: &dyn Fn(FormRef) -> String,
+    ) -> Json {
         if let Some(earlier) = seen.get(&handle) {
             return Json::from(format!("__reference|{earlier}"));
+        }
+        if depth >= MAX_DEPTH {
+            *too_deep = true;
+            return Json::Null;
         }
         seen.insert(handle, path.clone());
         let mut value_json = |value: &JcValue, at: String| match value {
@@ -510,7 +549,7 @@ impl JcHeap {
             JcValue::Float(f) => Json::from(f64::from(*f)),
             JcValue::Str(text) => Json::from(text.clone()),
             JcValue::Form(form) => Json::from(form_text(*form)),
-            JcValue::Object(child) if self.contains(*child) => self.object_json(*child, at, seen, form_text),
+            JcValue::Object(child) if self.contains(*child) => self.object_json(*child, at, depth + 1, too_deep, seen, form_text),
             JcValue::Object(_) => Json::Null,
         };
         match self.objects.get(&handle) {
@@ -783,9 +822,67 @@ mod tests {
         assert_eq!(heap.solve(root, ".link", &form), heap.solve(root, ".inner[0]", &form), "the link is the same object");
         assert_eq!(heap.solve(root, ".byForm[__formData|Skyrim.esm|0x14]", &form), Some(JcValue::Str("player".into())));
         assert_eq!(heap.solve(root, ".byInt[7]", &form), Some(JcValue::Int(1)));
-        let written = heap.to_json(root, &text);
+        let written = heap.to_json(root, &text).expect("shallow");
         assert_eq!(written["byInt"]["__metaInfo"]["typeName"], serde_json::json!("JIntMap"));
         assert_eq!(written["actor"], serde_json::json!("__formData|Skyrim.esm|0x14"));
         assert_eq!(written["link"], serde_json::json!("__reference|.inner[0]"));
+    }
+
+    /// A chain of `length` maps, each holding the next under `"next"`, the first returned.
+    fn chain(heap: &mut JcHeap, length: usize) -> i32 {
+        let mut next = 0;
+        for _ in 0..length {
+            let map = heap.create(JcObject::Map(BTreeMap::new()), 0.0);
+            if next != 0 {
+                assert!(heap.set(map, JcKey::Str("next".into()), JcValue::Object(next)));
+            }
+            next = map;
+        }
+        next
+    }
+
+    /// #7822 — a `__reference|` chain as long as a file's object count made `deep_copy` recurse once per object and
+    /// overflow the stack. The copy walks with an explicit stack, keeps sharing and cycles, and reads a child it cannot
+    /// reach as none.
+    #[test]
+    fn a_deep_chain_copies_without_recursing_and_keeps_its_cycles() {
+        let mut heap = JcHeap::default();
+        let head = chain(&mut heap, 100_000);
+        let copy = heap.copy(head, true, 0.0);
+        assert_ne!(copy, 0);
+        assert_ne!(copy, head);
+        let (mut original, mut copied, mut links) = (head, copy, 0);
+        while let Some(JcValue::Object(next)) = heap.get(original, &JcKey::Str("next".into())).cloned() {
+            let Some(JcValue::Object(copy_next)) = heap.get(copied, &JcKey::Str("next".into())).cloned() else {
+                panic!("the copy lost a link after {links}");
+            };
+            assert_ne!(copy_next, next, "the copy's link is a copy");
+            (original, copied, links) = (next, copy_next, links + 1);
+        }
+        assert_eq!(links, 99_999);
+
+        // A cycle and a shared child stay a cycle and shared.
+        let mut small = JcHeap::default();
+        let (a, b) = (small.create(JcObject::Map(BTreeMap::new()), 0.0), small.create(JcObject::Map(BTreeMap::new()), 0.0));
+        assert!(small.set(a, JcKey::Str("b".into()), JcValue::Object(b)));
+        assert!(small.set(a, JcKey::Str("again".into()), JcValue::Object(b)));
+        assert!(small.set(b, JcKey::Str("a".into()), JcValue::Object(a)));
+        let a2 = small.copy(a, true, 0.0);
+        let Some(JcValue::Object(b2)) = small.get(a2, &JcKey::Str("b".into())).cloned() else { panic!("b") };
+        assert_eq!(small.get(a2, &JcKey::Str("again".into())), Some(&JcValue::Object(b2)), "shared stays shared");
+        assert_eq!(small.get(b2, &JcKey::Str("a".into())), Some(&JcValue::Object(a2)), "the cycle closes on the copy");
+    }
+
+    /// #7822 — a graph nested past [`MAX_DEPTH`] is not written (the walk and the JSON value would recurse as deep),
+    /// and one within it is, with every level.
+    #[test]
+    fn a_graph_nested_past_the_depth_bound_is_not_written() {
+        let mut heap = JcHeap::default();
+        let within = chain(&mut heap, MAX_DEPTH);
+        assert!(heap.to_json(within, &text).is_some());
+        let beyond = chain(&mut heap, MAX_DEPTH + 1);
+        assert!(heap.to_json(beyond, &text).is_none());
+        let flat = chain(&mut heap, 100_000);
+        assert!(heap.to_json(flat, &text).is_none(), "a chain as long as a file's object count");
     }
 }

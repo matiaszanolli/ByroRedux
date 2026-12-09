@@ -7721,6 +7721,55 @@ fn jcontainers_objects_paths_files_and_version() {
     assert!(heap.len() >= 4 && heap.len() < alive, "JDB's tree stays; the unowned copy read from file goes");
 }
 
+/// #7822 — `JArray.addFromArray(a, a)` doubles an array per call; past the array bound it adds nothing, so a loop
+/// of them stops at the bound instead of allocating without limit.
+#[test]
+fn jarray_add_from_array_stops_at_the_array_bound() {
+    let script = parsed_source(
+        "ScriptName QF_VmJcDouble extends Quest\n\
+         Int Property Count Auto\n\
+         Function Fragment_1()\n\
+           int jA = JArray.object()\n\
+           JArray.addInt(jA, 1)\n\
+           int i = 0\n\
+           While i < 23\n\
+             JArray.addFromArray(jA, jA)\n\
+             i += 1\n\
+           EndWhile\n\
+           Count = JArray.count(jA)\n\
+         EndFunction\n",
+    );
+    let mut world = World::new();
+    crate::register(&mut world);
+    world.insert_resource(crate::ScriptGame(byroredux_plugin::esm::reader::GameKind::Skyrim));
+    world.insert_resource(QuestStageState::default());
+    world.insert_resource(crate::QuestScriptVariables::default());
+    world.insert_resource(crate::QuestScriptObjects::default());
+    let player = world.spawn();
+    world.insert_resource(PapyrusPlayerEntity(player));
+    let vmad = ScriptInstanceData {
+        version: 5,
+        object_format: 2,
+        scripts: vec![ScriptInstance { name: "QF_VmJcDouble".into(), status: 0, properties: Vec::new() }],
+    };
+    {
+        let mut fragments = world.resource_mut::<crate::QuestStageFragments>();
+        fragments.insert_vmad(Q, vmad);
+        fragments.insert_vm_script(Arc::clone(&script));
+        fragments.insert(
+            Q,
+            10,
+            vec![Effect::Interpret { script: "QF_VmJcDouble".into(), function: "Fragment_1".into(), args: Vec::new(), resume: None }],
+        );
+    }
+    if let Err(why) = crate::fragment::vm::checker::check_function_reason(Arc::clone(&script), "Fragment_1", None) {
+        panic!("{why}")
+    }
+    world.resource_mut::<QuestStageState>().set_stage(Q, 10);
+    crate::fragment::quest_fragment_dispatch_system(&world);
+    assert_eq!(quest_property(&world, "Count"), Some(crate::jcontainers::MAX_ARRAY_ITEMS as f32));
+}
+
 /// The second native wave: `SetScale` scales a reference, `SetRestrained` restrains an actor other than
 /// the player, and `MoveToNode` puts a reference on the named node of another's 3D (its position and
 /// rotation), as the CK pages give them.

@@ -435,7 +435,10 @@ impl Vm<'_> {
             log::warn!("JContainers: {path:?} leaves Data/; not written");
             return;
         };
-        let json = self.world.resource::<JcHeap>().to_json(handle, &|form| self.jc_form_text(form));
+        let Some(json) = self.world.resource::<JcHeap>().to_json(handle, &|form| self.jc_form_text(form)) else {
+            log::warn!("JContainers: {path} not written: nested deeper than {}", crate::jcontainers::MAX_DEPTH);
+            return;
+        };
         let Ok(text) = serde_json::to_string_pretty(&json) else {
             return;
         };
@@ -535,7 +538,10 @@ impl Vm<'_> {
             }
             "tojsonstring" => {
                 let json = heap().to_json(handle, &|form| self.jc_form_text(form));
-                Value::Str(serde_json::to_string(&json).unwrap_or_default())
+                if json.is_none() {
+                    log::warn!("JContainers: toJSONString: nested deeper than {}", crate::jcontainers::MAX_DEPTH);
+                }
+                Value::Str(json.and_then(|json| serde_json::to_string(&json).ok()).unwrap_or_default())
             }
             "solvedvaluetype" => Value::Int(heap().solve(handle, &text(1), &Self::jc_parse_form).map_or(0, |value| value.type_code())),
             "haspath" => Value::Bool(heap().solve(handle, &text(1), &Self::jc_parse_form).is_some()),
@@ -586,6 +592,11 @@ impl Vm<'_> {
                 };
                 let at = self.jc_int(values, 2, -1);
                 edit(&mut |items| {
+                    // #7822 — `addFromArray(a, a)` doubles an array per call; one that would pass the bound adds nothing.
+                    if items.len().saturating_add(source.len()) > crate::jcontainers::MAX_ARRAY_ITEMS {
+                        log::warn!("JContainers: addFromArray would pass {} items; not added", crate::jcontainers::MAX_ARRAY_ITEMS);
+                        return;
+                    }
                     let index = if at < 0 { items.len() } else { (at as usize).min(items.len()) };
                     items.splice(index..index, source.iter().cloned());
                 });
@@ -663,6 +674,9 @@ impl Vm<'_> {
                         let value = self.jc_store(ty, values.get(1));
                         let at = self.jc_int(values, 2, -1);
                         edit(&mut |items| {
+                            if items.len() >= crate::jcontainers::MAX_ARRAY_ITEMS {
+                                return;
+                            }
                             let index = if at < 0 { items.len() } else { (at as usize).min(items.len()) };
                             items.insert(index, value.clone());
                         });
