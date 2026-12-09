@@ -271,9 +271,11 @@ impl App {
         // same throttled cadence as the handle counts above. It reuses the
         // scratch sets those already populated rather than re-walking the ECS,
         // so the added per-sample cost is a handful of `len()` calls; off-
-        // cadence frames keep the previous sample.
+        // cadence frames keep the previous sample. The collider census walks
+        // every collider, so this sample leaves it out and the readers that
+        // want it take it live (#7961).
         if should_refresh_handle_counts {
-            let snapshot = crate::ownership_sample::sample_all(
+            let snapshot = crate::ownership_sample::sample_cadence(
                 &self.world,
                 self.renderer.as_ref(),
                 self.in_use_mesh_scratch.len(),

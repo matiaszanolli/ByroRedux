@@ -176,3 +176,39 @@ fn sample_all_without_a_renderer_leaves_gpu_classes_zero() {
     assert_eq!(snap.blas_entries, 0);
     assert_eq!(snap.terrain_tiles, 0);
 }
+
+/// The text of `fn <name>` in `ownership_sample.rs`, up to the next top-level
+/// item.
+fn sampler_fn(name: &str) -> &'static str {
+    let src = include_str!("ownership_sample.rs");
+    let at = src
+        .find(&format!("fn {name}("))
+        .unwrap_or_else(|| panic!("fn {name} not found"));
+    let rest = &src[at..];
+    &rest[..rest.find("\n}\n").expect("fn end")]
+}
+
+/// #7961 — `shape_census` walks every collider, so the once-a-second sample
+/// must not run it, while the soak's cycle sample and the console's live
+/// snapshot still carry `collider_bytes`.
+#[test]
+fn the_cadence_sample_skips_the_collider_walk_and_the_live_readers_take_it() {
+    for name in ["sample_ecs_owners", "sample_cadence"] {
+        assert!(
+            !sampler_fn(name).contains("shape_census"),
+            "{name} runs on the once-a-second cadence and must not walk the colliders (#7961)"
+        );
+    }
+    assert!(sampler_fn("sample_collider_bytes").contains("shape_census"));
+    for name in ["sample_all", "fresh_snapshot"] {
+        assert!(
+            sampler_fn(name).contains("sample_collider_bytes(world"),
+            "{name} reports collider_bytes and must take the census"
+        );
+    }
+    let telemetry = include_str!("app_events/telemetry.rs");
+    assert!(
+        telemetry.contains("ownership_sample::sample_cadence("),
+        "the once-a-second refresh must use the cadence sample"
+    );
+}

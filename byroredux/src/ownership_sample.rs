@@ -13,6 +13,10 @@
 //!
 //! Neither samples anything it has to allocate for; both are cheap enough to
 //! run on the existing throttled telemetry cadence rather than every frame.
+//! The one exception is the collider census ([`sample_collider_bytes`]): it
+//! walks every collider, so the cadence sample leaves it out ([`sample_cadence`])
+//! and only the readers that ask for it pay for it ([`sample_all`],
+//! [`fresh_snapshot`]; #7961).
 
 use byroredux_core::ecs::components::PrecombinedMesh;
 use byroredux_core::ecs::{
@@ -22,7 +26,19 @@ use byroredux_renderer::VulkanContext;
 
 use crate::components::CellRootIndex;
 
-/// Sample every owner class reachable from the ECS.
+/// The shapes the colliders hold, each shared shape once (MRS-COL-003).
+///
+/// Walks every collider (`PhysicsWorld::shape_census`: a hash probe per
+/// collider and a size walk per distinct shape), so it is not part of
+/// [`sample_ecs_owners`], which the once-a-second cadence runs (#7961).
+pub(crate) fn sample_collider_bytes(world: &World, out: &mut OwnershipSnapshot) {
+    if let Some(physics) = world.try_resource::<byroredux_physics::PhysicsWorld>() {
+        out.collider_bytes = physics.shape_census().shape_bytes as u64;
+    }
+}
+
+/// Sample every owner class reachable from the ECS, except the collider
+/// census ([`sample_collider_bytes`]).
 ///
 /// Absent resources read as zero rather than panicking: the loose-NIF demo
 /// path opts out of physics, headless/CI has no audio device, and test
@@ -56,8 +72,6 @@ pub(crate) fn sample_ecs_owners(world: &World, out: &mut OwnershipSnapshot) {
 
     if let Some(physics) = world.try_resource::<byroredux_physics::PhysicsWorld>() {
         out.physics_bodies = physics.body_count() as u64;
-        // MRS-COL-003: the shapes the colliders hold, each shared shape once.
-        out.collider_bytes = physics.shape_census().shape_bytes as u64;
     }
 
     if let Some(audio) = world.try_resource::<byroredux_audio::AudioWorld>() {
@@ -132,6 +146,21 @@ pub(crate) fn sample_all(
     in_use_meshes: usize,
     in_use_textures: usize,
 ) -> OwnershipSnapshot {
+    let mut snapshot = sample_cadence(world, renderer, in_use_meshes, in_use_textures);
+    sample_collider_bytes(world, &mut snapshot);
+    snapshot
+}
+
+/// [`sample_all`] without the collider census: what the once-a-second
+/// telemetry refresh stores. `collider_bytes` reads 0 in it; the readers that
+/// want the figure take it live ([`fresh_snapshot`], the soak's
+/// [`sample_all`]) rather than from this sample (#7961).
+pub(crate) fn sample_cadence(
+    world: &World,
+    renderer: Option<&VulkanContext>,
+    in_use_meshes: usize,
+    in_use_textures: usize,
+) -> OwnershipSnapshot {
     let mut snapshot = OwnershipSnapshot::default();
     sample_ecs_owners(world, &mut snapshot);
     if let Some(ctx) = renderer {
@@ -155,6 +184,7 @@ pub(crate) fn fresh_snapshot(world: &World) -> OwnershipSnapshot {
         .map(|t| t.current)
         .unwrap_or_default();
     sample_ecs_owners(world, &mut snapshot);
+    sample_collider_bytes(world, &mut snapshot);
     // `meshes_in_use` / `textures_in_use` are counted by walking ECS rows, not
     // by asking the registries — they are the scene-scoped half of the #637
     // registry-vs-in-use leak pair and drop the instant a cell unload removes
