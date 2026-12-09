@@ -1,6 +1,6 @@
 # Portable Save References — Product Requirements
 
-**Status**: ACTIVE (2026-12-09). Revision 8 records #7950's fix in §3 and §9; revision 7 recorded the gap. Revision 6 folded in review round 2: LMC Phase 7 has built most of this promise by another path, and Phases 0–2 are held for the owner's answer on the overlap (§9); the history is §12.
+**Status**: ACTIVE (2026-12-09). Revision 9 records the owner's approval of revisions 6 to 8: review round 2, and the #7950 gap and its fix. LMC Phase 7 has built most of this promise by another path, and Phases 0–2 are held for the owner's answer on the overlap (§9); the history is §12.
 
 **Tracking**: #7258 (parent). Phases: #7255 (0), #7256 (1), #7257 (2).
 
@@ -178,3 +178,4 @@ Publish the changed-order result as a "Changed-order load" entry in each in-scop
 | 6 | 2026-12-09 | Review round 2 folded in: §3 re-measured at HEAD after LMC Phase 7 (`c50456a03`: the session's plugins on reload, stable saved FormIDs through `byroredux_core::stable_form_id`, the column guard); PSR-ID-002 marked built for columns and PSR-ID-003 re-pointed at `stable_form_id`; PSR-LOAD-004's observable matched to `notify_player` and the per-plugin report; scenario 4 linked to `oblivion-live-load-plugin-set.sh`; LMC-SAV linked in Related and §11; the overlap with LMC Phase 7 and the conflict between Q2 and LMC-SAV-002 raised as a hold in §9 for the owner | claude: revise |
 | 7 | 2026-12-09 | §3 re-checked against #7819 (`72bca41f0`): in a session with no load order yet, the steps after the reload now read through the reload's load order, but the ledgers restored before it still read with none, uncounted; recorded in §3, PSR-LOAD-002 and PSR-LOAD-007 added to its "Not built" list for that case, the gap added to the §9 hold's list of what LMC lacks, and filed as #7950. No requirement changed | claude: revise |
 | 8 | 2026-12-09 | #7950 fixed (`aa6a7dae0`): in a session with no load order yet, the ledgers restored before the reload now read through the load order the reload installs; §3 records it and its test, and PSR-LOAD-002 and PSR-LOAD-007 leave its "Not built" list; the gap leaves the §9 hold's list of what LMC lacks, whose slice 3 text is accurate again. No requirement changed | claude: revise |
+| 9 | 2026-12-09 | Owner approved revisions 6 to 8: the review round 2 corrections, and §3 as re-checked against #7819 and #7950. The §9 hold is not decided by this approval and stays open | owner: approved |
