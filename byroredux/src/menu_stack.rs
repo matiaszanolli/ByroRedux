@@ -527,6 +527,17 @@ impl App {
                     self.close_skyrim_items();
                 } else if self.ui.fo4_container.as_ref().is_some_and(|items| Some(items.layer.as_str()) == menu.as_deref()) {
                     self.close_fo4_container();
+                } else if self.ui.dialogue_movie.as_ref().is_some_and(|movie| Some(movie.layer.as_str()) == menu.as_deref()) {
+                    // #7933 — as the dialogue document and page close: the conversation ends, and the movie's
+                    // driver lets it go (a bare layer drop left it believing the movie was open).
+                    Self::leave_dialogue_page(&self.world, true);
+                    self.close_dialogue_movie();
+                } else if self.ui.message_box_movie.as_ref().is_some_and(|movie| Some(movie.layer.as_str()) == menu.as_deref()) {
+                    // #7933 — as the message box page and document close: accept takes the first button, cancel
+                    // dismisses it; the surface closes and the next box, if any, opens it again.
+                    let choice = (result == MenuResult::Accept).then_some(0);
+                    crate::notifications::answer_message_box(&self.world, choice);
+                    self.close_message_box_surface();
                 } else if !menu.is_some_and(|menu| self.drop_movie_layer(&menu)) {
                     return Err(format!("ui.close: {name}'s movie is gone"));
                 }

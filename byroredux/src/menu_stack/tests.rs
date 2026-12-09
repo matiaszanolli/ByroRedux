@@ -262,3 +262,19 @@ fn a_movie_canvas_takes_its_released_slot_back() {
     assert!(release < register, "released before the keyed registration, or the key is still held");
     assert!(!body.contains(".register_rgba("), "no unkeyed canvas registration");
 }
+
+/// #7933 — `ui.close` on the Skyrim dialogue or message box movie runs that movie's own teardown (the conversation
+/// ends; the box is answered and its surface closes), ahead of the bare layer drop that left the driver's handle set.
+/// Tests have no movie stack, so the branch order is pinned in the source.
+#[test]
+fn closing_the_dialogue_or_message_box_movie_lets_its_driver_go() {
+    let src = include_str!("../menu_stack.rs");
+    let body = src.split("fn close_menu(").nth(1).expect("close_menu");
+    let body = body.split("MenuSurface::Native { page } if page == NativeMenu::MessageBox.page()").next().unwrap();
+    let bare_drop = body.find("self.drop_movie_layer(&menu)").expect("the generic movie arm");
+    for teardown in ["self.close_dialogue_movie()", "self.close_message_box_surface()", "answer_message_box(&self.world, choice)"] {
+        let at = body.find(teardown).unwrap_or_else(|| panic!("the movie branch runs {teardown}"));
+        assert!(at < bare_drop, "{teardown} comes before the bare layer drop");
+    }
+    assert!(body.contains("Self::leave_dialogue_page(&self.world, true)"), "the conversation ends with the movie");
+}
