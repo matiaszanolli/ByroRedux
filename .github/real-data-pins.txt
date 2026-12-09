@@ -55,6 +55,8 @@ plugin-esm oblivion_starts_dead_bases_and_their_placements_match_the_audit_censu
 plugin-esm fo3_corpses_key_on_base_health_not_xrgd
 # #6990 - #819 (FO4 parse-rate floors, incl. the five FO4 categories #817 added)
 plugin-esm parse_rate_fo4_esm
+# #7804 - a Skyrim SOUN plays its SDSC descriptor's files
+plugin-esm parse_rate_skyrim_soun_descriptor_links
 # scripting lib (ObScript / condition guards that read the shipped masters)
 # #6354 - #5629 (references resolve against the SCRO-only list) and #5989 (GetActorValue enum code read as a FormID)
 scripting-lib fnv_patch04_quest_script_targets_its_own_scro_quests

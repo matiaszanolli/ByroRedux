@@ -117,7 +117,7 @@ pub(super) fn dispatch_misc_stub_group(
         // EX-16 item 1 (#2372) needs a FormID → archive-path resolution
         // path for REGN `RegionDataKind::Sound`. See `soun.rs`.
         b"SOUN" => extract_records(reader, end, b"SOUN", &mut |fid, subs| {
-            index.sounds.insert(fid, parse_soun(fid, subs));
+            index.sounds.insert(fid, parse_soun(fid, subs, &remap));
         })?,
         // Skyrim+ SNDR: the sound descriptor `Sound.Play` plays — same map,
         // same record shape as SOUN, with its `ANAM` files.

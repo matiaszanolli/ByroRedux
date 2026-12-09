@@ -815,6 +815,14 @@ pub struct EsmIndex {
 }
 
 impl EsmIndex {
+    /// The record a play of the sound `form` uses: a Skyrim+ `SOUN`'s `SDSC` descriptor when it resolves (its files
+    /// and loop setting are the sound, #7804), otherwise the `SOUN` or `SNDR` record itself. `None` for a form that is
+    /// no sound record.
+    pub fn played_sound(&self, form: u32) -> Option<&SounRecord> {
+        let record = self.sounds.get(&form)?;
+        Some(record.descriptor.and_then(|descriptor| self.sounds.get(&descriptor)).unwrap_or(record))
+    }
+
     /// The navmesh tiles of one cell, in FormID order. The parser moves every
     /// cell's NAVMs into [`Self::navmeshes`] (#1272), so a cell's own
     /// `navmeshes` list is empty by the time a loader reads it; each record

@@ -43,7 +43,7 @@ fn play_door_sound(world: &World, door: EntityId, sound: u32) {
     let Some(index) = world.try_resource::<crate::components::LoadedCellIndex>().map(|index| index.0.clone()) else {
         return;
     };
-    let Some(record) = index.sounds.get(&sound) else {
+    let Some(record) = index.played_sound(sound) else {
         log::debug!("door {door}: {sound:08X} is not a sound record");
         return;
     };

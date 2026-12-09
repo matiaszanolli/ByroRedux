@@ -6,7 +6,8 @@
 //! does not have any 3D loaded" — a source with no placement plays nothing. The
 //! sound is a `SNDR` descriptor (Skyrim+) or a `SOUN`; both are `index.sounds`
 //! records with a file, or a descriptor's several `ANAM` files, one of which
-//! plays (taken in turn here). A looping descriptor is not played: a one-shot
+//! plays (taken in turn here). A Skyrim `SOUN` plays its `SDSC` descriptor
+//! (`EsmIndex::played_sound`, #7804): most carry no playable file of their own. A looping descriptor is not played: a one-shot
 //! cannot loop, and playing it once would be a different sound.
 //!
 //! Script-chosen paths are an open-ended keyspace, so they decode into the
@@ -100,7 +101,7 @@ pub(crate) fn scripted_sound_system(world: &World, _dt: f32) {
     };
     let player = byroredux_scripting::papyrus_demo::PapyrusPlayerEntity::get(world);
     for play in plays {
-        let Some(record) = index.sounds.get(&play.sound) else {
+        let Some(record) = index.played_sound(play.sound) else {
             log::debug!("Sound.Play {:08X}: not a sound descriptor", play.sound);
             continue;
         };

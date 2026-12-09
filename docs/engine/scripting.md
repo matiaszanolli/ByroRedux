@@ -1367,7 +1367,9 @@ parses Skyrim+ `SNDR` sound descriptors into `index.sounds` beside the `SOUN` re
 `Skyrim.esm`). In the VM, `<Sound>.Play(akSource)` as a statement — the check requires the
 receiver to be *declared* a `Sound`, since `VisualEffect.Play` shares the name — records a
 `PendingSoundPlays` request; `scripted_sound_system` (Update, after the hit events)
-resolves the descriptor, takes the next of its files in turn, extracts it from the sound
+resolves the descriptor (a Skyrim `Sound` property names a `SOUN`, whose `SDSC` links the
+`SNDR` that holds the files: `EsmIndex::played_sound`, #7804; 95 of the 103 script-bound
+`SOUN` forms in `Skyrim.esm` have no playable file of their own), takes the next of its files in turn, extracts it from the sound
 archives and plays it one-shot from the source's `GlobalTransform` through the shared
 `SoundCache`. A looping descriptor is not played (a one-shot cannot loop). Not modelled:
 the instance id, `PlayAndWait`, `SetInstanceVolume`/`StopInstance`.

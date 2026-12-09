@@ -7500,3 +7500,28 @@ fn parse_rate_ingr_value_and_weight() {
         assert_eq!((with_value, with_weight), (valued, weighted), "{master}");
     }
 }
+
+/// #7804 — every Skyrim `SOUN` names its files through `SDSC`, its `SNDR` descriptor; 445 carry no `FNAM` of their own
+/// and 391 a folder, so a play that read only the `SOUN` was silent. Each descriptor link resolves to a record with a
+/// file, which `EsmIndex::played_sound` plays.
+#[test]
+#[ignore = "needs Skyrim SE game data on disk"]
+fn parse_rate_skyrim_soun_descriptor_links() {
+    let Some(data) = data_dir(test_paths::SKYRIM_SE_ENV, test_paths::SKYRIM_SE_DEFAULT) else {
+        eprintln!("[Skyrim.esm] skipping: game data missing");
+        return;
+    };
+    let bytes = std::fs::read(data.join("Skyrim.esm")).expect("read master");
+    let index = parse_esm(&bytes).expect("parse master");
+    let linked: Vec<_> = index.sounds.values().filter(|sound| sound.descriptor.is_some()).collect();
+    let playable = linked
+        .iter()
+        .filter(|sound| {
+            index.played_sound(sound.form_id).is_some_and(|played| {
+                played.form_id != sound.form_id && !played.sound_path.is_empty() && !played.is_folder()
+            })
+        })
+        .count();
+    eprintln!("[Skyrim.esm] {} SOUN with SDSC; {playable} play their descriptor's file", linked.len());
+    assert_eq!((linked.len(), playable), (997, 997));
+}

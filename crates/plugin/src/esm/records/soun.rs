@@ -42,12 +42,14 @@
 //! (frequency adjustment, static attenuation, the attenuation curve,
 //! priority, loop points) stays **NOT decoded**: none of it has a
 //! consumer, and this project's no-guessing policy requires a real spec
-//! or corpus to pin an exact byte layout before decoding it. `CNAM`/`SDSC`
-//! (random-selection / descriptor FormID links, FO3+) are likewise still
-//! not decoded.
+//! or corpus to pin an exact byte layout before decoding it. `CNAM`
+//! (the random-selection link, FO3+) is likewise still not decoded.
+//!
+//! **`SDSC`** (Skyrim+): the `SNDR` sound descriptor that holds the sound's
+//! files — the record a play uses (#7804; [`SounRecord::descriptor`]).
 
-use crate::esm::reader::SubRecord;
-use crate::esm::records::common::{read_string_sub, CommonNamedFields};
+use crate::esm::reader::{FormIdRemap, SubRecord};
+use crate::esm::records::common::{read_string_sub, remap_fid, CommonNamedFields};
 
 /// Bit `0x0010` of `SNDD`/`SNDX`'s `Flags` word — "Loop". Confirmed
 /// identical across Oblivion, FO3, and FNV via xEdit's
@@ -112,6 +114,10 @@ pub struct SounRecord {
     /// for a `SOUN`, whose single path is [`Self::sound_path`]. For a `SNDR`,
     /// `sound_path` is the first of these.
     pub variants: Vec<String>,
+    /// `SDSC` of a Skyrim+ `SOUN`: its `SNDR` sound descriptor, remapped through the plugin's load order. The
+    /// descriptor holds the files and the loop setting a play uses; most Skyrim `SOUN` records carry no playable
+    /// `FNAM` of their own (#7804). `None` for a `SNDR` and before Skyrim.
+    pub descriptor: Option<u32>,
 }
 
 impl SounRecord {
@@ -129,8 +135,8 @@ impl SounRecord {
 
 /// Parse a SOUN record from its sub-record list. Unknown sub-records are
 /// ignored — see the module doc for what's deliberately deferred.
-pub fn parse_soun(form_id: u32, subs: &[SubRecord]) -> SounRecord {
-    let common = CommonNamedFields::from_subs_with_remap(subs, &None);
+pub fn parse_soun(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>) -> SounRecord {
+    let common = CommonNamedFields::from_subs_with_remap(subs, remap);
     let sndd = subs
         .iter()
         .find(|s| s.sub_type == *b"SNDD" || s.sub_type == *b"SNDX")
@@ -154,6 +160,13 @@ pub fn parse_soun(form_id: u32, subs: &[SubRecord]) -> SounRecord {
         attenuation_units,
         non_positional: flags_low_byte.is_some_and(|f| f & SNDD_SNDX_NON_POSITIONAL_BITS != 0),
         variants: Vec::new(),
+        descriptor: subs
+            .iter()
+            .find(|s| s.sub_type == *b"SDSC")
+            .and_then(|s| s.data.get(..4))
+            .map(|bytes| u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+            .filter(|&form| form != 0)
+            .map(|form| remap_fid(form, remap)),
     }
 }
 
@@ -191,6 +204,7 @@ pub fn parse_sndr(form_id: u32, subs: &[SubRecord]) -> SounRecord {
         attenuation_units: None,
         non_positional: false,
         variants,
+        descriptor: None,
     }
 }
 
@@ -205,7 +219,7 @@ mod tests {
             edid("FXExplosion01"),
             zstring(b"FNAM", "fx\\explosion01.wav"),
         ];
-        let s = parse_soun(0x0001_2345, &subs);
+        let s = parse_soun(0x0001_2345, &subs, &None);
         assert_eq!(s.form_id, 0x0001_2345);
         assert_eq!(s.editor_id, "FXExplosion01");
         assert_eq!(s.sound_path, "fx\\explosion01.wav");
@@ -230,7 +244,7 @@ mod tests {
     #[test]
     fn parse_soun_without_fnam_yields_empty_path_not_panic() {
         let subs = vec![edid("PlaceholderSound")];
-        let s = parse_soun(0xDEAD_BEEF, &subs);
+        let s = parse_soun(0xDEAD_BEEF, &subs, &None);
         assert_eq!(s.editor_id, "PlaceholderSound");
         assert_eq!(s.sound_path, "");
         assert!(!s.is_folder(), "an absent FNAM is neither file nor folder");
@@ -247,7 +261,7 @@ mod tests {
             edid("EMTCeilingCrumble"),
             zstring(b"FNAM", "fx\\amb\\ceilingcrumble\\"),
         ];
-        let s = parse_soun(0x000A_0000, &subs);
+        let s = parse_soun(0x000A_0000, &subs, &None);
         assert_eq!(s.sound_path, "fx\\amb\\ceilingcrumble\\");
         assert!(s.is_folder());
     }
@@ -258,7 +272,7 @@ mod tests {
     #[test]
     fn parse_soun_forward_slash_folder_form_is_flagged_as_folder() {
         let subs = vec![zstring(b"FNAM", "fx/amb/ceilingcrumble/")];
-        assert!(parse_soun(0x000A_0001, &subs).is_folder());
+        assert!(parse_soun(0x000A_0001, &subs, &None).is_folder());
     }
 
     /// #3914 — the file form (an extension, no trailing separator) is not
@@ -267,12 +281,35 @@ mod tests {
     #[test]
     fn parse_soun_file_form_fnam_is_not_a_folder() {
         let subs = vec![zstring(b"FNAM", "fx\\amb\\ceilingcrumble\\amb_ceilingcrumble_01.wav")];
-        assert!(!parse_soun(0x000A_0002, &subs).is_folder());
+        assert!(!parse_soun(0x000A_0002, &subs, &None).is_folder());
+    }
+
+    /// #7804 — a Skyrim `SOUN` names its sound files through `SDSC`, the `SNDR` descriptor, remapped like every
+    /// FormID field; `EsmIndex::played_sound` follows it.
+    #[test]
+    fn parse_soun_decodes_the_sdsc_descriptor_and_the_index_plays_it() {
+        use crate::esm::reader::FormIdRemap;
+        let subs = vec![edid("TrapSwingingWallSound"), sub(b"SDSC", 0x0100_0ABCu32.to_le_bytes())];
+        let remap = Some(FormIdRemap::regular(2, vec![0, 3]));
+        let soun = parse_soun(0x0200_0001, &subs, &remap);
+        assert_eq!(soun.descriptor, Some(0x0300_0ABC), "the plugin's master index 1 is load-order slot 3");
+        assert_eq!(soun.sound_path, "", "no file of its own");
+
+        let mut index = crate::esm::records::EsmIndex::default();
+        let descriptor = parse_sndr(0x0300_0ABC, &[sub(b"ANAM", b"fx\\trap\\swing.wav\0".to_vec())]);
+        index.sounds.insert(soun.form_id, soun);
+        index.sounds.insert(descriptor.form_id, descriptor);
+        assert_eq!(index.played_sound(0x0200_0001).map(|played| played.sound_path.as_str()), Some("fx\\trap\\swing.wav"));
+        assert_eq!(index.played_sound(0x0300_0ABC).map(|played| played.form_id), Some(0x0300_0ABC));
+        // A descriptor that is not loaded leaves the record's own fields.
+        index.sounds.remove(&0x0300_0ABC);
+        assert_eq!(index.played_sound(0x0200_0001).map(|played| played.form_id), Some(0x0200_0001));
+        assert!(index.played_sound(0x0999_0000).is_none());
     }
 
     #[test]
     fn parse_soun_ignores_unrelated_sub_records() {
-        // CNAM/SDSC are deliberately not decoded (see module doc), and
+        // CNAM is deliberately not decoded (see module doc), and
         // SNDX's attenuation-curve fields beyond the Loop bit likewise —
         // their presence must not perturb the fields that ARE decoded.
         // The all-zero SNDX here has the Loop bit unset.
@@ -282,7 +319,7 @@ mod tests {
             sub(b"SNDX", vec![0u8; 16]),
             sub(b"CNAM", 0x0001_0000u32.to_le_bytes()),
         ];
-        let s = parse_soun(0x0005_0000, &subs);
+        let s = parse_soun(0x0005_0000, &subs, &None);
         assert_eq!(s.sound_path, "amb\\wind_loop.wav");
         assert!(!s.looping);
     }
@@ -299,7 +336,7 @@ mod tests {
             zstring(b"FNAM", "amb\\wind_loop.wav"),
             sub(b"SNDD", sndd),
         ];
-        let s = parse_soun(0x0006_0000, &subs);
+        let s = parse_soun(0x0006_0000, &subs, &None);
         assert!(s.looping, "bit 0x0010 in SNDD's Flags byte must decode as looping");
     }
 
@@ -311,7 +348,7 @@ mod tests {
         let mut sndd = vec![0u8; 36];
         sndd[4] = 0x10;
         let subs = vec![edid("FNVAmbLoop"), sub(b"SNDD", sndd)];
-        let s = parse_soun(0x0007_0000, &subs);
+        let s = parse_soun(0x0007_0000, &subs, &None);
         assert!(s.looping);
     }
 
@@ -322,7 +359,7 @@ mod tests {
         let mut sndd = vec![0u8; 8];
         sndd[4] = 0x02; // Play At Random, not Loop
         let subs = vec![sub(b"SNDD", sndd)];
-        let s = parse_soun(0x0008_0000, &subs);
+        let s = parse_soun(0x0008_0000, &subs, &None);
         assert!(!s.looping);
     }
 
@@ -335,24 +372,24 @@ mod tests {
             let mut sndd = vec![0u8; len];
             sndd[0] = 4; // min ×5  = 20
             sndd[1] = 25; // max ×100 = 2500
-            let s = parse_soun(1, &[sub(b"SNDD", sndd.clone())]);
+            let s = parse_soun(1, &[sub(b"SNDD", sndd.clone())], &None);
             assert_eq!(s.attenuation_units, Some((20.0, 2500.0)), "len {len}");
             assert!(!s.non_positional && !s.looping);
 
             for bit in [0x20u8, 0x40] {
                 sndd[4] = bit;
-                assert!(parse_soun(1, &[sub(b"SNDD", sndd.clone())]).non_positional);
+                assert!(parse_soun(1, &[sub(b"SNDD", sndd.clone())], &None).non_positional);
             }
             // Environment Ignored (0x04) is neither.
             sndd[4] = 0x04;
-            assert!(!parse_soun(1, &[sub(b"SNDD", sndd)]).non_positional);
+            assert!(!parse_soun(1, &[sub(b"SNDD", sndd)], &None).non_positional);
         }
         // The 12-byte shared SNDX shape reads the same bytes.
         let mut sndx = vec![0u8; 12];
         sndx[0] = 1;
         sndx[1] = 1;
         assert_eq!(
-            parse_soun(1, &[sub(b"SNDX", sndx)]).attenuation_units,
+            parse_soun(1, &[sub(b"SNDX", sndx)], &None).attenuation_units,
             Some((5.0, 100.0))
         );
     }
@@ -361,9 +398,9 @@ mod tests {
     /// authored" — never a zero-metre audible radius.
     #[test]
     fn parse_soun_without_usable_attenuation_is_none() {
-        assert_eq!(parse_soun(1, &[edid("x")]).attenuation_units, None);
-        assert_eq!(parse_soun(1, &[sub(b"SNDD", vec![7u8])]).attenuation_units, None);
-        assert_eq!(parse_soun(1, &[sub(b"SNDD", vec![7u8, 0, 0, 0, 0])]).attenuation_units, None);
+        assert_eq!(parse_soun(1, &[edid("x")], &None).attenuation_units, None);
+        assert_eq!(parse_soun(1, &[sub(b"SNDD", vec![7u8])], &None).attenuation_units, None);
+        assert_eq!(parse_soun(1, &[sub(b"SNDD", vec![7u8, 0, 0, 0, 0])], &None).attenuation_units, None);
         assert_eq!(parse_sndr(1, &[edid("y")]).attenuation_units, None);
     }
 
@@ -371,11 +408,11 @@ mod tests {
     /// the flags byte) must not panic and must default to non-looping.
     #[test]
     fn parse_soun_without_sndd_or_sndx_is_not_looping() {
-        let s = parse_soun(0x0009_0000, &[edid("NoAttenData")]);
+        let s = parse_soun(0x0009_0000, &[edid("NoAttenData")], &None);
         assert!(!s.looping);
 
         let truncated = vec![sub(b"SNDD", vec![0u8; 3])]; // shorter than offset 4
-        let s2 = parse_soun(0x0009_0001, &truncated);
+        let s2 = parse_soun(0x0009_0001, &truncated, &None);
         assert!(!s2.looping);
     }
 }
