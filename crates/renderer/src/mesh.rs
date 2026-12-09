@@ -13,7 +13,7 @@ use std::sync::Once;
 
 /// Whether a scene mesh's range is safe to draw against the currently bound
 /// global geometry generation. Pure — no `self` — so the rule is unit-testable
-/// without a live device, mirroring [`next_geometry_rebuild_chunk`] and the
+/// without a live device, mirroring `plan_rebuild_steps` and the
 /// `acceleration/predicates.rs` pattern.
 ///
 /// `deferred_plan_mesh_count` is `Some(n)` while a compaction is computed but
@@ -46,6 +46,7 @@ mod primitives;
 pub use pool_limits::*;
 pub use primitives::*;
 use geometry_ssbo::{CompactionPlan, GeometryRebuildInProgress};
+use geometry_sharing::GeometryRecord;
 
 static VERTEX_POOL_SOFT_WARNED: Once = Once::new();
 static INDEX_POOL_SOFT_WARNED: Once = Once::new();
@@ -158,8 +159,9 @@ pub struct GpuMesh {
     pub global_index_offset: u32,
     /// Number of vertices in this mesh.
     pub vertex_count: u32,
-    /// `true` when this mesh's data lives in `pending_vertices` /
-    /// `pending_indices` and must be retained during SSBO compaction.
+    /// `true` when this mesh's data lives in the global vertex / index pools
+    /// (the bound buffers, or the host tail until the next flush) and must be
+    /// retained during SSBO compaction.
     /// UI overlays (uploaded via plain [`MeshRegistry::upload`]) are
     /// `false`; scene meshes (terrain, NIF, clutter) are `true`.
     pub is_scene_mesh: bool,
@@ -284,12 +286,27 @@ const _: () = assert!(std::mem::size_of::<MeshSlot>() == std::mem::size_of::<usi
 /// and cached handle lookups valid across cell transitions (#372).
 pub struct MeshRegistry {
     meshes: Vec<MeshSlot>,
-    /// Accumulated vertex data for building the global geometry SSBO.
-    /// Kept alive after `build_geometry_ssbo()` so late-loaded meshes
-    /// can append and trigger a rebuild. See #258.
-    pending_vertices: Vec<Vertex>,
-    /// Accumulated index data for building the global geometry SSBO.
-    pending_indices: Vec<u32>,
+    /// The host tail of the global vertex pool: vertex data appended since the
+    /// last flush to the device, and nothing else (MRS-GEO-001). Element `i` of
+    /// this vector is global vertex `tail_origin_vertices + i`; everything below
+    /// that lives only in `global_vertex_buffer`. A flush (the first build, or a
+    /// rebuild's swap) copies the tail into the new buffer and releases it, so a
+    /// loaded session holds no host copy of geometry the card already has. See
+    /// #258 for why late-loaded meshes append and rebuild, and
+    /// `docs/engine/memory-budget.md` "Replacing the host pools".
+    tail_vertices: Vec<Vertex>,
+    /// The host tail of the global index pool; see `tail_vertices`.
+    tail_indices: Vec<u32>,
+    /// Global position of `tail_vertices[0]`. Equals `ssbo_vertex_count` except
+    /// while a compaction-bearing rebuild is in flight, when it is the compacted
+    /// layout's device-resident count (`CompactionPlan::device_vertices`).
+    tail_origin_vertices: usize,
+    /// Global position of `tail_indices[0]`; see `tail_origin_vertices`.
+    tail_origin_indices: usize,
+    /// Content records for sharing and the census: a digest of each mesh's
+    /// vertex and index bytes with its counts, taken while the bytes are still
+    /// in the tail (MRS-GEO-004, MRS-GEO-007). Pruned with the mesh.
+    geometry_records: HashMap<u32, GeometryRecord>,
     /// Global geometry SSBO (vertices). Built by `build_geometry_ssbo()`.
     pub global_vertex_buffer: Option<GpuBuffer>,
     /// Global geometry SSBO (indices). Built by `build_geometry_ssbo()`.
@@ -353,8 +370,7 @@ pub struct MeshRegistry {
     /// it asked for was turned away, which "settled" must not hide (#6054).
     scene_geometry_admission_rejections: u64,
     /// Set when a *scene* mesh is dropped, leaving its span stranded inside
-    /// `pending_vertices`/`pending_indices`; cleared once
-    /// `compact_pending_geometry` has squeezed those spans out.
+    /// the global pools; cleared once a compaction has squeezed those spans out.
     ///
     /// Deliberately NOT derivable from `meshes.iter().any(|s| s.is_none())`:
     /// slots are `None` *forever* by design (handle stability, #372), so that
@@ -364,9 +380,9 @@ pub struct MeshRegistry {
     /// therefore cannot express "a hole exists".
     geometry_has_holes: bool,
     /// Vertices / indices of the dropped scene meshes whose spans are still in
-    /// `pending_vertices` / `pending_indices`, waiting for the compaction that
+    /// the global pools, waiting for the compaction that
     /// runs only between streaming batches. Admission tests the *live* pools
-    /// (`len - dead`), so a crossing's own unload frees room for that
+    /// (`pool - dead`), so a crossing's own unload frees room for that
     /// crossing's loads at once instead of after the batch has drained (#6106).
     dead_vertices: usize,
     dead_indices: usize,
@@ -486,8 +502,11 @@ impl MeshRegistry {
     pub fn new() -> Self {
         Self {
             meshes: Vec::new(),
-            pending_vertices: Vec::new(),
-            pending_indices: Vec::new(),
+            tail_vertices: Vec::new(),
+            tail_indices: Vec::new(),
+            tail_origin_vertices: 0,
+            tail_origin_indices: 0,
+            geometry_records: HashMap::new(),
             global_vertex_buffer: None,
             global_index_buffer: None,
             geometry_generation: 0,
@@ -743,15 +762,17 @@ impl MeshRegistry {
             );
         }
 
-        // Record offsets before appending.
-        let v_offset = self.pending_vertices.len() as u32;
-        let i_offset = self.pending_indices.len() as u32;
+        // Record offsets before appending: global positions, so they count what the
+        // device already holds ahead of the host tail.
+        let (pool_vertices, pool_indices) = (self.pool_vertices(), self.pool_indices());
+        let v_offset = pool_vertices as u32;
+        let i_offset = pool_indices as u32;
 
         // Dropped spans awaiting compaction may push the raw pools past the
         // caps only up to the dead-span credit (#6106).
         let (vertex_ceiling, index_ceiling) = self.pool_limits.pool_ceiling();
-        if self.pending_vertices.len() + vertices.len() > vertex_ceiling
-            || self.pending_indices.len() + indices.len() > index_ceiling
+        if pool_vertices + vertices.len() > vertex_ceiling
+            || pool_indices + indices.len() > index_ceiling
         {
             latch_refusal(self);
             self.count_refusal(class);
@@ -766,13 +787,13 @@ impl MeshRegistry {
         }
 
         // Defence-in-depth growth caps (#1016 / REN-D2-005). A correct
-        // streaming session keeps `pending_vertices`/`pending_indices`
+        // streaming session keeps the global pools
         // bounded via the cell-unload `drop_mesh` path; these caps catch
         // a regression in that path before the allocator OOMs. They test the
         // *live* pools: spans dropped since the last compaction are free room
         // (#6106).
-        let live_vertices = self.pending_vertices.len().saturating_sub(self.dead_vertices);
-        let live_indices = self.pending_indices.len().saturating_sub(self.dead_indices);
+        let live_vertices = pool_vertices.saturating_sub(self.dead_vertices);
+        let live_indices = pool_indices.saturating_sub(self.dead_indices);
         let new_v_len = live_vertices + vertices.len();
         let new_i_len = live_indices + indices.len();
         let v_warn = match check_pool_growth(
@@ -828,14 +849,13 @@ impl MeshRegistry {
         // Index/vertex consistency is enforced by `sanitize_scene_indices`
         // at the `upload_scene_mesh{,_global_only}` entry points (#1532),
         // so any index reaching here is already in-range for `vertices`.
-        self.pending_vertices.extend_from_slice(vertices);
-        self.pending_indices.extend_from_slice(indices);
+        self.tail_vertices.extend_from_slice(vertices);
+        self.tail_indices.extend_from_slice(indices);
         self.tier_use.add(class, vertices.len(), indices.len());
 
         // If the SSBO has already been built, mark dirty so the frame
         // loop knows to call rebuild_geometry_ssbo. See #258.
-        if self.global_vertex_buffer.is_some()
-            && self.pending_vertices.len() > self.ssbo_vertex_count
+        if self.global_vertex_buffer.is_some() && self.pool_vertices() > self.ssbo_vertex_count
         {
             self.geometry_dirty = true;
         }
@@ -847,8 +867,8 @@ impl MeshRegistry {
     /// [`Self::rollback_global_geometry`].
     fn global_geometry_mark(&self) -> GlobalGeometryMark {
         GlobalGeometryMark {
-            vertices: self.pending_vertices.len(),
-            indices: self.pending_indices.len(),
+            vertices: self.pool_vertices(),
+            indices: self.pool_indices(),
             dirty: self.geometry_dirty,
             tier_use: self.tier_use,
         }
@@ -859,8 +879,18 @@ impl MeshRegistry {
     /// appended geometry stays resident in the RT geometry SSBO with no mesh
     /// slot — and so no `drop_mesh` — to ever reclaim it (#4891).
     fn rollback_global_geometry(&mut self, mark: GlobalGeometryMark) {
-        self.pending_vertices.truncate(mark.vertices);
-        self.pending_indices.truncate(mark.indices);
+        // A mark below the tail origin would mean a flush ran between the mark and its
+        // rollback, and the device holds those ranges now. Marks are taken and rolled back
+        // inside one synchronous upload, and a flush only runs from the frame driver, so this
+        // cannot happen; the saturating form keeps a violation from corrupting the pool.
+        debug_assert!(
+            mark.vertices >= self.tail_origin_vertices && mark.indices >= self.tail_origin_indices,
+            "a geometry flush ran between a mark and its rollback"
+        );
+        self.tail_vertices
+            .truncate(mark.vertices.saturating_sub(self.tail_origin_vertices));
+        self.tail_indices
+            .truncate(mark.indices.saturating_sub(self.tail_origin_indices));
         self.geometry_dirty = mark.dirty;
         self.tier_use = mark.tier_use;
     }
@@ -897,8 +927,8 @@ impl MeshRegistry {
             vertices += mesh.vertex_count as usize;
             indices += mesh.index_count as usize;
         }
-        if group.pools.vertices + vertices != self.pending_vertices.len()
-            || group.pools.indices + indices != self.pending_indices.len()
+        if group.pools.vertices + vertices != self.pool_vertices()
+            || group.pools.indices + indices != self.pool_indices()
         {
             return false;
         }
@@ -984,8 +1014,8 @@ impl MeshRegistry {
         }
         let (vertex_hard, index_hard) =
             self.pool_limits.for_class(GeometryAdmissionClass::Tree, self.tier_use);
-        let live_vertices = self.pending_vertices.len().saturating_sub(self.dead_vertices);
-        let live_indices = self.pending_indices.len().saturating_sub(self.dead_indices);
+        let live_vertices = self.pool_vertices().saturating_sub(self.dead_vertices);
+        let live_indices = self.pool_indices().saturating_sub(self.dead_indices);
         if live_vertices + vertices > vertex_hard || live_indices + indices > index_hard {
             return TreeFit::NoRoom;
         }
@@ -1454,7 +1484,7 @@ impl MeshRegistry {
     /// references them can use-after-free. Scene meshes additionally
     /// mark the global SSBO dirty — the next `rebuild_geometry_ssbo`
     /// call will compact the dead mesh's range out of
-    /// `pending_vertices`/`pending_indices` and rewrite live meshes'
+    /// `tail_vertices`/`tail_indices` and rewrite live meshes'
     /// offsets. See #372 (handle stability) and #879 (refcount).
     ///
     /// Handles stay stable: the dropped slot holds `None` forever.
@@ -1514,6 +1544,7 @@ impl MeshRegistry {
         // ever look up again. Same last-holder arm as `mesh_cache` /
         // `geometry_cache` pruning in `drop_mesh` / `drop_meshes`.
         self.mesh_provenance.remove(&handle);
+        self.geometry_records.remove(&handle);
 
         // Last holder released — perform the GPU-side drop. Take the
         // owned buffers (if present) and queue for 2-frame deferred
@@ -1541,7 +1572,7 @@ impl MeshRegistry {
             }
         if was_scene_mesh {
             self.geometry_dirty = true;
-            // #2678 — this drop stranded the mesh's span inside the pending
+            // #2678 — this drop stranded the mesh's span inside the global
             // pools. Record it explicitly; the `meshes` slot it just vacated
             // stays `None` permanently, so the slot table cannot answer
             // "is there a hole *right now*".
@@ -1572,12 +1603,27 @@ impl MeshRegistry {
         self.meshes.iter().filter(|slot| slot.is_some()).count()
     }
 
-    /// Host bytes of the global geometry pools' CPU copy (`pending_vertices`,
-    /// `pending_indices`), by capacity: the Memory Residency PRD's §3.1
-    /// row 8, for the `mem:` line (MRS-TEL-001).
+    /// Vertices in the global pool: what the device buffer holds plus the host
+    /// tail waiting to join it. Admission, offsets and the pool caps count this,
+    /// not the tail's length (MRS-GEO-001).
+    fn pool_vertices(&self) -> usize {
+        self.tail_origin_vertices + self.tail_vertices.len()
+    }
+
+    /// Indices in the global pool; see [`Self::pool_vertices`].
+    fn pool_indices(&self) -> usize {
+        self.tail_origin_indices + self.tail_indices.len()
+    }
+
+    /// Host bytes held for global geometry (`tail_vertices`, `tail_indices`),
+    /// by capacity: the Memory Residency PRD's §3.1 row 8, for the `mem:` line
+    /// (MRS-TEL-001, MRS-GEO-006). Only geometry the device does not hold yet
+    /// is here, so a loaded session reads zero (MRS-G-002); a rebuild that
+    /// cannot hold two device generations reads its survivors back into this
+    /// tail for the length of that rebuild (MRS-GEO-003).
     pub fn host_geometry_pool_bytes(&self) -> u64 {
-        (self.pending_vertices.capacity() * std::mem::size_of::<Vertex>()
-            + self.pending_indices.capacity() * std::mem::size_of::<u32>()) as u64
+        (self.tail_vertices.capacity() * std::mem::size_of::<Vertex>()
+            + self.tail_indices.capacity() * std::mem::size_of::<u32>()) as u64
     }
 
     /// Host bytes of the mesh slot table: its spine by capacity plus a box
@@ -1630,6 +1676,7 @@ impl MeshRegistry {
         // `acquire_cached` can't hand out a dangling handle. See #879.
         self.mesh_cache.clear();
         self.geometry_cache.clear();
+        self.geometry_records.clear();
         self.mesh_provenance.clear();
         // Drain deferred-destroy list. #732 factored the body into
         // `drain_deferred_destroy` so the App-level shutdown sweep can
@@ -1975,7 +2022,7 @@ mod refcount_tests {
 
         // The reserve is exactly what essential uploads can still use.
         upload_as(&mut reg, Essential, 60).expect("essential geometry fits in the reserve");
-        assert_eq!(reg.pending_vertices.len(), 990);
+        assert_eq!(reg.tail_vertices.len(), 990);
         assert!(upload_as(&mut reg, Essential, 30).is_err(), "the full cap still binds");
         assert!(!reg.scene_geometry_admission_open(), "now the global latch closes");
         assert!(!reg.prop_geometry_admission_open(), "and takes the prop tier with it");
@@ -1998,21 +2045,21 @@ mod refcount_tests {
 
         // The crossing unloads two rows; their 200 vertices are still in the pools.
         assert_eq!(reg.drop_meshes(&rows[..2]), 2);
-        assert_eq!(reg.pending_vertices.len(), 930, "no compaction yet");
+        assert_eq!(reg.tail_vertices.len(), 930, "no compaction yet");
         assert_eq!(reg.dead_vertices, 200);
 
         // Its loads fit in the freed room: 730 + 100 + 100 = 930 live.
         upload_as(&mut reg, Prop, 100).expect("the freed room is admitted before compaction");
         upload_as(&mut reg, Prop, 100).expect("second row fits too");
         assert!(reg.prop_geometry_admission_open());
-        assert_eq!(reg.pending_vertices.len(), 1130, "raw pools past the cap, under the ceiling");
+        assert_eq!(reg.tail_vertices.len(), 1130, "raw pools past the cap, under the ceiling");
 
         // Live 930 + 30 > 950: the live cap still binds.
         assert!(upload_as(&mut reg, Prop, 30).is_err());
 
         // Compaction squeezes the dead spans out and clears the count.
         reg.compact_pending_geometry();
-        assert_eq!((reg.pending_vertices.len(), reg.dead_vertices, reg.dead_indices), (930, 0, 0));
+        assert_eq!((reg.tail_vertices.len(), reg.dead_vertices, reg.dead_indices), (930, 0, 0));
         assert!(reg.prop_geometry_admission_open(), "the compaction reopened the latch");
     }
 
@@ -2044,16 +2091,16 @@ mod refcount_tests {
         upload_as(&mut reg, Prop, 940).unwrap();
         assert!(upload_as(&mut reg, Prop, 30).is_err());
         let rejections = reg.scene_geometry_admission_rejections();
-        let before = reg.pending_vertices.len();
+        let before = reg.tail_vertices.len();
         assert!(upload_as(&mut reg, Prop, 3).is_err(), "even a tiny prop is turned away");
-        assert_eq!(reg.pending_vertices.len(), before);
+        assert_eq!(reg.tail_vertices.len(), before);
         assert_eq!(reg.scene_geometry_admission_rejections(), rejections + 1);
         // #7539 — the cell loader skips fresh meshes before the upload call.
         // Two subsequent skips must be visible to the cell retry counter.
         assert!(!reg.admit_uncached_prop_upload());
         assert!(!reg.admit_uncached_prop_upload());
         assert_eq!(reg.scene_geometry_admission_rejections(), rejections + 3);
-        assert_eq!(reg.pending_vertices.len(), before);
+        assert_eq!(reg.tail_vertices.len(), before);
         // Essential uploads are not affected by the prop latch.
         upload_as(&mut reg, Essential, 3).expect("essential still admitted");
     }
@@ -2092,7 +2139,7 @@ mod refcount_tests {
         assert!(reg.actor_geometry_admission_open(), "actors still have room");
 
         upload_as(&mut reg, Actor, 24).unwrap();
-        assert_eq!(reg.pending_vertices.len(), 969);
+        assert_eq!(reg.tail_vertices.len(), 969);
         assert!(upload_as(&mut reg, Actor, 6).is_err(), "actors stop at 970");
         assert!(!reg.actor_geometry_admission_open());
         assert!(reg.scene_geometry_admission_open(), "the ground is untouched");
@@ -2149,7 +2196,7 @@ mod refcount_tests {
     /// from the ceiling the next upload would meet.
     fn room_for(reg: &MeshRegistry, class: GeometryAdmissionClass) -> usize {
         let (ceiling, _) = reg.pool_limits.for_class(class, reg.tier_use);
-        ceiling - (reg.pending_vertices.len() - reg.dead_vertices)
+        ceiling - (reg.tail_vertices.len() - reg.dead_vertices)
     }
 
     /// #7433 — a reserved tier's own geometry fills its reserve. It is already
@@ -2335,11 +2382,11 @@ mod refcount_tests {
         reg.accumulate_global_geometry(&tri, &[0, 1, 2])
             .expect("second append fits the pool");
         reg.geometry_dirty = true;
-        assert_eq!(reg.pending_vertices.len(), 6);
+        assert_eq!(reg.tail_vertices.len(), 6);
 
         reg.rollback_global_geometry(mark);
-        assert_eq!(reg.pending_vertices.len(), 3);
-        assert_eq!(reg.pending_indices.len(), 3);
+        assert_eq!(reg.tail_vertices.len(), 3);
+        assert_eq!(reg.tail_indices.len(), 3);
         assert_eq!(reg.geometry_dirty, mark.dirty);
     }
 

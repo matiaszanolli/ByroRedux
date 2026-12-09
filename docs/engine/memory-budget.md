@@ -52,7 +52,7 @@ persistent, other) and the locator's own bytes to the line (MRS-G-007).
 | Other records (5) | The record index total less rows 2–4, where the total is the allocator's in-use bytes read before and after the parse and exterior processing in `SharedParseCache`. Anything another thread allocates during the parse is counted here. A `dhat-heap` build differences the profiler's live heap instead (`allocator::retained_by`): the profiler's bookkeeping goes through `malloc` too, and the in-use delta read about twice the retained bytes there |
 | Plugin bytes (6) | 0: the plugin's bytes are dropped once the parse returns, and the line is never printed during one |
 | Walker tables (7) | The allocator's in-use delta across `populate_scene_runtime`, which runs every whole-index walker but the per-cell ones (corpse forms, travel data, pack-ins). Summed over every build: a rebuild replaces the tables it installs, so the sum stays the current size. An estimate, like row 5 (`memory_report::measure_walker_tables`) |
-| Host geometry pools (8) | `MeshRegistry::host_geometry_pool_bytes()`: pending vertex and index capacity × element size |
+| Host geometry pools (8) | `MeshRegistry::host_geometry_pool_bytes()`: the host tail's vertex and index capacity × element size. The tail is only what the device does not hold yet, so it reads 0 once a load has flushed (MRS-GEO-001, § Replacing the host pools) |
 | Collision (9) | `CollisionCensus` (`memory_report/collision.rs`): the geometry only a placement holds (`CollisionShape::visit_heap`, each shared buffer once, and not the buffers the NIF import cache holds, which its row counts) plus `PhysicsWorld::shape_census()`, the parry shapes' vertices, indices, BVH nodes, pseudo-normals and topology, each shared shape once. A convex hull's edge and adjacency tables are not reachable and not counted. `phys.shapes` prints the census |
 | Upload queue (10) | `TextureRegistry::pending_dds_upload_bytes()` now; `peak_upload_queue_mib` is its high water since start (MRS-UPL-002) |
 | Clips (11), material index (13) | `AnimationClipRegistry::heap_bytes()`; `MaterialIndex::heap_bytes()` of each resident Starfield component database, each `Arc` once |
@@ -376,7 +376,7 @@ above saw no net growth in any.
 | `NifImportRegistry` | 2 048 entries, a count and not a byte cap (`BYRO_NIF_CACHE_MAX` overrides; § NIF Import Cache) | `nif_import_cache_mib` |
 | `SceneImportCache` | 300 entries, a count (`DEFAULT_MAX_ENTRIES`) | `scene_import_cache_mib` |
 | `SoundCache` / `VoiceSoundCache` | Closed key space / byte budget (`DEFAULT_BUDGET_BYTES`); the voice cache's negative entries are capped at 4 096 (`VOICE_NEGATIVE_CAP`) | `audio_caches_mib` |
-| Geometry host pools | High-water capacity kept (§ Mesh Registry); removed by MRS-GEO-001 | `geometry_pools_mib` |
+| Geometry host tail | The unflushed tail only: released at every flush (MRS-GEO-001), so its high water is one streaming batch's appends, or a read-back rebuild's survivors while that rebuild runs (§ Replacing the host pools) | `geometry_pools_mib` |
 | Material / BGSM caches | Entry caps with half-eviction: 1 024 BGEM entries, 1 024 failed paths, 256 template chains (§ Material / BGSM Cache) | none |
 | `SharedToneCache` | 32 MiB and 256 entries (`npc_spawn/seam_blend/tone.rs`) | none |
 | CSG `ChunkCache` | Fixed entry count, FIFO, 64 KiB chunks (`crates/bsa/src/csg.rs`) | none |
@@ -1582,7 +1582,7 @@ terrain diffuse/normal layers they are derived from.
 | `VERTEX_POOL_HARD_CAP` | 7 M vertices | ~728 MB (same as the admission threshold) |
 | `INDEX_POOL_SOFT_CAP` | 28 M indices | ~112 MB (4 B/index) |
 | `INDEX_POOL_HARD_CAP` | 28 M indices | ~112 MB (same as the admission threshold) |
-| `DEAD_SPAN_CREDIT_PERCENT` (`pool_ceiling`) | 25 % over the hard caps: 8.75 M vertices, 35 M indices in the raw `pending_vertices` / `pending_indices` | host RAM only: up to ~210 MB (+182 MB vertices, +28 MB indices) above the cap figures between a scene-mesh drop and the compaction in `rebuild_geometry_ssbo`. Admission tests *live* geometry (pending less the dead spans, #6106), and the uploaded SSBO is always the compacted pool, so VRAM stays at the caps |
+| `DEAD_SPAN_CREDIT_PERCENT` (`pool_ceiling`) | 25 % over the hard caps: 8.75 M vertices, 35 M indices in the global pools (the bound buffer plus the host tail) | host RAM only: up to ~210 MB (+182 MB vertices, +28 MB indices) above the cap figures between a scene-mesh drop and the compaction in `rebuild_geometry_ssbo`, all of it in the host tail, since the bound buffer was built from a compacted pool. Admission tests *live* geometry (the pool less the dead spans, #6106), and the rebuilt SSBO is always the compacted pool, so VRAM stays at the caps |
 | Terrain-patch pool (TSD-4, reserved once at init) | 24 fine (4 225 vertices, 24 576 indices) + 24 coarse (1 089 vertices, 6 144 indices) = 127 536 vertices, 737 280 indices | ~13.3 MB + ~2.9 MB = ~16.2 MB of the global pools, permanent: uploaded global-only as the registry's first handles, admitted as Essential and never dropped (~1.8 % of the vertex cap) |
 
 The vertex stride is 104 B (20 × f32 + 4 × u32 + 8 × u8 — position,
@@ -1666,8 +1666,8 @@ double-buffered:
 
 | Path | Gate (`geometry_rebuild_needs_idle`) | Resident generations | Extra peak |
 |---|---|---|---|
-| Resumable (`GeometryRebuildInProgress`) | the duplicate fits: device-local usage plus the projected size stays at or under 80% of the live `VK_EXT_memory_budget` budget. Without a budget reading: projected < `GEOMETRY_REBUILD_IDLE_THRESHOLD_BYTES` (256 MiB) | 2 | the projected size, admitted only below the 80% line (≤ 256 MiB without a reading) |
-| Atomic idle-reclaim | the duplicate does not fit, or its allocation failed; existing buffers present | 1 | — (old released before new is allocated) |
+| Resumable (`GeometryRebuildInProgress`) | the duplicate fits: device-local usage plus the projected size stays at or under 80% of the live `VK_EXT_memory_budget` budget. Without a budget reading: projected < `GEOMETRY_REBUILD_IDLE_THRESHOLD_BYTES` (256 MiB). Fills the new buffers by buffer-to-buffer copies of the survivors and an upload of the host tail | 2 | the projected size, admitted only below the 80% line (≤ 256 MiB without a reading) |
+| Atomic idle-reclaim (read-back) | the duplicate does not fit, or its allocation failed, or `BYROREDUX_GEOMETRY_REBUILD_READBACK=1`; existing buffers present. Reads the survivors back to host memory first | 1 | — (old released before new is allocated); host RAM holds the survivors until the new buffers are built |
 
 The resumable path allocates the full-size replacement **while the old
 generation is still bound and serving draws**, and swaps only when both
@@ -1686,25 +1686,26 @@ bounds it. FO4 Commonwealth grid-cross on a 12 GB card: the per-crossing
 374–432 MiB rebuilds moved from the idle path (210–310 ms frames) to the
 resumable one.
 
-**Host side: the CPU pools compact in place.** After cell unloads leave
-holes, `plan_geometry_compaction` squeezes the survivors of
-`pending_vertices` / `pending_indices` down with `copy_within`, in slot
-order. It used to copy them into two freshly allocated pools, which briefly
-held both the old and the new pool in host RAM (up to ~2× the pool-cap rows
-above) and cost 150–210 ms of first-touch page faults per FO4 crossing. The
-move requires survivors to be ascending and disjoint in slot order, which
-uploads produce and compaction preserves. It is checked each time; any other
-layout takes the old allocating copy. The pools now keep their high-water
-capacity between compactions, still bounded by the pool caps.
+**Compaction on the host tail.** After cell unloads leave holes,
+`compute_compaction_plan` works out the compacted layout without changing
+anything, and the survivors in the host tail are then moved down with
+`copy_within` (`commit_compaction_layout`). Survivors the device already
+holds are not moved on the host at all: they become buffer-to-buffer copy
+ranges in the rebuild (§ Replacing the host pools). The layout must have
+survivors ascending and disjoint in slot order with none straddling the tail's
+origin, which uploads produce and compaction preserves. It is checked each
+time; any other layout is left uncompacted and logged once, where it used to
+take the allocating copy.
 
 **Plus a second, distinct retained staging pool — the mesh side.** This is
 separate from `TextureRegistry::staging_pool` (the "Staging pool cap" row in
 the [Texture Registry](#texture-registry) section above); `MeshRegistry`
 builds its own `geometry_staging_pool`, also at `DEFAULT_STAGING_BUDGET_BYTES`
-(128 MiB), via the same `StagingPool::new`. A chunked rebuild acquires
+(128 MiB), via the same `StagingPool::new`. A chunked rebuild's host-tail upload acquires
 `GEOMETRY_REBUILD_CHUNK_BYTES` (64 MiB) once for the vertex chunk and once
 for the index chunk — up to 128 MiB total, i.e. the *entire* budget, not
-just one chunk. Because both entries sit inside the retained budget,
+just one chunk (its buffer-to-buffer copies stage nothing, and a rebuild with
+no tail touches the pool not at all). Because both entries sit inside the retained budget,
 `release` keeps them rather than evicting them, and there is no production
 `trim_to(0)` caller anywhere in the workspace for either staging pool — so
 this stays resident for the process lifetime after the first chunked
@@ -1721,49 +1722,72 @@ generation.
 
 ### Replacing the host pools
 
-**Designed, not built** ([Memory Residency PRD](../prd/memory-residency.md)
-Phase 4, MRS-GEO-001…007).
-Everything above in this section describes the engine today.
+**Built** ([Memory Residency PRD](../prd/memory-residency.md) Phase 5,
+MRS-GEO-001…007). `MeshRegistry` kept `pending_vertices` / `pending_indices`
+for the session so that the next rebuild had a source to copy from; they were
+the registry's whole pool, a second copy of what the global buffers hold. They
+are now `tail_vertices` / `tail_indices`, with `tail_origin_vertices` /
+`tail_origin_indices` the global position of their first element.
 
-`pending_vertices` / `pending_indices` have three readers, all under
-`crates/renderer/src/mesh/`: the SSBO build and rebuild (`geometry_ssbo.rs`),
-the sharing byte comparison (`geometry_sharing.rs`) and the duplicate census
-(`geometry_residency.rs`).
+**Host side: a tail, not a pool** (MRS-GEO-001). The vectors hold only what has
+been appended since the last flush. A mesh's offset is its global position:
+`tail_origin + position in the tail`. The first build and every rebuild's swap
+copy the tail to the device and release it (`release_flushed_tail`); what was
+appended while a chunked rebuild ran stays. Admission, the pool caps and the
+census read `pool_vertices()` / `pool_indices()`, the origin plus the tail.
+`rollback_global_geometry` and `abandon_scene_geometry_group` truncate the
+tail, so a flush must not run between a mark and its rollback; both are
+synchronous and a flush only runs from the frame driver
+(`rollback_and_group_abandon_work_behind_a_flush`).
 
-**Host side: a tail, not a pool.** The vectors hold only what has been appended
-since the last flush. A mesh's offset is `flushed count + position in the
-tail`. A flush copies the tail to the device buffer and releases it.
-`rollback_global_geometry` and `abandon_scene_geometry_group` truncate the tail,
-so a flush must not run between a mark and its rollback; both are synchronous
-today and a test pins it.
+**Growth and compaction are device copies** (MRS-GEO-002). A rebuild
+allocates the new buffers and fills them with `vkCmdCopyBuffer`: each surviving
+device-resident range copied from the bound buffer (`GpuBuffer::copy_range_from`;
+the global buffers carry `TRANSFER_SRC`), then the host tail uploaded behind
+them. `plan_rebuild_steps` orders the work as a queue of steps of at most
+`GEOMETRY_REBUILD_CHUNK_BYTES`, one per frame as before. A compaction is the
+same rebuild with fewer, adjacent survivors joined into one run
+(`compute_compaction_plan`), its offsets published at the swap (#3372). The
+plan changes nothing; the host tail rearranges only when it is committed, so a
+read-back that fails leaves the pools as they were. Each rebuild logs one line:
 
-**Growth and compaction are device copies** (MRS-GEO-002). A new buffer is
-allocated, surviving ranges are copied into it with `vkCmdCopyBuffer` in the
-order `plan_geometry_compaction` already produces, and the tail is uploaded
-behind them. The in-place `copy_within` goes away with the pool: a compaction
-always writes a new generation, and offsets are published at the swap as now
-(#3372). The chunked path keeps its per-frame budget, copying device ranges
-instead of staging host slices.
+```
+geometry rebuild: path=device_copy|readback|build device_copy_bytes=N host_upload_bytes=N readback_bytes=N host_bytes_held=N
+```
 
-**When both generations do not fit** (MRS-GEO-003, Q3): after the device idle,
-the surviving ranges are read back to a host buffer, the old generation is
-freed, the new one is allocated and filled, and the host buffer is dropped.
-The `mem:` line reports those bytes while they exist. A switch forces this path
-so A13 can run it on a card with room.
+**When both generations do not fit** (MRS-GEO-003, Q3): the surviving ranges
+are read back into the host tail (`GpuBuffer::read_range_to_host`, through one
+reused host-readback buffer of at most one chunk), the device is idled, the old
+generation is freed, the new one is built from the host copy, and the host copy
+is released. The host holds the survivors for that rebuild only; the line above
+reports them as `readback_bytes`. It is the same path a failed second allocation
+falls back to. `BYROREDUX_GEOMETRY_REBUILD_READBACK=1` forces it for any rebuild
+that has an old generation, so A13 can run it on a card with room.
+`host_geometry_pool_bytes()` counts the held tail, but a `mem:` sample cannot
+land inside the synchronous rebuild, so the line above is where the figure is
+published.
 
-**Sharing without the bytes** (MRS-GEO-004). Each shareable mesh keeps a
-SHA-256 of its sanitised vertex and index bytes, its counts and its RT flag, and
-two meshes share only when all of these are equal. The existing 64-bit
-fingerprint is a lookup accelerator that must be confirmed by comparing bytes;
-it cannot stand alone. A cryptographic digest can: content crafted or
-accidental cannot collide it in practice. This replaces a byte proof with a
-digest proof. `sha2` is already in the workspace (`crates/xwma`). The
-`geometry_sharing` tests keep passing unchanged.
+**Sharing without the bytes** (MRS-GEO-004). Registering a mesh for sharing
+records a `GeometryRecord`: a SHA-256 of the RT flag, both counts and the
+sanitised vertex and index bytes, with the counts and the flag. A lookup still
+finds candidates by the 64-bit fingerprint, which is an accelerator and cannot
+decide; two meshes share only when digest, counts and RT flag are all equal.
+This replaces a byte proof with a digest proof: content crafted or accidental
+cannot collide a SHA-256 in practice. The digest is taken from the bytes while
+they are still in the tail, at registration, and for a lookup only when a
+candidate exists, so a fresh mesh pays for one. A mesh already flushed cannot
+be registered (there is nothing left to hash). Sharing no longer reads the
+pools, so a rebuild in flight no longer stops a lookup. `sha2` is a
+dependency of `byroredux-renderer` for this, already in the workspace through
+`crates/xwma`. The `geometry_sharing` tests pass unchanged.
 
-**Census** (MRS-GEO-007). Digest, byte count, vertex count, RT flag, the
-skinned flag (any non-zero bone weight, evaluated at upload) and the provenance
-label are recorded per mesh at upload. The census groups by digest from those
-records and needs no vertex data.
+**Census** (MRS-GEO-007). With `BYROREDUX_GEOMETRY_CENSUS=1` each flush records
+a `GeometryRecord` (digest, counts, RT flag, skinned flag) for the meshes it is
+about to release; a mesh still in the tail is read in place. The census groups
+by digest and needs no vertex data after a flush. A mesh that flushed with the
+census off cannot be counted, and the census says so instead of reporting part
+of a scene. Tied groups now report in digest order, so two runs over the same
+scene print the same list.
 
 **Not affected:** meshes with dedicated vertex and index buffers keep them; UI
 meshes never entered the pools.

@@ -71,6 +71,10 @@ pub struct Vertex {
 // 104, matching `size_of::<Vertex>()` exactly, zero slack) (#3761).
 unsafe impl crate::vulkan::buffer::NoUninit for Vertex {}
 
+// SAFETY: every field is an `f32`, `u32` or `u8` array, none of which has an
+// invalid bit pattern, and the struct has no padding (see above).
+unsafe impl crate::vulkan::buffer::AnyBitPattern for Vertex {}
+
 impl Vertex {
     /// Construct a rigid (non-skinned) vertex. Bone indices and weights
     /// are zeroed; the shader's `sum(weights) < epsilon` check routes

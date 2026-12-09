@@ -7,8 +7,8 @@
 use anyhow::{bail, Result};
 
 /// Defence-in-depth cap on the global vertex pool size. The pool grows
-/// monotonically until `drop_mesh` (refcount → 0) lets `compact_pending_geometry`
-/// rewrite it. A correct streaming session sees `pending_vertices` track the
+/// monotonically until `drop_mesh` (refcount → 0) lets a geometry compaction
+/// rewrite it. A correct streaming session sees the pool track the
 /// resident scene's geometry; a broken cell-unload path leaks placements and
 /// grows the pool unbounded.
 ///

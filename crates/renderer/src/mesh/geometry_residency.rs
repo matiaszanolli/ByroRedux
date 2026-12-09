@@ -1,6 +1,9 @@
 //! Opt-in, CPU-only census of admitted source geometry. This does not change
-//! admission, mesh identity, buffers, or BLAS. Hash collisions are checked
-//! against complete vertex/index bytes before counting a duplicate.
+//! admission, mesh identity, buffers, or BLAS. Duplicates are grouped by the
+//! SHA-256 content record taken while a mesh's bytes were still in the host
+//! tail (MRS-GEO-007), so the census needs no session-long host copy of the
+//! vertex data: with `BYROREDUX_GEOMETRY_CENSUS=1` each flush records the
+//! meshes it is about to release, and a mesh still in the tail is read in place.
 //!
 //! Beyond the aggregate totals, the census attributes duplication: every
 //! mesh is classified by upload provenance ([`MeshUploadSource`], annotated
@@ -11,18 +14,19 @@
 //! per-mesh buffers vs global-SSBO-only). Duplicate groups are reported
 //! largest-first with member labels so a run names the assets responsible.
 
+use super::geometry_sharing::GeometryRecord;
 use super::{
     GeometryAdmissionClass, MeshRegistry, MeshUploadSource, TREE_RESIDENT_BYTE_CAP,
-    TREE_RESIDENT_VERTEX_CAP, index_slice_bytes, vertex_slice_bytes,
+    TREE_RESIDENT_VERTEX_CAP,
 };
+use std::borrow::Cow;
 use std::collections::HashMap;
-use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// Per-mesh classification cell: (source, skinned, morphs, dedicated).
 type CategoryKey = (MeshUploadSource, bool, bool, bool);
 
 #[derive(Debug, Default, PartialEq, Eq)]
-struct ResidencyCensus {
+pub(super) struct ResidencyCensus {
     meshes: usize,
     source_bytes: usize,
     duplicate_meshes: usize,
@@ -63,17 +67,30 @@ pub(super) struct CensusGroup {
     key: CategoryKey,
     /// Distinct member labels with counts, most frequent first, capped.
     labels: Vec<(String, usize)>,
+    /// The group's content digest: the last tie-break, so two runs over the
+    /// same scene report tied groups in the same order.
+    digest: [u8; 32],
 }
 
-/// A verified member of an exact-content bucket.
+/// A member of an exact-content group.
 struct Member<'a> {
     bytes: usize,
     vertex_count: u32,
+    index_count: u32,
     rt: bool,
-    vertices: &'a [u8],
-    indices: &'a [u8],
     key: CategoryKey,
     label: Option<&'a str>,
+}
+
+/// Duplicate groups, keyed by content digest (which covers the RT flag and both
+/// counts).
+type Buckets<'a> = HashMap<[u8; 32], Vec<Member<'a>>>;
+
+/// Whether `BYROREDUX_GEOMETRY_CENSUS=1` asks for the census. Read once: the
+/// flush consults it for every rebuild.
+fn census_requested() -> bool {
+    static REQUESTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *REQUESTED.get_or_init(|| std::env::var("BYROREDUX_GEOMETRY_CENSUS").as_deref() == Ok("1"))
 }
 
 /// Cap on reported top groups / distinct labels per group — enough to name
@@ -82,14 +99,14 @@ const TOP_GROUPS_REPORTED: usize = 12;
 const LABELS_PER_GROUP: usize = 5;
 
 impl MeshRegistry {
-    fn geometry_residency_census(&self) -> Option<ResidencyCensus> {
+    pub(super) fn geometry_residency_census(&self) -> Option<ResidencyCensus> {
         // During a deferred compaction offsets still describe the old GPU
         // generation, not the compacted CPU pools. Never compare mixed layouts.
         if self.deferred_compaction.is_some() {
             return None;
         }
         let mut census = ResidencyCensus::default();
-        let mut buckets: HashMap<u64, Vec<Member<'_>>> = HashMap::new();
+        let mut buckets: Buckets<'_> = HashMap::new();
         for (handle, mesh) in self
             .meshes
             .iter()
@@ -97,17 +114,8 @@ impl MeshRegistry {
             .filter_map(|(i, m)| m.as_ref().map(|m| (i as u32, m)))
             .filter(|(_, m)| m.is_scene_mesh)
         {
-            let vs = mesh.global_vertex_offset as usize;
-            let is = mesh.global_index_offset as usize;
-            let vertices = vertex_slice_bytes(
-                self.pending_vertices
-                    .get(vs..vs.checked_add(mesh.vertex_count as usize)?)?,
-            );
-            let indices = index_slice_bytes(
-                self.pending_indices
-                    .get(is..is.checked_add(mesh.index_count as usize)?)?,
-            );
-            let bytes = vertices.len() + indices.len();
+            let record = self.census_record(handle, mesh)?;
+            let bytes = record.bytes();
             census.meshes += 1;
             census.source_bytes += bytes;
             census.dedicated_vertex_bytes += mesh.vertex_buffer.as_ref().map_or(0, |b| b.size);
@@ -115,11 +123,9 @@ impl MeshRegistry {
             // Content-derived skinning: rigid vertices carry all-zero
             // weights by contract (the shader's rigid-path tag), skinned
             // ones bind at least one nonzero weight — including the
-            // bone-0 fallback tails (#2467). This reads what a share would
-            // actually have to byte-match, independent of annotation.
-            let skinned = self.pending_vertices[vs..vs + mesh.vertex_count as usize]
-                .iter()
-                .any(|v| v.bone_weights != [0.0; 4]);
+            // bone-0 fallback tails (#2467). Recorded from the bytes a share
+            // would actually have to match, independent of annotation.
+            let skinned = record.skinned;
             let provenance = self.mesh_provenance.get(&handle);
             let key = (
                 provenance.map_or(MeshUploadSource::Other, |p| p.source),
@@ -129,25 +135,17 @@ impl MeshRegistry {
             );
             let member = Member {
                 bytes,
-                vertex_count: mesh.vertex_count,
-                rt: mesh.rt_capable,
-                vertices,
-                indices,
+                vertex_count: record.vertex_count,
+                index_count: record.index_count,
+                rt: record.rt,
                 key,
                 label: provenance.and_then(|p| p.label.as_deref()),
             };
-            let mut hash = DefaultHasher::new();
-            mesh.rt_capable.hash(&mut hash);
-            vertices.hash(&mut hash);
-            indices.hash(&mut hash);
-            let bucket = buckets.entry(hash.finish()).or_default();
-            // Every verified copy stays in the bucket — category totals
-            // rank members (rank > 0 = duplicate) and the largest-group
-            // report needs the full member list for labels and counts.
-            if bucket
-                .iter()
-                .any(|m| m.rt == member.rt && m.vertices == vertices && m.indices == indices)
-            {
+            let bucket = buckets.entry(record.digest).or_default();
+            // Every copy stays in the bucket — category totals rank members
+            // (rank > 0 = duplicate) and the largest-group report needs the
+            // full member list for labels and counts.
+            if !bucket.is_empty() {
                 census.duplicate_meshes += 1;
                 census.duplicate_bytes += bytes;
             }
@@ -158,11 +156,63 @@ impl MeshRegistry {
         Some(census)
     }
 
+    /// The content record of a scene mesh: the one taken when its bytes were
+    /// still in the host tail, or, for a mesh that has not flushed yet, one read
+    /// from the tail now. `None` when neither exists (a mesh that flushed with
+    /// the census off).
+    fn census_record(&self, handle: u32, mesh: &super::GpuMesh) -> Option<Cow<'_, GeometryRecord>> {
+        if let Some(record) = self.geometry_records.get(&handle) {
+            return Some(Cow::Borrowed(record));
+        }
+        let vertices = self.tail_vertex_span(mesh)?;
+        let indices = self.tail_index_span(mesh)?;
+        Some(Cow::Owned(GeometryRecord::of(mesh.rt_capable, vertices, indices)))
+    }
+
+    /// Record the scene meshes whose bytes sit in the first `vertices` /
+    /// `indices` of the host tail, which a flush is about to release, so the
+    /// census can still count them afterwards. Does nothing unless
+    /// `BYROREDUX_GEOMETRY_CENSUS=1`: the digest costs a pass over the bytes,
+    /// and only the census reads it for a mesh that is not shared.
+    pub(super) fn record_geometry_before_flush(&mut self, vertices: usize, indices: usize) {
+        if census_requested() {
+            self.record_tail_geometry(vertices, indices);
+        }
+    }
+
+    /// The recording itself, apart from the switch.
+    pub(super) fn record_tail_geometry(&mut self, vertices: usize, indices: usize) {
+        let (origin_v, origin_i) = (self.tail_origin_vertices, self.tail_origin_indices);
+        let mut records = Vec::new();
+        for (handle, mesh) in self
+            .meshes
+            .iter()
+            .enumerate()
+            .filter_map(|(i, m)| m.as_ref().map(|m| (i as u32, m)))
+            .filter(|(handle, m)| m.is_scene_mesh && !self.geometry_records.contains_key(handle))
+        {
+            let in_flush = |offset: u32, count: u32, origin: usize, limit: usize| {
+                (offset as usize)
+                    .checked_sub(origin)
+                    .is_some_and(|start| start + count as usize <= limit)
+            };
+            if !in_flush(mesh.global_vertex_offset, mesh.vertex_count, origin_v, vertices)
+                || !in_flush(mesh.global_index_offset, mesh.index_count, origin_i, indices)
+            {
+                continue;
+            }
+            if let (Some(v), Some(i)) = (self.tail_vertex_span(mesh), self.tail_index_span(mesh)) {
+                records.push((handle, GeometryRecord::of(mesh.rt_capable, v, i)));
+            }
+        }
+        self.geometry_records.extend(records);
+    }
+
     /// Per-member accounting: every mesh lands in its own category's
     /// `meshes`, every *duplicate* member (all but the first of its
     /// content bucket) lands in its own category's duplicate totals — the
     /// uploads that exact-content sharing could still reclaim.
-    fn category_totals(buckets: &HashMap<u64, Vec<Member<'_>>>) -> Vec<CensusCategory> {
+    fn category_totals(buckets: &Buckets<'_>) -> Vec<CensusCategory> {
         let mut totals: HashMap<CategoryKey, CensusCategory> = HashMap::new();
         for bucket in buckets.values() {
             for (rank, member) in bucket.iter().enumerate() {
@@ -179,8 +229,7 @@ impl MeshRegistry {
                 });
                 entry.meshes += 1;
                 entry.vertices += member.vertex_count as usize;
-                // `member.indices` is the byte view, not the index list.
-                entry.indices += member.indices.len() / std::mem::size_of::<u32>();
+                entry.indices += member.index_count as usize;
                 if rank > 0 {
                     entry.duplicates += 1;
                     entry.duplicate_bytes += member.bytes;
@@ -196,11 +245,11 @@ impl MeshRegistry {
         rows
     }
 
-    fn largest_groups(buckets: &HashMap<u64, Vec<Member<'_>>>) -> Vec<CensusGroup> {
+    fn largest_groups(buckets: &Buckets<'_>) -> Vec<CensusGroup> {
         let mut groups: Vec<CensusGroup> = buckets
-            .values()
-            .filter(|bucket| bucket.len() > 1)
-            .map(|bucket| {
+            .iter()
+            .filter(|(_, bucket)| bucket.len() > 1)
+            .map(|(digest, bucket)| {
                 let representative = &bucket[0];
                 let mut labels: HashMap<&str, usize> = HashMap::new();
                 for member in bucket {
@@ -222,6 +271,7 @@ impl MeshRegistry {
                     rt: representative.rt,
                     key: representative.key,
                     labels,
+                    digest: *digest,
                 }
             })
             .collect();
@@ -229,6 +279,7 @@ impl MeshRegistry {
             b.wasted_bytes
                 .cmp(&a.wasted_bytes)
                 .then_with(|| b.copies.cmp(&a.copies))
+                .then_with(|| a.digest.cmp(&b.digest))
         });
         groups.truncate(TOP_GROUPS_REPORTED);
         groups
@@ -242,7 +293,7 @@ impl MeshRegistry {
     /// charge's BLAS part. Printed on its own after a chunked geometry
     /// rebuild too, so a traversal ends with the resident state on record.
     pub(super) fn log_tree_census_if_requested(&self) {
-        if std::env::var("BYROREDUX_GEOMETRY_CENSUS").as_deref() != Ok("1") {
+        if !census_requested() {
             return;
         }
         let limits = self.pool_limits;
@@ -275,7 +326,7 @@ impl MeshRegistry {
     }
 
     pub(super) fn log_geometry_residency_if_requested(&self) {
-        if std::env::var("BYROREDUX_GEOMETRY_CENSUS").as_deref() != Ok("1") {
+        if !census_requested() {
             return;
         }
         match self.geometry_residency_census() {
@@ -285,8 +336,8 @@ impl MeshRegistry {
                      duplicate_meshes={} duplicate_bytes={} dedicated_vertex_bytes={} \
                      dedicated_index_bytes={} admission_closed={}",
                     c.meshes,
-                    self.pending_vertices.len(),
-                    self.pending_indices.len(),
+                    self.pool_vertices(),
+                    self.pool_indices(),
                     c.source_bytes,
                     c.duplicate_meshes,
                     c.duplicate_bytes,
@@ -310,8 +361,8 @@ impl MeshRegistry {
                      actor_ceiling_indices={actor_ceiling_indices} \
                      prop_ceiling_vertices={prop_ceiling} \
                      prop_ceiling_indices={prop_ceiling_indices}",
-                    self.pending_vertices.len() - self.dead_vertices,
-                    self.pending_indices.len() - self.dead_indices,
+                    self.pool_vertices() - self.dead_vertices,
+                    self.pool_indices() - self.dead_indices,
                     self.tier_use.ground_vertices,
                     self.tier_use.ground_indices,
                     limits.reserve.ground_vertices,
@@ -430,6 +481,47 @@ mod tests {
         let census = registry.geometry_residency_census().unwrap();
         assert_eq!(census.meshes, 1);
         assert_eq!(census.duplicate_meshes, 0);
+    }
+
+    fn tri(reg: &mut MeshRegistry, color: f32) -> u32 {
+        let (v, i) = crate::mesh::triangle_vertices([color, 0.0, 0.0]);
+        reg.upload_scene_mesh_global_only(&v, &i).unwrap()
+    }
+
+    fn quad(reg: &mut MeshRegistry) -> u32 {
+        let (v, i) = crate::mesh::quad_vertices();
+        reg.upload_scene_mesh_global_only(&v, &i).unwrap()
+    }
+
+    /// still in the tail or were released after being recorded.
+    #[test]
+    fn the_census_reports_the_same_counts_after_a_flush() {
+        let mut reg = MeshRegistry::new();
+        tri(&mut reg, 0.1);
+        tri(&mut reg, 0.1);
+        quad(&mut reg);
+        let mut skinned = crate::mesh::triangle_vertices([0.7, 0.0, 0.0]);
+        skinned.0[0].bone_weights = [1.0, 0.0, 0.0, 0.0];
+        reg.upload_scene_mesh_global_only(&skinned.0, &skinned.1).unwrap();
+        reg.upload_scene_mesh_global_only(&skinned.0, &skinned.1).unwrap();
+        let before = reg.geometry_residency_census().unwrap();
+        assert_eq!((before.meshes, before.duplicate_meshes), (5, 2));
+
+        let (v, i) = (reg.tail_vertices.len(), reg.tail_indices.len());
+        reg.record_tail_geometry(v, i);
+        reg.simulate_flush();
+        assert_eq!(reg.host_geometry_pool_bytes(), 0);
+
+        assert_eq!(reg.geometry_residency_census().unwrap(), before);
+    }
+
+    /// census says so rather than reporting a partial scene.
+    #[test]
+    fn the_census_is_unavailable_for_geometry_flushed_unrecorded() {
+        let mut reg = MeshRegistry::new();
+        tri(&mut reg, 0.1);
+        reg.simulate_flush();
+        assert!(reg.geometry_residency_census().is_none());
     }
 
     fn skinned_triangle() -> [Vertex; 3] {

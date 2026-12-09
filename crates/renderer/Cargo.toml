@@ -19,6 +19,10 @@ thiserror = { workspace = true }
 # `exr`: the project's one OpenEXR writer (linear captures, M51 PTR-OUT-001).
 image = { workspace = true, features = ["exr"] }
 half = { workspace = true }
+# SHA-256 content records for geometry sharing and the census, now that the host
+# keeps no copy of the bytes to compare (MRS-GEO-004). Already in the workspace
+# through `crates/xwma`.
+sha2 = "0.10"
 rustc-hash = { workspace = true }
 # Debug-UI overlay (Phase 4 of the debug-UI plan). egui is the CPU
 # UI side; egui-ash-renderer owns the GPU pipeline + descriptor

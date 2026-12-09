@@ -1,5 +1,5 @@
 //! Regression tests for #1016 / REN-D2-005: defence-in-depth caps
-//! on `pending_vertices` / `pending_indices` growth. The pure-
+//! on the global vertex / index pool growth. The pure-
 //! function `check_pool_growth` is exercised here with mock cap
 //! values so the test doesn't need to allocate gigabytes.
 use super::*;

@@ -2,9 +2,65 @@
 //! are not geometry identity; all vertex attributes, indices, and RT buffer
 //! eligibility are. Deformation data stored outside the vertex buffer must
 //! keep its own identity: the loader does not register skin/morph meshes here.
+//!
+//! The host keeps no copy of geometry the device holds (MRS-GEO-001), so two
+//! meshes are the same when their SHA-256 digests, counts and RT flags are
+//! equal, not when their bytes compare equal (MRS-GEO-004). The 64-bit
+//! fingerprint stays a lookup accelerator: it picks the candidates, and the
+//! digest decides.
 
 use super::{MeshRegistry, SceneMeshUpload, index_slice_bytes, mesh_cache_key, vertex_slice_bytes};
+use crate::vertex::Vertex;
+use sha2::{Digest, Sha256};
 use std::hash::{DefaultHasher, Hash, Hasher};
+
+/// What the registry remembers of a mesh's bytes after the host copy is gone:
+/// enough to prove two meshes identical (sharing) and to group duplicates (the
+/// census), recorded while the bytes are still in the host tail.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct GeometryRecord {
+    /// SHA-256 over the RT flag, both counts, then the vertex and index bytes.
+    pub(super) digest: [u8; 32],
+    pub(super) vertex_count: u32,
+    pub(super) index_count: u32,
+    pub(super) rt: bool,
+    /// Any vertex binds a non-zero bone weight (content-derived, so it holds
+    /// for an unannotated upload too).
+    pub(super) skinned: bool,
+}
+
+impl GeometryRecord {
+    pub(super) fn of(rt: bool, vertices: &[Vertex], indices: &[u32]) -> Self {
+        let mut hasher = Sha256::new();
+        hasher.update([rt as u8]);
+        hasher.update((vertices.len() as u64).to_le_bytes());
+        hasher.update((indices.len() as u64).to_le_bytes());
+        hasher.update(vertex_slice_bytes(vertices));
+        hasher.update(index_slice_bytes(indices));
+        Self {
+            digest: hasher.finalize().into(),
+            vertex_count: vertices.len() as u32,
+            index_count: indices.len() as u32,
+            rt,
+            skinned: vertices.iter().any(|v| v.bone_weights != [0.0; 4]),
+        }
+    }
+
+    /// Source bytes of the mesh: its vertices and indices.
+    pub(super) fn bytes(&self) -> usize {
+        self.vertex_count as usize * std::mem::size_of::<Vertex>()
+            + self.index_count as usize * std::mem::size_of::<u32>()
+    }
+
+    /// Equal content: digest, counts and RT flag all agree. The skinned flag is
+    /// derived from the bytes, so it needs no separate comparison.
+    fn same_content(&self, other: &Self) -> bool {
+        self.rt == other.rt
+            && self.vertex_count == other.vertex_count
+            && self.index_count == other.index_count
+            && self.digest == other.digest
+    }
+}
 
 impl SceneMeshUpload<'_> {
     /// Lookup accelerator only. Always confirm with `same_geometry` before
@@ -48,19 +104,42 @@ impl MeshRegistry {
             return;
         }
         let dedicated = mesh.vertex_buffer.is_some();
-        let vs = mesh.global_vertex_offset as usize;
-        let is = mesh.global_index_offset as usize;
+        // The bytes are read once, here, while the mesh is still in the host
+        // tail: registration follows the upload in the same synchronous step,
+        // and a flush runs only from the frame driver. A mesh the device
+        // already holds has nothing left to read, so it cannot be shared.
+        let (Some(vertices), Some(indices)) = (self.tail_vertex_span(mesh), self.tail_index_span(mesh))
+        else {
+            return;
+        };
+        let rt = mesh.rt_capable;
         let upload = SceneMeshUpload {
-            vertices: &self.pending_vertices[vs..vs + mesh.vertex_count as usize],
-            indices: &self.pending_indices[is..is + mesh.index_count as usize],
-            rt_enabled: mesh.rt_capable,
+            vertices,
+            indices,
+            rt_enabled: rt,
             cache_key: None,
         };
         let fingerprint = fingerprint.unwrap_or_else(|| upload.geometry_fingerprint());
+        let record = GeometryRecord::of(rt, vertices, indices);
+        self.geometry_records.insert(handle, record);
         let bucket = self.geometry_cache.entry((fingerprint, dedicated)).or_default();
         if !bucket.contains(&handle) {
             bucket.push(handle);
         }
+    }
+
+    /// The mesh's vertices in the host tail, or `None` once they have flushed
+    /// to the device (or while a compaction has moved the tail under the
+    /// published offsets).
+    pub(super) fn tail_vertex_span(&self, mesh: &super::GpuMesh) -> Option<&[Vertex]> {
+        let start = (mesh.global_vertex_offset as usize).checked_sub(self.tail_origin_vertices)?;
+        self.tail_vertices.get(start..start + mesh.vertex_count as usize)
+    }
+
+    /// The mesh's indices in the host tail; see [`Self::tail_vertex_span`].
+    pub(super) fn tail_index_span(&self, mesh: &super::GpuMesh) -> Option<&[u32]> {
+        let start = (mesh.global_index_offset as usize).checked_sub(self.tail_origin_indices)?;
+        self.tail_indices.get(start..start + mesh.index_count as usize)
     }
 
     /// Acquire a byte-identical, dedicated-buffer mesh and cache the new model
@@ -99,42 +178,25 @@ impl MeshRegistry {
             ..*upload
         };
         let fingerprint = sanitized.geometry_fingerprint();
-        // CPU pools already use the new layout while old mesh offsets remain
-        // published during chunked compaction. Do not read the wrong ranges.
-        // Still return the sanitized fingerprint used by a subsequent upload.
-        if self.deferred_compaction.is_some() {
-            return (None, fingerprint);
-        }
         let Some(candidates) = self.geometry_cache.get(&(fingerprint, dedicated)) else {
             return (None, fingerprint);
         };
+        // The digest of the upload is taken once, and only when a candidate
+        // exists to compare it with: a fresh mesh pays for it at registration.
+        // The candidates' own digests were recorded while their bytes were in
+        // the host tail, so nothing here reads the pools (MRS-GEO-004) and a
+        // rebuild in flight does not stop the lookup.
+        let wanted = GeometryRecord::of(upload.rt_enabled, sanitized.vertices, sanitized.indices);
         let handle = candidates.iter().copied().find(|&handle| {
-            let Some(mesh) = self.get(handle) else {
-                return false;
-            };
             // `refcount` is `None` for a released handle (it filters zero
             // out), so the guard tests that - `== Some(0)` could never hold
             // (#6112). This holds even where the cache was not pruned.
             if self.refcount(handle).is_none() {
                 return false;
             }
-            let vs = mesh.global_vertex_offset as usize;
-            let is = mesh.global_index_offset as usize;
-            let Some(vertices) = self
-                .pending_vertices
-                .get(vs..vs + mesh.vertex_count as usize)
-            else {
-                return false;
-            };
-            let Some(indices) = self.pending_indices.get(is..is + mesh.index_count as usize) else {
-                return false;
-            };
-            sanitized.same_geometry(&SceneMeshUpload {
-                vertices,
-                indices,
-                rt_enabled: mesh.rt_capable,
-                cache_key: None,
-            })
+            self.geometry_records
+                .get(&handle)
+                .is_some_and(|record| record.same_content(&wanted))
         });
         let acquired = handle.and_then(|handle| self.acquire_mesh_alias(handle, upload.cache_key));
         (acquired, fingerprint)
@@ -194,7 +256,7 @@ mod tests {
             Some(handle)
         );
         assert_eq!(registry.acquire_cached("second.nif", 7), Some(handle));
-        assert_eq!(registry.pending_vertices.len(), 3);
+        assert_eq!(registry.tail_vertices.len(), 3);
         assert!(!registry.drop_mesh(handle));
         assert!(!registry.drop_mesh(handle));
         assert!(registry.drop_mesh(handle));
@@ -257,7 +319,7 @@ mod tests {
             registry.acquire_matching_geometry(&upload, false),
             Some(handle)
         );
-        assert_eq!(registry.pending_vertices.len(), 3);
+        assert_eq!(registry.tail_vertices.len(), 3);
     }
 
     /// #6054 — an upload turned away at the pool limit is counted, whichever
@@ -313,6 +375,63 @@ mod tests {
             .insert((upload.geometry_fingerprint(), false), vec![handle]);
         assert_eq!(registry.acquire_matching_geometry(&upload, false), None);
         assert_eq!(registry.refcount(handle), Some(1));
+    }
+
+    fn tri(reg: &mut MeshRegistry, color: f32) -> u32 {
+        let (v, i) = crate::mesh::triangle_vertices([color, 0.0, 0.0]);
+        reg.upload_scene_mesh_global_only(&v, &i).unwrap()
+    }
+
+    /// bytes still do not alias it, with no host bytes left to compare.
+    #[test]
+    fn sharing_matches_a_flushed_mesh_by_digest() {
+        let mut reg = MeshRegistry::new();
+        let (vertices, indices) = crate::mesh::triangle_vertices([0.4, 0.0, 0.0]);
+        let handle = reg.upload_scene_mesh_global_only(&vertices, &indices).unwrap();
+        reg.register_scene_geometry_for_sharing(handle);
+        reg.simulate_flush();
+        assert!(reg.tail_vertices.is_empty());
+
+        let same = SceneMeshUpload {
+            vertices: &vertices,
+            indices: &indices,
+            rt_enabled: false,
+            cache_key: None,
+        };
+        assert_eq!(reg.acquire_matching_geometry(&same, false), Some(handle));
+        assert_eq!(reg.refcount(handle), Some(2));
+
+        let mut other = vertices.clone();
+        other[1].uv[1] = 0.5;
+        let different = SceneMeshUpload { vertices: &other, ..same };
+        // Same bucket, different bytes: the digest refuses it.
+        reg.geometry_cache
+            .insert((different.geometry_fingerprint(), false), vec![handle]);
+        assert_eq!(reg.acquire_matching_geometry(&different, false), None);
+        let rt = SceneMeshUpload { rt_enabled: true, ..same };
+        reg.geometry_cache.insert((rt.geometry_fingerprint(), false), vec![handle]);
+        assert_eq!(reg.acquire_matching_geometry(&rt, false), None, "RT eligibility is identity");
+    }
+
+    /// would be a hash-only share.
+    #[test]
+    fn a_mesh_already_flushed_is_not_registered() {
+        let mut reg = MeshRegistry::new();
+        let handle = tri(&mut reg, 0.1);
+        reg.simulate_flush();
+        reg.register_scene_geometry_for_sharing(handle);
+        assert!(reg.geometry_cache.is_empty() && reg.geometry_records.is_empty());
+    }
+
+    /// A released handle's record leaves with it, like its provenance.
+    #[test]
+    fn a_dropped_mesh_takes_its_record_with_it() {
+        let mut reg = MeshRegistry::new();
+        let handle = tri(&mut reg, 0.1);
+        reg.register_scene_geometry_for_sharing(handle);
+        assert_eq!(reg.geometry_records.len(), 1);
+        assert!(reg.drop_mesh(handle));
+        assert!(reg.geometry_records.is_empty());
     }
 
     #[test]

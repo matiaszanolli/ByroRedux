@@ -68,6 +68,43 @@ pub(crate) fn byte_view<T: NoUninit>(data: &[T]) -> &[u8] {
     unsafe { std::slice::from_raw_parts(data.as_ptr() as *const u8, std::mem::size_of_val(data)) }
 }
 
+/// Marker: every bit pattern of the type's size is a valid value, so a vector
+/// of it may be filled straight from device-read bytes (the read-back path,
+/// MRS-GEO-003). Implemented by hand, like [`NoUninit`], for plain-data types
+/// whose fields are all integers or floats.
+///
+/// # Safety
+/// No byte sequence of `size_of::<Self>()` may be invalid for `Self`: no
+/// `bool`, `char`, enum, reference or niche-bearing field anywhere in it.
+pub(crate) unsafe trait AnyBitPattern: NoUninit {}
+
+// SAFETY: a primitive integer has no invalid bit pattern.
+unsafe impl AnyBitPattern for u32 {}
+
+/// Append `bytes`, a whole number of `T`, to `out`.
+///
+/// Panics if `bytes.len()` is not a multiple of `size_of::<T>()`.
+pub(crate) fn extend_from_bytes<T: AnyBitPattern>(out: &mut Vec<T>, bytes: &[u8]) {
+    let element = std::mem::size_of::<T>();
+    assert!(element != 0 && bytes.len().is_multiple_of(element), "a whole number of elements");
+    let count = bytes.len() / element;
+    out.reserve(count);
+    let len = out.len();
+    // SAFETY: `reserve` made room for `count` more elements past `len`, so the
+    // destination is valid for `bytes.len()` writes and cannot overlap
+    // `bytes` (a live slice the vector does not own); copying bytes imposes no
+    // alignment requirement on the source, and `T: AnyBitPattern` makes every
+    // copied element valid, so extending the length over them is sound.
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            bytes.as_ptr(),
+            out.as_mut_ptr().add(len).cast::<u8>(),
+            bytes.len(),
+        );
+        out.set_len(len + count);
+    }
+}
+
 macro_rules! impl_no_uninit {
     ($($t:ty),+ $(,)?) => {
         $(
@@ -1696,6 +1733,108 @@ impl GpuBuffer {
 
         Ok(())
     }
+
+    /// Copy `size` bytes from `src` at `src_offset` into `self` at
+    /// `dst_offset`, device to device, as one submit + fence-wait. No host
+    /// memory is touched: this is how the global geometry buffers grow and
+    /// compact without a host copy of what they already hold (MRS-GEO-002).
+    ///
+    /// `src` must carry `TRANSFER_SRC` and `self` `TRANSFER_DST`; the offsets
+    /// and `size` must be 4-byte aligned and inside both buffers. `src` is only
+    /// read, so draws that still use it are unaffected.
+    pub fn copy_range_from(
+        &self,
+        ctx: GpuUploadCtx,
+        src: &GpuBuffer,
+        src_offset: vk::DeviceSize,
+        dst_offset: vk::DeviceSize,
+        size: vk::DeviceSize,
+    ) -> Result<()> {
+        let GpuUploadCtx {
+            device,
+            allocator: _,
+            queue,
+            command_pool,
+        } = ctx;
+        anyhow::ensure!(
+            src_offset + size <= src.size && dst_offset + size <= self.size,
+            "device copy of {size} bytes ({src_offset} -> {dst_offset}) leaves a {} / {} byte buffer",
+            src.size,
+            self.size,
+        );
+        let copy_region = vk::BufferCopy {
+            src_offset,
+            dst_offset,
+            size,
+        };
+        with_one_time_commands(device, queue, command_pool, |cmd| {
+            // SAFETY: `cmd` is in the recording state for the duration of the
+            // `with_one_time_commands` closure; `src.buffer` and `self.buffer`
+            // are live, distinct buffers (the caller never copies a buffer
+            // onto itself) with TRANSFER_SRC / TRANSFER_DST usage; the region
+            // was bounds-checked against both sizes above; `src` is only read
+            // and nothing else writes `self` until the fence wait returns.
+            unsafe {
+                device.cmd_copy_buffer(cmd, src.buffer, self.buffer, &[copy_region]);
+            }
+            Ok(())
+        })
+        .context("submit device-to-device range copy")
+    }
+
+    /// Read `out.len()` bytes of `self`, starting at `src_offset`, into host
+    /// memory, through `readback` (a [`Self::create_host_readback`] buffer at
+    /// least `out.len()` bytes long, which the caller reuses across chunks).
+    /// One submit + fence-wait, then the invalidate the host read needs
+    /// (#2740). This is the only path that reads a global geometry buffer
+    /// back, and it runs only for a rebuild that cannot hold two generations
+    /// (MRS-GEO-003).
+    ///
+    /// `self` must carry `TRANSFER_SRC` and `readback` `TRANSFER_DST`; the
+    /// offset and length must be 4-byte aligned.
+    pub fn read_range_to_host(
+        &self,
+        ctx: GpuUploadCtx,
+        src_offset: vk::DeviceSize,
+        out: &mut [u8],
+        readback: &mut GpuBuffer,
+    ) -> Result<()> {
+        let GpuUploadCtx {
+            device,
+            allocator: _,
+            queue,
+            command_pool,
+        } = ctx;
+        let size = out.len() as vk::DeviceSize;
+        anyhow::ensure!(
+            src_offset + size <= self.size && size <= readback.size,
+            "read-back of {size} bytes at {src_offset} leaves a {} byte source or a {} byte \
+             readback buffer",
+            self.size,
+            readback.size,
+        );
+        let copy_region = vk::BufferCopy {
+            src_offset,
+            dst_offset: 0,
+            size,
+        };
+        with_one_time_commands(device, queue, command_pool, |cmd| {
+            // SAFETY: `cmd` is in the recording state for the duration of the
+            // `with_one_time_commands` closure; `self.buffer` and
+            // `readback.buffer` are live, distinct buffers with TRANSFER_SRC /
+            // TRANSFER_DST usage; the region was bounds-checked against both
+            // sizes above; nothing writes either buffer concurrently (the
+            // source is immutable once built, the readback is the caller's).
+            unsafe {
+                device.cmd_copy_buffer(cmd, self.buffer, readback.buffer, &[copy_region]);
+            }
+            Ok(())
+        })
+        .context("submit device-to-host range copy")?;
+        readback.invalidate_if_needed(device)?;
+        out.copy_from_slice(&readback.mapped_slice_mut()?[..out.len()]);
+        Ok(())
+    }
 }
 
 /// One destination buffer in a packed upload transaction.
@@ -1866,6 +2005,46 @@ mod staging_guard_coverage_tests {
 mod tests {
     use super::*;
     use std::sync::{Arc, Mutex};
+
+    /// MRS-GEO-003 — device bytes come back as the same vertices and indices
+    /// the host wrote, in chunks of any size, appended in order.
+    #[test]
+    fn read_back_bytes_decode_to_the_elements_that_were_uploaded() {
+        let vertices: Vec<crate::vertex::Vertex> = (0..7)
+            .map(|n| {
+                let mut v = crate::vertex::Vertex::new_rgba(
+                    [n as f32, 1.0, 2.0],
+                    [0.5; 4],
+                    [0.0, 1.0, 0.0],
+                    [0.25, 0.75],
+                );
+                v.bone_indices = [n, 2, 3, 4];
+                v.splat_weights_1 = [n as u8, 1, 2, 3];
+                v
+            })
+            .collect();
+        let bytes = byte_view(&vertices);
+        let size = std::mem::size_of::<crate::vertex::Vertex>();
+        for chunk_elems in [1usize, 2, 3, 7] {
+            let mut out: Vec<crate::vertex::Vertex> = Vec::new();
+            for piece in bytes.chunks(chunk_elems * size) {
+                extend_from_bytes(&mut out, piece);
+            }
+            assert_eq!(byte_view(&out), bytes, "chunk of {chunk_elems} elements");
+        }
+        let indices: Vec<u32> = vec![0, 5, 4_000_000_000, 7];
+        let mut out: Vec<u32> = vec![9];
+        extend_from_bytes(&mut out, byte_view(&indices));
+        assert_eq!(out, [9, 0, 5, 4_000_000_000, 7], "appended behind what was there");
+    }
+
+    /// A byte run that is not a whole number of elements is a caller bug, not
+    /// a partial element to guess at.
+    #[test]
+    #[should_panic(expected = "a whole number of elements")]
+    fn a_partial_element_is_refused() {
+        extend_from_bytes::<u32>(&mut Vec::new(), &[1, 2, 3]);
+    }
 
     /// #4187 — `StagingPool` must hold its allocator as an `Option` and
     /// `destroy()` must `take()` it. The pool can't be built without a live

@@ -883,6 +883,7 @@ dependencies = [
  "raw-window-handle",
  "rspirv",
  "rustc-hash 2.1.4",
+ "sha2",
  "thiserror 2.0.18",
 ]
 
