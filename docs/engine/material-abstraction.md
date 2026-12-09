@@ -241,6 +241,7 @@ references spawn, so the first load of a session is covered.
 |---|---|
 | The game is Fallout 3 or New Vegas | Oblivion, Skyrim and the BGSM titles are out of scope |
 | The material route is `legacy_no_signal` | Every other route is left alone |
+| The material is not glass or an effect kind (≥ 100), nor a forced mirror pane | #7839: the keyword route misses the glass classifier's own signals (window, bottle, jar, vial, the mesh name, the window environment-mapping bit), and the mask's 0.45–0.85 would frost clear glass |
 | No roughness or metalness map is bound | An authored map wins |
 | No height map is bound | The PRD records this as not met; no reason is written down |
 | The normal map has an alpha channel | |

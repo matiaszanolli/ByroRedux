@@ -262,16 +262,19 @@ fn acquire_pair(ctx: &mut VulkanContext, keys: &[String; 2], clamp: u8) -> Optio
 /// the pair when it lands).
 ///
 /// A no-op for every other material ([`reads_specular_mask`]).
+#[allow(clippy::too_many_arguments)] // The spawn site's material inputs, its translate provenance and the two outputs it fills.
 pub(crate) fn bind_legacy_mask_maps(
     world: &mut World,
     ctx: &mut VulkanContext,
     tex_provider: &TextureProvider,
     material: &Material,
+    mirror_pane_forced: bool,
     textures: &MaterialTextureSet<Option<String>>,
     handles: &mut MaterialTextureHandles,
     sources: &mut MaterialTextureSet<MaterialTextureSource>,
 ) -> Option<PendingLegacyMask> {
-    if !reads_specular_mask(byroredux_scripting::ScriptGame::is_fallout3_nv(world), material, handles) {
+    let fallout3_nv = byroredux_scripting::ScriptGame::is_fallout3_nv(world);
+    if !reads_specular_mask(fallout3_nv, material, mirror_pane_forced, handles) {
         return None;
     }
     let normal = textures.normal.as_deref()?;
@@ -314,12 +317,25 @@ pub(crate) fn bind_legacy_mask_maps(
 /// own, no authored map in either role, and a normal map with an alpha channel. Oblivion,
 /// Skyrim and the BGSM titles are out of scope (V14).
 ///
+/// The keyword route alone does not see every signal (#7839): the glass classifier also takes
+/// window, bottle, jar and vial paths, the mesh name and the window environment-mapping bit, so a
+/// glass kind ([`has_own_optics`](crate::material_translate::has_own_optics)) is excluded here, and
+/// so is the classifier's forced mirror pane (#5230), which keeps the generic kind. Derived maps
+/// would replace their roughness with the mask's 0.45 to 0.85 and frost clear glass.
+///
 /// A height map does not disqualify it: on these titles the parallax map is a texture of its own
 /// (texture-set slot TX04, apart from TX01's "Normal Map / Specular"), so the alpha is still the
 /// mask (RLT-IBL-012, rev 79). Only a height stored in the normal alpha itself
 /// (`parallax_height_in_alpha`, Oblivion's `APPLY_HILIGHT2` route) is not a mask.
-fn reads_specular_mask(fallout3_nv: bool, material: &Material, handles: &MaterialTextureHandles) -> bool {
+fn reads_specular_mask(
+    fallout3_nv: bool,
+    material: &Material,
+    mirror_pane_forced: bool,
+    handles: &MaterialTextureHandles,
+) -> bool {
     fallout3_nv
+        && !crate::material_translate::has_own_optics(material.material_kind)
+        && !mirror_pane_forced
         && handles.textures.roughness == 0
         && handles.textures.metalness == 0
         && handles.textures.normal != 0
@@ -763,15 +779,15 @@ mod tests {
             parallax_height_scale: 0.04,
             parallax_max_passes: 4.0,
         };
-        assert!(reads_specular_mask(true, &no_signal, &handles));
+        assert!(reads_specular_mask(true, &no_signal, false, &handles));
         handles.textures.height = 9;
-        assert!(reads_specular_mask(true, &no_signal, &handles), "a separate height map");
+        assert!(reads_specular_mask(true, &no_signal, false, &handles), "a separate height map");
 
         let height_in_alpha = Material { parallax_height_in_alpha: true, ..no_signal.clone() };
-        assert!(!reads_specular_mask(true, &height_in_alpha, &handles));
-        assert!(!reads_specular_mask(false, &no_signal, &handles), "not Fallout 3 / New Vegas");
+        assert!(!reads_specular_mask(true, &height_in_alpha, false, &handles));
+        assert!(!reads_specular_mask(false, &no_signal, false, &handles), "not Fallout 3 / New Vegas");
         let keyword = Material { texture_path: Some("textures/metal/plate.dds".to_owned()), ..no_signal.clone() };
-        assert!(!reads_specular_mask(true, &keyword, &handles), "a route with a signal");
+        assert!(!reads_specular_mask(true, &keyword, false, &handles), "a route with a signal");
         for strip in [
             |h: &mut MaterialTextureHandles| h.textures.roughness = 3,
             |h: &mut MaterialTextureHandles| h.textures.metalness = 3,
@@ -780,8 +796,32 @@ mod tests {
         ] {
             let mut h = handles;
             strip(&mut h);
-            assert!(!reads_specular_mask(true, &no_signal, &h));
+            assert!(!reads_specular_mask(true, &no_signal, false, &h));
         }
+    }
+
+    /// #7839 — the glass classifier promotes a bottle the keyword route still calls `legacy_no_signal`; its masked
+    /// normal map must not trade glass roughness for the mask's. Nor may a forced mirror pane, which keeps the
+    /// generic kind and is known only from the translate step's provenance.
+    #[test]
+    fn glass_and_a_forced_mirror_keep_their_own_optics() {
+        let bottle = Material {
+            texture_path: Some("textures/clutter/food/whiskeybottle01.dds".to_owned()),
+            env_map_scale: 0.0,
+            ..Default::default()
+        };
+        assert_eq!(crate::material_dump::material_route(&bottle), "legacy_no_signal");
+        let handles = MaterialTextureHandles {
+            textures: MaterialTextureSet { normal: 7, ..Default::default() },
+            normal_has_alpha: true,
+            tint_has_alpha: false,
+            parallax_height_scale: 0.04,
+            parallax_max_passes: 4.0,
+        };
+        assert!(reads_specular_mask(true, &bottle, false, &handles), "an ordinary material reads its mask");
+        let glass = Material { material_kind: byroredux_renderer::MATERIAL_KIND_GLASS, ..bottle.clone() };
+        assert!(!reads_specular_mask(true, &glass, false, &handles), "glass keeps its own roughness");
+        assert!(!reads_specular_mask(true, &bottle, true, &handles), "a forced mirror pane keeps its finish");
     }
 
     /// A spawned material with empty roughness and metalness roles, waiting if `pending` is given.

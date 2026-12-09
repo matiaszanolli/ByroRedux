@@ -204,6 +204,7 @@ pub(crate) fn spawn_mesh_entity(
         ctx,
         tex_provider,
         &material,
+        translate_provenance.mirror_pane_forced,
         &textures,
         &mut texture_handles,
         &mut texture_sources,

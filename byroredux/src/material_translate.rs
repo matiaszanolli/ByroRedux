@@ -1201,6 +1201,13 @@ pub(crate) const TINT_ALPHA_WEIGHT_BIT: u32 =
 pub(crate) const PARALLAX_ALPHA_HEIGHT_BIT: u32 =
     byroredux_renderer::shader_constants::PARALLAX_ALPHA_HEIGHT_BIT;
 
+/// A glass or effect kind (>= 100) carries its own optics (roughness, transmission), which a pass that runs
+/// after the textures resolve must not rewrite: the normal-alpha specular gate below and the legacy
+/// specular-mask maps (`legacy_mask`, #7839) both ask.
+pub(crate) const fn has_own_optics(material_kind: u32) -> bool {
+    material_kind >= 100
+}
+
 /// The normal-alpha-as-spec population gate (Skyrim/Gamebryo era): a lit
 /// surface (`material_kind < 100`) that ships a normal map but no dedicated
 /// gloss/specular texture. Environment-mapped materials remain eligible:
@@ -1217,7 +1224,7 @@ pub(crate) fn normal_alpha_spec_applies(
     normal_map_index: u32,
     gloss_map_index: u32,
 ) -> bool {
-    material_kind < 100 && normal_map_index != 0 && gloss_map_index == 0
+    !has_own_optics(material_kind) && normal_map_index != 0 && gloss_map_index == 0
 }
 
 /// Should the per-draw gloss slot be re-pointed at the normal map with the
