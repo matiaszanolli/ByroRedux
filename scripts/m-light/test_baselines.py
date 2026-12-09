@@ -17,10 +17,12 @@ with patch.dict(sys.modules, {"numpy": MagicMock(), "mitsuba": MagicMock()}):
     import baselines
 
 # Writes STUB_BODY to the output of each flag listed in STUB_WRITES, copies the settings file
-# it was given to STUB_SETTINGS_COPY when set, then exits STUB_EXIT.
+# it was given to STUB_SETTINGS_COPY when set, appends its BYRO_HOUR and arguments to
+# STUB_ARGS_LOG when set, then exits STUB_EXIT.
 STUB_ENGINE = """#!/usr/bin/env bash
 echo "bench: entities=5 wall_ms=1.0"
 if [[ -n "${STUB_SETTINGS_COPY:-}" ]]; then cp "$BYROREDUX_SETTINGS_PATH" "$STUB_SETTINGS_COPY"; fi
+if [[ -n "${STUB_ARGS_LOG:-}" ]]; then echo "BYRO_HOUR=${BYRO_HOUR:-} $*" >> "$STUB_ARGS_LOG"; fi
 while (( $# > 1 )); do
     if [[ " $STUB_WRITES " == *" $1 "* ]]; then printf '%s' "$STUB_BODY" > "$2"; fi
     shift
@@ -89,6 +91,71 @@ class EngineRunTests(unittest.TestCase):
     def test_a_timing_run_leaves_other_files_alone(self):
         self.run_engine(writes="", extra=["--bench-frames", "1"])
         self.assertEqual(self.exr.read_text(), "earlier")
+
+    def test_a_scene_runs_with_its_environment(self):
+        args_log = self.dir / "args.log"
+        with (patch.dict(os.environ, {"STUB_ARGS_LOG": str(args_log)}),
+              patch.object(baselines, "scene_env", return_value={"BYRO_HOUR": "14"})):
+            self.run_engine()
+        self.assertTrue(args_log.read_text().startswith("BYRO_HOUR=14 "))
+
+
+class A20Tests(unittest.TestCase):
+    """The A20 scenes in scripts/bench-scenes.sh and the --a20 report (RLT-CNT-004)."""
+
+    def test_the_a20_scenes_load_their_poses_cells(self):
+        workdir, args, floor = baselines.scene_spec("a20-bike")
+        self.assertEqual(workdir.parts[-2:], ("Fallout New Vegas", "Data"))
+        self.assertEqual(args[:7], ["--esm", "FalloutNV.esm", "--wrld", "WastelandNV", "--grid", "-17,0",
+                                    "--radius"])
+        self.assertEqual(floor, 4500)
+        _, args, floor = baselines.scene_spec("a20-interior")
+        self.assertEqual(args[:4], ["--esm", "FalloutNV.esm", "--cell", "CraftsmanHomesInterior01"])
+        self.assertEqual(floor, 1500)
+        self.assertEqual(set(baselines.A20_POSES), {"a20-bike", "a20-interior"})
+
+    def test_only_the_bike_pose_sets_the_hour(self):
+        self.assertEqual(baselines.scene_env("a20-bike"), {"BYRO_HOUR": "14"})
+        self.assertEqual(baselines.scene_env("a20-interior"), {})
+        self.assertEqual(baselines.scene_env("prospector"), {})
+
+    def test_the_report_captures_three_views_and_the_dump_on_both_sides(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        root = Path(scratch.name)
+        binary = root / "engine"
+        binary.write_text(STUB_ENGINE)
+        binary.chmod(binary.stat().st_mode | stat.S_IXUSR)
+        out = root / "out"
+        head = baselines.Engine(binary, out, "off")
+        control = baselines.Engine(binary, out / "control", "off")
+        args = baselines.argparse.Namespace(scenes="a20-interior", texture_streaming="off")
+        args_log = root / "args.log"
+        env = {"STUB_WRITES": "--screenshot --material-dump", "STUB_EXIT": "0",
+               "STUB_BODY": "route\tinstances\nlegacy_mask_map\t3\nlegacy_no_signal\t4\n",
+               "STUB_ARGS_LOG": str(args_log)}
+        with (patch.dict(os.environ, env),
+              patch.object(baselines, "scene_spec", return_value=(root, [], 1))):
+            self.assertEqual(baselines.a20_report(head, control, args, out), 0)
+        for side in ("control", "head"):
+            folder = out / "a20" / side
+            for view in baselines.A20_VIEWS:
+                self.assertTrue((folder / f"a20-interior_{view}.png").is_file())
+            self.assertIn("texture_streaming=off", (folder / "manifest.txt").read_text())
+        runs = args_log.read_text().splitlines()
+        self.assertEqual(len(runs), 6)
+        self.assertEqual(sum("--render-debug-mode roughness" in r for r in runs), 2)
+        self.assertEqual(sum("--material-dump" in r for r in runs), 2)
+        self.assertTrue(all("--camera-pos 1408,7424,-1472" in r for r in runs))
+        table = (out / "a20" / "a20.tsv").read_text().splitlines()
+        self.assertIn("a20-interior\tcontrol\tlegacy_mask_map\t3\toff", table)
+        self.assertIn("a20-interior\thead\tlegacy_no_signal\t4\toff", table)
+
+    def test_a_scene_with_no_a20_pose_is_refused(self):
+        args = baselines.argparse.Namespace(scenes="prospector", texture_streaming="off")
+        with self.assertRaises(SystemExit) as raised:
+            baselines.a20_report(MagicMock(), None, args, Path("/nonexistent"))
+        self.assertIn("no pose", str(raised.exception))
 
 
 if __name__ == "__main__":

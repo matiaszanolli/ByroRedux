@@ -18,6 +18,10 @@ from scripts/bench-scenes.sh) this records:
        with no jitter, and their 32 x 32-tile two-capture floor;
   A9   the material-class dump with the RLT-IBL-008 flags (Wave 1 game scenes).
 
+--a20 instead runs the A20 report (legacy specular masks): at each A20 pose,
+the `final`, `roughness` and `metalness` screenshots and the material dump,
+for this build and, with --control-binary, for the control, interleaved.
+
 Writes <out>/baselines.tsv, <out>/materials.tsv, <out>/anchors/*.exr and
 <out>/run-metadata.txt. Every run pins `render.texture_streaming` in its
 settings file (RLT-CNT-004): to --texture-streaming, or to the value the
@@ -68,7 +72,16 @@ BGSM_NO_GLOSS_FALLBACK = 0.5        # merge.rs / material_translate.rs fallback
 MATERIAL_KIND_GLASS = 100           # shader_constants_data.rs: the shared glass surface
 MATERIAL_KIND_EFFECT_SHADER = 101   # shader_constants_data.rs: BGEM / effect materials
 # Engine flags naming a file this runner reads back.
-OUTPUT_FLAGS = ("--linear-capture", "--material-dump")
+OUTPUT_FLAGS = ("--linear-capture", "--material-dump", "--screenshot")
+# A20 (legacy specular masks): the poses of the A20 setup,
+# docs/audits/MLIGHT_phase4b_a20_and_v15_record.md; scenes in bench-scenes.sh.
+A20_POSES = {
+    "a20-bike": ("-67920,8480,-2800", "0,-0.12,-1"),
+    "a20-interior": ("1408,7424,-1472", "1,0.2,-1"),
+}
+A20_VIEWS = ("final", "roughness", "metalness")
+A20_RUN = ["--bench-mode", "renderer-stepped", "--bench-camera", "static", "--bench-frames", "40",
+           "--upscaler", "taa", "--window-size", "1280x720"]
 
 
 def log(message: str) -> None:
@@ -90,6 +103,16 @@ def scene_spec(scene: str) -> tuple[Path, list[str], int]:
     floor_line, _, args_blob = args_blob.partition(b"\n")
     args = [a.decode() for a in args_blob.split(b"\0") if a]
     return Path(head.decode()), args, int(floor_line)
+
+
+def scene_env(scene: str) -> dict[str, str]:
+    """Environment a scene needs (scripts/bench-scenes.sh `scene_env`), e.g. A20's game hour."""
+    out = subprocess.run(
+        ["bash", "-c", 'source "$REPO/scripts/bench-scenes.sh"; scene_env "$1"', "bench-scenes", scene],
+        env=dict(os.environ, REPO=str(REPO), GAMES_ROOT=str(GAMES_ROOT)),
+        capture_output=True, text=True, check=True,
+    ).stdout
+    return dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
 
 
 def bench_fields(line: str) -> dict[str, str]:
@@ -122,7 +145,8 @@ class Engine:
         with tempfile.TemporaryDirectory() as settings_dir:
             settings = Path(settings_dir) / "settings.toml"
             settings.write_text(self.settings)
-            env = dict(os.environ, RUST_LOG="warn", BYROREDUX_SETTINGS_PATH=str(settings))
+            env = dict(os.environ, **scene_env(scene), RUST_LOG="warn",
+                       BYROREDUX_SETTINGS_PATH=str(settings))
             # Separate anchor and comparison processes must see the same cloud shadows.
             env.setdefault("BYRO_CLOUD_SEED", "0")
             with open(log_path, "w") as log_file:
@@ -320,6 +344,48 @@ def materials_only(engine: "Engine", args: argparse.Namespace, out: Path) -> int
     return 0
 
 
+def a20_report(engine: Engine, control: "Engine | None", args: argparse.Namespace, out: Path) -> int:
+    """A20, a report: per pose and side, the three views as PNG and the material
+    dump, with the pinned streaming value recorded beside them (RLT-CNT-004).
+    Writes <out>/a20/<side>/ and <out>/a20/a20.tsv (instances per route)."""
+    sides = [("control", control)] if control else []
+    sides.append(("head", engine))
+    scenes = [s.strip() for s in args.scenes.split(",") if s.strip()]
+    unknown = [s for s in scenes if s not in A20_POSES]
+    if unknown:
+        raise SystemExit(f"m-light-baselines: --a20 has no pose for {unknown}; A20 scenes: {list(A20_POSES)}")
+    rows = []
+    for scene in scenes:
+        pos, fwd = A20_POSES[scene]
+        for side, side_engine in sides:
+            folder = out / "a20" / side
+            folder.mkdir(parents=True, exist_ok=True)
+            dump = folder / f"{scene}_materials.tsv"
+            for view in A20_VIEWS:
+                extra = ["--camera-pos", pos, "--camera-forward", fwd, *A20_RUN,
+                         "--screenshot", str(folder / f"{scene}_{view}.png")]
+                if view != "final":
+                    extra += ["--render-debug-mode", view]
+                else:
+                    extra += ["--material-dump", str(dump)]
+                side_engine.run(scene, f"a20_{side}_{view}", extra)
+            streaming.record(folder, args.texture_streaming)
+            routes: dict[str, int] = {}
+            header, *body = dump.read_text().splitlines()
+            cols = header.split("\t")
+            for line in body:
+                r = dict(zip(cols, line.split("\t")))
+                routes[r["route"]] = routes.get(r["route"], 0) + int(r["instances"])
+            rows += [[scene, side, route, str(n)] for route, n in sorted(routes.items())]
+            log(f"a20 {scene}/{side}: " + ", ".join(f"{k} {v}" for k, v in sorted(routes.items())))
+    with open(out / "a20" / "a20.tsv", "w") as f:
+        f.write("scene\tside\troute\tinstances\ttexture_streaming\n")
+        for row in rows:
+            f.write("\t".join(row + [args.texture_streaming]) + "\n")
+    log(f"a20: {out / 'a20'}")
+    return 0
+
+
 def pinned_streaming(args: argparse.Namespace) -> str:
     """The streaming value every run pins (RLT-CNT-004): the one the baselines
     being read were taken with, which --texture-streaming may only repeat."""
@@ -345,7 +411,7 @@ def pinned_streaming(args: argparse.Namespace) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("--out", type=Path, default=REPO / "target" / "m-light-baselines")
-    parser.add_argument("--scenes", default=",".join(SCENES))
+    parser.add_argument("--scenes", help=f"default: {','.join(SCENES)}; with --a20, {','.join(A20_POSES)}")
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--frames", type=int, default=300,
                         help="frames per pinned-tier timing run (the bench-of-record length)")
@@ -367,7 +433,12 @@ def main() -> int:
     parser.add_argument("--materials-only", action="store_true",
                         help="re-publish only the A9 material-class report (RLT-IBL-008): one TAA adaptive "
                              "run per Wave 1 game scene with --material-dump, no timing or anchors")
+    parser.add_argument("--a20", action="store_true",
+                        help="the A20 report (legacy specular masks): the final, roughness and metalness "
+                             "screenshots and the material dump at each A20 pose, against --control-binary "
+                             "when given")
     args = parser.parse_args()
+    args.scenes = args.scenes or ",".join(A20_POSES if args.a20 else SCENES)
     # Absolute: game scenes run with their Data folder as the working
     # directory, so a relative output path would land inside the install.
     out: Path = args.out.resolve()
@@ -386,6 +457,10 @@ def main() -> int:
         return capture_anchors_only(engine, args, out)
     if args.materials_only:
         return materials_only(engine, args, out)
+    if args.a20:
+        control = (Engine(args.control_binary.resolve(), out / "control", args.texture_streaming)
+                   if args.control_binary else None)
+        return a20_report(engine, control, args, out)
     if args.exit_cost:
         if not args.control_binary:
             raise SystemExit("m-light-baselines: --exit-cost needs --control-binary")

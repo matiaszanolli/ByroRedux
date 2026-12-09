@@ -42,6 +42,10 @@ scene_entity_floor() {
     # near-empty exterior load pass as a valid bench row, which is exactly
     # what the per-scene floors exist to catch.
     gridcross) echo 0 ;;
+    # M-LIGHT A20 poses (docs/audits/MLIGHT_phase4b_a20_and_v15_record.md):
+    # half of the 9,149 and 3,010 entities they load on vanilla FNV.
+    a20-bike)     echo 4500 ;;
+    a20-interior) echo 1500 ;;
     *)          echo 0 ;;
   esac
 }
@@ -54,6 +58,15 @@ scene_dir() {
     medtek)     echo "$GAMES_ROOT/Fallout 4/Data" ;;
     dugout)     echo "$GAMES_ROOT/Fallout 4/Data" ;;
     gridcross)  echo "$GAMES_ROOT/Fallout New Vegas/Data" ;;
+    a20-bike|a20-interior) echo "$GAMES_ROOT/Fallout New Vegas/Data" ;;
+  esac
+}
+
+# Environment a scene needs, one KEY=VALUE per line (none for most).
+scene_env() {
+  case "$1" in
+    # The A20 bike pose is lit at 14:00 game time.
+    a20-bike) echo "BYRO_HOUR=14" ;;
   esac
 }
 
@@ -121,6 +134,25 @@ run_scene_args() {
             --bsa "Fallout - Meshes.bsa"
             --textures-bsa "Fallout - Textures.bsa"
             --textures-bsa "Fallout - Textures2.bsa")
+      ;;
+    # M-LIGHT A20 (legacy specular masks): Goodsprings Saloon exterior with
+    # Motorcycle01Static, and the CraftsmanHomesInterior01 plaster-ceiling
+    # pose. Archives as Prospector's. Poses: scripts/m-light/baselines.py.
+    a20-bike)
+      ARGS=(--esm FalloutNV.esm --wrld WastelandNV --grid -17,0 --radius 1
+            --bsa "Fallout - Meshes.bsa"
+            --bsa "Update.bsa"
+            --textures-bsa "Fallout - Textures.bsa"
+            --textures-bsa "Fallout - Textures2.bsa"
+            --textures-bsa "Update.bsa")
+      ;;
+    a20-interior)
+      ARGS=(--esm FalloutNV.esm --cell CraftsmanHomesInterior01
+            --bsa "Fallout - Meshes.bsa"
+            --bsa "Update.bsa"
+            --textures-bsa "Fallout - Textures.bsa"
+            --textures-bsa "Fallout - Textures2.bsa"
+            --textures-bsa "Update.bsa")
       ;;
     *)
       echo "unknown scene '$scene'" >&2
