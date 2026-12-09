@@ -36,15 +36,15 @@ pub(crate) fn light_level_at(world: &World, position: Vec3) -> f32 {
         }
     // `GlobalTransform` before `LightSource`, the order `render::lights::collect_lights` takes them in:
     // the opposite order closed a lock-order cycle under the ABBA detector.
+    // Summed in the query walk, nothing collected (#7891): the detection tick reads this per evaluation.
     let (transforms, lights) = (world.query::<GlobalTransform>(), world.query::<LightSource>());
-    let lights: Vec<(LightSource, Vec3)> = match (lights, transforms) {
-        (Some(lights), Some(transforms)) => lights
-            .iter()
-            .filter_map(|(entity, light)| transforms.get(entity).map(|t| (*light, t.translation)))
-            .collect(),
-        _ => Vec::new(),
+    let (Some(transforms), Some(lights)) = (transforms, lights) else {
+        return level.clamp(0.0, 1.0);
     };
-    for (light, at) in lights {
+    for (entity, light) in lights.iter() {
+        let Some(at) = transforms.get(entity).map(|t| t.translation) else {
+            continue;
+        };
         let emitter = light.emitter;
         let outgoing = position - at;
         let distance = outgoing.length();

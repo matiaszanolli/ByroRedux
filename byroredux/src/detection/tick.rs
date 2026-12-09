@@ -201,7 +201,9 @@ pub(crate) fn detection_tick_system(world: &World, dt: f32) {
     };
     let exterior = sight::in_exterior(world);
     let range = rules.range(exterior);
-    let target = player_inputs(world, player, player_at);
+    // Built on the first detector that is due (#7891): most frames none is, and the inputs walk every light.
+    let target_sneaking = world.has::<Sneaking>(player);
+    let mut target: Option<DetectionInputs> = None;
     let noise = world
         .try_resource_mut::<PlayerActionNoise>()
         .map(|mut noise| std::mem::take(&mut noise.rating))
@@ -240,16 +242,17 @@ pub(crate) fn detection_tick_system(world: &World, dt: f32) {
         if previous.is_some() && awareness.timer > 0.0 {
             write(world, detector, awareness);
             fold(world, &indicator, &mut summary, detector, &awareness);
-            hostile_values.add(&rules, &awareness, target.target_sneaking);
+            hostile_values.add(&rules, &awareness, target_sneaking);
             continue;
         }
-        evaluate(world, &rules, detector, player, target, noise, &events, exterior, &mut awareness);
+        let inputs = *target.get_or_insert_with(|| player_inputs(world, player, player_at));
+        evaluate(world, &rules, detector, player, inputs, noise, &events, exterior, &mut awareness);
         // Re-armed on its own phase: the remainder carries over (`Fallout3.exe` `0x87445a`); Skyrim draws each
         // period from its range.
         awareness.timer = (awareness.timer + rules.period(period_roll(detector, awareness.since_noticed))).max(0.0);
         write(world, detector, awareness);
         fold(world, &indicator, &mut summary, detector, &awareness);
-        hostile_values.add(&rules, &awareness, target.target_sneaking);
+        hostile_values.add(&rules, &awareness, target_sneaking);
     }
     if let Some(mut detection) = world.try_resource_mut::<PlayerDetection>() {
         *detection = summary;
@@ -259,7 +262,7 @@ pub(crate) fn detection_tick_system(world: &World, dt: f32) {
             highest_hostile_value: hostile_values.highest,
             in_combat: hostile_values.in_combat,
             searching: hostile_values.searching,
-            target_sneaking: target.target_sneaking,
+            target_sneaking,
             attacked: noise > 0.0,
             detection_event: !events.is_empty(),
             highest_hostile_visual: hostile_values.highest_visual,
