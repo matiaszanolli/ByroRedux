@@ -1,6 +1,6 @@
 # Game UI Integration — Product Requirements
 
-**Status**: ACTIVE (2026-12-09). Revision 16 folds in review round 6; the history is §12. Statements about
+**Status**: ACTIVE (2026-12-09). Revision 17 records the owner's approval of revision 16 (review round 6); the history is §12. Statements about
 how an original engine, file format or tool behaves cite external sources
 (the Creation Kit / GECK / CS wikis, xEdit's record definitions, Autodesk's
 Scaleform documentation, the Ruffle project); a claim that could not be
@@ -1091,3 +1091,4 @@ Each needs the project owner. The recommendation is the first option.
 | 14 | 2026-12-09 | Review round 5 folded in: §9.1 MQ101 stage-0 gap settled by #7714 (open row removed); §3.1 rows 2, 5, 6 re-measured (Skyrim item / rest / console and Fallout 4 container drivers, `ShowAppearanceMenu`); GUI-OPS-002 citation; #7042 on the Tracking line and Phase 4; GUI-FONT-005 settled for FNV from the GECK GameSettings list, FO3 left a verify; Phase 7 reopened until its headless exit exists; GUI-XML-010 split into observables (-018, -019) with a scenario 12 leg; ROADMAP number linked, not restated | claude: revise |
 | 15 | 2026-12-09 | #7949 filed to own the headless script for scenarios 11 and 12; Phase 7 and the §7.2 note name it | — |
 | 16 | 2026-12-09 | Review round 6 folded in: §3.1 row 2 driver list (Skyrim loading screen); §3.1 row 3 and GUI-FONT-005 record the MenuXml drivers' English `-s` overrides; §6 rows 7 and 9 owned in §9.1; GUI-OPS-003 and §8 UI frame cost aligned; HEAD dates in GUI-HUD-006, Phase 3 and §7.2 | claude: revise |
+| 17 | 2026-12-09 | Owner approved revision 16: the §3.1 driver list and English `-s` overrides, GUI-FONT-005's removal note, §6 rows 7 and 9 owned by #6826, the UI frame cost metric aligned with GUI-OPS-003 | owner: approved |
