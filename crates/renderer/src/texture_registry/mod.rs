@@ -1396,27 +1396,51 @@ mod tests;
 #[path = "../texture_registry_bindless_tests.rs"]
 mod bindless_descriptor_reflection_tests;
 
-/// Every production file in this directory, concatenated.
+/// Every file in this directory, concatenated.
 ///
 /// #3737 split `texture_registry.rs` into this directory, and
 /// `vulkan/context/mod.rs`'s #3682 guard reads the registry as text. Two
 /// of its four assertions are *negative* — "this field has not come back
 /// as a hash map keyed by `TextureHandle`" — so a guard left pointing at
 /// `mod.rs` alone would go on passing while the shape it forbids
-/// reappeared in `descriptors.rs`, `lookup.rs`,
-/// `streaming.rs` or `upload.rs`. A negative assertion over a
-/// corpus that just shrank is the "passes by not looking" failure, so the
-/// guard reads this instead of one file.
+/// reappeared in a sibling. A negative assertion over a corpus that just
+/// shrank is the "passes by not looking" failure, so the guard reads this
+/// instead of one file, and `sources_cover_every_file_in_the_directory`
+/// fails when a new file is not listed here (#7931).
 #[cfg(test)]
 pub(crate) const SOURCES: &str = concat!(
+    include_str!("budget.rs"),
     include_str!("descriptors.rs"),
+    include_str!("dynamic_rgba.rs"),
     include_str!("lookup.rs"),
     include_str!("release.rs"),
+    include_str!("residency.rs"),
     include_str!("streaming.rs"),
     include_str!("upload.rs"),
-    // LAST, and load-bearing: this is the only module here carrying a
-    // `#[cfg(test)]` item, and a consumer that strips test text by brace
-    // matching is not string-aware — an unbalanced `{` inside a literal
-    // runs the strip into whatever follows. Nothing follows.
+    // LAST: a consumer that strips test text by brace matching is not
+    // string-aware — an unbalanced `{` inside a literal runs the strip into
+    // whatever follows. Nothing follows.
     include_str!("mod.rs"),
 );
+
+/// #7931 — `SOURCES` named four of seven files while its doc said it held
+/// them all. Read the directory at test time so a file added later is caught.
+#[cfg(test)]
+mod sources_coverage_tests {
+    #[test]
+    fn sources_cover_every_file_in_the_directory() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/texture_registry");
+        let mut missing = Vec::new();
+        for entry in std::fs::read_dir(&dir).expect("texture_registry directory") {
+            let path = entry.expect("dir entry").path();
+            if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).expect("readable source");
+            if !super::SOURCES.contains(text.as_str()) {
+                missing.push(path.display().to_string());
+            }
+        }
+        assert!(missing.is_empty(), "texture_registry::SOURCES omits: {missing:?}");
+    }
+}
