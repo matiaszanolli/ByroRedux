@@ -63,7 +63,7 @@
 "ROAD" = []
 "SBSP" = []
 "SCPT" = ["EDID", "SCDA", "SCHR", "SCRO", "SCRV", "SCTX", "SCVR", "SLSD"]
-"SGST" = ["EDID", "FULL", "MODL"]
+"SGST" = ["DATA", "EDID", "FULL", "ICON", "MODL"]
 "SKIL" = []
 "SLGM" = ["DATA", "EDID", "FULL", "ICON", "MODL", "SCRI", "SLCP", "SOUL"]
 "SOUN" = ["EDID", "FNAM", "SNDD", "SNDX"]
