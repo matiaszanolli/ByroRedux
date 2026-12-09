@@ -1330,7 +1330,7 @@ mod tests {
     fn a_saved_row_is_applied_to_an_actor_the_load_made_resident() {
         const ACTOR: u32 = 0x0001_9011;
         let destination = Vec3::new(4000.0, 0.0, 250.0);
-        let mut src = fixture();
+        let src = fixture();
         src.resource_mut::<StreamStateSnapshots>().insert(ACTOR, progress_row(destination));
         let (registry, decoded) = save_and_decode(&src);
 

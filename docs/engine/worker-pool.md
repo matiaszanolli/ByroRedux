@@ -197,7 +197,7 @@ above:
 | An index from `JobId` to its queue place | A scan of the three short queues; the queues hold tens of jobs |
 | `still_wanted` set at submit | `JobSpec::wanted(..)`, asked on the owning thread when the result arrives. The mask kind sets none: a result with no waiting material binds nothing, as before |
 | `JobId::wait()`, the `inline` counter | Not built: no Phase 1 consumer blocks. Phase 3 adds it with its first blocking consumer, and §13 point 4's test moves with it |
-| Footprint rule per kind | `JobSpec::new(bytes)` at submit. The mask's is the file plus 14 bytes per source texel, measured at 11.1 (49 MiB peak growth on a 2048 x 2048 source) by `footprint_bytes_per_texel_matches_the_measured_peak` |
+| Footprint rule per kind | `JobSpec::new(bytes)` at submit. The mask's is the file plus 14 bytes per source texel, measured at 11.1 (49 MiB peak growth on a 2048 x 2048 source) by `footprint_bytes_per_texel_matches_the_measured_peak`. Since #7848 the job reads its source from the archive pool itself (`texture_archive_snapshot`, as `terrain_height` does), so the texels are taken from the declared entry size: every masked normal map in vanilla Fallout 3 and New Vegas is DXT5 or DXT3, 4/3 of a byte per texel with its chain |
 | Class caps and byte budgets | Constants in `worker_pool/mod.rs` (`engine_class_caps`, `ENGINE_CLASS_BUDGETS`: 256, 512 and 256 MiB). Only the Visible row is exercised; Phases 2 and 3 measure the others. Phase 4 makes them settings |
 | `W` | `half_parallelism()`, which `build_stream_parse_pool` now calls too, so the rule is written once |
 | Wait warning | A constant (1 s) until Phase 4's setting; no wait has been measured over 26 ms |
