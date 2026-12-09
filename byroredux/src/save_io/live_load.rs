@@ -836,6 +836,8 @@ pub fn execute_pending_save_loads(
     // spawn-time consumers were served by the pre-reload restore above
     // (#3789); this second pass is the one that has always been here.
     // LMC-SAV-002..004 — saved FormIDs read back through the reloaded load order; what its plugins lack is counted.
+    // #7817 — the restore below replaces the whole `ItemInstancePool`; the reload's spawns allocated theirs in the one it drops.
+    let spawned_instances = capture_spawned_item_instances(world);
     let (restored, report) =
         translated(translator.clone(), || byroredux_save::restore_resources(world, &registry, &snapshot));
     tally(report);
@@ -968,6 +970,8 @@ pub fn execute_pending_save_loads(
     log::debug!("save load: {} saved FormID(s) read through the load order", translation.translated);
     match overlaid {
         Ok(applied) => {
+            // #7817 — inventories the overlay did not replace get their instances back in the saved pool.
+            reinstate_spawned_item_instances(world, spawned_instances, &snapshot, &remap);
             // LMC-SAV-002 — what the save held of the plugins this load order lacks: inventory items removed, before
             // the reconciles below re-derive the weapon and worn gear from what is left.
             let removed_items = sweep_absent_inventory_stacks(world);
@@ -1263,6 +1267,86 @@ fn removed_plugins(
         .collect()
 }
 
+/// An item instance a cell reload's spawn allocated for a resident inventory stack (#7817): a damaged Fallout weapon or
+/// armour piece reads its condition from the live `ItemInstancePool`.
+pub(super) struct SpawnedItemInstance {
+    entity: byroredux_core::ecs::EntityId,
+    stack: usize,
+    instance: byroredux_core::ecs::resources::ItemInstance,
+}
+
+/// Read every resident inventory stack's instance out of the live pool, before the load replaces that pool with the
+/// saved one (#7817).
+pub(super) fn capture_spawned_item_instances(world: &World) -> Vec<SpawnedItemInstance> {
+    use byroredux_core::ecs::components::Inventory;
+    use byroredux_core::ecs::resources::ItemInstancePool;
+    let (Some(inventories), Some(pool)) = (world.query::<Inventory>(), world.try_resource::<ItemInstancePool>()) else {
+        return Vec::new();
+    };
+    inventories
+        .iter()
+        .flat_map(|(entity, inventory)| {
+            let pool = &pool;
+            inventory.items.iter().enumerate().filter_map(move |(stack, item)| {
+                let instance = pool.get(item.instance?)?.clone();
+                Some(SpawnedItemInstance { entity, stack, instance })
+            })
+        })
+        .collect()
+}
+
+/// Give the resident inventories the overlay did not replace instances in the pool the load installed (#7817).
+///
+/// The reload spawns actors first and a damaged weapon takes an entry in the live pool; the load then swaps in the
+/// saved pool, so a stack the saved rows do not cover (an actor a new mod added, one the save never saw) keeps an id
+/// into the discarded pool. Left alone it is a referential-integrity issue that refuses every later save, or, where
+/// the saved pool holds that id, silently shares another item's state. A stack the overlay replaced carries the
+/// saved row's own instance and is left as it is.
+pub(super) fn reinstate_spawned_item_instances(
+    world: &mut World,
+    spawned: Vec<SpawnedItemInstance>,
+    snapshot: &byroredux_save::Snapshot,
+    remap: &std::collections::HashMap<u32, u32>,
+) {
+    use byroredux_core::ecs::components::Inventory;
+    use byroredux_core::ecs::resources::ItemInstancePool;
+    if spawned.is_empty() {
+        return;
+    }
+    let overlaid: std::collections::HashSet<u32> = snapshot
+        .components
+        .get("Inventory")
+        .and_then(|rows| serde_json::from_value::<Vec<(u32, serde_json::Value)>>(rows.clone()).ok())
+        .into_iter()
+        .flatten()
+        .filter_map(|(saved, _)| remap.get(&saved).copied())
+        .collect();
+    let mut reinstated = 0usize;
+    for SpawnedItemInstance { entity, stack, instance } in spawned {
+        if overlaid.contains(&entity) {
+            continue;
+        }
+        let Some(mut pool) = world.try_resource_mut::<ItemInstancePool>() else {
+            return;
+        };
+        let id = pool.allocate(instance);
+        drop(pool);
+        match world.get_mut::<Inventory>(entity).and_then(|mut inventory| {
+            inventory.items.get_mut(stack).map(|item| item.instance = Some(id))
+        }) {
+            Some(()) => reinstated += 1,
+            None => {
+                if let Some(mut pool) = world.try_resource_mut::<ItemInstancePool>() {
+                    pool.release(id);
+                }
+            }
+        }
+    }
+    if reinstated > 0 {
+        log::debug!("save load: re-seated {reinstated} item instance(s) of inventories the save has no row for (#7817)");
+    }
+}
+
 /// LMC-SAV-002 — an inventory stack whose base form belonged to a plugin this load order lacks reads back as the null
 /// form; it is removed: its count zeroed (rows keep their indices, as a consumed stack's does), its instance freed and
 /// its equipment slots released. Returns the stacks removed.
@@ -1398,6 +1482,67 @@ fn profile_change_report(
         lines.push(format!("{quests} Start Game Enabled quest(s) the save had not seen start now"));
     }
     lines
+}
+
+#[cfg(test)]
+mod spawned_item_instance_tests {
+    use super::{capture_spawned_item_instances, reinstate_spawned_item_instances};
+    use byroredux_core::ecs::components::{Inventory, ItemStack};
+    use byroredux_core::ecs::resources::{ItemInstance, ItemInstancePool};
+    use byroredux_core::ecs::World;
+    use std::collections::{BTreeMap, HashMap};
+
+    fn damaged(condition: f32) -> ItemInstance {
+        ItemInstance { condition: Some(condition), ..Default::default() }
+    }
+
+    /// #7817 — a reload's spawn allocates a damaged weapon's instance in the live pool, then the load swaps in the
+    /// saved pool. An actor the save has no inventory row for must come out with an instance that is live in the
+    /// saved pool and carries the spawn's condition; one the save does cover keeps its saved row's instance.
+    #[test]
+    fn an_actor_with_no_saved_inventory_row_keeps_a_live_instance_after_the_pool_swap() {
+        let mut world = World::new();
+        let mut live = ItemInstancePool::new();
+        let (new_actor, covered_actor) = (world.spawn(), world.spawn());
+        let mut spawned = Inventory::new();
+        spawned.push(ItemStack { base_form_id: 0x0000_0200, count: 1, instance: Some(live.allocate(damaged(0.4))) });
+        world.insert(new_actor, spawned);
+        let mut covered = Inventory::new();
+        covered.push(ItemStack { base_form_id: 0x0000_0201, count: 1, instance: Some(live.allocate(damaged(0.9))) });
+        world.insert(covered_actor, covered);
+        world.insert_resource(live);
+
+        let captured = capture_spawned_item_instances(&world);
+        assert_eq!(captured.len(), 2);
+
+        // The load installs the saved pool, which holds neither spawn-time entry.
+        world.insert_resource(ItemInstancePool::new());
+        // The overlay replaced `covered_actor`'s inventory with the saved row, which names no instance.
+        let mut saved_row = Inventory::new();
+        saved_row.push(ItemStack::new(0x0000_0201, 1));
+        world.insert(covered_actor, saved_row);
+
+        // The save's Inventory column has a row for the saved entity 70, which maps to `covered_actor`.
+        let snapshot = byroredux_save::Snapshot {
+            next_entity: 0,
+            strings: Vec::new(),
+            components: BTreeMap::from([("Inventory".to_owned(), serde_json::json!([[70, {}]]))]),
+            resources: BTreeMap::new(),
+        };
+        let remap = HashMap::from([(70u32, covered_actor)]);
+
+        reinstate_spawned_item_instances(&mut world, captured, &snapshot, &remap);
+
+        let pool = world.resource::<ItemInstancePool>();
+        let id = world.get::<Inventory>(new_actor).unwrap().items[0].instance.expect("re-seated");
+        assert_eq!(pool.get(id).and_then(|instance| instance.condition), Some(0.4), "live, with the spawn's condition");
+        assert_eq!(
+            world.get::<Inventory>(covered_actor).unwrap().items[0].instance,
+            None,
+            "a stack the overlay replaced is left as the saved row has it"
+        );
+        assert_eq!(pool.live_count(), 1, "nothing is allocated for the covered actor");
+    }
 }
 
 #[cfg(test)]
