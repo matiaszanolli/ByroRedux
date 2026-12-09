@@ -7,7 +7,7 @@ Fallout 3. Nothing here is a measurement yet: every **Recorded** column is empty
 | Row | Settles | Built when answered |
 |---|---|---|
 | VATS-LIMB-004 | How much limb condition a part hit removes: from the hit damage, the weapon's Limb Dmg Mult and the part's Health Percent | the damage-to-condition step in the combat funnel, one test per game |
-| VATS-LIMB-005 | The value above which a restored limb stops being crippled on FO3/FNV (the GECK says "> 0 to <= 0" for crippling only) | the un-cripple threshold in `vats.limbs` and the leg/arm effects |
+| VATS-LIMB-012 | The value above which a restored limb stops being crippled on FO3/FNV (the GECK says "> 0 to <= 0" for crippling only) | the un-cripple threshold in `vats.limbs` and the leg/arm effects |
 | VATS-LIMB-007 | Whether a hit outside VATS damages limbs by the same rule | whether the non-VATS combat path routes through the same step |
 
 Until these are answered the engine makes no limb-damage claim: `vats.limbs` reports the

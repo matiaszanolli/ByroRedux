@@ -294,9 +294,9 @@ scheduler registration), not just present as a buildable function.
 | Detection and sneak (M65 `stealth` / `indicator` rows; FO4 and Starfield rows executable-derived) | ✓ | ✓ | ✓ | ✓ | ✓ | ~ sight only | ✓ |
 | Crime fines (`crime` row) | ✓ | ✗ faction-based, unmodelled | ✗ faction-based, unmodelled | ✓ per crime faction | ✗ | ✗ | ✗ |
 | Starting disposition (`build_disposition`, #7011; Oblivion's mechanism, Skyrim's relationship ranks are another) | ✓ | n/a | n/a | n/a | n/a | n/a | n/a |
-| Player rule rows: spell cast, block, fall, armor rating + Resist Normal Weapons (`spell_cast` / `block` / `fall` / `armor_rating`) | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
+| Player rule rows: spell cast, block, fall, armor rating + Resist Normal Weapons (`spell_cast` / `block` / `fall` / `armor_rating`) | ✓ | ✗ | ✗ | ~ block only (`1ec097d90`) | ✗ | ✗ | ✗ |
 | Player bow (`bow` row) | ✓ | ✗ | ✗ | ✓ | ✗ | ✗ | ✗ |
-| VATS + Action Points runtime (#6350, open). FO3/FNV: console-driven (mode machine with world freeze, targeting scan, AP-gated queue and confirm, Concentrated Fire, damage through the combat funnel, exits on cell change / death / load); no menu, per-limb damage, playback or camera | ✗ | ~ console-driven | ~ console-driven | ✗ | ✗ | ✗ | ✗ |
+| VATS + Action Points runtime (#6350, open). FO3/FNV: mode machine with world freeze, targeting scan, AP-gated queue and confirm, Concentrated Fire, exits on cell change / death / load; the installed VATS menu (#6648); hits reach the combat funnel with the part they struck at its damage multiplier (`83e9c6c92`); playback on authored camera paths (#6647). No hit lowers limb condition yet (VATS-LIMB-004 / -007) | ✗ | ~ no limb condition damage | ~ no limb condition damage | ✗ | ✗ | ✗ | ✗ |
 
 `oblivion_ruleset_with_gmst()` (`crates/core/src/character/tes.rs`) is wired
 since #7010 (`RulesetBuilder::Oblivion`), over the 72 actor values the loader
