@@ -1330,7 +1330,8 @@ pub(super) struct SpawnedItemInstance {
 pub(super) fn capture_spawned_item_instances(world: &World) -> Vec<SpawnedItemInstance> {
     use byroredux_core::ecs::components::Inventory;
     use byroredux_core::ecs::resources::ItemInstancePool;
-    let (Some(inventories), Some(pool)) = (world.query::<Inventory>(), world.try_resource::<ItemInstancePool>()) else {
+    // The pool before the inventories: the save path's order. The reverse closes a lock-order cycle (#7817).
+    let (Some(pool), Some(inventories)) = (world.try_resource::<ItemInstancePool>(), world.query::<Inventory>()) else {
         return Vec::new();
     };
     inventories
