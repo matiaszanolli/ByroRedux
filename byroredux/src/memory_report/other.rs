@@ -32,8 +32,14 @@ impl OtherParts {
     /// Size every part. Walks every storage and cached import, so it is for a
     /// report, not a frame.
     pub(crate) fn take(world: &World) -> Self {
-        let mut audio = byroredux_core::ecs::OwnershipSnapshot::default();
-        crate::ownership_sample::sample_ecs_owners(world, &mut audio);
+        // #7965 — the two sound caches are read directly. This used to run the
+        // whole ECS owner sample for these two figures.
+        let audio_caches = world
+            .try_resource::<byroredux_audio::SoundCache>()
+            .map_or(0, |cache| cache.bytes_estimate() as u64)
+            + world
+                .try_resource::<byroredux_audio::VoiceSoundCache>()
+                .map_or(0, |cache| cache.bytes_estimate() as u64);
         Self {
             ecs_storage: world.storage_heap_bytes() as u64,
             nif_import_cache: world
@@ -42,7 +48,7 @@ impl OtherParts {
             scene_import_cache: world
                 .try_resource::<crate::scene_import_cache::SceneImportCache>()
                 .map_or(0, |cache| cache.heap_bytes() as u64),
-            audio_caches: audio.sound_cache_bytes + audio.voice_cache_bytes,
+            audio_caches,
             archive_tables: crate::asset_provider::resident_archive_table_bytes(),
             string_pool: world
                 .try_resource::<byroredux_core::string::StringPool>()
@@ -142,6 +148,31 @@ mod tests {
         let other = OtherParts::take(&world).line();
         for key in ["string_pool_mib=", "handle_slot_tables_mib="] {
             assert!(other.contains(key), "{key} in {other}");
+        }
+    }
+
+    /// #7965 — a `mem` report walks the ECS storages once: `OtherParts::take`
+    /// reads the two sound caches itself instead of running the whole owner
+    /// sample, and every printer of `mem.other:` takes the parts the report
+    /// already holds instead of calling `take` again.
+    #[test]
+    fn a_report_takes_the_other_parts_once() {
+        let other = include_str!("other.rs");
+        let take = &other[other.find("pub(crate) fn take(world: &World) -> Self").unwrap()..];
+        let take = &take[..take.find("\n    }\n").unwrap()];
+        assert!(!take.contains("sample_ecs_owners"), "the sound caches are read directly");
+        assert!(
+            include_str!("mod.rs").contains("report.other = other::OtherParts::take(world);"),
+            "collect keeps the parts it summed"
+        );
+        for caller in [
+            include_str!("../commands/memory.rs"),
+            include_str!("../app_events/harness.rs"),
+        ] {
+            assert!(
+                !caller.contains("OtherParts::take"),
+                "a caller prints `report.other` rather than walking the storages again"
+            );
         }
     }
 

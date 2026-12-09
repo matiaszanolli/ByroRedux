@@ -11,9 +11,10 @@ impl ConsoleCommand for MemCommand {
         "Process, allocator and per-owner memory, as the bench's `mem:` line (MRS-TEL-006)"
     }
     fn execute(&self, world: &World, _args: &str) -> CommandOutput {
+        let report = crate::memory_report::collect(world, None);
         CommandOutput::lines(vec![
-            crate::memory_report::collect(world, None).line(),
-            crate::memory_report::other::OtherParts::take(world).line(),
+            report.line(),
+            report.other.line(),
             crate::memory_report::other::CacheEntries::take(world).line(),
         ])
     }

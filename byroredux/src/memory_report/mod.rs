@@ -147,6 +147,10 @@ pub(crate) struct MemoryReport {
     /// The session's high water of queued upload bytes (MRS-UPL-002).
     pub(crate) peak_upload_queue: Option<u64>,
     pub(crate) owners: [Option<u64>; Owner::COUNT],
+    /// The parts of owner row 14 the report summed, kept so the `mem.other:`
+    /// line prints what the row was built from instead of walking the storages
+    /// again (#7965).
+    pub(crate) other: other::OtherParts,
 }
 
 impl MemoryReport {
@@ -264,6 +268,7 @@ pub(crate) fn collect(world: &World, renderer: Option<&VulkanContext>) -> Memory
         live_heap: heap_profile::live_heap_bytes(),
         peak_upload_queue: None,
         owners: [None; Owner::COUNT],
+        other: other::OtherParts::default(),
     };
     sample_record_index(&mut report);
     // Rows 8 and 10: read now with a renderer, else from the last ownership
@@ -282,7 +287,8 @@ pub(crate) fn collect(world: &World, renderer: Option<&VulkanContext>) -> Memory
         report.set_owner(Owner::IdleClips, clips.heap_bytes() as u64);
     }
     report.set_owner(Owner::MaterialIndex, crate::asset_provider::resident_material_index_bytes());
-    report.set_owner(Owner::Other, other::OtherParts::take(world).total());
+    report.other = other::OtherParts::take(world);
+    report.set_owner(Owner::Other, report.other.total());
     // Row 12 needs the texture registry, so the console (no device) prints `?`.
     if let Some(ctx) = renderer {
         report.set_owner(Owner::DeadTextureRoles, dead_textures::dead_role_texture_bytes(world, ctx));

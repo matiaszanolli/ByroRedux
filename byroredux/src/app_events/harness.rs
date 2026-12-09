@@ -286,11 +286,9 @@ impl App {
         }
         // MRS-TEL-001 — process, allocator and per-owner bytes, read once the
         // timed window has closed (the owner walks are not frame-cheap).
-        println!(
-            "{}",
-            crate::memory_report::collect(&self.world, self.renderer.as_ref()).line()
-        );
-        println!("{}", crate::memory_report::other::OtherParts::take(&self.world).line());
+        let memory = crate::memory_report::collect(&self.world, self.renderer.as_ref());
+        println!("{}", memory.line());
+        println!("{}", memory.other.line());
         println!("{}", crate::memory_report::other::CacheEntries::take(&self.world).line());
         // M39 TXS-TEL-002 — texture streaming's per-session line, printed
         // with streaming off too: its `floor_ready_ms` is then the A6 control.
