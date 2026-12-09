@@ -2,16 +2,13 @@
 //!
 //! Same qualified path preserved (`refr_texture_overlay_tests::FOO`).
 
-//! Regression tests for #584 — REFR override sub-records (XATO,
-//! XTXR) must resolve against `EsmCellIndex.texture_sets`
-//! and build a `RefrTextureOverlay` the spawn path consumes.
-//! The MNAM-only TXST path preserves the material_path so the
-//! cell_loader can chain-resolve via `MaterialProvider` (the BGSM
-//! resolution is covered separately — here we verify the overlay
-//! builder passes the path through).
+//! Regression tests for #584 / #971 — a REFR's material swaps (XMSP,
+//! XLMS) build the `RefrTextureOverlay` the spawn path consumes, and
+//! `fill_from_bgsm` resolves a swapped material's texture roles. The
+//! `XATO` / `XTXR` texture-set overrides were dropped (#7944).
 use super::*;
 use byroredux_core::string::{FixedString, StringPool};
-use byroredux_plugin::esm::cell::{EsmCellIndex, PlacedRef, TextureSet, TextureSlotSwap};
+use byroredux_plugin::esm::cell::{EsmCellIndex, PlacedRef, TextureSet};
 use byroredux_plugin::esm::records::{MaterialSwapEntry, MaterialSwapRecord};
 
 /// Resolve a path handle through the `StringPool`. The pool lowercases
@@ -43,8 +40,7 @@ pub(crate) fn empty_placed_ref(base_form_id: u32) -> PlacedRef {
 fn build_overlay_returns_none_when_refr_has_no_overrides() {
     let index = EsmCellIndex::default();
     let placed = empty_placed_ref(0x0100_0001);
-    let mut pool = StringPool::new();
-    assert!(build_refr_texture_overlay(&placed, &index, None, &mut pool).is_none());
+    assert!(build_refr_texture_overlay(&placed, &index).is_none());
 }
 
 /// #7876 — `XTNM` names a load door's teleport message, so it overrides no
@@ -62,203 +58,7 @@ fn the_teleport_message_is_not_a_texture_override() {
     let mut placed = empty_placed_ref(0x0100_0001);
     placed.extra_mut().teleport_message_ref = Some(0x0020_0001);
 
-    let mut pool = StringPool::new();
-    assert!(build_refr_texture_overlay(&placed, &index, None, &mut pool).is_none());
-}
-
-#[test]
-fn build_overlay_carries_mnam_only_txst_material_path() {
-    let mut index = EsmCellIndex::default();
-    // MNAM-only TXST: no TX00..TX07, only material_path.
-    index.texture_sets.insert(
-        0x0020_0001,
-        TextureSet {
-            material_path: Some(r"materials\fo4\vault\sign.bgsm".to_string()),
-            ..TextureSet::default()
-        },
-    );
-    let mut placed = empty_placed_ref(0x0100_0001);
-    placed.extra_mut().alt_texture_ref = Some(0x0020_0001);
-
-    let mut pool = StringPool::new();
-    let ov = build_refr_texture_overlay(&placed, &index, None, &mut pool)
-        .expect("XATO with MNAM TXST must produce an overlay");
-    // Direct slots stay None — the MNAM-only TXST authored none.
-    assert!(ov.diffuse.is_none());
-    assert!(ov.normal.is_none());
-    // material_path propagates unchanged; BGSM chain resolve is a
-    // separate stage (mat_provider = None here).
-    assert_eq!(
-        resolved(&pool, ov.material_path),
-        Some(r"materials\fo4\vault\sign.bgsm")
-    );
-}
-
-#[test]
-fn build_overlay_full_txst_fills_every_authored_slot() {
-    let mut index = EsmCellIndex::default();
-    index.texture_sets.insert(
-        0x0020_0001,
-        TextureSet {
-            diffuse: Some(r"textures\a\diff.dds".to_string()),
-            normal: Some(r"textures\a\nrm.dds".to_string()),
-            glow: Some(r"textures\a\glow.dds".to_string()),
-            specular: Some(r"textures\a\spec.dds".to_string()),
-            height: Some(r"textures\a\height.dds".to_string()),
-            env: Some(r"textures\a\env.dds".to_string()),
-            env_mask: Some(r"textures\a\env_mask.dds".to_string()),
-            wrinkle: Some(r"textures\a\wrinkle.dds".to_string()),
-            ..TextureSet::default()
-        },
-    );
-    let mut placed = empty_placed_ref(0x0100_0001);
-    placed.extra_mut().alt_texture_ref = Some(0x0020_0001);
-
-    let mut pool = StringPool::new();
-    let ov = build_refr_texture_overlay(&placed, &index, None, &mut pool)
-        .expect("XATO with populated TXST must produce an overlay");
-    assert_eq!(resolved(&pool, ov.diffuse), Some(r"textures\a\diff.dds"));
-    assert_eq!(resolved(&pool, ov.normal), Some(r"textures\a\nrm.dds"));
-    assert_eq!(resolved(&pool, ov.glow), Some(r"textures\a\glow.dds"));
-    assert_eq!(resolved(&pool, ov.specular), Some(r"textures\a\spec.dds"));
-    assert_eq!(resolved(&pool, ov.height), Some(r"textures\a\height.dds"));
-    assert_eq!(resolved(&pool, ov.env), Some(r"textures\a\env.dds"));
-    assert_eq!(
-        resolved(&pool, ov.env_mask),
-        Some(r"textures\a\env_mask.dds")
-    );
-    assert_eq!(resolved(&pool, ov.wrinkle), Some(r"textures\a\wrinkle.dds"));
-    assert!(ov.material_path.is_none());
-}
-
-#[test]
-fn build_overlay_xtxr_swaps_only_the_named_slot() {
-    let mut index = EsmCellIndex::default();
-    // Source TXST for the XTXR — normal slot populated.
-    index.texture_sets.insert(
-        0x0020_0002,
-        TextureSet {
-            normal: Some(r"textures\swap\nrm.dds".to_string()),
-            ..TextureSet::default()
-        },
-    );
-    let mut placed = empty_placed_ref(0x0100_0001);
-    placed.extra_mut().texture_slot_swaps.push(TextureSlotSwap {
-        texture_set: 0x0020_0002,
-        slot_index: 1, // normal
-    });
-
-    let mut pool = StringPool::new();
-    let ov = build_refr_texture_overlay(&placed, &index, None, &mut pool)
-        .expect("XTXR alone must produce an overlay");
-    assert_eq!(resolved(&pool, ov.normal), Some(r"textures\swap\nrm.dds"));
-    // Every other slot stays None.
-    assert!(ov.diffuse.is_none());
-    assert!(ov.glow.is_none());
-    assert!(ov.specular.is_none());
-}
-
-/// #3187 — on FO4/FO76/Starfield, `esm::cell::support.rs` stores TX02's
-/// value in the TXST's `wrinkle` field instead of `env_mask` (a
-/// game-dependent, ESM-parse-time decision). A slot-5 XTXR override
-/// sourced from such a TXST must still produce a usable overlay value —
-/// `apply_slot_swap` has no game context, so it must fall back to
-/// `ts.wrinkle` when `ts.env_mask` is empty, landing in the overlay's
-/// `env_mask` field either way (the *role* — EnvironmentMask vs Wrinkle —
-/// is resolved later, per-shape, by `slot_to_role` at spawn).
-#[test]
-fn build_overlay_xtxr_slot_five_falls_back_to_the_wrinkle_field() {
-    let mut index = EsmCellIndex::default();
-    // FO4-shaped TXST: TX02's value landed in `wrinkle`, not `env_mask`
-    // (support.rs's game-dependent routing) — `env_mask` stays empty.
-    index.texture_sets.insert(
-        0x0020_0005,
-        TextureSet {
-            wrinkle: Some(r"textures\fo4\headwrinkles_n.dds".to_string()),
-            ..TextureSet::default()
-        },
-    );
-    let mut placed = empty_placed_ref(0x0100_0001);
-    placed.extra_mut().texture_slot_swaps.push(TextureSlotSwap {
-        texture_set: 0x0020_0005,
-        slot_index: 5,
-    });
-
-    let mut pool = StringPool::new();
-    let ov = build_refr_texture_overlay(&placed, &index, None, &mut pool)
-        .expect("XTXR alone must produce an overlay");
-    assert_eq!(
-        resolved(&pool, ov.env_mask),
-        Some(r"textures\fo4\headwrinkles_n.dds"),
-        "#3187: slot 5 must fall back to the TXST's `wrinkle` field when \
-         `env_mask` is empty, so the value isn't silently dropped on \
-         FO4/FO76/Starfield content"
-    );
-}
-
-/// Sibling of the fallback test above: when `env_mask` IS populated
-/// (Skyrim-shaped TXST), it must still win — the fallback must not shadow
-/// the ordinary case. Real content never authors both fields on one TXST
-/// (support.rs's TX02 routing is mutually exclusive by construction); both
-/// are set here only to pin `.or()`'s precedence defensively.
-#[test]
-fn build_overlay_xtxr_slot_five_prefers_env_mask_when_present() {
-    let mut index = EsmCellIndex::default();
-    index.texture_sets.insert(
-        0x0020_0006,
-        TextureSet {
-            env_mask: Some(r"textures\skyrim\cubemask.dds".to_string()),
-            wrinkle: Some(r"textures\decoy\should_not_win.dds".to_string()),
-            ..TextureSet::default()
-        },
-    );
-    let mut placed = empty_placed_ref(0x0100_0001);
-    placed.extra_mut().texture_slot_swaps.push(TextureSlotSwap {
-        texture_set: 0x0020_0006,
-        slot_index: 5,
-    });
-
-    let mut pool = StringPool::new();
-    let ov = build_refr_texture_overlay(&placed, &index, None, &mut pool)
-        .expect("XTXR alone must produce an overlay");
-    assert_eq!(
-        resolved(&pool, ov.env_mask),
-        Some(r"textures\skyrim\cubemask.dds")
-    );
-}
-
-#[test]
-fn build_overlay_xtxr_later_swap_wins_for_same_slot() {
-    let mut index = EsmCellIndex::default();
-    index.texture_sets.insert(
-        0x0020_0003,
-        TextureSet {
-            normal: Some(r"textures\first\nrm.dds".to_string()),
-            ..TextureSet::default()
-        },
-    );
-    index.texture_sets.insert(
-        0x0020_0004,
-        TextureSet {
-            normal: Some(r"textures\second\nrm.dds".to_string()),
-            ..TextureSet::default()
-        },
-    );
-    let mut placed = empty_placed_ref(0x0100_0001);
-    placed.extra_mut().texture_slot_swaps.push(TextureSlotSwap {
-        texture_set: 0x0020_0003,
-        slot_index: 1,
-    });
-    placed.extra_mut().texture_slot_swaps.push(TextureSlotSwap {
-        texture_set: 0x0020_0004,
-        slot_index: 1,
-    });
-
-    let mut pool = StringPool::new();
-    let ov = build_refr_texture_overlay(&placed, &index, None, &mut pool)
-        .expect("XTXR swaps must produce an overlay");
-    // Authoring-order: later XTXR wins.
-    assert_eq!(resolved(&pool, ov.normal), Some(r"textures\second\nrm.dds"));
+    assert!(build_refr_texture_overlay(&placed, &index).is_none());
 }
 
 // --- #971 / FO4-D4-NEW-08 XMSP regression tests ---
@@ -295,8 +95,7 @@ fn build_overlay_xmsp_only_refr_carries_resolved_swap_list() {
     let mut placed = empty_placed_ref(0x0100_0001);
     placed.extra_mut().material_swap_ref = Some(0x0024_0001);
 
-    let mut pool = StringPool::new();
-    let ov = build_refr_texture_overlay(&placed, &index, None, &mut pool)
+    let ov = build_refr_texture_overlay(&placed, &index)
         .expect("XMSP alone must produce an overlay so the spawn path can apply it");
     assert_eq!(ov.material_swaps.len(), 1);
     assert_eq!(
@@ -309,53 +108,12 @@ fn build_overlay_xmsp_only_refr_carries_resolved_swap_list() {
     );
 }
 
-#[test]
-fn build_overlay_xmsp_substitutes_xato_material_path_on_source_match() {
-    let mut index = EsmCellIndex::default();
-    index.texture_sets.insert(
-        0x0020_0001,
-        TextureSet {
-            material_path: Some(r"Vehicles\StationWagon01a_Rust.BGSM".to_string()),
-            ..TextureSet::default()
-        },
-    );
-    index.material_swaps.insert(
-        0x0024_0001,
-        mswp(
-            vec![(
-                r"vehicles\stationwagon01a_rust.bgsm",
-                r"vehicles\stationwagon_postwar_cheap04.bgsm",
-            )],
-            None,
-        ),
-    );
-    let mut placed = empty_placed_ref(0x0100_0001);
-    placed.extra_mut().alt_texture_ref = Some(0x0020_0001);
-    placed.extra_mut().material_swap_ref = Some(0x0024_0001);
-
-    let mut pool = StringPool::new();
-    let ov = build_refr_texture_overlay(&placed, &index, None, &mut pool)
-        .expect("XATO + XMSP must produce an overlay");
-    // The XATO MNAM-only TXST seeded material_path; XMSP rewrote it.
-    assert_eq!(
-        resolved(&pool, ov.material_path),
-        Some(r"materials\vehicles\stationwagon_postwar_cheap04.bgsm")
-    );
-}
-
 /// #5756 — FNAM is the CK object-window tree folder, not a path-prefix
 /// filter. The vanilla vault-light swaps file `SetDressing\Vault\…`
-/// sources under `Interiors\Vault`; the swap must still fire.
+/// sources under `Interiors\Vault`; the swap must still ride the overlay.
 #[test]
 fn build_overlay_xmsp_fnam_tree_folder_does_not_gate_the_swap() {
     let mut index = EsmCellIndex::default();
-    index.texture_sets.insert(
-        0x0020_0001,
-        TextureSet {
-            material_path: Some(r"SetDressing\Vault\VltLight01.BGSM".to_string()),
-            ..TextureSet::default()
-        },
-    );
     index.material_swaps.insert(
         0x0024_0001,
         mswp(
@@ -367,52 +125,14 @@ fn build_overlay_xmsp_fnam_tree_folder_does_not_gate_the_swap() {
         ),
     );
     let mut placed = empty_placed_ref(0x0100_0001);
-    placed.extra_mut().alt_texture_ref = Some(0x0020_0001);
     placed.extra_mut().material_swap_ref = Some(0x0024_0001);
 
-    let mut pool = StringPool::new();
-    let ov = build_refr_texture_overlay(&placed, &index, None, &mut pool)
-        .expect("XATO + XMSP must produce an overlay");
+    let ov = build_refr_texture_overlay(&placed, &index)
+        .expect("XMSP alone must produce an overlay");
     assert_eq!(
-        resolved(&pool, ov.material_path),
-        Some(r"materials\setdressing\vault\vltlight01off.bgsm"),
+        ov.material_swaps.len(),
+        1,
         "a FNAM that is not a prefix of the BNAM must not drop the swap (#5756)"
-    );
-    assert_eq!(ov.material_swaps.len(), 1);
-}
-
-/// #5755 — the eager arm canonicalizes like the per-shape one: a source
-/// spelled `Materials\…` still matches the bare `BNAM`.
-#[test]
-fn build_overlay_xmsp_matches_a_materials_prefixed_xato_path() {
-    let mut index = EsmCellIndex::default();
-    index.texture_sets.insert(
-        0x0020_0001,
-        TextureSet {
-            material_path: Some(r"Materials\Vehicles\StationWagon01a_Rust.BGSM".to_string()),
-            ..TextureSet::default()
-        },
-    );
-    index.material_swaps.insert(
-        0x0024_0001,
-        mswp(
-            vec![(
-                r"vehicles\stationwagon01a_rust.bgsm",
-                r"vehicles\stationwagon_postwar_cheap04.bgsm",
-            )],
-            None,
-        ),
-    );
-    let mut placed = empty_placed_ref(0x0100_0001);
-    placed.extra_mut().alt_texture_ref = Some(0x0020_0001);
-    placed.extra_mut().material_swap_ref = Some(0x0024_0001);
-
-    let mut pool = StringPool::new();
-    let ov = build_refr_texture_overlay(&placed, &index, None, &mut pool)
-        .expect("XATO + XMSP must produce an overlay");
-    assert_eq!(
-        resolved(&pool, ov.material_path),
-        Some(r"materials\vehicles\stationwagon_postwar_cheap04.bgsm")
     );
 }
 
@@ -465,8 +185,7 @@ fn build_overlay_xlms_only_refr_carries_the_flattened_layered_swaps() {
     let mut placed = empty_placed_ref(0x0100_0001);
     placed.extra_mut().layered_material_swap_refs = vec![0x001A_0953];
 
-    let mut pool = StringPool::new();
-    let ov = build_refr_texture_overlay(&placed, &index, None, &mut pool)
+    let ov = build_refr_texture_overlay(&placed, &index)
         .expect("XLMS alone must produce an overlay so the spawn path can apply it");
     assert_eq!(
         ov.material_swaps,
@@ -505,10 +224,9 @@ fn build_overlay_over_layers_template_child_swaps_beneath_the_outer_refr() {
     );
     let target = |entry: &MaterialSwapEntry| entry.target.clone();
 
-    let mut pool = StringPool::new();
     let bare = empty_placed_ref(0x0100_0001);
     let inner = [MaterialSwapRef::Table(0x0024_0001), MaterialSwapRef::Layered(0x10)];
-    let ov = build_refr_texture_overlay_over(&bare, &inner, &index, None, &mut pool)
+    let ov = build_refr_texture_overlay_over(&bare, &inner, &index)
         .expect("the child's own swaps alone produce an overlay");
     assert_eq!(
         ov.material_swaps.iter().map(target).collect::<Vec<_>>(),
@@ -517,13 +235,13 @@ fn build_overlay_over_layers_template_child_swaps_beneath_the_outer_refr() {
 
     let mut outer = empty_placed_ref(0x0100_0002);
     outer.extra_mut().layered_material_swap_refs = vec![0x20];
-    let ov = build_refr_texture_overlay_over(&outer, &inner[1..], &index, None, &mut pool).unwrap();
+    let ov = build_refr_texture_overlay_over(&outer, &inner[1..], &index).unwrap();
     assert_eq!(
         ov.material_swaps.iter().map(target).collect::<Vec<_>>(),
         [r"kit\trim_blue.mat", r"kit\trim_red.mat"],
         "the outer REFR's swap is applied after (over) the template child's"
     );
-    assert!(build_refr_texture_overlay_over(&bare, &[], &index, None, &mut pool).is_none());
+    assert!(build_refr_texture_overlay_over(&bare, &[], &index).is_none());
 }
 
 #[test]
@@ -532,212 +250,40 @@ fn build_overlay_xmsp_missing_record_is_a_no_op() {
     let mut placed = empty_placed_ref(0x0100_0001);
     placed.extra_mut().material_swap_ref = Some(0xDEAD_BEEF); // unresolved
 
-    let mut pool = StringPool::new();
-    let ov = build_refr_texture_overlay(&placed, &index, None, &mut pool)
+    let ov = build_refr_texture_overlay(&placed, &index)
         .expect("Even an unresolved XMSP must produce an overlay (consumer is downstream)");
     assert!(ov.material_swaps.is_empty());
     assert!(ov.material_path.is_none());
 }
 
-#[test]
-fn build_overlay_out_of_range_slot_index_is_silently_dropped() {
-    let mut index = EsmCellIndex::default();
-    index.texture_sets.insert(
-        0x0020_0005,
-        TextureSet {
-            normal: Some(r"textures\x\nrm.dds".to_string()),
-            ..TextureSet::default()
-        },
-    );
-    let mut placed = empty_placed_ref(0x0100_0001);
-    placed.extra_mut().texture_slot_swaps.push(TextureSlotSwap {
-        texture_set: 0x0020_0005,
-        slot_index: 99, // garbage
-    });
-
-    let mut pool = StringPool::new();
-    let ov = build_refr_texture_overlay(&placed, &index, None, &mut pool)
-        .expect("XTXR with bad slot still returns an overlay (empty slots)");
-    assert!(ov.diffuse.is_none());
-    assert!(ov.normal.is_none());
-    assert!(ov.specular.is_none());
-}
-
-// ── #972 / FO4-D4-NEW-09 — TextureSet.flags HasModelSpaceNormals ──
-
-/// XATO TXST with `HasModelSpaceNormals` (bit 2 of `flags`) AND a
-/// normal-slot path must surface the flag on the overlay so the
-/// spawn-side `effect_shader_flags` packer can OR it with the
-/// BGSM-sourced bit.
-#[test]
-fn build_overlay_xato_propagates_model_space_normals_flag() {
-    let mut index = EsmCellIndex::default();
-    index.texture_sets.insert(
-        0x0020_0010,
-        TextureSet {
-            normal: Some(r"textures\x_n.dds".to_string()),
-            flags: 0x04, // HasModelSpaceNormals
-            ..TextureSet::default()
-        },
-    );
-    let mut placed = empty_placed_ref(0x0100_0001);
-    placed.extra_mut().alt_texture_ref = Some(0x0020_0010);
-
-    let mut pool = StringPool::new();
-    let ov = build_refr_texture_overlay(&placed, &index, None, &mut pool)
-        .expect("XATO with TXST flag-bearing normal must produce an overlay");
-    assert_eq!(resolved(&pool, ov.normal), Some(r"textures\x_n.dds"));
-    assert!(
-        ov.model_space_normals,
-        "TXST.flags bit 2 must propagate to overlay when the TXST contributed the normal"
-    );
-}
-
-/// A TXST without `HasModelSpaceNormals` (default tangent-space) must
-/// leave the overlay flag at false even when it contributes the normal.
-#[test]
-fn build_overlay_xato_no_flag_keeps_model_space_normals_false() {
-    let mut index = EsmCellIndex::default();
-    index.texture_sets.insert(
-        0x0020_0011,
-        TextureSet {
-            normal: Some(r"textures\x_n.dds".to_string()),
-            flags: 0, // default tangent-space
-            ..TextureSet::default()
-        },
-    );
-    let mut placed = empty_placed_ref(0x0100_0001);
-    placed.extra_mut().alt_texture_ref = Some(0x0020_0011);
-
-    let mut pool = StringPool::new();
-    let ov = build_refr_texture_overlay(&placed, &index, None, &mut pool).expect("overlay");
-    assert!(!ov.model_space_normals);
-}
-
-/// First-wins normal-slot policy: when two TXSTs layer (XATO then a
-/// second XATO via merge_from_texture_set), the FIRST contributor's
-/// flag owns the slot. A second TXST with the flag set must NOT
-/// retroactively flip the bit when its normal slot was suppressed.
-#[test]
-fn build_overlay_first_txst_owns_model_space_normals_flag() {
-    // Construct the overlay imperatively to exercise the merge_from_texture_set
-    // first-wins gate. (build_refr_texture_overlay layers XATO + per-base TXST
-    // dispatch — covered separately; this test pins the helper's contract.)
-    let mut pool = StringPool::new();
-    let first = TextureSet {
-        normal: Some(r"textures\first_n.dds".to_string()),
-        flags: 0, // tangent-space
-        ..TextureSet::default()
-    };
-    // Drive the merge helper directly via the public build path — both
-    // TextureSets dispatched through the same XATO arm in sequence.
-    let mut index = EsmCellIndex::default();
-    index.texture_sets.insert(0x0020_0020, first);
-    let mut placed = empty_placed_ref(0x0100_0001);
-    placed.extra_mut().alt_texture_ref = Some(0x0020_0020);
-    let ov = build_refr_texture_overlay(&placed, &index, None, &mut pool)
-        .expect("first XATO produces overlay");
-    // First TXST has flags=0 so model_space_normals stays false.
-    assert!(!ov.model_space_normals);
-    // Re-merge the second TXST through the same helper API used by the
-    // multi-TXST dispatch path. The fill helper's normal slot is
-    // already populated so the flag-update gate (`normal_was_empty`)
-    // must skip the bit propagation.
-    let second_ts = TextureSet {
-        normal: Some(r"textures\second_n.dds".to_string()),
-        flags: 0x04,
-        ..TextureSet::default()
-    };
-    // Use the public surface — there's no `pub` merge helper, so we
-    // build a second overlay independently to confirm the flag DOES
-    // fire when the second TXST is the first one.
-    let mut index2 = EsmCellIndex::default();
-    index2.texture_sets.insert(0x0020_0021, second_ts);
-    let mut placed2 = empty_placed_ref(0x0100_0002);
-    placed2.extra_mut().alt_texture_ref = Some(0x0020_0021);
-    let ov_solo =
-        build_refr_texture_overlay(&placed2, &index2, None, &mut pool).expect("solo overlay");
-    assert!(
-        ov_solo.model_space_normals,
-        "control: same TXST in isolation must surface the flag"
-    );
-    // The "second wins on the same overlay" scenario is implicitly
-    // covered by the build-side first-wins policy; the helper-level
-    // unit test above pins the gate against future refactors.
-    let _ = ov; // silence unused
-}
-
-/// XTXR slot 1 (normal) swap must adopt the swap-TXST's flag.
-/// Authoring-order semantics: later XTXR wins on both path and flag.
-#[test]
-fn build_overlay_xtxr_slot_1_adopts_model_space_normals_flag() {
-    let mut index = EsmCellIndex::default();
-    // Base XATO contributes tangent-space normal.
-    index.texture_sets.insert(
-        0x0020_0030,
-        TextureSet {
-            normal: Some(r"textures\tangent_n.dds".to_string()),
-            flags: 0,
-            ..TextureSet::default()
-        },
-    );
-    // XTXR swap-TXST authors model-space.
-    index.texture_sets.insert(
-        0x0020_0031,
-        TextureSet {
-            normal: Some(r"textures\model_n.dds".to_string()),
-            flags: 0x04,
-            ..TextureSet::default()
-        },
-    );
-    let mut placed = empty_placed_ref(0x0100_0001);
-    placed.extra_mut().alt_texture_ref = Some(0x0020_0030);
-    placed.extra_mut().texture_slot_swaps.push(TextureSlotSwap {
-        texture_set: 0x0020_0031,
-        slot_index: 1, // normal
-    });
-
-    let mut pool = StringPool::new();
-    let ov = build_refr_texture_overlay(&placed, &index, None, &mut pool).expect("overlay");
-    // XTXR swapped the normal path AND flipped the flag.
-    assert_eq!(resolved(&pool, ov.normal), Some(r"textures\model_n.dds"));
-    assert!(
-        ov.model_space_normals,
-        "XTXR slot 1 swap must adopt the swap TXST's HasModelSpaceNormals bit"
-    );
-}
-
 // ── #2594 / #2595 — fill_from_bgsm role coverage ─────────────────────────
 //
 // `fill_from_bgsm` previously forwarded only 6 of the 11 BGSM texture
-// roles `merge_external_material` covers (and 3 of 6 for BGEM), and had
-// zero test coverage exercising it through a real `MaterialProvider`
-// (every existing overlay test above passes `mat_provider = None`,
-// leaving the chain-resolve stage entirely untested). These build a real
-// `MaterialProvider`, seed it via `insert_bgsm_for_test`/
+// roles `merge_external_material` covers (and 3 of 6 for BGEM). These build a
+// real `MaterialProvider`, seed it via `insert_bgsm_for_test`/
 // `insert_bgem_for_test` (the same fixture helpers `asset_provider`'s own
-// BGSM/BGEM merge tests use), and drive the real `build_refr_texture_overlay`
-// → `fill_from_bgsm` path end to end.
+// BGSM/BGEM merge tests use), and fill an overlay whose `material_path` is
+// the material, as the per-shape swap path does for a swapped shape.
 
 use crate::asset_provider::MaterialProvider;
 use byroredux_bgsm::template::ResolvedMaterial;
 use byroredux_bgsm::{BaseMaterial, BgemFile, BgsmFile};
 use std::sync::Arc;
+use super::refr::RefrTextureOverlay;
 
-fn mnam_only_txst(material_path: &str) -> TextureSet {
-    TextureSet {
-        material_path: Some(material_path.to_string()),
-        ..TextureSet::default()
-    }
+/// An overlay whose `material_path` is `path`, filled from `provider`.
+fn bgsm_overlay(path: &str, provider: &mut MaterialProvider, pool: &mut StringPool) -> RefrTextureOverlay {
+    let mut overlay = RefrTextureOverlay {
+        material_path: Some(pool.intern(path)),
+        ..RefrTextureOverlay::default()
+    };
+    overlay.fill_from_bgsm(provider, pool);
+    overlay
 }
 
 #[test]
 fn fill_from_bgsm_forwards_every_bgsm_texture_role() {
-    let mut index = EsmCellIndex::default();
     let path = "materials/tests/full_role_set.bgsm";
-    index.texture_sets.insert(0x0020_0001, mnam_only_txst(path));
-    let mut placed = empty_placed_ref(0x0100_0001);
-    placed.extra_mut().alt_texture_ref = Some(0x0020_0001);
 
     let mut provider = MaterialProvider::new();
     provider.insert_bgsm_for_test(
@@ -769,8 +315,7 @@ fn fill_from_bgsm_forwards_every_bgsm_texture_role() {
     );
 
     let mut pool = StringPool::new();
-    let ov = build_refr_texture_overlay(&placed, &index, Some(&mut provider), &mut pool)
-        .expect("MNAM-only TXST + resolvable BGSM must produce an overlay");
+    let ov = bgsm_overlay(path, &mut provider, &mut pool);
 
     // The 6 roles that were already forwarded pre-#2594.
     assert_eq!(resolved(&pool, ov.diffuse), Some(r"textures\a\diff.dds"));
@@ -833,11 +378,7 @@ fn fill_from_bgsm_forwards_every_bgsm_texture_role() {
 /// their implicit path.
 #[test]
 fn fill_from_bgsm_skips_env_when_environment_mapping_disabled() {
-    let mut index = EsmCellIndex::default();
     let path = "materials/tests/envmap_disabled.bgsm";
-    index.texture_sets.insert(0x0020_0001, mnam_only_txst(path));
-    let mut placed = empty_placed_ref(0x0100_0001);
-    placed.extra_mut().alt_texture_ref = Some(0x0020_0001);
 
     let mut provider = MaterialProvider::new();
     provider.insert_bgsm_for_test(
@@ -852,8 +393,7 @@ fn fill_from_bgsm_skips_env_when_environment_mapping_disabled() {
     );
 
     let mut pool = StringPool::new();
-    let ov = build_refr_texture_overlay(&placed, &index, Some(&mut provider), &mut pool)
-        .expect("overlay");
+    let ov = bgsm_overlay(path, &mut provider, &mut pool);
     assert!(
         resolved(&pool, ov.env).is_none(),
         "environment_mapping == false must skip the env fill (#4428)"
@@ -868,11 +408,7 @@ fn fill_from_bgsm_skips_env_when_environment_mapping_disabled() {
 /// its own role.
 #[test]
 fn fill_from_bgsm_forwards_greyscale_texture_when_no_displacement() {
-    let mut index = EsmCellIndex::default();
     let path = "materials/tests/greyscale_only.bgsm";
-    index.texture_sets.insert(0x0020_0001, mnam_only_txst(path));
-    let mut placed = empty_placed_ref(0x0100_0001);
-    placed.extra_mut().alt_texture_ref = Some(0x0020_0001);
 
     let mut provider = MaterialProvider::new();
     provider.insert_bgsm_for_test(
@@ -887,8 +423,7 @@ fn fill_from_bgsm_forwards_greyscale_texture_when_no_displacement() {
     );
 
     let mut pool = StringPool::new();
-    let ov = build_refr_texture_overlay(&placed, &index, Some(&mut provider), &mut pool)
-        .expect("overlay");
+    let ov = bgsm_overlay(path, &mut provider, &mut pool);
     assert_eq!(
         resolved(&pool, ov.bgsm_greyscale_lut),
         Some(r"textures\a\gradient.dds")
@@ -902,11 +437,7 @@ fn fill_from_bgsm_forwards_greyscale_texture_when_no_displacement() {
 /// resolved as GreyscaleLut regardless of which it was.
 #[test]
 fn fill_from_bgsm_carries_displacement_and_greyscale_independently() {
-    let mut index = EsmCellIndex::default();
     let path = "materials/tests/both_height_lanes.bgsm";
-    index.texture_sets.insert(0x0020_0001, mnam_only_txst(path));
-    let mut placed = empty_placed_ref(0x0100_0001);
-    placed.extra_mut().alt_texture_ref = Some(0x0020_0001);
 
     let mut provider = MaterialProvider::new();
     provider.insert_bgsm_for_test(
@@ -922,8 +453,7 @@ fn fill_from_bgsm_carries_displacement_and_greyscale_independently() {
     );
 
     let mut pool = StringPool::new();
-    let ov = build_refr_texture_overlay(&placed, &index, Some(&mut provider), &mut pool)
-        .expect("overlay");
+    let ov = bgsm_overlay(path, &mut provider, &mut pool);
     assert_eq!(resolved(&pool, ov.bgsm_height), Some(r"textures\a\displ.dds"));
     assert_eq!(
         resolved(&pool, ov.bgsm_greyscale_lut),
@@ -940,11 +470,7 @@ fn fill_from_bgsm_carries_displacement_and_greyscale_independently() {
 /// flow down to the overlay when the child leaves it empty.
 #[test]
 fn fill_from_bgsm_new_roles_honor_child_first_chain() {
-    let mut index = EsmCellIndex::default();
     let path = "materials/tests/chained.bgsm";
-    index.texture_sets.insert(0x0020_0001, mnam_only_txst(path));
-    let mut placed = empty_placed_ref(0x0100_0001);
-    placed.extra_mut().alt_texture_ref = Some(0x0020_0001);
 
     let mut provider = MaterialProvider::new();
     provider.insert_bgsm_for_test(
@@ -964,8 +490,7 @@ fn fill_from_bgsm_new_roles_honor_child_first_chain() {
     );
 
     let mut pool = StringPool::new();
-    let ov = build_refr_texture_overlay(&placed, &index, Some(&mut provider), &mut pool)
-        .expect("overlay");
+    let ov = bgsm_overlay(path, &mut provider, &mut pool);
     assert_eq!(
         resolved(&pool, ov.lighting),
         Some(r"textures\parent\lighting.dds")
@@ -979,11 +504,7 @@ fn fill_from_bgsm_new_roles_honor_child_first_chain() {
 
 #[test]
 fn fill_from_bgsm_forwards_every_bgem_texture_role() {
-    let mut index = EsmCellIndex::default();
     let path = "materials/tests/full_role_set.bgem";
-    index.texture_sets.insert(0x0020_0001, mnam_only_txst(path));
-    let mut placed = empty_placed_ref(0x0100_0001);
-    placed.extra_mut().alt_texture_ref = Some(0x0020_0001);
 
     let mut provider = MaterialProvider::new();
     provider.insert_bgem_for_test(
@@ -1016,8 +537,7 @@ fn fill_from_bgsm_forwards_every_bgem_texture_role() {
     );
 
     let mut pool = StringPool::new();
-    let ov = build_refr_texture_overlay(&placed, &index, Some(&mut provider), &mut pool)
-        .expect("MNAM-only TXST + resolvable BGEM must produce an overlay");
+    let ov = bgsm_overlay(path, &mut provider, &mut pool);
 
     // Pre-#2594 roles.
     assert_eq!(

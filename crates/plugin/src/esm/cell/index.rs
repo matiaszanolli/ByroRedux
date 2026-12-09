@@ -153,10 +153,10 @@ pub struct EsmCellIndex {
     /// Full TXST records keyed by form ID — all 8 texture slots
     /// (diffuse/normal/glow/parallax/env/env_mask/inner/specular).
     /// Pre-#357 only the diffuse slot was retained (via the
-    /// `landscape_textures` LTEX→TXST.TX00 path), so any future REFR
-    /// XATO/XTXR override that points to a TXST can now apply the
-    /// full set instead of silently dropping 7 of 8 channels. See
-    /// audit S6-11.
+    /// `landscape_textures` LTEX→TXST.TX00 path). See audit S6-11. No
+    /// REFR sub-record overrides a placement's textures with one: the
+    /// `XATO` / `XTXR` reads were dropped because no game writes them
+    /// that way (#7944).
     pub texture_sets: HashMap<u32, TextureSet>,
     /// FO4+ SCOL (Static Collection) records keyed by form ID —
     /// each packages N child base forms + per-child placement arrays.
@@ -203,7 +203,7 @@ pub struct EsmCellIndex {
     /// optional intensity)` substitutions plus an optional path-prefix
     /// filter. REFR `XMSP` sub-records (FO4-DIM6-02 stage 2) point at
     /// an MSWP form ID and the cell loader looks the table up here to
-    /// produce per-REFR `TextureSlotSwap` overrides. Without MSWP every
+    /// substitute the base mesh's materials per REFR. Without MSWP every
     /// vanilla Raider armour, settlement clutter colour-variant, and
     /// Vault decay overlay renders identically across REFRs.
     ///

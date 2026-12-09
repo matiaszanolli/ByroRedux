@@ -600,7 +600,7 @@ at most 0.25).
 **`PlacedRef`** was 488 bytes with its optional data inline; it is 56 since
 Phase 3 (MRS-IDX-002, pinned by `placed_ref_inline_size_is_bounded`). "Optional
 data" is every field but the form ids, transform, group type and flag booleans,
-and lives in a `PlacedRefExtra` (448 bytes) boxed only for a reference that
+and lives in a `PlacedRefExtra` (448 bytes at Phase 3, 416 since #7944) boxed only for a reference that
 carries any: `placed.teleport` reads the box through `Deref` and reads an empty
 shared value when there is none; writing one goes through `extra_mut()`, so a
 pass over every reference allocates no box. The census below is unchanged, since

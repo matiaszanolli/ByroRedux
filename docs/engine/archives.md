@@ -620,7 +620,7 @@ takes the staged bytes instead of reading the archive
   withdrawn and read inline. Only a read already running is waited for.
 - Staged bytes are capped at 256 MiB. The store is cleared when the cell's
   apply completes, is cancelled, or is dropped.
-- REFR-overlay paths (XATO / XTXR / MSWP) are not predicted. FO4
+- REFR-overlay paths (MSWP / XLMS swaps) are not predicted. FO4
   precombines are, now that the worker pre-parses them (see "FO4
   precombines on the worker" above).
 

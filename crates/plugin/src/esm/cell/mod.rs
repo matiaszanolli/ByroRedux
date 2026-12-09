@@ -47,7 +47,7 @@ pub use landscape::{LandscapeData, LandscapeTextureHavok, StoredLandscape, Terra
 pub use lighting::{CellLighting, HeightFogTail, StarfieldLighting};
 pub use placed_ref::{
     ActivateParent, AudioMarker, CellOwnership, EnableParent, LinkedRef, LockData, PlacedRef,
-    PlacedRefExtra, PortalLink, PrimitiveBounds, RagdollPoseBone, TeleportDest, TextureSlotSwap,
+    PlacedRefExtra, PortalLink, PrimitiveBounds, RagdollPoseBone, TeleportDest,
 };
 pub use spaces::{LoadDoor, SpaceGraph, SpaceId, SpaceKey, SpaceRoute};
 pub use worldspace::{WorldspaceRecord, worldspace_flags};

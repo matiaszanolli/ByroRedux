@@ -90,9 +90,8 @@ pub(super) fn resolve_mesh_paths_with_pre_merge(
         .enumerate()
         .map(|(sub_mesh_index, mesh)| {
             // #973 / FO4-D4-NEW-08-followup — apply the REFR's XMSP
-            // material-swap table per shape. `build_refr_texture_overlay`
-            // only substitutes ONE shape's `material_path` (whichever the
-            // overlay's own XATO already carries); every other shape
+            // material-swap table per shape. Before #973 only one shape's
+            // `material_path` was substituted; every other shape
             // in a multi-shape mesh (e.g. a Raider armour's separate body /
             // arm / leg pieces) was silently left on its NIF-authored BGSM.
             //
@@ -100,10 +99,8 @@ pub(super) fn resolve_mesh_paths_with_pre_merge(
             // shared one) against the entries, then — only when a
             // substitution actually changes the path — walks
             // the swapped target's BGSM/BGEM chain via a shape-scoped clone
-            // of the overlay. Cloning first means any slot the REFR-level
-            // XATO/XTXR already set stays put (`fill_from_bgsm`'s
-            // first-empty-wins policy never overwrites it); only slots the
-            // per-shape swap actually contributes get filled. When no swap
+            // of the overlay; the REFR-level overlay carries no texture of
+            // its own (#7944), so the clone's slots are the swap's. When no swap
             // fires, `shape_ov` stays `None` and behaviour is identical to
             // pre-#973.
             let mut shape_ov: Option<RefrTextureOverlay> = None;
@@ -261,8 +258,8 @@ pub(super) fn resolve_mesh_paths_with_pre_merge(
                         (None, MaterialTextureSource::Absent)
                     }
                 };
-            // Effective texture slot paths. REFR overlay
-            // (XATO/XTXR) wins over the NIF-authored paths
+            // Effective texture slot paths. The REFR overlay (a
+            // material swap's material) wins over the NIF-authored paths
             // when present; for slots the overlay left empty the
             // cached NIF's texture rides through. `None` on both
             // sides means the slot has no texture. See #584.
@@ -2668,11 +2665,8 @@ mod tests {
         let mut placed =
             crate::cell_loader::refr_texture_overlay_tests::empty_placed_ref(0x0100_0001);
         placed.extra_mut().material_swap_ref = Some(0x0024_0001);
-        let overlay = {
-            let mut pool = world.resource_mut::<StringPool>();
-            crate::cell_loader::build_refr_texture_overlay(&placed, &index, None, &mut pool)
-                .expect("XMSP alone must produce an overlay")
-        };
+        let overlay = crate::cell_loader::build_refr_texture_overlay(&placed, &index)
+            .expect("XMSP alone must produce an overlay");
 
         let resolved = resolve_mesh_paths(&mut world, &[mesh], Some(&overlay), None, None);
         assert_eq!(
