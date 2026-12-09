@@ -29,6 +29,15 @@ PRD's §3. The owners are the rows of its §3.1, in row order: `navmesh_bodies`,
 `dead_texture_roles`, `material_index`, `other`. `p5-soak.sh` writes the same
 keys, without the disposition, as `soak.csv` columns (MRS-GRW-001).
 
+Two continuation lines follow the `mem:` line in the bench output and in the
+`mem` command's reply, and the soak turns their fields into columns too.
+`mem.other:` gives row 14's parts in MiB: `ecs_storage`, `nif_import_cache`,
+`scene_import_cache`, `audio_caches`, `archive_tables`, `string_pool` and
+`handle_slot_tables`. `mem.caches:` gives entry counts, not bytes, for the four
+caches keyed by content whose values carry no heap accounting:
+`actor_graph_entries`, `object_graph_entries`, `decompiled_pex_entries` and
+`object_sequence_entries` (MRS-GRW-004, § Session growth).
+
 **Collection** walks the index and the world, so it runs only for the line and
 the command, never on the per-frame telemetry cadence. With no renderer (a
 console command before the device exists), the GPU-side readings come from the
@@ -48,7 +57,7 @@ persistent, other) and the locator's own bytes to the line (MRS-G-007).
 | Upload queue (10) | `TextureRegistry::pending_dds_upload_bytes()` now; `peak_upload_queue_mib` is its high water since start (MRS-UPL-002) |
 | Clips (11), material index (13) | `AnimationClipRegistry::heap_bytes()`; `MaterialIndex::heap_bytes()` of each resident Starfield component database, each `Arc` once |
 | Dead texture roles (12) | **VRAM**, not RAM, and left out of the host sum: `TextureRegistry::texture_bytes` of every texture whose every binding is a dead role (`memory_report/dead_textures.rs`): `lighting` and `wrinkle` always (#2712), `flow` off mesh water, `greyscale_lut` without the palette flags, `environment` when the material's `env_map_scale` is 0 (except MultiLayerParallax and EyeEnvmap, whose strength comes from elsewhere), `emissive` when the material authors no emission (a black colour or a zero multiplier) and no `AnimatedEmissiveColor`, `AnimatedShaderColor` or `AnimatedShaderFloat` is on the entity: every read of the map is a product with the material's colour and multiplier (`triangle.frag`, `rayHitEmission`), and Starfield's parked emissive settings leave the colour black. The rule reads the values at the report's instant, so an enchantment glow written later (`magic_shader.rs`) makes the map live. `tex.missing` lists unresolved textures in these roles apart from its count. Needs the device, so the console `mem` prints `?` |
-| Other (14) | `OtherParts` (`memory_report/other.rs`): ECS storage arrays by capacity (`World::storage_heap_bytes`), the NIF import and scene import caches (`heap_bytes()` on the imported types), the sound and voice caches' `bytes_estimate()`, and the opened archives' file tables. `mem` and the bench print the parts as a `mem.other:` line. UI allocations (Ruffle, egui) are not reachable and stay unattributed |
+| Other (14) | `OtherParts` (`memory_report/other.rs`): ECS storage arrays by capacity (`World::storage_heap_bytes`), the NIF import and scene import caches (`heap_bytes()` on the imported types), the sound and voice caches' `bytes_estimate()`, and the opened archives' file tables. `mem` and the bench print the parts as a `mem.other:` line. `StringPool::heap_bytes`, a lower bound (the interned text plus an end offset and a symbol per entry; the allocator's slack and the dedup table's control bytes are not reachable); and the mesh and static BLAS slot tables (`MeshRegistry::slot_table_bytes`, `AccelerationManager::blas_slot_table_bytes`: spine by capacity plus a box per live entry), read from the last ownership sample, which is why the console has them. UI allocations (Ruffle, egui) are not reachable and stay unattributed |
 
 `unattributed = rss − (Σ host owners + alloc_free)`, signed, and
 `unattributed_share` is it over RSS. It includes driver mappings, code and
@@ -208,9 +217,11 @@ process (Skyrim's run was also 126 MiB into swap).
 ## Session growth
 
 **The growth is fixed** (#7718, below). `p5-soak.sh` records the `mem:` fields
-of every cycle in `soak.csv` (MRS-GRW-001, Phase 1), and the split of MRS-GRW-002
-is published for the streaming-off arm (§ Split, below); the gates of MRS-GRW-003
-and -004 are **not built yet**. Runs from before the
+of every cycle in `soak.csv` (MRS-GRW-001, Phase 1), the split of MRS-GRW-002
+is published for the streaming-off arm (§ Split, below), and the soak gates the
+Q8 bound itself (MRS-GRW-003, § Gate). Each structure that outlives a cell
+unload has its bound and its `mem:` field in § What can grow (MRS-GRW-004),
+except the five rows that name none. Runs from before the
 fix are also in [Texture Streaming § Soaks](texture-streaming.md#123-soaks-a9-a10) and
 [§ Reads in flight](texture-streaming.md#126-reads-in-flight-and-eviction-order-7417-2026-11-25-and--26).
 
@@ -334,34 +345,47 @@ swap, texture slots 772 throughout, **PASS** with a ratio of **0.953**.
   21 MiB is likely the estimate drifting, not tables growing (not verified).
 - The streaming-on arm has not been split.
 
-**Gate** (designed). Beside its 1.5× bound, the soak fails when the last ten cycles' mean
-RSS plus swap exceeds 1.10 × that of cycles 11–20 (Q8). It needs at least 30 cycles to
-judge; a run of the default duration with fewer fails as unmeasured, and a
-shortened run prints the ratio without judging it. Both streaming arms run.
+### Gate (MRS-GRW-003)
 
-**What can grow.** These outlive a cell unload. Each needs a byte cap, or a
-stated bound and why it holds (a content limit, or a cost per never-reused id),
-in this table before Phase 2 closes (MRS-GRW-004). The state is HEAD on 2026-12-03; which of them actually grows in
-a soak is **not measured**, except as the probe run above shows: it saw no net
-growth in any of them.
+`p5-soak.sh` fails when the last ten cycles' mean RSS plus swap exceeds 1.10 ×
+that of cycles 11–20 (Q8), beside its 1.5× warm-up bound. It needs
+`BYROREDUX_SOAK_MIN_CYCLES` (30) cycles to judge: a run of 30 minutes or more
+with fewer fails as unmeasured, so windows on a slow machine cannot overlap, and
+a shortened run prints the ratio without judging it. The ratio is on the PASS
+line. Both streaming arms are run, one invocation each
+(`BYROREDUX_SOAK_TEXTURE_STREAMING=0` and `1`).
 
-| Structure | Bound today |
-|---|---|
-| `SparseSetStorage` index (`crates/core/src/ecs/sparse_set.rs`) | Paged by `EntityId` (#7718): 4 KiB a page with a live entry, freed at load boundaries once empty, plus 8 B of page table per 1 024 ids ever spawned, in each storage |
-| Mesh and static BLAS slot tables | 8 B per mesh handle ever issued, each (handles are never reused, #372; boxed since #7718) |
-| `AnimationClipRegistry` | No cap; released slots stay as stubs |
-| `StringPool` | Append-only |
-| `ActorGraphCache`, `ObjectGraphCache`, `DecompiledPexCache`, `ObjectSequenceStore` | No cap; keyed by content, so bounded by what the load order holds |
-| Physics world | Bodies are removed with their cell; the FO4 exterior soak leaves 17 (#6632) |
-| `NifImportRegistry` | 2 048 entries, a count and not a byte cap (§ NIF Import Cache) |
-| `SceneImportCache` | 300 entries, a count |
-| Material / BGSM caches | Entry counts (§ Material / BGSM Cache) |
-| `SharedToneCache` | 32 MiB and 256 entries |
-| `SoundCache` / `VoiceSoundCache` | Closed key space / byte budget |
-| CSG `ChunkCache` | Fixed entry count |
-| Geometry host pools | High-water capacity kept (§ Mesh Registry); removed by MRS-GEO-001 |
-| Staging pools | 128 MiB each (§ Mesh Registry, § Texture Registry) |
-| Texture prefetch store | Owned by § Texture Prefetch Store |
+### What can grow (MRS-GRW-004)
+
+These outlive a cell unload. Each has a cap, or a stated bound and why it holds
+(a content limit, or a cost per never-reused id), and the `mem:` field that
+reports it. The state is HEAD on 2026-12-09 (bounds checked against the code:
+`STUCK_PRUNE_THRESHOLD`, `MAX_CACHE_BYTES`, `MAX_CACHE_ENTRIES`,
+`DEFAULT_MAX_ENTRIES`, `DEFAULT_STAGING_BUDGET_BYTES`, `VOICE_NEGATIVE_CAP`).
+Which of them grows in a soak is read from the `soak.csv` columns; the probe run
+above saw no net growth in any.
+
+| Structure | Cap, or bound and why it holds | `mem:` field |
+|---|---|---|
+| `SparseSetStorage` index (`crates/core/src/ecs/sparse_set.rs`) | Cost per never-reused entity id: 4 KiB a page with a live entry, freed at load boundaries once empty, plus 8 B of page table per 1 024 ids ever spawned, in each storage (#7718) | `ecs_storage_mib` |
+| Mesh and static BLAS slot tables | Cost per never-reused mesh handle (#372): 8 B in each table plus a box per live entry. About 1 474 handles a cycle in the FNV soak, so about 23 KiB a cycle | `handle_slot_tables_mib` |
+| `AnimationClipRegistry` | Cost per released clip, never reused: one `AnimationClip` header stays as a stub (`stub_slot_count` in `stats`). Live clips are bounded by the load order's models, memoised by path (#790) | `idle_clips_mib` (row 11, the whole registry by capacity) |
+| `StringPool` | No cap and it never forgets: bounded by the distinct case-folded strings the content interns (names, EDIDs, paths), each stored once, so a cost per distinct string and not per load | `string_pool_mib` (lower bound) |
+| `ActorGraphCache`, `ObjectGraphCache`, `DecompiledPexCache`, `ObjectSequenceStore` | Keyed by content (project path, script name, model key), each decoded once and a failure remembered once: bounded by the distinct keys the load order holds. `ObjectGraphCache`'s stuck table is keyed by entity id instead, and is pruned of despawned entities whenever it reaches 256 entries, so it holds at most 256 plus the entities still stuck | `actor_graph_entries`, `object_graph_entries`, `decompiled_pex_entries`, `object_sequence_entries` (`mem.caches:`, entries not bytes) |
+| Physics world | Bodies are removed with their cell; the FO4 exterior soak's 17 stranded bodies were #6632, fixed in `dcef344e6` | `collision_mib` (row 9); `physics_bodies` in the ownership gate |
+| `NifImportRegistry` | 2 048 entries, a count and not a byte cap (`BYRO_NIF_CACHE_MAX` overrides; § NIF Import Cache) | `nif_import_cache_mib` |
+| `SceneImportCache` | 300 entries, a count (`DEFAULT_MAX_ENTRIES`) | `scene_import_cache_mib` |
+| `SoundCache` / `VoiceSoundCache` | Closed key space / byte budget (`DEFAULT_BUDGET_BYTES`); the voice cache's negative entries are capped at 4 096 (`VOICE_NEGATIVE_CAP`) | `audio_caches_mib` |
+| Geometry host pools | High-water capacity kept (§ Mesh Registry); removed by MRS-GEO-001 | `geometry_pools_mib` |
+| Material / BGSM caches | Entry caps with half-eviction: 1 024 BGEM entries, 1 024 failed paths, 256 template chains (§ Material / BGSM Cache) | none |
+| `SharedToneCache` | 32 MiB and 256 entries (`npc_spawn/seam_blend/tone.rs`) | none |
+| CSG `ChunkCache` | Fixed entry count, FIFO, 64 KiB chunks (`crates/bsa/src/csg.rs`) | none |
+| Staging pools | 128 MiB each (`DEFAULT_STAGING_BUDGET_BYTES`; § Mesh Registry, § Texture Registry) | none |
+| Texture prefetch store | 256 MiB of ready bytes (`STAGED_BYTE_CAP`; § Texture Prefetch Store) | none |
+
+The five rows with no `mem:` field are bounded by a constant that does not move
+with the session, so a soak could not show them grow. MRS-GRW-004 as worded asks
+for a field on each; those fields are not built.
 
 ---
 

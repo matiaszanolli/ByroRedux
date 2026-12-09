@@ -1580,6 +1580,14 @@ impl MeshRegistry {
             + self.pending_indices.capacity() * std::mem::size_of::<u32>()) as u64
     }
 
+    /// Host bytes of the mesh slot table: its spine by capacity plus a box
+    /// for each live mesh (`GpuMesh` holds no heap vector of its own). One of
+    /// the two handle-indexed tables of MRS-GRW-004.
+    pub fn slot_table_bytes(&self) -> u64 {
+        (self.meshes.capacity() * std::mem::size_of::<MeshSlot>()
+            + self.live_slot_count() * std::mem::size_of::<GpuMesh>()) as u64
+    }
+
     pub fn is_empty(&self) -> bool {
         self.meshes.is_empty()
     }

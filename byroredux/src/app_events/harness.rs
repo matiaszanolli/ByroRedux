@@ -291,6 +291,7 @@ impl App {
             crate::memory_report::collect(&self.world, self.renderer.as_ref()).line()
         );
         println!("{}", crate::memory_report::other::OtherParts::take(&self.world).line());
+        println!("{}", crate::memory_report::other::CacheEntries::take(&self.world).line());
         // M39 TXS-TEL-002 — texture streaming's per-session line, printed
         // with streaming off too: its `floor_ready_ms` is then the A6 control.
         if let Some(residency) = self

@@ -33,6 +33,14 @@ pub(crate) struct DecompiledPexCache(
 
 impl byroredux_core::ecs::resource::Resource for DecompiledPexCache {}
 
+impl DecompiledPexCache {
+    /// Scripts held, decompiled or found in no archive, for the `mem.caches:`
+    /// line (MRS-GRW-004).
+    pub(crate) fn entry_count(&self) -> usize {
+        self.0.len()
+    }
+}
+
 /// The cached decompile of `script_name`, doing the extraction + decompile on
 /// first sight. The first decompile also records the compatibility preflight in
 /// the load order's registry (once per script — the registry dedups by

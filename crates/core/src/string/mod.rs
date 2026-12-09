@@ -87,6 +87,27 @@ impl StringPool {
         }
     }
 
+    /// Distinct strings interned so far. Only grows: the pool never forgets a
+    /// string, so a session's count is bounded by the distinct names its
+    /// content holds (MRS-GRW-004).
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// A lower bound on the pool's heap bytes, for the `mem:` report: the
+    /// interned text, plus per entry the backend's end offset and the dedup
+    /// table's symbol. The allocator's capacity slack and the dedup table's
+    /// control bytes are not reachable, so the real figure is somewhat higher.
+    /// Walks every string: for a report, not a frame.
+    pub fn heap_bytes(&self) -> usize {
+        let text: usize = self.0.iter().map(|(_, s)| s.len()).sum();
+        text + self.len() * (std::mem::size_of::<usize>() + std::mem::size_of::<FixedString>())
+    }
+
     /// Dump every interned string in **symbol order** (symbol 0, 1, 2 …).
     ///
     /// The `StringBackend` assigns symbols contiguously as strings are
@@ -187,6 +208,24 @@ impl Resource for StringPool {}
 
 #[cfg(test)]
 mod tests {
+    /// MRS-GRW-004 — the pool reports its size: it counts distinct strings
+    /// once (case-folded), and its byte estimate covers at least their text
+    /// and moves with every new entry.
+    #[test]
+    fn the_pool_reports_its_entries_and_a_byte_lower_bound() {
+        let mut pool = super::StringPool::new();
+        assert!(pool.is_empty());
+        assert_eq!(pool.heap_bytes(), 0);
+        pool.intern("Bip01 Head");
+        pool.intern("bip01 head");
+        assert_eq!(pool.len(), 1, "the case-folded repeat is the same entry");
+        let one = pool.heap_bytes();
+        assert!(one >= "bip01 head".len(), "{one}");
+        pool.intern("Bip01 Spine");
+        assert_eq!(pool.len(), 2);
+        assert!(pool.heap_bytes() > one + "bip01 spine".len() - 1);
+    }
+
     use super::*;
 
     #[test]

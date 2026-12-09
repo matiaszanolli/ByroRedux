@@ -23,6 +23,13 @@ pub(crate) struct ObjectSequenceStore(HashMap<String, SequenceTable>);
 
 impl Resource for ObjectSequenceStore {}
 
+impl ObjectSequenceStore {
+    /// Models with a sequence table, for the `mem.caches:` line (MRS-GRW-004).
+    pub(crate) fn entry_count(&self) -> usize {
+        self.0.len()
+    }
+}
+
 /// The [`NamedSequences`] for the model under `key`: converted and registered on first use,
 /// shared afterwards. `None` for a model with no sequences.
 pub(crate) fn named_sequences_for(

@@ -14,6 +14,7 @@ impl ConsoleCommand for MemCommand {
         CommandOutput::lines(vec![
             crate::memory_report::collect(world, None).line(),
             crate::memory_report::other::OtherParts::take(world).line(),
+            crate::memory_report::other::CacheEntries::take(world).line(),
         ])
     }
 }

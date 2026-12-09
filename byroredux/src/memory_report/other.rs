@@ -17,6 +17,15 @@ pub(crate) struct OtherParts {
     pub(crate) audio_caches: u64,
     /// Opened archives' file tables.
     pub(crate) archive_tables: u64,
+    /// The string pool: interned text and its per-entry index, a lower bound
+    /// (`StringPool::heap_bytes`). Grows with the distinct names the content
+    /// holds and never shrinks (MRS-GRW-004).
+    pub(crate) string_pool: u64,
+    /// The mesh and static BLAS slot tables, indexed by mesh handle: 8 bytes
+    /// per handle ever issued in each, plus the live entries (MRS-GRW-004).
+    /// GPU-side, so read from the last ownership sample (at most one cadence
+    /// old), which the console command also has.
+    pub(crate) handle_slot_tables: u64,
 }
 
 impl OtherParts {
@@ -35,6 +44,12 @@ impl OtherParts {
                 .map_or(0, |cache| cache.heap_bytes() as u64),
             audio_caches: audio.sound_cache_bytes + audio.voice_cache_bytes,
             archive_tables: crate::asset_provider::resident_archive_table_bytes(),
+            string_pool: world
+                .try_resource::<byroredux_core::string::StringPool>()
+                .map_or(0, |pool| pool.heap_bytes() as u64),
+            handle_slot_tables: world
+                .try_resource::<byroredux_core::ecs::OwnershipTelemetry>()
+                .map_or(0, |t| t.current.handle_slot_table_bytes),
         }
     }
 
@@ -44,6 +59,8 @@ impl OtherParts {
             + self.scene_import_cache
             + self.audio_caches
             + self.archive_tables
+            + self.string_pool
+            + self.handle_slot_tables
     }
 
     /// `mem.other:` and each part in MiB, for the `mem` command.
@@ -54,11 +71,95 @@ impl OtherParts {
             ("scene_import_cache", self.scene_import_cache),
             ("audio_caches", self.audio_caches),
             ("archive_tables", self.archive_tables),
+            ("string_pool", self.string_pool),
+            ("handle_slot_tables", self.handle_slot_tables),
         ];
         let mut line = String::from("mem.other:");
         for (key, bytes) in parts {
             line.push_str(&format!(" {key}_mib={}", super::mib(Some(bytes))));
         }
         line
+    }
+}
+
+/// Entries held by the caches that outlive a cell unload and are keyed by
+/// content, not sized in bytes (MRS-GRW-004): their value types carry no heap
+/// accounting, and what bounds them is the number of distinct keys the load
+/// order holds, which is what a soak should see level off.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CacheEntries {
+    /// `ActorGraphCache`: graphs, behaviors and skeletons.
+    pub(crate) actor_graphs: u64,
+    /// `ObjectGraphCache`: resolved projects plus stuck entities.
+    pub(crate) object_graphs: u64,
+    /// `DecompiledPexCache`: scripts.
+    pub(crate) decompiled_pex: u64,
+    /// `ObjectSequenceStore`: models with a sequence table.
+    pub(crate) object_sequences: u64,
+}
+
+impl CacheEntries {
+    pub(crate) fn take(world: &World) -> Self {
+        Self {
+            actor_graphs: world
+                .try_resource::<crate::asset_provider::ActorGraphCache>()
+                .map_or(0, |c| c.entry_count() as u64),
+            object_graphs: world
+                .try_resource::<crate::asset_provider::ObjectGraphCache>()
+                .map_or(0, |c| c.entry_count() as u64),
+            decompiled_pex: world
+                .try_resource::<crate::asset_provider::DecompiledPexCache>()
+                .map_or(0, |c| c.entry_count() as u64),
+            object_sequences: world
+                .try_resource::<crate::cell_loader::object_sequences::ObjectSequenceStore>()
+                .map_or(0, |c| c.entry_count() as u64),
+        }
+    }
+
+    /// `mem.caches:` and each count, for the `mem` command and the bench.
+    pub(crate) fn line(&self) -> String {
+        format!(
+            "mem.caches: actor_graph_entries={} object_graph_entries={} decompiled_pex_entries={} object_sequence_entries={}",
+            self.actor_graphs, self.object_graphs, self.decompiled_pex, self.object_sequences
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The soak turns every `mem:` continuation line into columns and fails
+    /// when the key set changes mid-run, so the lines print the same keys
+    /// whether or not a cache's resource exists yet (MRS-GRW-004).
+    #[test]
+    fn the_cache_lines_print_every_key_with_no_resources() {
+        let world = World::new();
+        assert_eq!(
+            CacheEntries::take(&world).line(),
+            "mem.caches: actor_graph_entries=0 object_graph_entries=0 decompiled_pex_entries=0 object_sequence_entries=0"
+        );
+        let other = OtherParts::take(&world).line();
+        for key in ["string_pool_mib=", "handle_slot_tables_mib="] {
+            assert!(other.contains(key), "{key} in {other}");
+        }
+    }
+
+    /// The new parts count toward row 14, so they leave the unattributed share.
+    #[test]
+    fn the_string_pool_and_slot_tables_count_in_the_row_total() {
+        let mut parts = OtherParts::default();
+        parts.string_pool = 5;
+        parts.handle_slot_tables = 7;
+        assert_eq!(parts.total(), 12);
+    }
+
+    #[test]
+    fn the_cache_counts_follow_what_each_cache_holds() {
+        let mut world = World::new();
+        world.insert_resource(crate::asset_provider::DecompiledPexCache::default());
+        world.insert_resource(crate::cell_loader::object_sequences::ObjectSequenceStore::default());
+        let counts = CacheEntries::take(&world);
+        assert_eq!((counts.decompiled_pex, counts.object_sequences), (0, 0));
     }
 }

@@ -137,6 +137,12 @@ pub struct OwnershipSnapshot {
     /// Bytes of DDS uploads queued and not yet flushed (PRD §3.1 row 10).
     /// Occupancy: zero between loads, bounded during one (MRS-UPL-001).
     pub upload_queue_bytes: u64,
+    /// Host bytes of the two tables indexed by mesh handle, which gain a slot
+    /// for every handle ever issued and never give one back: the mesh slot
+    /// table and the static BLAS slot table (MRS-GRW-004). Monotonic by
+    /// design: handles are never reused (#372), so the cost is the spine, 8
+    /// bytes a handle in each, plus the live entries' boxes.
+    pub handle_slot_table_bytes: u64,
     /// Populated `BlasEntry` slots. The backing `Vec` is index-addressed by
     /// mesh handle so its *length* is monotonic; this counts `Some`.
     pub blas_entries: u64,
@@ -309,6 +315,11 @@ impl OwnershipSnapshot {
                 policy: Occupancy,
             },
             OwnerClass {
+                name: "handle_slot_table_bytes",
+                value: self.handle_slot_table_bytes,
+                policy: Monotonic,
+            },
+            OwnerClass {
                 name: "blas_entries",
                 value: self.blas_entries,
                 policy: Exact,
@@ -446,6 +457,7 @@ impl OwnershipSnapshot {
         self.texture_resident_bytes = next();
         self.geometry_pool_bytes = next();
         self.upload_queue_bytes = next();
+        self.handle_slot_table_bytes = next();
         self.blas_entries = next();
         self.tlas_instances = next();
         self.terrain_tiles = next();

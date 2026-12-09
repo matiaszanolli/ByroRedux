@@ -57,6 +57,12 @@ pub(crate) struct ActorGraphCache {
 impl Resource for ActorGraphCache {}
 
 impl ActorGraphCache {
+    /// Entries held: graphs, behaviors and skeletons (decoded or tried and
+    /// failed), for the `mem.caches:` line (MRS-GRW-004).
+    pub(crate) fn entry_count(&self) -> usize {
+        self.graphs.len() + self.behaviors.len() + self.skeletons.len()
+    }
+
     /// Whether a graph is waiting on a clip.
     pub(crate) fn has_wanted(&self) -> bool {
         self.graphs

@@ -4,7 +4,8 @@
 
 use super::super::allocator::SharedAllocator;
 use super::super::buffer::GpuBuffer;
-use super::AccelerationManager;
+use super::{AccelerationManager, BlasSlot};
+use super::types::BlasEntry;
 use super::constants::WORKING_SET_FLOOR;
 use super::predicates::{
     blas_budget_for_heap, scratch_alignment_padding, scratch_should_shrink,
@@ -537,6 +538,14 @@ impl AccelerationManager {
     /// (#2374) holds to an exact return across a load/unload cycle.
     pub fn live_static_blas_count(&self) -> usize {
         self.blas_entries.iter().filter(|e| e.is_some()).count()
+    }
+
+    /// Host bytes of the static BLAS slot table, indexed by mesh handle: its
+    /// spine by capacity plus a box for each live entry (`BlasEntry` holds no
+    /// heap vector of its own). The other handle-indexed table of MRS-GRW-004.
+    pub fn blas_slot_table_bytes(&self) -> u64 {
+        (self.blas_entries.capacity() * std::mem::size_of::<BlasSlot>()
+            + self.live_static_blas_count() * std::mem::size_of::<BlasEntry>()) as u64
     }
 
     /// Number of per-entity skinned BLAS currently resident. Paired with

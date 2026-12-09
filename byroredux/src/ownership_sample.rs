@@ -101,6 +101,7 @@ pub(crate) fn sample_gpu_owners(
     out.texture_resident_bytes = ctx.texture_registry.texture_image_bytes();
     out.geometry_pool_bytes = ctx.mesh_registry.host_geometry_pool_bytes();
     out.upload_queue_bytes = ctx.texture_registry.pending_dds_upload_bytes();
+    out.handle_slot_table_bytes = ctx.mesh_registry.slot_table_bytes();
     out.terrain_tiles = ctx.occupied_terrain_tile_count() as u64;
 
     if let Some(accel) = ctx.accel_manager.as_ref() {
@@ -111,6 +112,7 @@ pub(crate) fn sample_gpu_owners(
         out.blas_entries =
             (accel.live_static_blas_count() + accel.live_skinned_blas_count()) as u64;
         out.tlas_instances = accel.tlas_instances_scratch_telemetry().0 as u64;
+        out.handle_slot_table_bytes += accel.blas_slot_table_bytes();
     }
     // #4054 — occupancy, not allocation: every ground-cover buffer is
     // allocated once at pipeline creation. See the fields' own doc for what

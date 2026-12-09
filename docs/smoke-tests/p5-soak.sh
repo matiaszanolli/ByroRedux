@@ -24,6 +24,12 @@
 # process grew, and the gate passed (#7718). The full curve is retained in the
 # artifacts.
 #
+# MRS-GRW-003 (Q8) — at the end the gate compares the mean of RSS+swap over the
+# last ten cycles with its mean over cycles 11-20 and fails above 1.10. It needs
+# BYROREDUX_SOAK_MIN_CYCLES (30) cycles: a default-length run (30 minutes or more)
+# with fewer fails as unmeasured, since a slow machine would otherwise pass on
+# windows that overlap; a shortened run prints the ratio without judging it.
+#
 # M39 A10 — before shutdown a `tex.residency` probe reads the session-peak
 # resident texture bytes (`resident … (peak N)`); unless streaming is off they
 # must be at most 1.03 × the texture budget (TXS-BUD-002). The budget read is the
@@ -44,6 +50,9 @@ cd "$SMOKE_ROOT_DIR"
 PORT="${BYRO_DEBUG_PORT:-19873}"
 TIMEOUT="${BYROREDUX_SMOKE_TIMEOUT:-300}"
 SOAK_MINUTES="${BYROREDUX_SOAK_MINUTES:-30}"
+# MRS-GRW-003: the cycles the Q8 comparison needs, and the bound (a ratio).
+SOAK_MIN_CYCLES="${BYROREDUX_SOAK_MIN_CYCLES:-30}"
+Q8_BOUND=1.10
 LOG_DIR="$(mktemp -d /tmp/byro-p5-soak.XXXXXX)"
 engine_pid=""
 stop_engine() {
@@ -213,6 +222,7 @@ SECONDS=0
 cycle=0
 warmup_mem=0
 max_mem=0
+mem_samples=()
 quicksaves=0
 stderr_mark=0
 applied_count=0
@@ -294,6 +304,7 @@ while (( SECONDS < deadline_s )); do
     read -r sample_rss sample_swap <<<"$(memory_kb)"
     sample_mem=$(( sample_rss + sample_swap ))
     (( sample_mem > max_mem )) && max_mem=$sample_mem
+    mem_samples+=("$sample_mem")
     if (( cycle == 3 )); then
         warmup_mem=$sample_mem
         echo "smoke[p5-soak]: warmup complete — RSS+swap baseline ${warmup_mem} kB at cycle 3"
@@ -338,6 +349,22 @@ done
 
 kill -0 "$engine_pid" 2>/dev/null || fail "engine died before the soak deadline"
 
+# MRS-GRW-003 — Q8: the last ten cycles' mean against cycles 11-20's, RSS+swap.
+q8_ratio="not computed (${cycle} cycles, needs ${SOAK_MIN_CYCLES})"
+if (( cycle >= SOAK_MIN_CYCLES )); then
+    q8_ratio="$(printf '%s\n' "${mem_samples[@]}" | awk -v n="$cycle" '
+        NR >= 11 && NR <= 20 { early += $1 }
+        NR > n - 10 { late += $1 }
+        END { printf "%.3f", late / early }')"
+fi
+echo "smoke[p5-soak]: Q8 ratio (last ten cycles / cycles 11-20, RSS+swap): $q8_ratio (bound $Q8_BOUND)"
+if (( SOAK_MINUTES >= 30 )); then
+    (( cycle >= SOAK_MIN_CYCLES )) \
+        || fail "Q8 unmeasured: $cycle cycles in ${SOAK_MINUTES} min, needs $SOAK_MIN_CYCLES (MRS-GRW-003)"
+    awk -v r="$q8_ratio" -v b="$Q8_BOUND" 'BEGIN { exit !(r > b) }' \
+        && fail "session growth: last ten cycles' mean RSS+swap is ${q8_ratio}x cycles 11-20's, over Q8's $Q8_BOUND (MRS-GRW-003; curve in soak.csv)"
+fi
+
 # M39 A10 — texture residency probe (see the header).
 debug_command tex.residency "$LOG_DIR/tex-residency.log" \
     || fail "tex.residency probe rejected"
@@ -354,5 +381,5 @@ fi
 echo "smoke[p5-soak]: $tex_summary"
 echo "smoke[p5-soak]: soak curve ($SOAK_COLUMNS, then the mem: fields):"
 cat "$LOG_DIR/soak.csv"
-echo "smoke[p5-soak]: PASS -- ${SOAK_MINUTES} min, $cycle cycles, $quicksaves quicksaves, $applied_count door transitions, peak RSS+swap $(( max_mem / 1024 ))MiB, no panic / stuck transition / control loss / unbounded growth"
+echo "smoke[p5-soak]: PASS -- ${SOAK_MINUTES} min, $cycle cycles, $quicksaves quicksaves, $applied_count door transitions, peak RSS+swap $(( max_mem / 1024 ))MiB, Q8 ratio $q8_ratio, no panic / stuck transition / control loss / unbounded growth"
 echo "artifacts: $LOG_DIR"

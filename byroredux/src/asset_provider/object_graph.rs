@@ -42,6 +42,14 @@ struct StuckGraph {
 }
 
 impl ObjectGraphCache {
+    /// Entries held: resolved projects (decoded or tried and failed) and the
+    /// entities whose attach is stuck, for the `mem.caches:` line (MRS-GRW-004).
+    /// The stuck table is keyed by entity id, so it is the one part here that
+    /// is not bounded by content.
+    pub(crate) fn entry_count(&self) -> usize {
+        self.graphs.len() + self.stuck.len()
+    }
+
     fn is_stuck(
         &self,
         entity: EntityId,
