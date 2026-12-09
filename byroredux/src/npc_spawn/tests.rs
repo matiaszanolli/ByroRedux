@@ -2434,6 +2434,70 @@ fn an_outfit_covering_a_skin_addons_every_slot_drops_that_addon_only() {
     );
 }
 
+/// #7825 (SF-2026-12-07-D4-01) — Starfield's `Skin_Naked` authors only the body bit and
+/// `AA_Naked_Hands` claims the hand bit alone, so the hands addon's slots miss the ARMO's mask.
+/// It used to inherit the ARMO's mask, and any outfit on the body bit dropped the hands mesh.
+/// An outfit on the body bit keeps the hands; one that also covers the hand bit hides them.
+#[test]
+fn a_skin_addon_outside_the_skin_mask_keeps_its_own_slots() {
+    const RACE: u32 = 0x0100_0080;
+    const SKIN: u32 = 0x0100_0081;
+    const BODY_ADDON: u32 = 0x0100_0082;
+    const HANDS_ADDON: u32 = 0x0100_0083;
+    const SUIT: u32 = 0x0100_0084;
+    const SUIT_ADDON: u32 = 0x0100_0085;
+    const GLOVES: u32 = 0x0100_0086;
+    const GLOVES_ADDON: u32 = 0x0100_0087;
+    const BODY: u64 = 1 << 3;
+    const HANDS: u64 = 1 << 6;
+    const BODY_MESH: &str = r"actors\human\body.nif";
+    const HANDS_MESH: &str = r"actors\human\hands.nif";
+
+    let drawn = |worn: &[u32]| {
+        let mut npc = test_npc(0x0100_0088, "StarfieldSkinHands");
+        npc.race_form_id = RACE;
+        for &item_form_id in worn {
+            npc.inventory.push(byroredux_plugin::esm::records::NpcInventoryEntry {
+                item_form_id,
+                count: 1,
+                condition: None,
+            });
+        }
+        let mut index = EsmIndex { game: GameKind::Starfield, ..Default::default() };
+        index.races.insert(
+            RACE,
+            byroredux_plugin::esm::records::RaceRecord { form_id: RACE, default_skin: Some(SKIN), ..Default::default() },
+        );
+        index.items.insert(SKIN, skyrim_armor_item(SKIN, BODY, vec![BODY_ADDON, HANDS_ADDON]));
+        index.items.insert(SUIT, skyrim_armor_item(SUIT, BODY, vec![SUIT_ADDON]));
+        index.items.insert(GLOVES, skyrim_armor_item(GLOVES, HANDS, vec![GLOVES_ADDON]));
+        for (form_id, slots, path) in [
+            (BODY_ADDON, BODY, BODY_MESH),
+            (HANDS_ADDON, HANDS, HANDS_MESH),
+            (SUIT_ADDON, BODY, r"clothes\suit.nif"),
+            (GLOVES_ADDON, HANDS, r"clothes\gloves.nif"),
+        ] {
+            let mut addon = arma(form_id, path);
+            addon.biped_flags = slots;
+            addon.race_form_id = RACE;
+            index.armor_addons.insert(form_id, addon);
+        }
+        let state =
+            build_npc_equip_state(&ResolvedNpc::resolve(&npc, &index), &index, GameKind::Starfield, Gender::Male);
+        let mut paths: Vec<&str> = state.armor_to_spawn.iter().map(|armor| armor.model_path).collect();
+        paths.sort_unstable();
+        paths.into_iter().map(str::to_owned).collect::<Vec<String>>()
+    };
+
+    assert_eq!(drawn(&[]), [BODY_MESH, HANDS_MESH].map(str::to_owned), "unclothed: body and hands");
+    assert_eq!(drawn(&[SUIT]), [HANDS_MESH, r"clothes\suit.nif"].map(str::to_owned), "a body-slot suit leaves the hands");
+    assert_eq!(
+        drawn(&[SUIT, GLOVES]),
+        [r"clothes\gloves.nif", r"clothes\suit.nif"].map(str::to_owned),
+        "gloves on the hand bit hide the naked hands"
+    );
+}
+
 /// #3408 (SKY-2026-08-27b-D3-01) — a creature race whose default skin
 /// authors `BOD2 == 0` must keep its body mesh.
 ///

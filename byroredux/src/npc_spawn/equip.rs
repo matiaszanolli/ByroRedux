@@ -262,7 +262,10 @@ pub(super) fn build_npc_equip_state<'a>(
         && let Some(skin_fid) = resolved.r#traits.worn_skin.or(race.default_skin)
             && let Some(item) = index.items.get(&skin_fid)
                 && let ItemKind::Armor { biped_flags, .. } = item.kind {
-                    race_skin_mask = Some(biped_flags);
+                    // The slots the skin's addons are judged on (#7825): the ARMO's mask, plus any
+                    // addon slot that mask does not hold (below). The displacement fold reads this
+                    // union, so a glove on a slot only an addon claims still hides that addon.
+                    let mut skin_slots = biped_flags;
                     // #3357 — the race skin is the multi-ARMA case: its
                     // BOD2 covers Head|Body|Hands|Feet and three separate
                     // addons (torso / hands / feet) serve any given race.
@@ -276,7 +279,11 @@ pub(super) fn build_npc_equip_state<'a>(
                     // under clothes; without this the whole naked body drew
                     // inside every outfit, because `NakedHands` kept the
                     // skin's ARMO-wide mask from being covered. An addon
-                    // whose slots miss the skin's mask keeps the ARMO's.
+                    // whose slots all miss the skin's mask takes them as its own
+                    // (#7825): Starfield's `Skin_Naked` authors only the body bit, and
+                    // its `AA_Naked_Hands` claims the hand bit alone, so inheriting the
+                    // ARMO's mask let any outfit on the body bit drop the hands mesh.
+                    // An addon that claims nothing keeps the ARMO's.
                     for (model_path, addon_slots) in byroredux_plugin::equip::resolve_armor_mesh_slots(
                         item,
                         gender,
@@ -284,7 +291,12 @@ pub(super) fn build_npc_equip_state<'a>(
                         index,
                         game,
                     ) {
-                        let own_slots = addon_slots & biped_flags;
+                        let own_slots = match addon_slots & biped_flags {
+                            // A skin that claims no region (#3408) claims none through its addons.
+                            0 if biped_flags != 0 && addon_slots != 0 => addon_slots,
+                            within => within,
+                        };
+                        skin_slots |= own_slots;
                         armor_to_spawn.push(ResolvedArmor {
                             form_id: skin_fid,
                             source_form_id: skin_fid,
@@ -295,6 +307,7 @@ pub(super) fn build_npc_equip_state<'a>(
                             authored_biped_mask: if own_slots != 0 { own_slots } else { biped_flags },
                         });
                     }
+                    race_skin_mask = Some(skin_slots);
                 }
 
     // Default outfit (OTFT.items) → expand each entry through the
