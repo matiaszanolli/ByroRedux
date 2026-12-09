@@ -9,7 +9,7 @@
 
 use std::mem::size_of;
 
-use super::cell::{CellData, LandscapeData, PlacedRef};
+use super::cell::{CellData, LandscapeData, PlacedRef, PlacedRefExtra};
 use super::records::EsmIndex;
 use super::records::script_instance::{PropertyValue, ScriptInstanceData};
 
@@ -56,17 +56,25 @@ impl ScriptInstanceData {
 
 impl PlacedRef {
     /// Bytes this reference owns out of line, beside its inline
-    /// `size_of::<PlacedRef>()` in the cell's vector.
+    /// `size_of::<PlacedRef>()` in the cell's vector: the optional-data box
+    /// (MRS-IDX-002) and what it owns.
     pub fn heap_bytes(&self) -> usize {
-        vec(&self.linked_refs)
-            + vec(&self.activate_parents)
-            + vec(&self.location_ref_types)
-            + vec(&self.rooms)
-            + vec(&self.portals)
-            + vec(&self.texture_slot_swaps)
-            + vec(&self.layered_material_swap_refs)
-            + vec(&self.ragdoll_pose)
-            + self.script_instance.as_ref().map_or(0, ScriptInstanceData::heap_bytes)
+        let Some(extra) = self.extra.as_deref() else {
+            return 0;
+        };
+        size_of::<PlacedRefExtra>()
+            + vec(&extra.linked_refs)
+            + vec(&extra.activate_parents)
+            + vec(&extra.location_ref_types)
+            + vec(&extra.rooms)
+            + vec(&extra.portals)
+            + vec(&extra.texture_slot_swaps)
+            + vec(&extra.layered_material_swap_refs)
+            + vec(&extra.ragdoll_pose)
+            + extra
+                .script_instance
+                .as_ref()
+                .map_or(0, ScriptInstanceData::heap_bytes)
     }
 }
 
@@ -142,10 +150,14 @@ mod tests {
     #[test]
     fn a_reference_counts_its_vectors_by_capacity_and_its_script_properties() {
         let mut r = PlacedRef::at(1, 2, [0.0; 3], [0.0; 3]);
-        assert_eq!(r.heap_bytes(), 0, "a bare reference owns nothing out of line");
-        r.rooms = Vec::with_capacity(4);
-        r.rooms.push(7);
-        r.script_instance = Some(ScriptInstanceData {
+        assert_eq!(
+            r.heap_bytes(),
+            0,
+            "a bare reference owns nothing out of line"
+        );
+        r.extra_mut().rooms = Vec::with_capacity(4);
+        r.extra_mut().rooms.push(7);
+        r.extra_mut().script_instance = Some(ScriptInstanceData {
             version: 5,
             object_format: 2,
             scripts: vec![ScriptInstance {
@@ -164,6 +176,9 @@ mod tests {
             + 1
             + size_of::<PropertyValue>()
             + 2;
-        assert_eq!(r.heap_bytes(), 4 * size_of::<u32>() + script);
+        assert_eq!(
+            r.heap_bytes(),
+            size_of::<PlacedRefExtra>() + 4 * size_of::<u32>() + script
+        );
     }
 }

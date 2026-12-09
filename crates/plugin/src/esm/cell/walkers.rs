@@ -975,25 +975,14 @@ fn parse_refr_group_inner(
                     faction_rank: ownership_rank,
                     global_var_form_id: ownership_global,
                 });
-                refs.push(PlacedRef {
-                    // REFR's own form ID for the #1188 precombined-
-                    // absorption filter. Pre-fix this was dropped on
-                    // the floor; only `base_form_id` (the STAT this
-                    // REFR placed) was retained.
-                    form_id: header.form_id,
-                    base_form_id,
+                let extra = PlacedRefExtra {
                     merchant_container,
-                    group_type,
-                    position,
-                    rotation,
-                    scale,
                     enable_parent,
-                    teleport,
                     reputation_ref,
+                    teleport,
                     primitive,
                     linked_refs,
                     activate_parents,
-                    parent_activate_only,
                     location_ref_types,
                     rooms,
                     portals,
@@ -1007,30 +996,47 @@ fn parse_refr_group_inner(
                     ownership,
                     script_instance: ref_script_instance,
                     lock,
-                    open_by_default,
                     water_velocity,
                     item_count,
-                    initially_disabled: header.flags & FLAG_INITIALLY_DISABLED != 0,
-                    // #4814 — `ACHR`-only, and only on the 24-byte family
-                    // xEdit's TES5 definition covers (see the field doc).
-                    starts_dead: &header.record_type == b"ACHR"
-                        && reader.variant() == crate::esm::reader::EsmVariant::Tes5Plus
-                        && header.flags & FLAG_STARTS_DEAD != 0,
-                    // #5017 — bit 13 is "Starts Unconscious" only in the
-                    // FO4 / FO76 / Starfield ACHR flag lists; TES5 leaves it
-                    // undefined.
-                    starts_unconscious: &header.record_type == b"ACHR"
-                        && matches!(
-                            game,
-                            GameKind::Fallout4 | GameKind::Fallout76 | GameKind::Starfield
-                        )
-                        && header.flags & FLAG_STARTS_UNCONSCIOUS != 0,
                     ragdoll_pose,
                     map_marker,
                     audio_marker,
                     encounter_zone_form,
-                    level_offset,
-                });
+                };
+                refs.push(
+                    PlacedRef {
+                        // REFR's own form ID for the #1188 precombined-
+                        // absorption filter. Pre-fix this was dropped on
+                        // the floor; only `base_form_id` (the STAT this
+                        // REFR placed) was retained.
+                        form_id: header.form_id,
+                        base_form_id,
+                        group_type,
+                        position,
+                        rotation,
+                        scale,
+                        parent_activate_only,
+                        open_by_default,
+                        initially_disabled: header.flags & FLAG_INITIALLY_DISABLED != 0,
+                        // #4814 — `ACHR`-only, and only on the 24-byte family
+                        // xEdit's TES5 definition covers (see the field doc).
+                        starts_dead: &header.record_type == b"ACHR"
+                            && reader.variant() == crate::esm::reader::EsmVariant::Tes5Plus
+                            && header.flags & FLAG_STARTS_DEAD != 0,
+                        // #5017 — bit 13 is "Starts Unconscious" only in the
+                        // FO4 / FO76 / Starfield ACHR flag lists; TES5 leaves it
+                        // undefined.
+                        starts_unconscious: &header.record_type == b"ACHR"
+                            && matches!(
+                                game,
+                                GameKind::Fallout4 | GameKind::Fallout76 | GameKind::Starfield
+                            )
+                            && header.flags & FLAG_STARTS_UNCONSCIOUS != 0,
+                        level_offset,
+                        extra: None,
+                    }
+                    .with_extra(extra),
+                );
             }
         } else if &header.record_type == b"LAND" {
             // Parse landscape heightmap, normals, and vertex colors.

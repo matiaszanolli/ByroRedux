@@ -256,7 +256,10 @@ mod tests {
         let mut world = World::new();
         let mut index = byroredux_plugin::esm::records::EsmIndex::default();
         let mut bottle = PlacedRef::at(BOTTLE, 0x10_A1F6, [1.0, 2.0, 3.0], [0.0; 3]);
-        bottle.enable_parent = Some(EnableParent { form_id: MARKER, inverted: false });
+        bottle.extra_mut().enable_parent = Some(EnableParent {
+            form_id: MARKER,
+            inverted: false,
+        });
         let mut marker = PlacedRef::at(MARKER, 0x3B, [0.0; 3], [0.0; 3]);
         marker.initially_disabled = true;
         let mut loner = PlacedRef::at(LONER, 0x10_A1F6, [0.0; 3], [0.0; 3]);

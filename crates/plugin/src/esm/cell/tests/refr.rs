@@ -380,6 +380,7 @@ fn refr_own_vmad_decodes_into_script_instance() {
 
     let si = placed
         .script_instance
+        .as_ref()
         .expect("REFR's own VMAD must decode into PlacedRef.script_instance");
     assert_eq!(si.scripts.len(), 1, "the one REFR-own script");
     assert_eq!(si.scripts[0].name, "MyRefrScript");

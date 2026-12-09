@@ -584,10 +584,10 @@ fn expand_pkin_template_children_carry_their_own_material_swaps() {
     index.packins.insert(outer, mk_pkin(outer, "Outer", vec![outer_cell]));
     index.packins.insert(inner, mk_pkin(inner, "Inner", vec![inner_cell]));
     let mut swapped_child = template_child(swapped, [0.0; 3], [0.0; 3], 1.0);
-    swapped_child.material_swap_ref = Some(0x0024_0001);
-    swapped_child.layered_material_swap_refs = vec![0x10, 0x11];
+    swapped_child.extra_mut().material_swap_ref = Some(0x0024_0001);
+    swapped_child.extra_mut().layered_material_swap_refs = vec![0x10, 0x11];
     let mut nested_child = template_child(inner, [10.0, 0.0, 0.0], [0.0; 3], 1.0);
-    nested_child.layered_material_swap_refs = vec![0x20];
+    nested_child.extra_mut().layered_material_swap_refs = vec![0x20];
     let (key, mut cell) = template_cell(outer_cell, "OuterTemplate");
     cell.references = vec![
         template_child(plain, [0.0; 3], [0.0; 3], 1.0),
@@ -596,7 +596,7 @@ fn expand_pkin_template_children_carry_their_own_material_swaps() {
     ];
     index.cells.insert(key, cell);
     let mut leaf_child = template_child(leaf, [0.0; 3], [0.0; 3], 1.0);
-    leaf_child.layered_material_swap_refs = vec![0x30];
+    leaf_child.extra_mut().layered_material_swap_refs = vec![0x30];
     let (key, mut cell) = template_cell(inner_cell, "InnerTemplate");
     cell.references = vec![leaf_child];
     index.cells.insert(key, cell);

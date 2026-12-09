@@ -1219,7 +1219,7 @@ mod tests {
         let mut parent = PlacedRef::at(PARENT, 1, [0.0; 3], [0.0; 3]);
         parent.initially_disabled = true;
         let mut child = PlacedRef::at(CHILD, 2, [0.0; 3], [0.0; 3]);
-        child.enable_parent = Some(EnableParent { form_id: PARENT, inverted: false });
+        child.extra_mut().enable_parent = Some(EnableParent { form_id: PARENT, inverted: false });
         index.cells.cells.insert("parent".into(), CellData {
             references: vec![parent], ..Default::default()
         });

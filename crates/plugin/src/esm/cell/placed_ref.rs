@@ -31,7 +31,15 @@ pub struct CellOwnership {
     pub global_var_form_id: Option<u32>,
 }
 
-/// A placed object reference within a cell (REFR or ACHR).
+/// A placed object reference within a cell (REFR, ACHR or ACRE).
+///
+/// Holds the identity, the transform and the flag bits every placement has
+/// (MRS-IDX-002, at most 64 bytes). Everything a placement may carry beyond
+/// that is [`PlacedRefExtra`], boxed and allocated only for a reference that
+/// carries any: 75 to 98 percent of a master's references carry none
+/// (`docs/engine/memory-budget.md` § ESM Index). A field of the extra reads
+/// as a field of the reference (`placed.teleport`, through `Deref`); writing
+/// one goes through [`Self::extra_mut`] or [`Self::set_extra`].
 #[derive(Debug, Clone)]
 pub struct PlacedRef {
     /// The REFR's own form ID (the placement-level identity).
@@ -43,8 +51,6 @@ pub struct PlacedRef {
     /// on legacy fixtures that pre-date the field.
     pub form_id: u32,
     pub base_form_id: u32,
-    /// Fallout 3/New Vegas ACHR `XMRC`, the placed merchant container.
-    pub merchant_container: Option<u32>,
     /// The ESM group-type this placement's REFR/ACHR/ACRE record was found
     /// directly under: `8` = Cell Persistent Children, `9` = Cell
     /// Temporary Children, `10` = Cell Visible Distant Children. `0xFF` on
@@ -76,6 +82,128 @@ pub struct PlacedRef {
     /// Euler rotation in radians (X, Y, Z).
     pub rotation: [f32; 3],
     pub scale: f32,
+    /// `XAPD` Parent Activate Only: "this reference can ONLY be activated by an
+    /// Activate Parent - direct activation (e.g. by the player) will not be
+    /// possible. Scripts can always activate the object".
+    pub parent_activate_only: bool,
+    /// `Open by Default` (the empty `ONAM` sub-record): the reference's default state is open. Applies only to doors:
+    /// "the default state for the door is open" (CS and GECK *Reference*), and the state a door returns to when its cell
+    /// is unloaded and re-entered (CS *GetDoorDefaultOpen*). xEdit types it as `wbEmpty(ONAM, 'Open by Default')` on Oblivion,
+    /// Fallout 3, Fallout: New Vegas, Skyrim and Fallout 4 (PRD door-runtime DRT-REC-004).
+    pub open_by_default: bool,
+    /// Record-header "Initially Disabled" flag (0x800, #4813): the placement
+    /// loads disabled until a script `Enable()`s it. Census of refs carrying
+    /// it with no `XESP` (so the state is unambiguous): 149 non-actor refs on
+    /// FNV, 440 on Skyrim, 168 on Oblivion, plus hundreds of hostile actors.
+    /// The cell loader treats it as the reference's authored default, which
+    /// a scripted `Enable()`/`Disable()` in `ReferenceEnableState` overrides.
+    pub initially_disabled: bool,
+    /// `ACHR` "Starts Dead" flag (0x200, #4814): an authored corpse. Set only
+    /// for `ACHR` on the 24-byte-header family; Skyrim (1 123 refs) and FO4
+    /// (1 178) use it for every placed corpse.
+    ///
+    /// This placement-level bit is NOT the corpse marker everywhere. Each
+    /// remaining game marks corpses differently and is handled at its own
+    /// layer: Oblivion stamps the BASE actor's `NPC_`/`CREA` header
+    /// (`0x80000`, decoded onto `NpcRecord::starts_dead` — #5013), and
+    /// FO3/FNV corpses carry no placement marker at all — their marker is
+    /// the BASE's `DATA` health ≤ 0 (decoded onto
+    /// `NpcRecord::starts_dead` — #5005; xNVSE `GameObjects.h:99`
+    /// "IsDead = HasNoHealth (baseForm health <= 0 …)" plus the CS wiki
+    /// "Creating Dead Actors" rule it descends from), while the placement's
+    /// `XRGD` is the authored ragdoll POSE (decoded onto
+    /// [`PlacedRefExtra::ragdoll_pose`]), not a death signal — vanilla places live
+    /// posed actors over `XRGD` (Fisto, `VHDKimballRangerAmbushed01`).
+    /// Zero here is therefore "no placement-level marker", not "not a
+    /// corpse".
+    pub starts_dead: bool,
+    /// `ACHR` "Starts Unconscious" flag (0x2000, #5017), FO4 / FO76 /
+    /// Starfield only (see `FLAG_STARTS_UNCONSCIOUS`). Vanilla sets it on
+    /// dormant robots and turrets that a terminal, pod or quest script
+    /// wakes. The actor job spawns such an actor unconscious
+    /// (`ActorControlState::unconscious`, `apply_starts_unconscious`), with
+    /// the runtime meaning from the Creation Kit's `SetUnconscious - Actor`
+    /// page. That page is Skyrim's; FO4 documents only the one-liner, and the
+    /// user approved the cross-game reading.
+    pub starts_unconscious: bool,
+    /// Oblivion `XLCM` (s32, xEdit `wbDefinitionsTES4.pas`) — added to the
+    /// player's level before a leveled-creature reference generates its actor
+    /// (CS wiki *Reference*, #7935). `0` when absent, and on every other game:
+    /// FO3/FNV's `XLCM` is a difficulty enum, not an offset.
+    pub level_offset: i32,
+    /// The optional data; `None` for a reference that carries none. Read it
+    /// through [`Self::extra`] or `Deref`; write it with [`Self::extra_mut`].
+    pub extra: Option<Box<PlacedRefExtra>>,
+}
+
+impl PlacedRef {
+    /// Whether this reference is persistent: placed in its cell's *Persistent
+    /// Children* group (GRUP type 8), or created at run time
+    /// ([`Self::at`]'s `0xFF`). Only persistent actors change spaces (PRD
+    /// `cross-cell-actor-travel` Q3, XCT-DEST-004): a reference "must be
+    /// checked" persistent "to be used in a script" (GECK *Reference*).
+    pub fn is_persistent(&self) -> bool {
+        self.group_type == 8 || self.group_type == 0xFF
+    }
+
+    /// A bare placement of `base_form_id` at a Z-up pose: unit scale and no
+    /// flags, links, ownership or scripts — what a runtime-created reference
+    /// (M47.2's Created Object aliases) and test fixtures start from.
+    pub fn at(form_id: u32, base_form_id: u32, position: [f32; 3], rotation: [f32; 3]) -> Self {
+        Self {
+            form_id,
+            base_form_id,
+            group_type: 0xFF,
+            position,
+            rotation,
+            scale: 1.0,
+            parent_activate_only: false,
+            open_by_default: false,
+            initially_disabled: false,
+            starts_dead: false,
+            starts_unconscious: false,
+            level_offset: 0,
+            extra: None,
+        }
+    }
+
+    /// This reference's optional data; the shared empty value when it carries
+    /// none. Reads through `Deref` land here too, so `placed.teleport` works
+    /// on a reference with and without a box.
+    pub fn extra(&self) -> &PlacedRefExtra {
+        self.extra.as_deref().unwrap_or(&NO_EXTRA)
+    }
+
+    /// The optional data, allocated on first use. Call it to write; a read
+    /// takes [`Self::extra`] or a field through `Deref`, which allocates
+    /// nothing, so a pass over every reference does not give each one a box.
+    pub fn extra_mut(&mut self) -> &mut PlacedRefExtra {
+        self.extra.get_or_insert_with(Default::default)
+    }
+
+    /// Replace the optional data. An empty value is held as no box at all.
+    pub fn set_extra(&mut self, extra: PlacedRefExtra) {
+        self.extra = (!extra.is_empty()).then(|| Box::new(extra));
+    }
+
+    /// This reference with `extra` as its optional data (see [`Self::set_extra`]).
+    pub fn with_extra(mut self, extra: PlacedRefExtra) -> Self {
+        self.set_extra(extra);
+        self
+    }
+
+    /// Whether an out-of-line box is allocated for this reference.
+    pub fn has_extra(&self) -> bool {
+        self.extra.is_some()
+    }
+}
+
+/// The optional data of a [`PlacedRef`]: each field is `None`, empty or zero
+/// unless the record carries its sub-record. See [`PlacedRef::extra`].
+#[derive(Debug, Clone, Default)]
+pub struct PlacedRefExtra {
+    /// Fallout 3/New Vegas ACHR `XMRC`, the placed merchant container.
+    pub merchant_container: Option<u32>,
     /// Enable-parent gating from the REFR's `XESP` sub-record. When
     /// `Some`, the REFR's spawn visibility is controlled by another
     /// REFR's enable state (and optionally inverted). `None` means the
@@ -113,10 +241,6 @@ pub struct PlacedRef {
     /// The REFR's activate parents (`XAPR`, xEdit `wbREFR`): references that "pass
     /// on" an activation to this one (CK *Reference*, Activate Parents).
     pub activate_parents: Vec<ActivateParent>,
-    /// `XAPD` Parent Activate Only: "this reference can ONLY be activated by an
-    /// Activate Parent - direct activation (e.g. by the player) will not be
-    /// possible. Scripts can always activate the object".
-    pub parent_activate_only: bool,
     /// `XLRT` location-reference types attached to this placement. Skyrim
     /// quest aliases with `ALRT` select live references by these `LCRT`
     /// FormIDs (for example MQ101's distinct prisoner/soldier roles).
@@ -199,11 +323,6 @@ pub struct PlacedRef {
     /// presence). Applies to both doors and containers; `None` means
     /// unlocked / not applicable. See #3098.
     pub lock: Option<LockData>,
-    /// `Open by Default` (the empty `ONAM` sub-record): the reference's default state is open. Applies only to doors:
-    /// "the default state for the door is open" (CS and GECK *Reference*), and the state a door returns to when its cell
-    /// is unloaded and re-entered (CS *GetDoorDefaultOpen*). xEdit types it as `wbEmpty(ONAM, 'Open by Default')` on Oblivion,
-    /// Fallout 3, Fallout: New Vegas, Skyrim and Fallout 4 (PRD door-runtime DRT-REC-004).
-    pub open_by_default: bool,
     /// Authored local water-current velocity from entry 0 of the REFR `XWCU`
     /// array, in Gamebryo Z-up coordinates. Vanilla Skyrim authors it on
     /// placed water activators, mirroring their WATR `NAM0`; current-marker
@@ -215,41 +334,6 @@ pub struct PlacedRef {
     /// item placement authored as a stack of `n` (vanilla: 2–50, e.g. FO3's
     /// stacks of 12 rounds). `None` when absent — a single item.
     pub item_count: Option<u32>,
-    /// Record-header "Initially Disabled" flag (0x800, #4813): the placement
-    /// loads disabled until a script `Enable()`s it. Census of refs carrying
-    /// it with no `XESP` (so the state is unambiguous): 149 non-actor refs on
-    /// FNV, 440 on Skyrim, 168 on Oblivion, plus hundreds of hostile actors.
-    /// The cell loader treats it as the reference's authored default, which
-    /// a scripted `Enable()`/`Disable()` in `ReferenceEnableState` overrides.
-    pub initially_disabled: bool,
-    /// `ACHR` "Starts Dead" flag (0x200, #4814): an authored corpse. Set only
-    /// for `ACHR` on the 24-byte-header family; Skyrim (1 123 refs) and FO4
-    /// (1 178) use it for every placed corpse.
-    ///
-    /// This placement-level bit is NOT the corpse marker everywhere. Each
-    /// remaining game marks corpses differently and is handled at its own
-    /// layer: Oblivion stamps the BASE actor's `NPC_`/`CREA` header
-    /// (`0x80000`, decoded onto `NpcRecord::starts_dead` — #5013), and
-    /// FO3/FNV corpses carry no placement marker at all — their marker is
-    /// the BASE's `DATA` health ≤ 0 (decoded onto
-    /// `NpcRecord::starts_dead` — #5005; xNVSE `GameObjects.h:99`
-    /// "IsDead = HasNoHealth (baseForm health <= 0 …)" plus the CS wiki
-    /// "Creating Dead Actors" rule it descends from), while the placement's
-    /// `XRGD` is the authored ragdoll POSE (decoded onto
-    /// [`Self::ragdoll_pose`]), not a death signal — vanilla places live
-    /// posed actors over `XRGD` (Fisto, `VHDKimballRangerAmbushed01`).
-    /// Zero here is therefore "no placement-level marker", not "not a
-    /// corpse".
-    pub starts_dead: bool,
-    /// `ACHR` "Starts Unconscious" flag (0x2000, #5017), FO4 / FO76 /
-    /// Starfield only (see `FLAG_STARTS_UNCONSCIOUS`). Vanilla sets it on
-    /// dormant robots and turrets that a terminal, pod or quest script
-    /// wakes. The actor job spawns such an actor unconscious
-    /// (`ActorControlState::unconscious`, `apply_starts_unconscious`), with
-    /// the runtime meaning from the Creation Kit's `SetUnconscious - Actor`
-    /// page. That page is Skyrim's; FO4 documents only the one-liner, and the
-    /// user approved the cross-game reading.
-    pub starts_unconscious: bool,
     /// Authored Havok pose from the placement's `XRGD` (#5015), in file
     /// order; empty when the sub-record is absent. xEdit defines it on
     /// ACHR/ACRE and on REFR, and vanilla uses both. On actors it is the
@@ -276,67 +360,106 @@ pub struct PlacedRef {
     /// with an encounter zone of its own); `None` falls back to its cell's
     /// [`CellData::encounter_zone_form`](crate::esm::cell::CellData::encounter_zone_form). `CalculateEncounterLevel` reads it.
     pub encounter_zone_form: Option<u32>,
-    /// Oblivion `XLCM` (s32, xEdit `wbDefinitionsTES4.pas`) — added to the
-    /// player's level before a leveled-creature reference generates its actor
-    /// (CS wiki *Reference*, #7935). `0` when absent, and on every other game:
-    /// FO3/FNV's `XLCM` is a difficulty enum, not an offset.
-    pub level_offset: i32,
 }
 
-impl PlacedRef {
-    /// Whether this reference is persistent: placed in its cell's *Persistent
-    /// Children* group (GRUP type 8), or created at run time
-    /// ([`Self::at`]'s `0xFF`). Only persistent actors change spaces (PRD
-    /// `cross-cell-actor-travel` Q3, XCT-DEST-004): a reference "must be
-    /// checked" persistent "to be used in a script" (GECK *Reference*).
-    pub fn is_persistent(&self) -> bool {
-        self.group_type == 8 || self.group_type == 0xFF
-    }
+/// What a reference with no box reads as.
+static NO_EXTRA: PlacedRefExtra = PlacedRefExtra::NONE;
 
-    /// A bare placement of `base_form_id` at a Z-up pose: unit scale and no
-    /// flags, links, ownership or scripts — what a runtime-created reference
-    /// (M47.2's Created Object aliases) and test fixtures start from.
-    pub fn at(form_id: u32, base_form_id: u32, position: [f32; 3], rotation: [f32; 3]) -> Self {
-        Self {
-            form_id,
-            base_form_id,
-            merchant_container: None,
-            group_type: 0xFF,
-            position,
-            rotation,
-            scale: 1.0,
-            enable_parent: None,
-            teleport: None,
-            reputation_ref: None,
-            primitive: None,
-            linked_refs: Vec::new(),
-            activate_parents: Vec::new(),
-            parent_activate_only: false,
-            location_ref_types: Vec::new(),
-            rooms: Vec::new(),
-            portals: Vec::new(),
-            radius_override: None,
-            alt_texture_ref: None,
-            teleport_message_ref: None,
-            texture_slot_swaps: Vec::new(),
-            emissive_light_ref: None,
-            material_swap_ref: None,
-            layered_material_swap_refs: Vec::new(),
-            ownership: None,
-            script_instance: None,
-            lock: None,
-            open_by_default: false,
-            water_velocity: None,
-            item_count: None,
-            initially_disabled: false,
-            starts_dead: false,
-            starts_unconscious: false,
-            ragdoll_pose: Vec::new(),
-            map_marker: None,
-            audio_marker: None,
-            encounter_zone_form: None,
-            level_offset: 0,
-        }
+impl PlacedRefExtra {
+    const NONE: Self = Self {
+        merchant_container: None,
+        enable_parent: None,
+        reputation_ref: None,
+        teleport: None,
+        primitive: None,
+        linked_refs: Vec::new(),
+        activate_parents: Vec::new(),
+        location_ref_types: Vec::new(),
+        rooms: Vec::new(),
+        portals: Vec::new(),
+        radius_override: None,
+        alt_texture_ref: None,
+        teleport_message_ref: None,
+        texture_slot_swaps: Vec::new(),
+        emissive_light_ref: None,
+        material_swap_ref: None,
+        layered_material_swap_refs: Vec::new(),
+        ownership: None,
+        script_instance: None,
+        lock: None,
+        water_velocity: None,
+        item_count: None,
+        ragdoll_pose: Vec::new(),
+        map_marker: None,
+        audio_marker: None,
+        encounter_zone_form: None,
+    };
+
+    /// Whether no field carries anything. The pattern has no `..`, so a field
+    /// added to the struct stops the build until it is counted here.
+    pub fn is_empty(&self) -> bool {
+        let Self {
+            merchant_container,
+            enable_parent,
+            reputation_ref,
+            teleport,
+            primitive,
+            linked_refs,
+            activate_parents,
+            location_ref_types,
+            rooms,
+            portals,
+            radius_override,
+            alt_texture_ref,
+            teleport_message_ref,
+            texture_slot_swaps,
+            emissive_light_ref,
+            material_swap_ref,
+            layered_material_swap_refs,
+            ownership,
+            script_instance,
+            lock,
+            water_velocity,
+            item_count,
+            ragdoll_pose,
+            map_marker,
+            audio_marker,
+            encounter_zone_form,
+        } = self;
+        merchant_container.is_none()
+            && enable_parent.is_none()
+            && reputation_ref.is_none()
+            && teleport.is_none()
+            && primitive.is_none()
+            && linked_refs.is_empty()
+            && activate_parents.is_empty()
+            && location_ref_types.is_empty()
+            && rooms.is_empty()
+            && portals.is_empty()
+            && radius_override.is_none()
+            && alt_texture_ref.is_none()
+            && teleport_message_ref.is_none()
+            && texture_slot_swaps.is_empty()
+            && emissive_light_ref.is_none()
+            && material_swap_ref.is_none()
+            && layered_material_swap_refs.is_empty()
+            && ownership.is_none()
+            && script_instance.is_none()
+            && lock.is_none()
+            && water_velocity.is_none()
+            && item_count.is_none()
+            && ragdoll_pose.is_empty()
+            && map_marker.is_none()
+            && audio_marker.is_none()
+            && encounter_zone_form.is_none()
+    }
+}
+
+impl std::ops::Deref for PlacedRef {
+    type Target = PlacedRefExtra;
+
+    fn deref(&self) -> &PlacedRefExtra {
+        self.extra()
     }
 }
 
@@ -508,3 +631,51 @@ pub struct EnableParent {
     pub inverted: bool,
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// MRS-IDX-002: the inline reference stays within a cache line (it was 488
+    /// bytes with its optional data inline).
+    #[test]
+    fn placed_ref_inline_size_is_bounded() {
+        assert!(
+            std::mem::size_of::<PlacedRef>() <= 64,
+            "PlacedRef is {} bytes",
+            std::mem::size_of::<PlacedRef>()
+        );
+    }
+
+    #[test]
+    fn a_bare_reference_allocates_no_extra_and_reads_every_optional_field_empty() {
+        let r = PlacedRef::at(1, 2, [0.0; 3], [0.0; 3]);
+        assert!(!r.has_extra());
+        assert!(r.teleport.is_none() && r.linked_refs.is_empty() && r.script_instance.is_none());
+        assert!(r.extra().is_empty());
+    }
+
+    #[test]
+    fn an_empty_extra_is_held_as_no_box_and_a_filled_one_reads_through_deref() {
+        let mut r = PlacedRef::at(1, 2, [0.0; 3], [0.0; 3]);
+        r.set_extra(PlacedRefExtra::default());
+        assert!(!r.has_extra(), "an empty extra is not boxed");
+
+        let r = r.with_extra(PlacedRefExtra {
+            rooms: vec![7],
+            ..Default::default()
+        });
+        assert!(r.has_extra());
+        assert_eq!(r.rooms, [7]);
+        assert!(r.clone().extra().portals.is_empty());
+    }
+
+    #[test]
+    fn extra_mut_boxes_on_first_write_only() {
+        let mut r = PlacedRef::at(1, 2, [0.0; 3], [0.0; 3]);
+        let _ = r.rooms.len();
+        assert!(!r.has_extra(), "a read allocates nothing");
+        r.extra_mut().item_count = Some(3);
+        assert!(r.has_extra());
+        assert_eq!(r.item_count, Some(3));
+    }
+}

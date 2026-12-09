@@ -157,12 +157,13 @@ mod tests {
 
     #[test]
     fn authored_flags_and_scripted_adds_combine() {
-        use byroredux_plugin::esm::cell::{CellData, PlacedRef};
+        use byroredux_plugin::esm::cell::{CellData, PlacedRef, PlacedRefExtra};
         let mut index = EsmIndex::default();
-        let marker = |form_id, flags| PlacedRef {
-            map_marker: Some(flags),
-            encounter_zone_form: None,
-            ..PlacedRef::at(form_id, 0x10, [0.0; 3], [0.0; 3])
+        let marker = |form_id, flags| {
+            PlacedRef::at(form_id, 0x10, [0.0; 3], [0.0; 3]).with_extra(PlacedRefExtra {
+                map_marker: Some(flags),
+                ..Default::default()
+            })
         };
         index.cells.worldspace_persistent_cells.insert(
             "tamriel".into(),

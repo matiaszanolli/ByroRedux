@@ -13,7 +13,7 @@ now counts the emissive map. Revision 13 records the owner's Q9 decision
 (process VRAM is NVML's figure) and closes Phase 1. Revision 14 records the
 Phase 2 gate and A15. Revision 15 records the owner's rewording of
 MRS-GRW-004 (a cache bounded by a constant needs no `mem:` field) and closes
-Phase 2.
+Phase 2. Revision 16 records the Phase 3 digest and `PlacedRef`'s size.
 Statements about how an original engine, format, tool or library behaves
 cite external sources; a claim that could not be verified is marked
 **Phase 0: verify** instead of being stated as fact.
@@ -152,6 +152,7 @@ the state at HEAD on 2026-12-09 (`480aef153`).
 | 13 | Material index (Starfield) | needed | [Memory Budget § Starfield Component Database](../engine/memory-budget.md#starfield-component-database-cpu-side) | TEL |
 | 14 | NIF import cache, ECS, audio, UI, archive tables | needed | Not broken down; the report sizes them | TEL |
 | 15 | Texture levels in VRAM and the prefetch store | owned by [Texture Streaming](texture-streaming.md) | Not changed here ([Memory Budget § Texture Prefetch Store](../engine/memory-budget.md#texture-prefetch-store-cpu-side)) | — |
+| 16 | 2026-12-09 | Phase 3 status: MRS-IDX-005's digest built, MRS-IDX-002 met (`PlacedRef` 488 → 56 bytes, digest equal on all five masters); MRS-IDX-002's "Today it is 488" becomes the before/after; terrain (IDX-003, -004) open; no requirement changed | — |
 
 Phase 0 checked which whole-index walkers read placed references. Those that
 do, and what each reads, are listed in
@@ -358,7 +359,8 @@ growth that remains is split by owner in
   it through `ParseOptions`.
 - **MRS-IDX-002.** `size_of::<PlacedRef>()` MUST be at most 64 bytes, with
   optional reference data allocated only for references that carry it. A test
-  (new, `placed_ref_inline_size_is_bounded`) pins it. Today it is 488.
+  (new, `placed_ref_inline_size_is_bounded`) pins it. It was 488 before Phase 3
+  and is 56 since.
 - **MRS-IDX-003.** Terrain data held for a cell that is not loaded MUST NOT
   exceed the size of that cell's `LAND` record payload as stored on disk.
   The stored sizes per master
@@ -635,6 +637,12 @@ their bound in the table. #7718 is closed.
 
 **Phase 3 — Compact records.** MRS-IDX-002…005. Exit: A5 passes on every wave
 1 master and the record-index owner bytes are published against Phase 1.
+
+**Open at HEAD (2026-12-09).** MRS-IDX-005's digest is built
+(`ab9fcff28`, [Memory Budget § Record parity](../engine/memory-budget.md#record-parity-mrs-idx-005-a5))
+and MRS-IDX-002 holds: `PlacedRef` is 56 bytes, the record digest is equal to
+the control on all five masters, and the live heap after parse falls by 115 to
+521 MiB. MRS-IDX-003 and -004 (terrain) are open, so #7719 stays open.
 
 **Phase 4 — Shared shapes and deferred clips.** MRS-COL-001…005,
 MRS-ANM-001/002. Exit: A6 passes and the collision and clip owner bytes are

@@ -1352,49 +1352,28 @@ mod script_kill_tests {
         base_form_id: u32,
         target: Option<u32>,
     ) -> byroredux_plugin::esm::cell::PlacedRef {
-        use byroredux_plugin::esm::cell::{LinkedRef, PlacedRef};
+        use byroredux_plugin::esm::cell::{LinkedRef, PlacedRef, PlacedRefExtra};
         PlacedRef {
             level_offset: 0,
             form_id,
             base_form_id,
-            merchant_container: None,
             group_type: 0xFF,
             position: [0.0; 3],
             rotation: [0.0; 3],
             scale: 1.0,
-            enable_parent: None,
-            teleport: None,
-            reputation_ref: None,
-            primitive: None,
-            activate_parents: Vec::new(),
             parent_activate_only: false,
-            linked_refs: target
-                .map(|target| vec![LinkedRef { keyword: 0, target }])
-                .unwrap_or_default(),
-            location_ref_types: Vec::new(),
-            rooms: Vec::new(),
-            portals: Vec::new(),
-            radius_override: None,
-            alt_texture_ref: None,
-            teleport_message_ref: None,
-            texture_slot_swaps: Vec::new(),
-            emissive_light_ref: None,
-            material_swap_ref: None,
-            layered_material_swap_refs: Vec::new(),
-            ownership: None,
-            script_instance: None,
-            lock: None,
             open_by_default: false,
-            water_velocity: None,
-            item_count: None,
             initially_disabled: false,
             starts_dead: false,
             starts_unconscious: false,
-            ragdoll_pose: Vec::new(),
-            map_marker: None,
-            audio_marker: None,
-            encounter_zone_form: None,
+            extra: None,
         }
+        .with_extra(PlacedRefExtra {
+            linked_refs: target
+                .map(|target| vec![LinkedRef { keyword: 0, target }])
+                .unwrap_or_default(),
+            ..Default::default()
+        })
     }
 
     /// #5223 — the recognizer's measured population on the shipped

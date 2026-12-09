@@ -2659,7 +2659,7 @@ mod tests {
         );
         let mut placed =
             crate::cell_loader::refr_texture_overlay_tests::empty_placed_ref(0x0100_0001);
-        placed.material_swap_ref = Some(0x0024_0001);
+        placed.extra_mut().material_swap_ref = Some(0x0024_0001);
         let overlay = {
             let mut pool = world.resource_mut::<StringPool>();
             crate::cell_loader::build_refr_texture_overlay(&placed, &index, None, &mut pool)

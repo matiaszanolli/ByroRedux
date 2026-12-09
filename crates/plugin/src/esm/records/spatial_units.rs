@@ -51,22 +51,26 @@ fn starfield_heights(sf: &mut crate::esm::cell::StarfieldLighting) {
 fn cell(cell: &mut CellData) {
     for refr in &mut cell.references {
         vector(&mut refr.position);
-        if let Some(dest) = &mut refr.teleport {
-            vector(&mut dest.position);
-        }
-        if let Some(primitive) = &mut refr.primitive {
-            vector(&mut primitive.bounds);
-        }
-        if let Some(velocity) = &mut refr.water_velocity {
-            vector(velocity);
-        }
-        optional(&mut refr.radius_override);
-        // #5299 — XRGD ragdoll-pose positions are metric on Starfield
-        // (median entry offset 0.162 vs FO4's 15.33 BU), the same distance
-        // lane as `refr.position`; the Euler rotations are dimensionless
-        // and stay wire-valued.
-        for bone in &mut refr.ragdoll_pose {
-            vector(&mut bone.position);
+        // Only a reference that carries optional data has a box to convert;
+        // `extra_mut` here would allocate one for every placement.
+        if let Some(extra) = refr.extra.as_deref_mut() {
+            if let Some(dest) = &mut extra.teleport {
+                vector(&mut dest.position);
+            }
+            if let Some(primitive) = &mut extra.primitive {
+                vector(&mut primitive.bounds);
+            }
+            if let Some(velocity) = &mut extra.water_velocity {
+                vector(velocity);
+            }
+            optional(&mut extra.radius_override);
+            // #5299 — XRGD ragdoll-pose positions are metric on Starfield
+            // (median entry offset 0.162 vs FO4's 15.33 BU), the same distance
+            // lane as `refr.position`; the Euler rotations are dimensionless
+            // and stay wire-valued.
+            for bone in &mut extra.ragdoll_pose {
+                vector(&mut bone.position);
+            }
         }
         // REFR XSCL and Euler angles are dimensionless. SCOL composition
         // must not multiply the unit conversion again through parent scale.

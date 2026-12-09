@@ -3,7 +3,9 @@
 
 use super::interior_spawn::{authored_spawn_pose, SpawnPoseSource};
 use byroredux_core::math::Vec3;
-use byroredux_plugin::esm::cell::{CellData, EsmCellIndex, PlacedRef, StaticObject, TeleportDest};
+use byroredux_plugin::esm::cell::{
+    CellData, EsmCellIndex, PlacedRef, PlacedRefExtra, StaticObject, TeleportDest,
+};
 
 const COC_BASE: u32 = 0x0000_0032;
 const CHAIR_BASE: u32 = 0x0001_0000;
@@ -19,14 +21,14 @@ pub(crate) fn placed(
 }
 
 fn door(form_id: u32, position: [f32; 3], destination: u32, arrival: [f32; 3]) -> PlacedRef {
-    PlacedRef {
+    placed(form_id, DOOR_BASE, position, [0.0; 3]).with_extra(PlacedRefExtra {
         teleport: Some(TeleportDest {
             destination,
             position: arrival,
             rotation: [0.0; 3],
         }),
-        ..placed(form_id, DOOR_BASE, position, [0.0; 3])
-    }
+        ..Default::default()
+    })
 }
 
 fn stat(form_id: u32, editor_id: &str) -> StaticObject {

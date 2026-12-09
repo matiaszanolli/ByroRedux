@@ -27,7 +27,7 @@ pub mod sub_reader;
 // compiling it unconditionally costs nothing.
 pub mod test_paths;
 
-pub use cell::{CellData, EsmCellIndex, PlacedRef, StaticObject};
+pub use cell::{CellData, EsmCellIndex, PlacedRef, PlacedRefExtra, StaticObject};
 pub use reader::{EsmReader, GroupHeader, RecordHeader, SubRecord};
 pub use records::{
     parse_esm, ClassRecord, ContainerRecord, EsmIndex, FactionRecord, GameSetting, GlobalRecord,

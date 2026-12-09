@@ -234,7 +234,11 @@ mod tests {
 
     fn door(form_id: u32, at: [f32; 3], to: u32, landing: [f32; 3]) -> PlacedRef {
         let mut door = PlacedRef::at(form_id, 0x31, at, [0.0; 3]);
-        door.teleport = Some(TeleportDest { destination: to, position: landing, rotation: [0.0, 0.0, 1.0] });
+        door.extra_mut().teleport = Some(TeleportDest {
+            destination: to,
+            position: landing,
+            rotation: [0.0, 0.0, 1.0],
+        });
         door
     }
 

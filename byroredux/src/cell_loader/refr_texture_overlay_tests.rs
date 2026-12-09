@@ -26,41 +26,16 @@ pub(crate) fn empty_placed_ref(base_form_id: u32) -> PlacedRef {
         level_offset: 0,
         form_id: 0,
         base_form_id,
-        merchant_container: None,
         group_type: 0xFF,
         position: [0.0; 3],
         rotation: [0.0; 3],
         scale: 1.0,
-        enable_parent: None,
-        teleport: None,
-        reputation_ref: None,
-        primitive: None,
-        linked_refs: Vec::new(),
-        activate_parents: Vec::new(),
         parent_activate_only: false,
-        location_ref_types: Vec::new(),
-        rooms: Vec::new(),
-        portals: Vec::new(),
-        radius_override: None,
-        alt_texture_ref: None,
-        teleport_message_ref: None,
-        texture_slot_swaps: Vec::new(),
-        emissive_light_ref: None,
-        material_swap_ref: None,
-        layered_material_swap_refs: Vec::new(),
-        ownership: None,
-        script_instance: None,
-        lock: None,
         open_by_default: false,
-        water_velocity: None,
-        item_count: None,
         initially_disabled: false,
         starts_dead: false,
         starts_unconscious: false,
-        ragdoll_pose: Vec::new(),
-        map_marker: None,
-        audio_marker: None,
-        encounter_zone_form: None,
+        extra: None,
     }
 }
 
@@ -85,7 +60,7 @@ fn the_teleport_message_is_not_a_texture_override() {
         },
     );
     let mut placed = empty_placed_ref(0x0100_0001);
-    placed.teleport_message_ref = Some(0x0020_0001);
+    placed.extra_mut().teleport_message_ref = Some(0x0020_0001);
 
     let mut pool = StringPool::new();
     assert!(build_refr_texture_overlay(&placed, &index, None, &mut pool).is_none());
@@ -103,7 +78,7 @@ fn build_overlay_carries_mnam_only_txst_material_path() {
         },
     );
     let mut placed = empty_placed_ref(0x0100_0001);
-    placed.alt_texture_ref = Some(0x0020_0001);
+    placed.extra_mut().alt_texture_ref = Some(0x0020_0001);
 
     let mut pool = StringPool::new();
     let ov = build_refr_texture_overlay(&placed, &index, None, &mut pool)
@@ -137,7 +112,7 @@ fn build_overlay_full_txst_fills_every_authored_slot() {
         },
     );
     let mut placed = empty_placed_ref(0x0100_0001);
-    placed.alt_texture_ref = Some(0x0020_0001);
+    placed.extra_mut().alt_texture_ref = Some(0x0020_0001);
 
     let mut pool = StringPool::new();
     let ov = build_refr_texture_overlay(&placed, &index, None, &mut pool)
@@ -168,7 +143,7 @@ fn build_overlay_xtxr_swaps_only_the_named_slot() {
         },
     );
     let mut placed = empty_placed_ref(0x0100_0001);
-    placed.texture_slot_swaps.push(TextureSlotSwap {
+    placed.extra_mut().texture_slot_swaps.push(TextureSlotSwap {
         texture_set: 0x0020_0002,
         slot_index: 1, // normal
     });
@@ -204,7 +179,7 @@ fn build_overlay_xtxr_slot_five_falls_back_to_the_wrinkle_field() {
         },
     );
     let mut placed = empty_placed_ref(0x0100_0001);
-    placed.texture_slot_swaps.push(TextureSlotSwap {
+    placed.extra_mut().texture_slot_swaps.push(TextureSlotSwap {
         texture_set: 0x0020_0005,
         slot_index: 5,
     });
@@ -238,7 +213,7 @@ fn build_overlay_xtxr_slot_five_prefers_env_mask_when_present() {
         },
     );
     let mut placed = empty_placed_ref(0x0100_0001);
-    placed.texture_slot_swaps.push(TextureSlotSwap {
+    placed.extra_mut().texture_slot_swaps.push(TextureSlotSwap {
         texture_set: 0x0020_0006,
         slot_index: 5,
     });
@@ -270,11 +245,11 @@ fn build_overlay_xtxr_later_swap_wins_for_same_slot() {
         },
     );
     let mut placed = empty_placed_ref(0x0100_0001);
-    placed.texture_slot_swaps.push(TextureSlotSwap {
+    placed.extra_mut().texture_slot_swaps.push(TextureSlotSwap {
         texture_set: 0x0020_0003,
         slot_index: 1,
     });
-    placed.texture_slot_swaps.push(TextureSlotSwap {
+    placed.extra_mut().texture_slot_swaps.push(TextureSlotSwap {
         texture_set: 0x0020_0004,
         slot_index: 1,
     });
@@ -318,7 +293,7 @@ fn build_overlay_xmsp_only_refr_carries_resolved_swap_list() {
         ),
     );
     let mut placed = empty_placed_ref(0x0100_0001);
-    placed.material_swap_ref = Some(0x0024_0001);
+    placed.extra_mut().material_swap_ref = Some(0x0024_0001);
 
     let mut pool = StringPool::new();
     let ov = build_refr_texture_overlay(&placed, &index, None, &mut pool)
@@ -355,8 +330,8 @@ fn build_overlay_xmsp_substitutes_xato_material_path_on_source_match() {
         ),
     );
     let mut placed = empty_placed_ref(0x0100_0001);
-    placed.alt_texture_ref = Some(0x0020_0001);
-    placed.material_swap_ref = Some(0x0024_0001);
+    placed.extra_mut().alt_texture_ref = Some(0x0020_0001);
+    placed.extra_mut().material_swap_ref = Some(0x0024_0001);
 
     let mut pool = StringPool::new();
     let ov = build_refr_texture_overlay(&placed, &index, None, &mut pool)
@@ -392,8 +367,8 @@ fn build_overlay_xmsp_fnam_tree_folder_does_not_gate_the_swap() {
         ),
     );
     let mut placed = empty_placed_ref(0x0100_0001);
-    placed.alt_texture_ref = Some(0x0020_0001);
-    placed.material_swap_ref = Some(0x0024_0001);
+    placed.extra_mut().alt_texture_ref = Some(0x0020_0001);
+    placed.extra_mut().material_swap_ref = Some(0x0024_0001);
 
     let mut pool = StringPool::new();
     let ov = build_refr_texture_overlay(&placed, &index, None, &mut pool)
@@ -429,8 +404,8 @@ fn build_overlay_xmsp_matches_a_materials_prefixed_xato_path() {
         ),
     );
     let mut placed = empty_placed_ref(0x0100_0001);
-    placed.alt_texture_ref = Some(0x0020_0001);
-    placed.material_swap_ref = Some(0x0024_0001);
+    placed.extra_mut().alt_texture_ref = Some(0x0020_0001);
+    placed.extra_mut().material_swap_ref = Some(0x0024_0001);
 
     let mut pool = StringPool::new();
     let ov = build_refr_texture_overlay(&placed, &index, None, &mut pool)
@@ -488,7 +463,7 @@ fn build_overlay_xlms_only_refr_carries_the_flattened_layered_swaps() {
         r"Architecture\IndustrialKit\Interiors\IndIntMetalTrimGrey03.mat".into(),
     );
     let mut placed = empty_placed_ref(0x0100_0001);
-    placed.layered_material_swap_refs = vec![0x001A_0953];
+    placed.extra_mut().layered_material_swap_refs = vec![0x001A_0953];
 
     let mut pool = StringPool::new();
     let ov = build_refr_texture_overlay(&placed, &index, None, &mut pool)
@@ -541,7 +516,7 @@ fn build_overlay_over_layers_template_child_swaps_beneath_the_outer_refr() {
     );
 
     let mut outer = empty_placed_ref(0x0100_0002);
-    outer.layered_material_swap_refs = vec![0x20];
+    outer.extra_mut().layered_material_swap_refs = vec![0x20];
     let ov = build_refr_texture_overlay_over(&outer, &inner[1..], &index, None, &mut pool).unwrap();
     assert_eq!(
         ov.material_swaps.iter().map(target).collect::<Vec<_>>(),
@@ -555,7 +530,7 @@ fn build_overlay_over_layers_template_child_swaps_beneath_the_outer_refr() {
 fn build_overlay_xmsp_missing_record_is_a_no_op() {
     let index = EsmCellIndex::default();
     let mut placed = empty_placed_ref(0x0100_0001);
-    placed.material_swap_ref = Some(0xDEAD_BEEF); // unresolved
+    placed.extra_mut().material_swap_ref = Some(0xDEAD_BEEF); // unresolved
 
     let mut pool = StringPool::new();
     let ov = build_refr_texture_overlay(&placed, &index, None, &mut pool)
@@ -575,7 +550,7 @@ fn build_overlay_out_of_range_slot_index_is_silently_dropped() {
         },
     );
     let mut placed = empty_placed_ref(0x0100_0001);
-    placed.texture_slot_swaps.push(TextureSlotSwap {
+    placed.extra_mut().texture_slot_swaps.push(TextureSlotSwap {
         texture_set: 0x0020_0005,
         slot_index: 99, // garbage
     });
@@ -606,7 +581,7 @@ fn build_overlay_xato_propagates_model_space_normals_flag() {
         },
     );
     let mut placed = empty_placed_ref(0x0100_0001);
-    placed.alt_texture_ref = Some(0x0020_0010);
+    placed.extra_mut().alt_texture_ref = Some(0x0020_0010);
 
     let mut pool = StringPool::new();
     let ov = build_refr_texture_overlay(&placed, &index, None, &mut pool)
@@ -632,7 +607,7 @@ fn build_overlay_xato_no_flag_keeps_model_space_normals_false() {
         },
     );
     let mut placed = empty_placed_ref(0x0100_0001);
-    placed.alt_texture_ref = Some(0x0020_0011);
+    placed.extra_mut().alt_texture_ref = Some(0x0020_0011);
 
     let mut pool = StringPool::new();
     let ov = build_refr_texture_overlay(&placed, &index, None, &mut pool).expect("overlay");
@@ -659,7 +634,7 @@ fn build_overlay_first_txst_owns_model_space_normals_flag() {
     let mut index = EsmCellIndex::default();
     index.texture_sets.insert(0x0020_0020, first);
     let mut placed = empty_placed_ref(0x0100_0001);
-    placed.alt_texture_ref = Some(0x0020_0020);
+    placed.extra_mut().alt_texture_ref = Some(0x0020_0020);
     let ov = build_refr_texture_overlay(&placed, &index, None, &mut pool)
         .expect("first XATO produces overlay");
     // First TXST has flags=0 so model_space_normals stays false.
@@ -679,7 +654,7 @@ fn build_overlay_first_txst_owns_model_space_normals_flag() {
     let mut index2 = EsmCellIndex::default();
     index2.texture_sets.insert(0x0020_0021, second_ts);
     let mut placed2 = empty_placed_ref(0x0100_0002);
-    placed2.alt_texture_ref = Some(0x0020_0021);
+    placed2.extra_mut().alt_texture_ref = Some(0x0020_0021);
     let ov_solo =
         build_refr_texture_overlay(&placed2, &index2, None, &mut pool).expect("solo overlay");
     assert!(
@@ -716,8 +691,8 @@ fn build_overlay_xtxr_slot_1_adopts_model_space_normals_flag() {
         },
     );
     let mut placed = empty_placed_ref(0x0100_0001);
-    placed.alt_texture_ref = Some(0x0020_0030);
-    placed.texture_slot_swaps.push(TextureSlotSwap {
+    placed.extra_mut().alt_texture_ref = Some(0x0020_0030);
+    placed.extra_mut().texture_slot_swaps.push(TextureSlotSwap {
         texture_set: 0x0020_0031,
         slot_index: 1, // normal
     });
@@ -762,7 +737,7 @@ fn fill_from_bgsm_forwards_every_bgsm_texture_role() {
     let path = "materials/tests/full_role_set.bgsm";
     index.texture_sets.insert(0x0020_0001, mnam_only_txst(path));
     let mut placed = empty_placed_ref(0x0100_0001);
-    placed.alt_texture_ref = Some(0x0020_0001);
+    placed.extra_mut().alt_texture_ref = Some(0x0020_0001);
 
     let mut provider = MaterialProvider::new();
     provider.insert_bgsm_for_test(
@@ -862,7 +837,7 @@ fn fill_from_bgsm_skips_env_when_environment_mapping_disabled() {
     let path = "materials/tests/envmap_disabled.bgsm";
     index.texture_sets.insert(0x0020_0001, mnam_only_txst(path));
     let mut placed = empty_placed_ref(0x0100_0001);
-    placed.alt_texture_ref = Some(0x0020_0001);
+    placed.extra_mut().alt_texture_ref = Some(0x0020_0001);
 
     let mut provider = MaterialProvider::new();
     provider.insert_bgsm_for_test(
@@ -897,7 +872,7 @@ fn fill_from_bgsm_forwards_greyscale_texture_when_no_displacement() {
     let path = "materials/tests/greyscale_only.bgsm";
     index.texture_sets.insert(0x0020_0001, mnam_only_txst(path));
     let mut placed = empty_placed_ref(0x0100_0001);
-    placed.alt_texture_ref = Some(0x0020_0001);
+    placed.extra_mut().alt_texture_ref = Some(0x0020_0001);
 
     let mut provider = MaterialProvider::new();
     provider.insert_bgsm_for_test(
@@ -931,7 +906,7 @@ fn fill_from_bgsm_carries_displacement_and_greyscale_independently() {
     let path = "materials/tests/both_height_lanes.bgsm";
     index.texture_sets.insert(0x0020_0001, mnam_only_txst(path));
     let mut placed = empty_placed_ref(0x0100_0001);
-    placed.alt_texture_ref = Some(0x0020_0001);
+    placed.extra_mut().alt_texture_ref = Some(0x0020_0001);
 
     let mut provider = MaterialProvider::new();
     provider.insert_bgsm_for_test(
@@ -969,7 +944,7 @@ fn fill_from_bgsm_new_roles_honor_child_first_chain() {
     let path = "materials/tests/chained.bgsm";
     index.texture_sets.insert(0x0020_0001, mnam_only_txst(path));
     let mut placed = empty_placed_ref(0x0100_0001);
-    placed.alt_texture_ref = Some(0x0020_0001);
+    placed.extra_mut().alt_texture_ref = Some(0x0020_0001);
 
     let mut provider = MaterialProvider::new();
     provider.insert_bgsm_for_test(
@@ -1008,7 +983,7 @@ fn fill_from_bgsm_forwards_every_bgem_texture_role() {
     let path = "materials/tests/full_role_set.bgem";
     index.texture_sets.insert(0x0020_0001, mnam_only_txst(path));
     let mut placed = empty_placed_ref(0x0100_0001);
-    placed.alt_texture_ref = Some(0x0020_0001);
+    placed.extra_mut().alt_texture_ref = Some(0x0020_0001);
 
     let mut provider = MaterialProvider::new();
     provider.insert_bgem_for_test(

@@ -890,8 +890,8 @@ mod tests {
             },
         );
         let mut marker = PlacedRef::at(0x152433, 0x23, [1000.0, 0.0, 0.0], [0.0; 3]);
-        marker.radius_override = Some(5000.0);
-        marker.audio_marker = Some(AudioMarker { controller: Some(0x70), use_controller_values: true, layer_triggers: [0.33, 0.67] });
+        marker.extra_mut().radius_override = Some(5000.0);
+        marker.extra_mut().audio_marker = Some(AudioMarker { controller: Some(0x70), use_controller_values: true, layer_triggers: [0.33, 0.67] });
         let mut grids = HashMap::new();
         grids.insert((0, 0), CellData { regions: vec![0x80], ..Default::default() });
         index.cells.exterior_cells.insert("wastelandnv".into(), grids);
@@ -1022,7 +1022,7 @@ mod tests {
         use byroredux_plugin::esm::cell::AudioMarker;
         let (mut index, _) = new_vegas();
         let marker = &mut index.cells.worldspace_persistent_cells.get_mut("wastelandnv").unwrap().references[0];
-        marker.audio_marker = Some(AudioMarker { controller: Some(0x70), use_controller_values: false, layer_triggers: [0.2, 0.5] });
+        marker.extra_mut().audio_marker = Some(AudioMarker { controller: Some(0x70), use_controller_values: false, layer_triggers: [0.2, 0.5] });
         let files = ["music\\loc\\gs\\day_outer.mp3", "music\\loc\\gs\\day_middle.mp3", "music\\loc\\gs\\night_outer.mp3"].map(String::from);
         let catalog = Catalog::new(&index, MusicFiles::new(files), None);
         let place = Place::Exterior { worldspace: "wastelandnv".into(), grid: (0, 0) };

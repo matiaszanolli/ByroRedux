@@ -597,14 +597,31 @@ against 354 and 64 + 75 + 7 + 1 = 147 above.
 0.99–1.00 × the file size, the plugin's bytes held whole (MRS-IDX-008 asks for
 at most 0.25).
 
-**`PlacedRef`** is 488 bytes. "Optional data" is every field but the form ids,
-transform, group type and flag booleans.
+**`PlacedRef`** was 488 bytes with its optional data inline; it is 56 since
+Phase 3 (MRS-IDX-002, pinned by `placed_ref_inline_size_is_bounded`). "Optional
+data" is every field but the form ids, transform, group type and flag booleans,
+and lives in a `PlacedRefExtra` (448 bytes) boxed only for a reference that
+carries any: `placed.teleport` reads the box through `Deref` and reads an empty
+shared value when there is none; writing one goes through `extra_mut()`, so a
+pass over every reference allocates no box. The census below is unchanged, since
+it counts the same fields.
 
 | | Oblivion | Fallout 3 | New Vegas | Skyrim SE | Fallout 4 |
 |---|---:|---:|---:|---:|---:|
 | Placed references | 1 029 280 | 573 960 | 314 269 | 704 214 | 1 253 520 |
 | With no optional data | 98.2 % | 91.4 % | 88.2 % | 86.7 % | 75.6 % |
 | Most common optional field | `enable_parent` 9 661 | `emissive_light_ref` 18 013 | `emissive_light_ref` 11 592 | `enable_parent` 23 566 | `material_swap_ref` 154 155 |
+
+**Live heap after parse, before and after MRS-IDX-002**, MiB (`esm_dim8_bench
+<master> --memory`, release, `ab9fcff28` plus the change; the record digest is
+equal on all five, § Record parity):
+
+| | Oblivion | Fallout 3 | New Vegas | Skyrim SE | Fallout 4 |
+|---|---:|---:|---:|---:|---:|
+| Before (table above) | 1 357 | 855 | 686 | 839 | 1 345 |
+| After | 941 | 639 | 571 | 589 | 824 |
+| Saved | 416 | 216 | 115 | 250 | 521 |
+| Temporary references, all cells, after | 59 | 48 | 29 | 68 | 187 |
 
 **Unloaded cells' references.** On Fallout 4, the temporary references of every
 cell but `MedTekResearch01` take 557 MiB, 17 % of that scene's 3 210 MiB RSS

@@ -46,8 +46,8 @@ pub use index::{
 pub use landscape::{LandscapeData, LandscapeTextureHavok, TerrainQuadrant, TerrainTextureLayer};
 pub use lighting::{CellLighting, HeightFogTail, StarfieldLighting};
 pub use placed_ref::{
-    ActivateParent, AudioMarker, CellOwnership, EnableParent, LinkedRef, LockData, PlacedRef, PortalLink,
-    PrimitiveBounds, RagdollPoseBone, TeleportDest, TextureSlotSwap,
+    ActivateParent, AudioMarker, CellOwnership, EnableParent, LinkedRef, LockData, PlacedRef,
+    PlacedRefExtra, PortalLink, PrimitiveBounds, RagdollPoseBone, TeleportDest, TextureSlotSwap,
 };
 pub use spaces::{LoadDoor, SpaceGraph, SpaceId, SpaceKey, SpaceRoute};
 pub use worldspace::{WorldspaceRecord, worldspace_flags};

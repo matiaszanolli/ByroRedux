@@ -25,7 +25,7 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 
 use byroredux_plugin::esm::record_digest::record_digest;
 use byroredux_plugin::esm::records::{EsmIndex, parse_esm};
-use byroredux_plugin::esm::{CellData, EsmReader, PlacedRef};
+use byroredux_plugin::esm::{CellData, EsmReader, PlacedRef, PlacedRefExtra};
 
 /// Counts live heap bytes once [`COUNTING`] is set, which only `--memory` does,
 /// so the timing mode pays one load per allocation.
@@ -85,22 +85,12 @@ fn status_bytes(field: &str) -> usize {
         .map_or(0, |kib| kib * 1024)
 }
 
-/// The names of the optional reference data a placement carries: every field
-/// but its form ids, transform, group type and flag booleans. The pattern has
-/// no `..`, so a new field stops the build until it is classified here.
+/// The names of the optional reference data a placement carries: what `PlacedRefExtra` holds,
+/// every field but the form ids, transform, group type and flag booleans a
+/// reference has inline. The pattern has no `..`, so a new field stops the
+/// build until it is classified here.
 fn optional_data(r: &PlacedRef) -> Vec<&'static str> {
-    let PlacedRef {
-        form_id: _,
-        base_form_id: _,
-        group_type: _,
-        position: _,
-        rotation: _,
-        scale: _,
-        parent_activate_only: _,
-        open_by_default: _,
-        initially_disabled: _,
-        starts_dead: _,
-        starts_unconscious: _,
+    let PlacedRefExtra {
         merchant_container,
         enable_parent,
         reputation_ref,
@@ -126,8 +116,8 @@ fn optional_data(r: &PlacedRef) -> Vec<&'static str> {
         ragdoll_pose,
         map_marker,
         audio_marker,
-        encounter_zone_form, level_offset: _,
-    } = r;
+        encounter_zone_form,
+    } = r.extra();
     let mut present = Vec::new();
     macro_rules! note {
         ($test:ident: $($field:ident),+) => {
@@ -251,6 +241,7 @@ fn row(category: &str, bytes: usize) {
 fn report_memory(mut index: EsmIndex, loaded_cell: Option<&str>) -> anyhow::Result<()> {
     let total = LIVE.load(Relaxed).max(0) as usize;
     println!("SIZE\tPlacedRef\t{}", size_of::<PlacedRef>());
+    println!("SIZE\tPlacedRefExtra\t{}", size_of::<PlacedRefExtra>());
     row("live_heap_after_parse", total);
 
     let mut census = Census::default();

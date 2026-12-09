@@ -315,7 +315,10 @@ FO4-era REFR overrides (`XESP` enable-parent gating, `XTEL` teleport,
 culling, `XRDS` light-radius override, `XATO`/`XTXR` texture
 overrides (no installed game writes them as such, #7944), `XTNM` teleport
 message box, `XEMI` emissive light, `XMSP` material-swap, per-ref
-ownership) — see the struct docs.
+ownership) — see the struct docs. Those overrides live in a boxed
+`PlacedRefExtra`, allocated only for a reference that carries one, so the
+reference itself is 56 bytes (MRS-IDX-002): read an override as a field
+(`placed.teleport`, through `Deref`), write it through `extra_mut()`.
 
 The walker:
 

@@ -19,7 +19,7 @@
 
 use std::fmt;
 
-use super::cell::{CellData, LandscapeData, PlacedRef};
+use super::cell::{CellData, LandscapeData, PlacedRef, PlacedRefExtra};
 use super::records::EsmIndex;
 use super::structural_digest::structural_digest;
 
@@ -46,38 +46,44 @@ impl fmt::Display for RecordDigest {
 }
 
 /// Destructure `$value` with no `..` and print each field under its name.
+/// `$skip` names a field the view reads through another destructure.
 macro_rules! view {
-    ($f:expr, $name:literal, $value:expr, $type:ident { $($field:ident),+ $(,)? }) => {{
-        let $type { $($field),+ } = $value;
-        let mut out = $f.debug_struct($name);
-        $(out.field(stringify!($field), $field);)+
-        out.finish()
-    }};
+    ($out:ident, $value:expr, $type:ident { $($field:ident),+ $(,)? } $(, skip $skip:ident)?) => {
+        let $type { $($field,)+ $($skip: _,)? } = $value;
+        $($out.field(stringify!($field), $field);)+
+    };
 }
 
 struct RefView<'a>(&'a PlacedRef);
 
 impl fmt::Debug for RefView<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut out = f.debug_struct("PlacedRef");
+        view!(out, self.0, PlacedRef {
+            form_id,
+            base_form_id,
+            group_type,
+            position,
+            rotation,
+            scale,
+            parent_activate_only,
+            open_by_default,
+            initially_disabled,
+            starts_dead,
+            starts_unconscious,
+            level_offset,
+        }, skip extra);
         view!(
-            f,
-            "PlacedRef",
-            self.0,
-            PlacedRef {
-                form_id,
-                base_form_id,
+            out,
+            self.0.extra(),
+            PlacedRefExtra {
                 merchant_container,
-                group_type,
-                position,
-                rotation,
-                scale,
                 enable_parent,
                 reputation_ref,
                 teleport,
                 primitive,
                 linked_refs,
                 activate_parents,
-                parent_activate_only,
                 location_ref_types,
                 rooms,
                 portals,
@@ -91,19 +97,15 @@ impl fmt::Debug for RefView<'_> {
                 ownership,
                 script_instance,
                 lock,
-                open_by_default,
                 water_velocity,
                 item_count,
-                initially_disabled,
-                starts_dead,
-                starts_unconscious,
                 ragdoll_pose,
                 map_marker,
                 audio_marker,
                 encounter_zone_form,
-                level_offset,
             }
-        )
+        );
+        out.finish()
     }
 }
 
@@ -111,9 +113,9 @@ struct LandView<'a>(&'a LandscapeData);
 
 impl fmt::Debug for LandView<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut out = f.debug_struct("LandscapeData");
         view!(
-            f,
-            "LandscapeData",
+            out,
             self.0,
             LandscapeData {
                 heights,
@@ -121,7 +123,8 @@ impl fmt::Debug for LandView<'_> {
                 vertex_colors,
                 quadrants,
             }
-        )
+        );
+        out.finish()
     }
 }
 
@@ -230,7 +233,7 @@ mod tests {
     fn an_optional_field_and_an_absent_one_digest_apart() {
         let bare = PlacedRef::at(1, 2, [0.0; 3], [0.0; 3]);
         let mut linked = bare.clone();
-        linked.rooms = vec![9];
+        linked.extra_mut().rooms = vec![9];
         let bare = record_digest(&index_with(vec![bare], None));
         let linked = record_digest(&index_with(vec![linked], None));
         assert_ne!(bare.placed_refs, linked.placed_refs);
