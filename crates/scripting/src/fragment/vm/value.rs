@@ -148,6 +148,17 @@ pub(super) fn stop<T>(why: impl Into<String>) -> Run<T> {
     Err(Stop(why.into()))
 }
 
+/// `value` as a float a script may keep. A non-finite one (a float division by zero, an overflow,
+/// `Math.Sqrt(-1)`) stops the script, as an integer division by zero does, so it never reaches a
+/// variable, global or heap a save carries: one there failed every later save (#7858).
+pub(super) fn finite(value: f32, what: &str) -> Run<Value> {
+    if value.is_finite() {
+        Ok(Value::Float(value))
+    } else {
+        stop(format!("{what} gave {value}, not a finite float"))
+    }
+}
+
 /// One function activation.
 pub(super) struct Frame {
     pub(super) script: Arc<Script>,
@@ -346,7 +357,8 @@ pub(super) fn cast(value: Value, ty: &Type) -> Value {
             other => Value::Int(other.number().unwrap_or(0.0) as i32),
         },
         Type::Float => match value {
-            Value::Str(s) => Value::Float(s.trim().parse::<f32>().unwrap_or(0.0)),
+            // "inf" and "NaN" parse; like any other text that names no number, they read as 0 (#7858).
+            Value::Str(s) => Value::Float(s.trim().parse::<f32>().ok().filter(|f| f.is_finite()).unwrap_or(0.0)),
             other => Value::Float(other.number().unwrap_or(0.0)),
         },
         Type::String => Value::Str(value.text()),
@@ -377,10 +389,10 @@ pub(super) fn arithmetic(op: BinaryOp, l: &Value, r: &Value) -> Run<Value> {
         }));
     }
     Ok(match op {
-        BinaryOp::Add => Value::Float(a + b),
-        BinaryOp::Sub => Value::Float(a - b),
-        BinaryOp::Mul => Value::Float(a * b),
-        BinaryOp::Div => Value::Float(a / b),
+        BinaryOp::Add => finite(a + b, "float addition")?,
+        BinaryOp::Sub => finite(a - b, "float subtraction")?,
+        BinaryOp::Mul => finite(a * b, "float multiplication")?,
+        BinaryOp::Div => finite(a / b, "float division")?,
         BinaryOp::Mod => {
             if b as i32 == 0 {
                 return stop("modulo by zero");

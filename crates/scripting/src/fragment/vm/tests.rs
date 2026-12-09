@@ -9250,3 +9250,19 @@ fn skse_actor_equipment_reads_answer_from_the_worn_slots() {
     crate::fragment::quest_fragment_dispatch_system(&world);
     assert_eq!(quest_property(&world, "Results"), Some(1_111_111.0), "the voice slot stops the run");
 }
+
+/// #7858 — a float result that is not finite stops the script, as an integer division by zero
+/// does, so it never reaches a variable, global or heap a save carries; "inf" and "NaN" as text
+/// read as 0, like any text that names no number.
+#[test]
+fn a_non_finite_float_stops_the_script_before_it_is_kept() {
+    let (one, zero, big) = (Value::Float(1.0), Value::Float(0.0), Value::Float(3.0e38));
+    assert!(arithmetic(BinaryOp::Div, &one, &zero).is_err(), "1.0 / 0.0");
+    assert!(arithmetic(BinaryOp::Div, &zero, &zero).is_err(), "0.0 / 0.0");
+    assert!(arithmetic(BinaryOp::Mul, &big, &big).is_err(), "an overflow");
+    assert!(matches!(arithmetic(BinaryOp::Div, &one, &Value::Float(4.0)), Ok(Value::Float(f)) if f == 0.25));
+
+    for text in ["inf", "-infinity", "NaN"] {
+        assert!(matches!(cast(Value::Str(text.into()), &Type::Float), Value::Float(f) if f == 0.0), "{text}");
+    }
+}

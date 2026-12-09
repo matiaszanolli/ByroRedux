@@ -153,8 +153,8 @@ pub(in crate::fragment::vm) fn skse_util(class: &str, name: &str, values: &[Valu
         ("math", "logicalor") => Value::Int((bits(0) | bits(1)) as i32),
         ("math", "logicalxor") => Value::Int((bits(0) ^ bits(1)) as i32),
         ("math", "logicalnot") => Value::Int(!bits(0) as i32),
-        ("math", "log") => Value::Float(values.first().and_then(Value::number).unwrap_or(0.0).ln()),
-        ("math", "exp") => Value::Float(values.first().and_then(Value::number).unwrap_or(0.0).exp()),
+        ("math", "log") => finite(values.first().and_then(Value::number).unwrap_or(0.0).ln(), "Math.Log")?,
+        ("math", "exp") => finite(values.first().and_then(Value::number).unwrap_or(0.0).exp(), "Math.Exp")?,
         ("utility", create) if create.starts_with("create") => {
             let size = unsigned(int(0));
             let fill = values.get(1).cloned().unwrap_or_else(|| fill_default(create));

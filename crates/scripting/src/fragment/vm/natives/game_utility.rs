@@ -27,8 +27,8 @@ pub(in crate::fragment::vm) fn math_native(name: &str, values: &[Value]) -> Run<
         "abs" => Value::Float(a.abs()),
         "floor" => Value::Int(a.floor() as i32),
         "ceiling" => Value::Int(a.ceil() as i32),
-        "sqrt" => Value::Float(a.sqrt()),
-        "pow" => Value::Float(a.powf(numbers[1])),
+        "sqrt" => finite(a.sqrt(), "Math.Sqrt")?,
+        "pow" => finite(a.powf(numbers[1]), "Math.Pow")?,
         // Papyrus trigonometry takes degrees.
         "sin" => Value::Float(a.to_radians().sin()),
         _ => return Ok(None),
@@ -416,5 +416,18 @@ impl Checker<'_> {
             });
         }
         result
+    }
+}
+
+#[cfg(test)]
+mod math_tests {
+    use super::*;
+
+    /// #7858 — a `Math` native whose result is not finite stops the script.
+    #[test]
+    fn a_non_finite_math_result_stops_the_script() {
+        assert!(math_native("sqrt", &[Value::Float(-1.0)]).is_err());
+        assert!(math_native("pow", &[Value::Float(0.0), Value::Float(-1.0)]).is_err());
+        assert!(matches!(math_native("sqrt", &[Value::Float(9.0)]), Ok(Some(Value::Float(f))) if f == 3.0));
     }
 }
