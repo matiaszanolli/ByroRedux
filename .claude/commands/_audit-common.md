@@ -18,9 +18,8 @@ Fallout 3:  /mnt/data/SteamLibrary/steamapps/common/Fallout 3 goty/Data/
 Fallout NV: /mnt/data/SteamLibrary/steamapps/common/Fallout New Vegas/Data/
 Skyrim LE:  /home/matias/Games/skyrim-original/drive_c/Program Files (x86)/The Elder Scrolls V Skyrim/Data/
             (2011 release, Wine prefix; BSA v104 zlib, HEDR 0.94 / form v40 — not SE's v105 LZ4 / 1.71 / v44;
-            tests read it via BYROREDUX_SKYRIMLE_DATA, falling back to this prefix — crates/nif/tests/common/mod.rs;
-            the plugin crate's skyrim_le_data_dir (crates/plugin/src/esm/test_paths.rs) falls back instead to a
-            .../steamapps/common/Skyrim/Data path that does not exist here, so plugin tests need the variable set)
+            tests read it via BYROREDUX_SKYRIMLE_DATA, falling back to this prefix — crates/nif/tests/common/mod.rs,
+            and the plugin crate's skyrim_le_data_dir in crates/plugin/src/esm/test_paths.rs since #7956)
 Skyrim SE:  /mnt/data/SteamLibrary/steamapps/common/Skyrim Special Edition/Data/
 Fallout 4:  /mnt/data/SteamLibrary/steamapps/common/Fallout 4/Data/
 Fallout 76: /mnt/data/SteamLibrary/steamapps/common/Fallout76/Data/

@@ -88,8 +88,11 @@ pub fn skyrim_se_data_dir() -> PathBuf {
 }
 
 pub const SKYRIM_LE_ENV: &str = "BYROREDUX_SKYRIMLE_DATA";
+/// Not a Steam install: the 2011 reference copy lives in a Wine prefix, the same
+/// path `crates/nif/tests/common/mod.rs` and `crates/bsa/tests/bsa_real.rs` fall
+/// back to (#7956).
 pub const SKYRIM_LE_DEFAULT: &str =
-    "/mnt/data/SteamLibrary/steamapps/common/Skyrim/Data";
+    "/home/matias/Games/skyrim-original/drive_c/Program Files (x86)/The Elder Scrolls V Skyrim/Data";
 pub fn skyrim_le_data_dir() -> PathBuf {
     data_dir(SKYRIM_LE_ENV, SKYRIM_LE_DEFAULT)
 }
