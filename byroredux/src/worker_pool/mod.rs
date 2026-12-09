@@ -85,6 +85,9 @@ pub(crate) const TREE_GROWTH: &str = "tree_growth";
 /// The kind of building one Starfield material database's index (PRD §3 row 6).
 pub(crate) const CDB_INDEX: &str = "cdb_index";
 
+/// The kind of one archetype idle clip's archive reads and decodes (Memory Residency PRD, MRS-ANM-002).
+pub(crate) const ARCHETYPE_IDLE: &str = "archetype_idle";
+
 /// Every kind the engine's pool is built with. A migration phase adds its rows here.
 pub(crate) const KINDS: &[KindSpec] = &[KindSpec {
     name: LEGACY_MASK,
@@ -128,6 +131,13 @@ pub(crate) const KINDS: &[KindSpec] = &[KindSpec {
     name: CDB_INDEX,
     class: Class::Background,
     // Each build holds the inflated database and the index it is building.
+    cap: 1,
+    apply_budget: usize::MAX,
+}, KindSpec {
+    name: ARCHETYPE_IDLE,
+    // An actor stands in its rest pose until the clip lands: soon, not now.
+    class: Class::Streaming,
+    // The builds share one cache of graphs and rigs behind a lock, so they run one at a time.
     cap: 1,
     apply_budget: usize::MAX,
 }];

@@ -718,11 +718,11 @@ run once, texture streaming off, process swap 0.
 | FO3 `MegatonPlayerHouse` | identical (`colliders=79`, `spawn_y=7488.0`) | 140 → 140 | 140 → 90 | 82 / 128 | 0.3 → 0.2 | 0.1 → 0.0 |
 | FNV `WastelandNV` 0,0 | identical (`colliders=27424`, `spawn_y=8275.3`) | 41584 → 41566 | 41584 → 6190 | 5015 / 41183 | 794.7 → 290.0 | 123.8 → 24.6 |
 
-- **MRS-COL-005 holds:** the `spawn-probe:` line (result, collider count,
+- **Parity (MRS-COL-005) holds:** the `spawn-probe:` line (result, collider count,
   `surface_y`, `spawn_y`) is byte-identical to the control on all six scenes.
-- **MRS-COL-004 holds:** every scene's `trimesh_flags` reads
+- **Build flags (MRS-COL-004) hold:** every scene's `trimesh_flags` reads
   `FIX_INTERNAL_EDGES|ORIENTED|MERGE_DUPLICATE_VERTICES`, as the control's.
-- **MRS-G-003 holds:** on every scene the shapes the bodies of `CollisionShape`
+- **One shape per key (MRS-G-003) holds:** on every scene the shapes the bodies of `CollisionShape`
   rows hold (`row_shapes_held`) equal the shapes the shape cache built for the
   keys still held (`shapes_cached`): 205, 361, 849, 130, 90 and 5062. Shapes
   held in all (the table) also count bodies with no row: 18 on FO4 and 1128 on
@@ -739,6 +739,36 @@ run once, texture streaming off, process swap 0.
   only a placement holds, terrain tiles being the bulk; the model cache's
   buffers are counted by its own row, and a placement's `CollisionShape` is a
   handle to them.
+
+### Archetype idle clips (MRS-ANM-001, -002, A14)
+
+`populate_archetype_idles` used to build the idle clip of every Havok `MT` entry of the load order
+when a cell finished. [`prepare_archetype_idles`](../../byroredux/src/asset_provider/archetype_idle.rs)
+now only readies `ArchetypeIdleClips`; `archetype_idle_system` asks for the entry an actor matches,
+and the frame's actor-graph step builds it. The behavior graph, the rig and the clip are read and
+decoded by a job of the `archetype_idle` kind (Streaming, cap 1, 16 MiB footprint; the graph and rig
+are cached after the first build of a project), and the frame thread converts the decoded clip, which
+interns bone names in the `StringPool`. The actor keeps its pose until the clip lands, and the idle
+pass reopens when it does.
+
+Each build logs one line:
+`archetype idle build: '<path>' worker_ms=<n> frame_thread_ms=<n> on_frame_thread=false`, and a
+conversion over 2 ms (MRS-ANM-002's bound, `FRAME_THREAD_BUILD_BUDGET_MS`) logs a warning.
+
+Measured 2026-12-09 with `mem-residency.sh`, texture streaming off, the HEAD control against the change:
+
+| Scene | `idle_clips_mib`, control → change | Builds | `worker_ms` | `frame_thread_ms` |
+|---|---:|---:|---|---|
+| FO4 `MedTekResearch01` | 115.9 → 0.8 | 0 (its actors match no `MT` entry) | — | — |
+| FO4 `DmndDugoutInn01` | not measured | 3 | 1.50, 3.15, 3.56 | 0.18, 0.24, 0.39 |
+
+- **A14's clip condition holds:** no logged frame-thread build is over 2 ms, the largest being 0.39 ms.
+  Done on the frame thread, the same three builds would have held it 1.7 to 4.0 ms each (the worker and
+  frame figures added), so the worker is what keeps them under the bound.
+- **`peak_upload_queue_mib` is 128.6 in both builds** on `MedTekResearch01`: the queue is
+  MRS-UPL-001's, which this phase does not change.
+- **What was measured is one run each**, on a scene whose actors need no clip and one whose actors need
+  three; the headline figure is the first row's, and the second row shows the build's cost.
 
 ## Texture Prefetch Store (CPU-side)
 

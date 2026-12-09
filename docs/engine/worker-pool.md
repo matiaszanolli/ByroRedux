@@ -262,6 +262,12 @@ so nothing is parked for `apply` and `workers.status` shows `applied=0` for them
 | `tree_growth` | Streaming, 2; Visible for an interior load | 4 MiB per variant, **an estimate** from the generator's limits (TREE PRD §8.1), not a measured peak | The coordinator waits; an interior load polls `GrowingTrees::defers` and takes it in `stage` |
 | `cdb_index` | Background, 1 | 256 MiB (#5291: about 247 MB peak) | The source's `OnceLock` slot, from a lookup |
 
+One kind outside the migration, `archetype_idle`, is parked and applied: Streaming, cap 1, a 16 MiB footprint
+(an estimate: a humanoid's behavior graph, rig and clip). `submit_archetype_idles` queues a job per `MT` subgraph
+entry an actor asked for, and `deliver_archetype_idles` takes the finished ones through `PoolHandle::apply` from
+`step_actor_graphs`; the frame thread converts the decoded clip and registers it. Added by Memory Residency
+Phase 4 (MRS-ANM-002), not by a worker-pool phase.
+
 Where it differs from the text above:
 
 | Design text | As built |

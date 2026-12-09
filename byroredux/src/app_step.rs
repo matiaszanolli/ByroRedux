@@ -1319,16 +1319,28 @@ impl App {
     /// resolve the clips running graphs asked for, with the streaming session's archive
     /// provider or, in an interior, one kept for the purpose.
     fn step_actor_graphs(&mut self) {
-        if !crate::asset_provider::actor_graph_work_pending(&self.world) {
+        // The clips a worker has finished land first; they need no archives.
+        if crate::asset_provider::archetype_idle_work_pending(&self.world) {
+            crate::asset_provider::deliver_archetype_idles(&self.world);
+        }
+        let graphs = crate::asset_provider::actor_graph_work_pending(&self.world);
+        let idles = crate::asset_provider::archetype_idle_submit_pending(&self.world);
+        if !graphs && !idles {
             return;
         }
+        let work = |world: &mut byroredux_core::ecs::World, provider: &crate::asset_provider::TextureProvider| {
+            if idles {
+                crate::asset_provider::submit_archetype_idles(world, provider);
+            }
+            if graphs {
+                crate::asset_provider::populate_actor_graphs(world, provider);
+            }
+        };
         if let Some(state) = self.streaming.as_ref() {
-            crate::asset_provider::populate_actor_graphs(&mut self.world, &state.tex_provider);
+            work(&mut self.world, &state.tex_provider);
             return;
         }
-        with_actor_clip_provider(&mut self.world, |world, provider| {
-            crate::asset_provider::populate_actor_graphs(world, provider);
-        });
+        with_actor_clip_provider(&mut self.world, work);
     }
 
     /// ObScript `SwapTexture <ref> "<slot>" "<texture>"`: the meshes under the reference whose texture is

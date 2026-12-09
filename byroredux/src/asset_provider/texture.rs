@@ -137,6 +137,13 @@ impl TextureProvider {
         self.texture_archives.clone()
     }
 
+    /// The mesh pool in lookup order (last wins), as cheap shared handles a
+    /// worker job can own: archetype idle clips (MRS-ANM-002) read their
+    /// behavior graphs, rigs and clips off the frame thread through these.
+    pub(crate) fn mesh_archive_snapshot(&self) -> MeshArchives {
+        MeshArchives(self.mesh_archives.clone())
+    }
+
     /// Every importable model (`.nif`, plus SpeedTree `.spt`) across the mesh
     /// archives, sorted and de-duplicated, as exact archive keys.
     ///
@@ -354,6 +361,21 @@ impl TextureProvider {
     pub(crate) fn extract_mesh_exact(&self, path: &str) -> Option<Vec<u8>> {
         // #3637 — last-listed archive wins; see `extract`'s doc for why.
         self.mesh_archives.extract_first(path)
+    }
+}
+
+/// A [`TextureProvider`]'s mesh archives, detached from it: [`TextureProvider::extract_mesh`] and
+/// [`TextureProvider::has_mesh`] with the same path normalisation, for a job that must own them.
+#[derive(Clone)]
+pub(crate) struct MeshArchives(ArchiveSet);
+
+impl MeshArchives {
+    pub(crate) fn extract_mesh(&self, path: &str) -> Option<Vec<u8>> {
+        self.0.extract_first(normalize_mesh_path(path).as_ref())
+    }
+
+    pub(crate) fn has_mesh(&self, path: &str) -> bool {
+        self.0.contains(normalize_mesh_path(path).as_ref())
     }
 }
 

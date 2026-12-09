@@ -7,7 +7,7 @@
 //! idle) keeps that: only an actor with no player, or one carrying this system's
 //! [`ArchetypeIdle`] marker, is touched. The player and the dead are left alone.
 
-use crate::asset_provider::ArchetypeIdleClips;
+use crate::asset_provider::{ArchetypeIdleClips, IdleClip};
 use crate::components::AnimationTarget;
 use byroredux_core::animation::{AnimationPlayer, AnimationStack};
 use byroredux_core::ecs::components::Dead;
@@ -51,7 +51,7 @@ pub(crate) struct ArchetypeIdleSeen {
 /// who the player is.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct PassKey {
-    generations: [u64; 4],
+    generations: [u64; 5],
     player: Option<EntityId>,
 }
 
@@ -68,6 +68,8 @@ fn pass_key(world: &World, player: Option<EntityId>) -> PassKey {
             generation::<AnimationPlayer>(world),
             world.count::<Dead>() as u64,
             generation::<ArchetypeIdle>(world),
+            // A clip that lands (or fails) lets an actor that was waiting for it be worked on.
+            world.try_resource::<ArchetypeIdleClips>().map_or(0, |clips| clips.generation()),
         ],
         player,
     }
@@ -144,10 +146,22 @@ pub(crate) fn archetype_idle_system(world: &World, _dt: f32) {
             note_unmatched(world, actor);
             continue;
         };
-        let Some(clip) = world.try_resource::<ArchetypeIdleClips>().and_then(|clips| clips.clip_for(&entry)) else {
-            log::debug!("archetype idle: {actor}: no idle clip for {:?}", entry.animation_paths.first());
-            note_unmatched(world, actor);
-            continue;
+        let state = world.try_resource::<ArchetypeIdleClips>().map_or(IdleClip::Missing, |clips| clips.state(&entry));
+        let clip = match state {
+            IdleClip::Ready(clip) => clip,
+            // MRS-ANM-001: built when an actor first needs it. The actor is asked again when the
+            // build lands (the pass key moves); until then it keeps what it has.
+            IdleClip::NotBuilt => {
+                if let Some(mut clips) = world.try_resource_mut::<ArchetypeIdleClips>() {
+                    clips.request(&entry);
+                }
+                continue;
+            }
+            IdleClip::Missing => {
+                log::debug!("archetype idle: {actor}: no idle clip for {:?}", entry.animation_paths.first());
+                note_unmatched(world, actor);
+                continue;
+            }
         };
         if marker.is_some_and(|marker| marker.clip == clip) {
             log::debug!("archetype idle: {actor} keeps clip {clip}");
@@ -356,6 +370,40 @@ mod tests {
         world.query_mut::<Dead>().unwrap().remove(corpse);
         archetype_idle_system(&world, 0.0);
         assert_eq!(clip_of(&world, corpse), Some(11), "revived");
+    }
+
+    /// MRS-ANM-001 -- an actor whose entry is not built is not given up on: the system asks for the clip,
+    /// leaves the actor out of `unmatched`, and gives it the clip when the build lands.
+    #[test]
+    fn an_actor_waits_for_an_unbuilt_clip_and_takes_it_when_it_lands() {
+        let (mut world, actor, _) = world_with_settler();
+        world.insert_resource(ArchetypeIdleClips::default());
+        archetype_idle_system(&world, 0.0);
+        assert_eq!(clip_of(&world, actor), None, "nothing to play yet");
+        assert!(!world.resource::<ArchetypeIdleSeen>().unmatched.contains(&actor), "waiting is not unmatched");
+        let confident = entry(&[CONFIDENT], "Confident");
+        assert_eq!(world.resource::<ArchetypeIdleClips>().state(&confident), IdleClip::NotBuilt);
+        assert!(crate::asset_provider::archetype_idle_submit_pending(&world), "the entry was asked for");
+
+        // Nothing landed: the gated pass does not walk again.
+        archetype_idle_system(&world, 0.0);
+        assert_eq!(clip_of(&world, actor), None);
+
+        world.resource_mut::<ArchetypeIdleClips>().settle(crate::asset_provider::idle_key(&confident), Some(31));
+        archetype_idle_system(&world, 0.0);
+        assert_eq!(clip_of(&world, actor), Some(31), "the landed clip reopens the pass");
+    }
+
+    /// A build that found no clip settles the entry: the actor is unmatched, not waiting forever.
+    #[test]
+    fn an_entry_that_builds_no_clip_leaves_the_actor_unmatched() {
+        let (mut world, actor, _) = world_with_settler();
+        world.insert_resource(ArchetypeIdleClips::default());
+        archetype_idle_system(&world, 0.0);
+        world.resource_mut::<ArchetypeIdleClips>().settle(crate::asset_provider::idle_key(&entry(&[CONFIDENT], "Confident")), None);
+        archetype_idle_system(&world, 0.0);
+        assert!(world.resource::<ArchetypeIdleSeen>().unmatched.contains(&actor));
+        assert_eq!(clip_of(&world, actor), None);
     }
 
     /// The marker component and the pass's state must exist in the engine's world:

@@ -13,7 +13,7 @@ now counts the emissive map. Revision 13 records the owner's Q9 decision
 (process VRAM is NVML's figure) and closes Phase 1. Revision 14 records the
 Phase 2 gate and A15. Revision 15 records the owner's rewording of
 MRS-GRW-004 (a cache bounded by a constant needs no `mem:` field) and closes
-Phase 2. Revision 16 records the Phase 3 digest and `PlacedRef`'s size. Revision 17 closes Phase 3.
+Phase 2. Revision 16 records the Phase 3 digest and `PlacedRef`'s size. Revision 17 closes Phase 3. Revision 18 closes Phase 4.
 Statements about how an original engine, format, tool or library behaves
 cite external sources; a claim that could not be verified is marked
 **Phase 0: verify** instead of being stated as fact.
@@ -147,13 +147,11 @@ the state at HEAD on 2026-12-09 (`480aef153`).
 | 8 | Host geometry pools | duplicate → not held | Kept for the session. Three readers: the global SSBO build and rebuild (`mesh/geometry_ssbo.rs`), geometry sharing's byte comparison (`mesh/geometry_sharing.rs`) and the duplicate census behind `BYROREDUX_GEOMETRY_CENSUS` (`mesh/geometry_residency.rs`) | GEO |
 | 9 | Collision shapes | duplicate → one per shape key | The component clones the shape, with its vertex and index vectors, per placement (`cell_loader/spawn.rs`; fallback trimeshes in `synthesize_static_trimesh`) and the physics crate builds a parry shape per body (`crates/physics/src/convert.rs`) | COL |
 | 10 | Texture bytes queued for upload | needed → bounded | Every load path uploads the queue once it reaches `MAX_UPLOAD_BATCH_BYTES`, yielding or not (`bound_upload_queue`, `byroredux/src/asset_provider/texture.rs`; MRS-UPL-001) | UPL |
-| 11 | Archetype idle clips | deferrable → on first need | `populate_archetype_idles` builds the clip of every Havok `MT` entry of the load order at cell finish | ANM |
+| 11 | Archetype idle clips | deferrable → on first need | Built when an actor first needs the clip, the archive reads and decodes on a worker (`archetype_idle` kind) and the conversion on the frame thread (MRS-ANM-001, -002); before Phase 4 `populate_archetype_idles` built the clip of every Havok `MT` entry of the load order at cell finish | ANM |
 | 12 | Dead texture roles | dead → not uploaded | Starfield's emissive map stays bound while its emissive colour is parked (`asset_provider/material/merge.rs`); the lighting, flow and wrinkle maps are uploaded and not shaded (`crates/renderer/src/vulkan/material.rs`, #2712); the greyscale lookup is sampled only under its flags (`triangle.frag`) but uploaded without them (`map_secondary_texture_handles` resolves every authored role and checks no flag, `byroredux/src/asset_provider/texture.rs`) | TEX |
 | 13 | Material index (Starfield) | needed | [Memory Budget § Starfield Component Database](../engine/memory-budget.md#starfield-component-database-cpu-side) | TEL |
 | 14 | NIF import cache, ECS, audio, UI, archive tables | needed | Not broken down; the report sizes them | TEL |
 | 15 | Texture levels in VRAM and the prefetch store | owned by [Texture Streaming](texture-streaming.md) | Not changed here ([Memory Budget § Texture Prefetch Store](../engine/memory-budget.md#texture-prefetch-store-cpu-side)) | — |
-| 16 | 2026-12-09 | Phase 3 status: MRS-IDX-005's digest built, MRS-IDX-002 met (`PlacedRef` 488 → 56 bytes, digest equal on all five masters); MRS-IDX-002's "Today it is 488" becomes the before/after; terrain (IDX-003, -004) open; no requirement changed | — |
-| 17 | 2026-12-09 | Phase 3 exit met: MRS-IDX-003 and -004 (terrain held as the stored `LAND` record, equal to the stored bytes on all five masters, digest equal), MRS-IDX-005 and -002 as in revision 16, the owner bytes published; no requirement changed | — |
 
 Phase 0 checked which whole-index walkers read placed references. Those that
 do, and what each reads, are listed in
@@ -651,6 +649,18 @@ five after each change (A5). The live heap after parse falls by 321 to 947 MiB
 MRS-ANM-001/002. Exit: A6 passes and the collision and clip owner bytes are
 published against Phase 3.
 
+**Met (2026-12-09).** Placements of one shape key share one set of physics
+shapes (MRS-COL-001…003, `70251a454`), and A6 holds on all six scenes: the
+`spawn-probe:` line, collider count and ground height equal the HEAD control,
+the trimesh flags are unchanged, and the shapes the bodies hold equal the keys
+the cache built ([Memory Budget § Collision parity](../engine/memory-budget.md#collision-parity-and-shapes-mrs-col-004--005-mrs-g-003-a6)).
+An archetype idle clip is built when an actor first needs it (MRS-ANM-001): a
+build's archive reads and decodes run on a worker and only the conversion runs
+on the frame thread, which logs both durations (MRS-ANM-002; [Memory Budget §
+Archetype idle clips](../engine/memory-budget.md#archetype-idle-clips-mrs-anm-001--002-a14)).
+The owner bytes against Phase 3: collider bytes on FO4 `MedTekResearch01`
+183.7 → 31.9 MiB, `idle_clips` 115.9 → 0.8 MiB.
+
 **Phase 5 — Geometry and textures.** MRS-GEO-001…007, MRS-TEX-001. Exit: A1,
 A2, A3, A7, A8, A13, A14 and A15 pass, or the shortfall per scene is
 published with the owner that holds it.
@@ -822,3 +832,6 @@ Where the superseded draft's items went:
 | 13 | 2026-12-09 | Owner decided Q9 (added this revision): process VRAM is NVML's per-process figure, which the `mem:` line and per-load marks now read; §9 Phase 1 exit met, #7717 closed | — |
 | 14 | 2026-12-09 | Phase 2 status: MRS-GRW-003 gate shipped, A15 run (both arms pass Q8), MRS-G-006 met under the gate; MRS-GRW-004 built except five constant-bounded caches' `mem:` fields (#7718); no requirement changed | — |
 | 15 | 2026-12-09 | Owner reworded MRS-GRW-004: a cache bounded by a constant in the code needs no `mem:` field; A15's last condition follows. §9 Phase 2 exit met, #7718 closed | — |
+| 16 | 2026-12-09 | Phase 3 status: MRS-IDX-005's digest built, MRS-IDX-002 met (`PlacedRef` 488 → 56 bytes, digest equal on all five masters); MRS-IDX-002's "Today it is 488" becomes the before/after; terrain (IDX-003, -004) open; no requirement changed | — |
+| 17 | 2026-12-09 | Phase 3 exit met: MRS-IDX-003 and -004 (terrain held as the stored `LAND` record, equal to the stored bytes on all five masters, digest equal), MRS-IDX-005 and -002 as in revision 16, the owner bytes published; no requirement changed | — |
+| 18 | 2026-12-09 | Phase 4 exit met: MRS-COL-001…005 and MRS-G-003 (one physics shape per shape key, `CollisionShape` holds shared buffers, a shared shape is released with its last body, trimesh flags and the `spawn-probe:` line equal the control on all six scenes, A6) and MRS-ANM-001/002 (an archetype idle clip is built when an actor first needs it, its reads and decodes on a worker, the frame thread's part logged; A14), the owner bytes published; §3.1 row 11 describes the built state; the rows 16 and 17 of this log, which sat in §3.1's table, are moved here; no requirement changed | — |
