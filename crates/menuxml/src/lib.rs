@@ -39,6 +39,6 @@ pub use font::{Font, FontError, Glyph};
 pub use layout::{DrawItem, HitTarget, Rect};
 pub use menu::{MenuAssets, MenuError, MenuKey, MenuRenderer, TextureSet, TileHit};
 pub use parse::{Document, Op, OpArg, OpKind, RawTrait, Scalar, Tile, TileKind};
-pub use profile::{FontArchive, MenuProfile};
+pub use profile::{FontArchive, MenuFamily, MenuProfile};
 pub use raster::Framebuffer;
 pub use tex::{Rgba8, TexError};

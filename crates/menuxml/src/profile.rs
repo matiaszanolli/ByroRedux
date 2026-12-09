@@ -19,11 +19,24 @@ pub enum FontArchive {
     Textures,
 }
 
+/// Which menu corpus a game ships: Oblivion's, or the one FO3 and FNV share.
+///
+/// Engine code that sizes or picks a menu per game matches on this, never on
+/// [`MenuProfile::label`], which is for logs only (#7929).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuFamily {
+    Oblivion,
+    /// Fallout 3 and Fallout: New Vegas.
+    Fallout,
+}
+
 /// Corpus facts that differ between the legacy-UI games.
 #[derive(Debug, Clone, Copy)]
 pub struct MenuProfile {
-    /// Human label for logs ("Oblivion", "Fallout 3").
+    /// Human label for logs ("Oblivion", "Fallout 3"). Never matched on: see [`Self::family`].
     pub label: &'static str,
+    /// Which menu corpus this is.
+    pub family: MenuFamily,
     /// 1-based `<font>` table: slot *i* → archive path, per the game
     /// ini's `[Fonts]` section (Oblivion.ini / Fallout_default.ini).
     pub font_paths: &'static [&'static str],
@@ -61,6 +74,7 @@ impl MenuProfile {
     pub const fn oblivion() -> Self {
         Self {
             label: "Oblivion",
+            family: MenuFamily::Oblivion,
             font_paths: &[
                 "fonts\\Kingthings_Regular.fnt",
                 "fonts\\Kingthings_Shadowed.fnt",
@@ -89,6 +103,7 @@ impl MenuProfile {
     const fn fallout_common(label: &'static str, font_paths: &'static [&'static str]) -> Self {
         Self {
             label,
+            family: MenuFamily::Fallout,
             font_paths,
             font_archive: FontArchive::Textures,
             font_atlas: fallout_atlas,

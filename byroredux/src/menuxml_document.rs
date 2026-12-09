@@ -8,7 +8,7 @@
 //! the native code that fed it, setting the traits the document marks "set in code"
 //! (`menuxml_dialogue` for the dialogue menu, `menuxml_message` for script message boxes).
 
-use byroredux_menuxml::{Framebuffer, MenuRenderer, ScreenTraits};
+use byroredux_menuxml::{Framebuffer, MenuFamily, MenuRenderer, ScreenTraits};
 use byroredux_ui::UiInputEvent;
 
 use crate::hud::HudAssets;
@@ -157,16 +157,14 @@ impl MenuDocument {
         let (w, h) = match code {
             crate::menuxml_pause::DOCUMENT_CODE if name == crate::menuxml_pause::MENU =>
                 crate::menuxml_pause::CANVAS,
-            crate::menuxml_level_up::CODE if assets.profile.menu.label != "Oblivion" =>
+            crate::menuxml_level_up::CODE if assets.profile.menu.family == MenuFamily::Fallout =>
                 crate::menuxml_level_up::CANVAS,
-            crate::menuxml_rest::SLEEP_WAIT_CODE
-                if matches!(assets.profile.menu.label, "Fallout 3" | "Fallout: New Vegas") =>
-            {
+            crate::menuxml_rest::SLEEP_WAIT_CODE if assets.profile.menu.family == MenuFamily::Fallout => {
                 crate::menuxml_rest::FALLOUT_CANVAS
             }
             crate::menuxml_inventory::INVENTORY_CODE | crate::menuxml_container::CONTAINER_CODE
             | crate::menuxml_quantity::QUANTITY_CODE
-                if assets.profile.menu.label == "Oblivion" => crate::menuxml_oblivion_items::CANVAS,
+                if assets.profile.menu.family == MenuFamily::Oblivion => crate::menuxml_oblivion_items::CANVAS,
             crate::menuxml_inventory::INVENTORY_CODE => crate::menuxml_inventory::CANVAS,
             crate::menuxml_container::CONTAINER_CODE => crate::menuxml_container::CANVAS,
             crate::menuxml_quantity::QUANTITY_CODE => crate::menuxml_container::CANVAS,

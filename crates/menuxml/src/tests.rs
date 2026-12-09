@@ -1858,9 +1858,11 @@ fn instantiate_template_clones_prototype_content() {
 
 #[test]
 fn profiles_pin_corpus_facts() {
-    use crate::profile::{FontArchive, MenuProfile};
+    use crate::profile::{FontArchive, MenuFamily, MenuProfile};
 
     let ob = MenuProfile::oblivion();
+    // The engine sizes menu canvases by family, never by label (#7929).
+    assert_eq!(ob.family, MenuFamily::Oblivion);
     assert_eq!(ob.font_paths.len(), 5);
     assert_eq!(ob.font_archive, FontArchive::Misc);
     assert_eq!(ob.strings_path, Some("menus\\strings.xml"));
@@ -1871,6 +1873,7 @@ fn profiles_pin_corpus_facts() {
         (MenuProfile::fallout_nv(), 9),
     ] {
         assert_eq!(profile.font_paths.len(), slots, "{} font slots", profile.label);
+        assert_eq!(profile.family, MenuFamily::Fallout, "{}", profile.label);
         assert_eq!(profile.font_archive, FontArchive::Textures);
         assert_eq!(profile.strings_path, None);
         // Both atlas candidates beside each .fnt, .tex preferred.
