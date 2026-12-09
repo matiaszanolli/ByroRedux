@@ -48,12 +48,18 @@ fn require_game_data(env_var: &str, tried: &std::path::Path) {
 /// #4660 — the data directory resolved but lacks an archive the test needs.
 /// Under the strict lane that is a failure naming the file: a green skip here
 /// is exactly the hole #3850 closed for the data directory itself.
+/// #7847 — the helper tests the path itself and says whether the caller may go on, so a caller cannot reach
+/// the strict panic with an archive that is there.
 #[track_caller]
-fn require_archive(path: &std::path::Path) {
+fn archive_present(path: &std::path::Path) -> bool {
+    if path.is_file() {
+        return true;
+    }
     if std::env::var("BYROREDUX_REQUIRE_GAME_DATA").is_ok_and(|v| v != "0") {
         panic!("BYROREDUX_REQUIRE_GAME_DATA is set, but {path:?} is not a file");
     }
     eprintln!("Skipping: {path:?} not found");
+    false
 }
 
 fn data_dir(env_var: &str, fallback: &str) -> Option<PathBuf> {
@@ -129,8 +135,7 @@ fn oblivion_meshes_bsa_v103_extracts_nif_with_gamebryo_magic() {
         return;
     };
     let archive_path = data.join("Oblivion - Meshes.bsa");
-    if !archive_path.is_file() {
-        require_archive(&archive_path);
+    if !archive_present(&archive_path) {
         return;
     }
 
@@ -210,8 +215,7 @@ fn oblivion_all_bsas_v103_brute_force_extract_zero_errors() {
 
     'archives: for &name in VANILLA_AND_DLC_ARCHIVES {
         let archive_path = data.join(name);
-        if !archive_path.is_file() {
-            require_archive(&archive_path);
+        if !archive_present(&archive_path) {
             continue;
         }
         let archive = BsaArchive::open(&archive_path).unwrap_or_else(|e| panic!("open {name}: {e}"));
@@ -365,7 +369,9 @@ fn fo3_textures_bsa_dds_header_census() {
         return;
     };
     let path = data.join("Fallout - Textures.bsa");
-    require_archive(&path);
+    if !archive_present(&path) {
+        return;
+    }
     let archive = BsaArchive::open(&path).unwrap_or_else(|e| panic!("open {path:?}: {e}"));
     let dds: Vec<&str> = archive.list_files().into_iter().filter(|name| name.ends_with(".dds")).collect();
     let u32_at = |bytes: &[u8], at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
@@ -453,8 +459,7 @@ fn fnv_meshes_bsa_v104_extracts_nif_with_gamebryo_magic() {
         return;
     };
     let archive_path = data.join("Fallout - Meshes.bsa");
-    if !archive_path.is_file() {
-        require_archive(&archive_path);
+    if !archive_present(&archive_path) {
         return;
     }
 
@@ -504,8 +509,7 @@ fn skyrimse_meshes_bsa_v105_extracts_nif_with_gamebryo_magic() {
         return;
     };
     let archive_path = data.join("Skyrim - Meshes0.bsa");
-    if !archive_path.is_file() {
-        require_archive(&archive_path);
+    if !archive_present(&archive_path) {
         return;
     }
 
@@ -557,8 +561,7 @@ fn skyrimse_meshes_bsa_v105_brute_force_extract_zero_errors() {
         return;
     };
     let archive_path = data.join("Skyrim - Meshes0.bsa");
-    if !archive_path.is_file() {
-        require_archive(&archive_path);
+    if !archive_present(&archive_path) {
         return;
     }
 
@@ -624,8 +627,7 @@ fn declared_size_matches_extract_across_bsa_versions() {
             continue;
         };
         let path = dir.join(name);
-        if !path.is_file() {
-            require_archive(&path);
+        if !archive_present(&path) {
             continue;
         }
         let archive = BsaArchive::open(&path).unwrap_or_else(|e| panic!("open {name}: {e}"));

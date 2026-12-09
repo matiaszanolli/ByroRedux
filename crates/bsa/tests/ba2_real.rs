@@ -48,12 +48,18 @@ fn require_game_data(env_var: &str, tried: &std::path::Path) {
 /// #4660 — the data directory resolved but lacks an archive the test needs.
 /// Under the strict lane that is a failure naming the file: a green skip here
 /// is exactly the hole #3850 closed for the data directory itself.
+/// #7847 — the helper tests the path itself and says whether the caller may go on, so a caller cannot reach
+/// the strict panic with an archive that is there.
 #[track_caller]
-fn require_archive(path: &std::path::Path) {
+fn archive_present(path: &std::path::Path) -> bool {
+    if path.is_file() {
+        return true;
+    }
     if std::env::var("BYROREDUX_REQUIRE_GAME_DATA").is_ok_and(|v| v != "0") {
         panic!("BYROREDUX_REQUIRE_GAME_DATA is set, but {path:?} is not a file");
     }
     eprintln!("Skipping: {path:?} not found");
+    false
 }
 
 /// Resolve a `Data/` directory from an env var, falling back to the
@@ -230,8 +236,7 @@ fn fo4_meshes_ba2_v8_gnrl_extracts_nif_with_gamebryo_magic() {
         return;
     };
     let archive_path = data.join("Fallout4 - Meshes.ba2");
-    if !archive_path.is_file() {
-        require_archive(&archive_path);
+    if !archive_present(&archive_path) {
         return;
     }
 
@@ -273,8 +278,7 @@ fn fo4_textures1_ba2_v7_dx10_synthesizes_cubemap_dds() {
         return;
     };
     let archive_path = data.join("Fallout4 - Textures1.ba2");
-    if !archive_path.is_file() {
-        require_archive(&archive_path);
+    if !archive_present(&archive_path) {
         return;
     }
 
@@ -341,8 +345,7 @@ fn fo4_meshes_ba2_v8_brute_force_extract_zero_errors() {
         return;
     };
     let archive_path = data.join("Fallout4 - Meshes.ba2");
-    if !archive_path.is_file() {
-        require_archive(&archive_path);
+    if !archive_present(&archive_path) {
         return;
     }
 
@@ -413,8 +416,7 @@ fn starfield_meshes01_ba2_v2_gnrl_extracts_nif_with_starfield_magic() {
         return;
     };
     let archive_path = data.join("Starfield - Meshes01.ba2");
-    if !archive_path.is_file() {
-        require_archive(&archive_path);
+    if !archive_present(&archive_path) {
         return;
     }
 
@@ -457,8 +459,7 @@ fn starfield_textures01_ba2_v3_dx10_extracts_lz4_block_dds() {
         return;
     };
     let archive_path = data.join("Starfield - Textures01.ba2");
-    if !archive_path.is_file() {
-        require_archive(&archive_path);
+    if !archive_present(&archive_path) {
         return;
     }
 
@@ -646,8 +647,7 @@ fn starfield_constellation_textures_ba2_v2_dx10_extracts_zlib_dds() {
         return;
     };
     let archive_path = data.join("Constellation - Textures.ba2");
-    if !archive_path.is_file() {
-        require_archive(&archive_path);
+    if !archive_present(&archive_path) {
         return;
     }
 
@@ -803,8 +803,7 @@ fn fo76_dx10_texture_extract_round_trips() {
         return;
     };
     let texture_archive = data.join("SeventySix - GeneratedTextures01.ba2");
-    if !texture_archive.is_file() {
-        require_archive(&texture_archive);
+    if !archive_present(&texture_archive) {
         return;
     }
     let archive = Ba2Archive::open(&texture_archive).expect("open FO76 textures");
@@ -864,8 +863,7 @@ fn fo4_declared_size_matches_extract_for_gnrl_and_dx10() {
     };
     for name in ["Fallout4 - Meshes.ba2", "Fallout4 - Textures1.ba2"] {
         let path = data.join(name);
-        if !path.is_file() {
-            require_archive(&path);
+        if !archive_present(&path) {
             continue;
         }
         let archive = Ba2Archive::open(&path).unwrap_or_else(|e| panic!("open {name}: {e}"));

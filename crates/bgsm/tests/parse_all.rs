@@ -273,18 +273,23 @@ fn fo76_data_dir() -> Option<PathBuf> {
 
 /// #4660 — the data directory resolved but lacks an archive the test needs.
 /// Under the strict lane that is a failure naming the file, not a green skip.
+/// #7847 — the helper tests the path itself and says whether the caller may go on, so a caller cannot reach
+/// the strict panic with an archive that is there.
 #[track_caller]
-fn require_archive(path: &std::path::Path) {
+fn archive_present(path: &std::path::Path) -> bool {
+    if path.is_file() {
+        return true;
+    }
     if std::env::var("BYROREDUX_REQUIRE_GAME_DATA").is_ok_and(|v| v != "0") {
         panic!("BYROREDUX_REQUIRE_GAME_DATA is set, but {path:?} is not a file");
     }
     eprintln!("skipping: {path:?} not found");
+    false
 }
 
 fn open_archive_at(data: &Path, name: &str) -> Option<Ba2Archive> {
     let archive_path = data.join(name);
-    if !archive_path.is_file() {
-        require_archive(&archive_path);
+    if !archive_present(&archive_path) {
         return None;
     }
     // #4660 — a present archive that fails to open is a reader regression,

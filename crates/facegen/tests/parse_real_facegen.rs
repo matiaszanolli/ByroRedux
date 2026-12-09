@@ -77,12 +77,18 @@ fn require_game_data(env_var: &str, tried: &std::path::Path) {
 
 /// #4660 — the data directory resolved but lacks an archive the test needs.
 /// Under the strict lane that is a failure naming the file, not a green skip.
+/// #7847 — the helper tests the path itself and says whether the caller may go on, so a caller cannot reach
+/// the strict panic with an archive that is there.
 #[track_caller]
-fn require_archive(path: &std::path::Path) {
+fn archive_present(path: &std::path::Path) -> bool {
+    if path.is_file() {
+        return true;
+    }
     if std::env::var("BYROREDUX_REQUIRE_GAME_DATA").is_ok_and(|v| v != "0") {
         panic!("BYROREDUX_REQUIRE_GAME_DATA is set, but {path:?} is not a file");
     }
     eprintln!("skipping: {path:?} not found");
+    false
 }
 
 impl Game {
@@ -163,8 +169,7 @@ impl Game {
     fn extract(self, inner: &str) -> Option<Vec<u8>> {
         let dir = self.data_dir()?;
         let bsa_path = dir.join(self.mesh_bsa());
-        if !bsa_path.is_file() {
-            require_archive(&bsa_path);
+        if !archive_present(&bsa_path) {
             return None;
         }
         let g = self.label();
@@ -265,8 +270,7 @@ fn irileth_fuz_has_speech_curves_and_a_matching_head_tri() {
     let voices = dir.join("Skyrim - Voices_en0.bsa");
     let meshes = dir.join("Skyrim - Meshes0.bsa");
     for path in [&voices, &meshes] {
-        if !path.is_file() {
-            require_archive(path);
+        if !archive_present(&path) {
             return;
         }
     }
@@ -412,8 +416,7 @@ fn parse_vanilla_headhuman_egm_oblivion() {
         p
     };
     let archive_path = data.join("Oblivion - Meshes.bsa");
-    if !archive_path.is_file() {
-        require_archive(&archive_path);
+    if !archive_present(&archive_path) {
         return;
     }
     let archive = BsaArchive::open(&archive_path)

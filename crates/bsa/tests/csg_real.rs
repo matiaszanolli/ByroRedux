@@ -42,12 +42,18 @@ fn require_game_data(env_var: &str, tried: &std::path::Path) {
 /// #4660 — the data directory resolved but lacks an archive the test needs.
 /// Under the strict lane that is a failure naming the file: a green skip here
 /// is exactly the hole #3850 closed for the data directory itself.
+/// #7847 — the helper tests the path itself and says whether the caller may go on, so a caller cannot reach
+/// the strict panic with an archive that is there.
 #[track_caller]
-fn require_archive(path: &std::path::Path) {
+fn archive_present(path: &std::path::Path) -> bool {
+    if path.is_file() {
+        return true;
+    }
     if std::env::var("BYROREDUX_REQUIRE_GAME_DATA").is_ok_and(|v| v != "0") {
         panic!("BYROREDUX_REQUIRE_GAME_DATA is set, but {path:?} is not a file");
     }
     eprintln!("Skipping: {path:?} not found");
+    false
 }
 
 fn fo4_data_dir() -> Option<PathBuf> {
@@ -79,8 +85,7 @@ fn fallout4_geometry_csg_header_and_object_decode() {
         return;
     };
     let path = data.join("Fallout4 - Geometry.csg");
-    if !path.is_file() {
-        require_archive(&path);
+    if !archive_present(&path) {
         return;
     }
 
