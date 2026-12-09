@@ -492,6 +492,9 @@ impl JsonUtilStore {
         }
         match files.write(path, &text) {
             Ok(()) => {
+                // #7932: the profile copy now holds this document, so the read that failed no longer stands between
+                // the document and the file. Left set, the next save would read that copy, find it sound, and refuse.
+                file.errors.clear();
                 file.doc.dirty = false;
                 true
             }
@@ -746,6 +749,26 @@ pub(crate) mod tests {
         assert_eq!(parse_form_string("0x800|43.FF"), None, "a temporary form has no identity");
         assert_eq!(parse_form_string("0"), None);
         assert_eq!(form_string(0x12eb7, "Skyrim.esm"), "0x12eb7|Skyrim.esm");
+    }
+
+    /// #7932 — a shipped file that does not parse is never overwritten (the write goes to the profile), so the
+    /// first save is allowed; it must not block every later save once the profile copy it wrote reads back.
+    #[test]
+    fn a_broken_shipped_file_does_not_block_saves_after_the_first() {
+        let files = Arc::new(MemoryJsonFiles {
+            shipped: HashMap::from([("skse/plugins/storageutildata/broken.json".to_owned(), "{ not json".to_owned())]),
+            ..Default::default()
+        });
+        let mut store = JsonUtilStore::new(files.clone());
+        let path = resolve("broken").unwrap();
+        assert!(!store.load(&path));
+        store.doc(&path).unwrap().set(Kind::Int, "first", Json::from(1));
+        assert!(store.save(&path, false), "the first save writes the profile copy");
+        store.doc(&path).unwrap().set(Kind::Int, "second", Json::from(2));
+        assert!(store.save(&path, false), "a later save is not refused by the shipped file's failed read");
+        let written: Json = serde_json::from_str(&files.profile.lock().unwrap()[&path]).unwrap();
+        assert_eq!((written["int"]["first"].clone(), written["int"]["second"].clone()), (Json::from(1), Json::from(2)));
+        assert_eq!(files.shipped[&path], "{ not json", "the shipped file is untouched");
     }
 
     /// #7821 — a path index past the bound is refused without allocating or touching the document, the largest
