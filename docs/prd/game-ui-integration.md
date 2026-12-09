@@ -1,6 +1,6 @@
 # Game UI Integration — Product Requirements
 
-**Status**: ACTIVE (2026-12-09). Revision 15 names #7949 as the owner of Phase 7's exit; the history is §12. Statements about
+**Status**: ACTIVE (2026-12-09). Revision 16 folds in review round 6; the history is §12. Statements about
 how an original engine, file format or tool behaves cite external sources
 (the Creation Kit / GECK / CS wikis, xEdit's record definitions, Autodesk's
 Scaleform documentation, the Ruffle project); a claim that could not be
@@ -130,8 +130,8 @@ What is not built yet, re-measured at HEAD on 2026-12-09:
 | # | Item | At HEAD |
 |---|---|---|
 | 1 | Scaleform AS2 extensions | No `_global.gfxExtensions` / `scaleform.gfx.*` surface exists in `crates/ui/src` (GUI-GFX-001, -003, -004; Phase 3) |
-| 2 | Host behaviour | Every catalog method carries its Phase 0 class, and calls are classed live (`ui.host`). The drivers that serve H1 calls are, in `byroredux/src/`, `scaleform_dialogue.rs`, `scaleform_messagebox.rs`, `scaleform_items.rs` (Skyrim inventory, container and barter), `scaleform_rest.rs` (Skyrim Sleep/Wait), `scaleform_console.rs` and `scaleform_fo4_container.rs`; the HUD driver installs response handlers (`scaleform_hud.rs`). The live H1 observation is in the [ROADMAP M48 row](../../ROADMAP.md#tier-7--deep-gameplay-systems), and the menus still without a feed are #7042. H1 coverage per game is not measured or published (GUI-HOST-002, -005, -006, GUI-EVT-004; Phase 3) |
-| 3 | FO3 / FNV `-s` strings | `&-sName;` entities are not resolved: `expand_entity` (`crates/menuxml/src/parse.rs`) returns a name with a capital letter as the bare text `-sName`, and a name with none becomes `0` (read from the code; GUI-FONT-005, Phase 3) |
+| 2 | Host behaviour | Every catalog method carries its Phase 0 class, and calls are classed live (`ui.host`). The drivers that serve H1 calls are, in `byroredux/src/`, `scaleform_dialogue.rs`, `scaleform_messagebox.rs`, `scaleform_items.rs` (Skyrim inventory, container and barter), `scaleform_rest.rs` (Skyrim Sleep/Wait), `scaleform_loading.rs` (Skyrim Loading Menu), `scaleform_console.rs` and `scaleform_fo4_container.rs`; the HUD driver installs response handlers (`scaleform_hud.rs`). The live H1 observation is in the [ROADMAP M48 row](../../ROADMAP.md#tier-7--deep-gameplay-systems), and the menus still without a feed are #7042. H1 coverage per game is not measured or published (GUI-HOST-002, -005, -006, GUI-EVT-004; Phase 3) |
+| 3 | FO3 / FNV `-s` strings | `&-sName;` entities are not resolved: `expand_entity` (`crates/menuxml/src/parse.rs`) returns a name with a capital letter as the bare text `-sName`, and a name with none becomes `0` (read from the code; GUI-FONT-005, Phase 3). In their place the MenuXml drivers write fixed English labels: `menuxml_recipe.rs`, `menuxml_barter.rs`, `menuxml_container.rs` and `menuxml_inventory.rs` always, and `menuxml_quantity.rs` when the text is empty or starts with `-s` |
 | 4 | UI frame cost | `--bench-frames` output has one combined `ui_ms` (`byroredux/src/app_events/harness.rs`), whose timer also covers video and loading-screen ticks. There is no per-menu figure and nothing is published (GUI-OPS-003, -004; Phase 3's exit) |
 | 5 | Race menu | `Game.ShowRaceMenu()` opens the native race and sex page (`Effect::ShowRaceMenu`, GUI-PAGE-002); Fallout 4's other modes lower to `Effect::ShowAppearanceMenu` (`crates/scripting/src/translate/effects/model.rs`), which opens no editor (GUI-PAGE-003). Phase 5's exit, scenario 9 on Skyrim SE and FNV, is open (#6667) |
 | 6 | Wave 2 | Fallout 4's AS3 extensions, and Fallout 3 and Oblivion beyond the menus already served (Phase 6, #6668). Already running on Fallout 4: its menu open and close events (`crates/scripting/src/fragment/menu_events.rs`) and its installed ContainerMenu movie (`byroredux/src/scaleform_fo4_container.rs`) |
@@ -392,7 +392,7 @@ methods:
 - **GUI-HUD-006.** The FO3 / FNV HUD art SHOULD be tinted by the game's HUD
   colour instead of rendering art-native white. Phase 0 found the default,
   `[Interface] iSystemColorHUDMainRed` / `Green` / `Blue` = 26 / 255 / 128, in
-  both games' shipped `Fallout_default.ini` (§9.1); at HEAD on 2026-11-27 no
+  both games' shipped `Fallout_default.ini` (§9.1); at HEAD on 2026-12-09 no
   code applies it.
 
 ### 5.5 Scaleform extensions (`GUI-GFX`)
@@ -442,6 +442,9 @@ methods:
   are declared gaps. **Phase 0: verify** FO3's default text, settled by a
   documented list of its game settings; the executable is not an R3 source,
   so the executable values in `menu-string-refs-fo3.tsv` stay hints (#6665).
+  The fixed English labels the MenuXml drivers write for these settings today
+  (§3.1 row 3) are engine strings on S2 documents, outside GUI-PAGE-005's
+  native-page listing; they are removed when this requirement is built.
 
 ### 5.7 Script and engine events (`GUI-EVT`)
 
@@ -636,9 +639,9 @@ methods:
 | 4 | Online and storefront menus reach a hosted store ([UESP: Creation Club](https://en.uesp.net/wiki/Skyrim:Creation_Club)) | H2 placeholder, anti-scope (GUI-HOST-003) | Nothing | A menu waits on an answer that never comes → H2 answers immediately with the offline value |
 | 5 | Lockpicking / hacking open a minigame menu (GECK *MenuTypes* 1014 LockPick and 1055 Hacking; `LockpickingMenu` in [FO4 CK: Menu](https://falloutck.uesp.net/wiki/Menu)) | No menu; engine policy (`lockpick.rs`) | Nothing | `OnMenuOpenCloseEvent("LockpickingMenu")` never fires → GUI-NG-004 reports the menu S4 |
 | 6 | Skyrim ships one `fonts_en.swf` name for every language, the encoding decided by the file ([UESP: String Table File Format § String Encodings](https://en.uesp.net/wiki/Skyrim_Mod:String_Table_File_Format)) | Missing class or glyph falls back (GUI-FONT-003, Q5) | Nothing | Visible font mismatch → the diagnostic names the class |
-| 7 | **Phase 0: verify** whether the original menus share one GFx runtime, settled by the SKSE64 and F4SE Scaleform loader definitions | Movies share one wgpu device (GUI-REG-005) | Nothing: already built | None known; `ui.menus` reports the device count |
+| 7 | **Phase 0: verify** whether the original menus share one GFx runtime, settled by the SKSE64 and F4SE Scaleform loader definitions; #6826 (§9.1) | Movies share one wgpu device (GUI-REG-005) | Nothing: already built | None known; `ui.menus` reports the device count |
 | 8 | Each menu's flags are the game's own | Values no source documents get a stated engine default (GUI-REG-004) | Nothing | A menu pauses, or allows saving, where the original did not → the flags table names the defaulted entries |
-| 9 | **Phase 0: verify** that Scaleform itself shows a translation for a text field holding a `$` key, settled by Autodesk's translator documentation or the SKSE64 translation source | Ruffle has no such pass, so three vendored crates (`ruffle_core`, `ruffle_common`, `ruffle_macros`) carry one text-field patch (Q7, [patch notes](../../third_party/ruffle/PATCHES.md)); against upstream at the pinned revision on 2026-11-27, `core` differs in one new module, its declaration and three call sites | Nothing | Each Ruffle revision bump must re-vendor the crates and re-apply the patch → the patch notes give the steps; its test is `the_ruffle_text_pass_translates_installed_keys` (GUI-FONT-004) |
+| 9 | **Phase 0: verify** that Scaleform itself shows a translation for a text field holding a `$` key, settled by Autodesk's translator documentation or the SKSE64 translation source; #6826 (§9.1) | Ruffle has no such pass, so three vendored crates (`ruffle_core`, `ruffle_common`, `ruffle_macros`) carry one text-field patch (Q7, [patch notes](../../third_party/ruffle/PATCHES.md)); against upstream at the pinned revision on 2026-11-27, `core` differs in one new module, its declaration and three call sites | Nothing | Each Ruffle revision bump must re-vendor the crates and re-apply the patch → the patch notes give the steps; its test is `the_ruffle_text_pass_translates_installed_keys` (GUI-FONT-004) |
 | 10 | A flags source may give the VATS menu a pause bit | The VATS entry never pauses on its own account (GUI-REG-010, -013) | Nothing | The engine ignores a sourced bit → GUI-REG-013 records it; world time during VATS is `VATS-UI-007`'s |
 | 11 | **Phase 0: verify** what the original draws for a HUD under a modal (GUI-REG-003) | Until measured, the registry keeps the HUD open and nothing hides it | Nothing | The HUD may draw over a menu where the original hid it → GUI-REG-003 |
 
@@ -776,7 +779,7 @@ and `oblivion_rest_cancel_wait_and_interrupt_keep_a_pending_level`
 `installed_oblivion_rest_documents_display_and_route_their_actions`
 (`menuxml_rest.rs`, ignored without installed data; not run on that date) and
 `oblivion_rest_fallback_draws_listed_labels_and_attribute_data`
-(`crates/native-ui/src/page_strings_tests.rs`; not run on that date).
+(`crates/native-ui/src/page_strings_tests.rs`; passed at HEAD on 2026-12-09).
 
 ---
 
@@ -794,7 +797,7 @@ never share a denominator.
 | Host behaviour coverage | H1 methods ÷ catalog methods the vanilla interface archive calls | per game | M48 row |
 | Placeholder share | H2 methods ÷ catalog methods the vanilla interface archive calls | per game | M48 row |
 | HUD meter liveness | meters whose pixel gate passes ÷ meters the vanilla HUD shows | per game | M48 row |
-| UI frame cost | main-thread ms per frame for UI tick, render, readback and upload, at a pinned camera | per game, per open-menu count | M48 row, under the bench methodology |
+| UI frame cost | main-thread ms per frame for UI tick, render, readback and upload, plus MenuXml raster (GUI-OPS-003), at a pinned camera | per game, per open menu | M48 row, under the bench methodology |
 
 ---
 
@@ -872,6 +875,8 @@ conditions pass, with Fallout 4 and Starfield (VMAD v6) bindings ungated until t
 | Skyrim LE: `ToggleFavorite`, exported `.gfx` menu paths | Catalog and path-resolution gaps; LE is in scope (§7.1). | #6826 |
 | FO3 default setting text (GUI-FONT-005) | No documented list of FO3's game settings found; FNV's is the GECK list. | #6665 |
 | Whether `ShowRaceMenu` returns before its menu closes, on every game (GUI-PAGE-002) | No script found tells the two apart. | #6667 |
+| Whether the original menus share one GFx runtime (§6 row 7) | Not read from the SKSE64 / F4SE Scaleform loader definitions yet. Nothing waits on it: the shared wgpu device is built. | #6826 |
+| Whether Scaleform shows a translation for a text field holding a `$` key (§6 row 9) | Not settled from Autodesk's translator documentation or the SKSE64 translation source; Q7's patch rests on it. | #6826 |
 
 **Phase 1 — Registry and stack.** GUI-REG-001…011, GUI-PAGE-001,
 GUI-EVT-005/006, GUI-OPS-001, GUI-OPS-005. Exit: scenarios 2, 3 and 10
@@ -893,7 +898,7 @@ non-HUD FNV and FO3 menu document loads and takes pointer input through
 like the existing `fo3_corpus.rs`); host behaviour
 coverage, placeholder share and UI frame cost are published for Skyrim and
 FNV.
-**Partly built** (#6665): host classes and `ui.host`, Skyrim fonts through `fontconfig.txt`, script-opened menus reported as S4, and FO3 / FNV MenuXml input are in the ROADMAP M48 row. **Open at HEAD (2026-11-27):** §3.1 rows 1 to 4.
+**Partly built** (#6665): host classes and `ui.host`, Skyrim fonts through `fontconfig.txt`, script-opened menus reported as S4, and FO3 / FNV MenuXml input are in the ROADMAP M48 row. **Open at HEAD (2026-12-09):** §3.1 rows 1 to 4.
 
 **Phase 4 — Surfaces per Q1, wave 1.** The dialogue menu first
 (GUI-PAGE-004), then the menus Q1 assigns, on Skyrim and FNV;
@@ -1085,3 +1090,4 @@ Each needs the project owner. The recommendation is the first option.
 | 13 | 2026-11-27 | #7430 filed to own the two verify items that had no open issue (the HUD draw rule under a modal; menu flags and codes with no source); GUI-REG-003, GUI-REG-004 and the §9.1 open table name it | — |
 | 14 | 2026-12-09 | Review round 5 folded in: §9.1 MQ101 stage-0 gap settled by #7714 (open row removed); §3.1 rows 2, 5, 6 re-measured (Skyrim item / rest / console and Fallout 4 container drivers, `ShowAppearanceMenu`); GUI-OPS-002 citation; #7042 on the Tracking line and Phase 4; GUI-FONT-005 settled for FNV from the GECK GameSettings list, FO3 left a verify; Phase 7 reopened until its headless exit exists; GUI-XML-010 split into observables (-018, -019) with a scenario 12 leg; ROADMAP number linked, not restated | claude: revise |
 | 15 | 2026-12-09 | #7949 filed to own the headless script for scenarios 11 and 12; Phase 7 and the §7.2 note name it | — |
+| 16 | 2026-12-09 | Review round 6 folded in: §3.1 row 2 driver list (Skyrim loading screen); §3.1 row 3 and GUI-FONT-005 record the MenuXml drivers' English `-s` overrides; §6 rows 7 and 9 owned in §9.1; GUI-OPS-003 and §8 UI frame cost aligned; HEAD dates in GUI-HUD-006, Phase 3 and §7.2 | claude: revise |
