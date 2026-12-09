@@ -3850,3 +3850,77 @@ fn a_held_torch_takes_the_left_hand_and_lights_it() {
     crate::held_torch::held_torch_light_system(&mut world, 0.0);
     assert_eq!(lights(&world), 0, "a despawned holder's torch goes out");
 }
+
+/// #7828 — a race chosen in character creation moves the player's skills and racial abilities with
+/// it. The stamps came from the Player record's own race (Nord here) and nothing touched them when the
+/// player became a High Elf; the High Elf keeps the Nord column and the Nord's spell.
+#[test]
+fn a_race_chosen_in_character_creation_moves_the_players_skills_and_racial_spells() {
+    use byroredux_core::character::{Background, CharacterIdentity, CharacterRulesProfile};
+    use byroredux_core::ecs::components::ActorValues;
+    use byroredux_plugin::esm::records::{AvifRecord, ClassRecord, NpcRecord, RaceRecord, SpelRecord};
+    use std::sync::Arc;
+    // Skyrim's 18 skill AVIFs in actor-value order (6 One-Handed ... 23 Enchanting).
+    const SKILLS: [&str; 18] = [
+        "OneHanded", "TwoHanded", "Marksman", "Block", "Smithing", "HeavyArmor", "LightArmor", "Pickpocket", "Lockpicking",
+        "Sneak", "Alchemy", "Speechcraft", "Alteration", "Conjuration", "Destruction", "Mysticism", "Restoration", "Enchanting",
+    ];
+    const NORD: u32 = 0x13746;
+    const ELF: u32 = 0x13747;
+    let index = || {
+        let mut index = EsmIndex { game: GameKind::Skyrim, character_rules: CharacterRulesProfile::SKYRIM, ..Default::default() };
+        index.actor_values.insert(0x3E8, AvifRecord { form_id: 0x3E8, editor_id: "AVHealth".to_owned(), ..Default::default() });
+        for (offset, name) in SKILLS.iter().enumerate() {
+            let form_id = 0x400 + offset as u32;
+            index.actor_values.insert(form_id, AvifRecord { form_id, editor_id: (*name).to_owned(), ..Default::default() });
+        }
+        index.classes.insert(0x2000, ClassRecord { form_id: 0x2000, skyrim_skill_weights: Some([0; 18]), ..Default::default() });
+        // Speechcraft 17, Destruction 20, Illusion (Mysticism) 21 (actor-value skill indices).
+        index.races.insert(NORD, RaceRecord { form_id: NORD, skill_bonuses: vec![(17, 10), (20, 15), (21, 15)], spells: vec![0xA], ..Default::default() });
+        index.races.insert(ELF, RaceRecord { form_id: ELF, skill_bonuses: vec![(17, 10), (20, 20), (21, 25)], spells: vec![0xB], ..Default::default() });
+        for form_id in [0xA, 0xB, 0xC] {
+            index.spells.insert(form_id, SpelRecord { form_id, ..Default::default() });
+        }
+        index.npcs.insert(
+            PLAYER_NPC_FORM_ID,
+            NpcRecord { race_form_id: NORD, class_form_id: 0x2000, level: 1, acbs_flags: 0x10, ..Default::default() },
+        );
+        index
+    };
+    let skill = |name: &str| 0x400 + SKILLS.iter().position(|skill| *skill == name).unwrap() as u32;
+    let (illusion, destruction, speech, smithing) = (skill("Mysticism"), skill("Destruction"), skill("Speechcraft"), skill("Smithing"));
+
+    let mut world = World::new();
+    world.insert_resource(crate::components::LoadedCellIndex(Arc::new(index())));
+    install_catalog(&mut world, &index());
+    let player = world.spawn();
+    world.insert_resource(PlayerEntity(Some(player)));
+    attach_to_player(&mut world, player);
+    let base = |world: &World, key| world.get::<ActorValues>(player).unwrap().get_base(key).unwrap().base;
+    assert_eq!((base(&world, illusion), base(&world, destruction)), (30.0, 30.0), "the Nord column");
+    // What the player has apart from the race: a spell, and a skill the races do not bonus.
+    byroredux_scripting::magic::add_spell(&world, player, 0xC);
+    world.get_mut::<ActorValues>(player).unwrap().set_base(smithing, 22.0);
+
+    // The race screen's answer, through the production path.
+    let rebuild = crate::chargen::apply(&mut world, byroredux_native_ui::ChargenChoice::RaceSex { female: false, race: ELF });
+    assert!(rebuild, "the body is rebuilt for the new race");
+
+    assert_eq!((base(&world, illusion), base(&world, destruction)), (40.0, 35.0), "the High Elf column");
+    assert_eq!(base(&world, speech), 25.0, "a skill both races bonus the same stays put");
+    assert_eq!(base(&world, smithing), 22.0, "what the race did not give is left alone");
+    let spells = world.get::<byroredux_scripting::SpellList>(player).unwrap().0.clone();
+    assert_eq!(spells, vec![0xC, 0xB], "the Nord's ability comes off, the High Elf's goes on, the rest stays");
+    assert_eq!(world.get::<byroredux_scripting::RaceSpells>(player).unwrap().0, vec![0xB]);
+    assert_eq!(world.get::<Background>(player).unwrap().race_form_id, ELF);
+
+    // After a load: the values and the spell list come back from the save with the High Elf already
+    // applied, the actor is re-stamped from the record (Nord), and the saved identity puts the race
+    // back, with its racial set for AddRaceSpells / RemoveRaceSpells.
+    world.insert(player, byroredux_scripting::RaceSpells(vec![0xA]));
+    world.insert(player, Background { race_form_id: NORD, class_form_id: 0 });
+    world.insert(player, CharacterIdentity { race_form_id: ELF, ..Default::default() });
+    crate::systems::player_identity_sync_system(&world, 0.0);
+    assert_eq!(world.get::<byroredux_scripting::RaceSpells>(player).unwrap().0, vec![0xB]);
+    assert_eq!(base(&world, illusion), 40.0, "the saved values are not applied a second time");
+}

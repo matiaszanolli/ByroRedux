@@ -329,9 +329,16 @@ pub(crate) fn apply(world: &mut World, choice: ChargenChoice) -> bool {
         }
         ChargenChoice::RaceSex { female, race } => {
             let changed = identity.female != female || identity.race_form_id != race;
+            // The race the player's values and spells were made for is the live one (#7828).
+            let from = world
+                .get::<byroredux_core::character::Background>(player)
+                .map_or(identity.race_form_id, |background| background.race_form_id);
             identity.female = female;
             identity.race_form_id = race;
             world.insert(player, identity);
+            if from != 0 && race != 0 {
+                crate::inventory::change_player_race(world, player, from, race);
+            }
             crate::systems::player_identity_sync_system(world, 0.0);
             changed
         }

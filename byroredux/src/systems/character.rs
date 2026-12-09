@@ -140,24 +140,34 @@ pub(crate) fn player_identity_sync_system(world: &World, _dt: f32) {
     else {
         return;
     };
-    let Some(mut backgrounds) = world.query_mut::<byroredux_core::character::Background>() else {
-        return;
-    };
-    match backgrounds.get_mut(player) {
-        Some(background) => {
-            if let Some(race) = race.filter(|race| background.race_form_id != *race) {
-                background.race_form_id = race;
+    let mut race_put_back = None;
+    {
+        let Some(mut backgrounds) = world.query_mut::<byroredux_core::character::Background>() else {
+            return;
+        };
+        match backgrounds.get_mut(player) {
+            Some(background) => {
+                if let Some(race) = race.filter(|race| background.race_form_id != *race) {
+                    background.race_form_id = race;
+                    race_put_back = Some(race);
+                }
+                if let Some(class) = class.filter(|class| background.class_form_id != *class) {
+                    background.class_form_id = class;
+                }
             }
-            if let Some(class) = class.filter(|class| background.class_form_id != *class) {
-                background.class_form_id = class;
+            None => {
+                backgrounds.insert(
+                    player,
+                    byroredux_core::character::Background { race_form_id: race.unwrap_or(0), class_form_id: class.unwrap_or(0) },
+                );
+                race_put_back = race;
             }
         }
-        None => {
-            backgrounds.insert(
-                player,
-                byroredux_core::character::Background { race_form_id: race.unwrap_or(0), class_form_id: class.unwrap_or(0) },
-            );
-        }
+    }
+    // A race that differs from the record's after a load (character creation moved the values and
+    // spells with it, and the save carries them): the racial spell set is not saved (#7828).
+    if let Some(race) = race_put_back {
+        crate::inventory::restamp_race_spells(world, player, race);
     }
 }
 
