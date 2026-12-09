@@ -920,6 +920,7 @@ pub(crate) fn pre_parse_cell(
                 &cell.references,
                 tex_provider.as_ref(),
                 cached_keys,
+                batch_keys,
                 pool,
             )
         })
