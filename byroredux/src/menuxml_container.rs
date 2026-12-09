@@ -454,7 +454,7 @@ impl crate::App {
                     if let Some(stack) = stack {
                         let transfer = PendingTransfer { side, index, stack };
                         if side == Side::Player
-                            && let Some(reason) = inventory::fallout_item_transfer_restriction(
+                            && let Some(reason) = inventory::item_transfer_restriction(
                                 &self.world,
                                 stack.base_form_id,
                             )

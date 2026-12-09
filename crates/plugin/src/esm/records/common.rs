@@ -445,7 +445,8 @@ pub struct CommonItemFields {
     pub script_form_id: u32,
     pub value: u32,
     pub weight: f32,
-    /// Fallout 3/New Vegas base form quest-item flag (record header bit 10).
+    /// The base form's Quest Item flag (record header bit 10) on Oblivion and Fallout 3/New Vegas; see
+    /// [`Self::header_quest_item`].
     pub quest_item: bool,
     /// Fallout 3/New Vegas armor marked Non-Playable in `BMDT`.
     pub non_playable: bool,
@@ -486,6 +487,14 @@ pub struct CommonItemFields {
 }
 
 impl CommonItemFields {
+    /// The Quest Item checkbox: bit 10 of the base record's header on Oblivion and Fallout 3/New Vegas (xEdit
+    /// *Quest Item*; UESP *Oblivion:Quest Items*: one "cannot be dropped or sold"). Skyrim and later mark quest
+    /// objects through quest aliases, not the base record, so the bit is not read there.
+    pub(crate) fn header_quest_item(game: GameKind, record_flags: u32) -> bool {
+        const QUEST_ITEM: u32 = 1 << 10;
+        matches!(game, GameKind::Oblivion | GameKind::Fallout3NV) && record_flags & QUEST_ITEM != 0
+    }
+
     /// Load-order-aware item common-field decode. Item records retain their
     /// VMAD attachments, so production dispatch must use this entry point.
     pub fn from_subs_with_remap(

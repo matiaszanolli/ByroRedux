@@ -459,7 +459,7 @@ impl crate::App {
                         let transfer = PendingTransfer::new(from_player, index, stack);
                         if from_player
                             && let Some(reason) =
-                                inventory::fallout_item_transfer_restriction(&self.world, form)
+                                inventory::item_transfer_restriction(&self.world, form)
                         {
                             crate::notifications::open_engine_message_box(&self.world, reason);
                         } else if stack.count > 1 && stack.instance.is_none() {

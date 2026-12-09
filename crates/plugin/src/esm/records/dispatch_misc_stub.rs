@@ -283,10 +283,11 @@ pub(super) fn dispatch_misc_stub_group(
                 .birthsigns
                 .insert(fid, parse_minimal_esm_record(fid, subs));
         })?,
-        b"CLOT" => extract_records_with_modl(reader, end, b"CLOT", statics, &mut |fid, subs| {
-            index
-                .items
-                .insert(fid, items::parse_clot(fid, subs, &remap));
+        // CLOT and SLGM bypass `dispatch_item_group`, so they read the Quest Item flag themselves (#7842).
+        b"CLOT" => extract_records_with_modl_and_flags(reader, end, b"CLOT", statics, &mut |fid, flags, subs| {
+            let mut item = items::parse_clot(fid, subs, &remap);
+            item.common.quest_item = common::CommonItemFields::header_quest_item(game, flags);
+            index.items.insert(fid, item);
             index
                 .clothing
                 .insert(fid, parse_minimal_esm_record(fid, subs));
@@ -296,7 +297,7 @@ pub(super) fn dispatch_misc_stub_group(
                 .sigil_stones
                 .insert(fid, parse_minimal_esm_record(fid, subs));
         })?,
-        b"SLGM" => extract_records_with_modl(reader, end, b"SLGM", statics, &mut |fid, subs| {
+        b"SLGM" => extract_records_with_modl_and_flags(reader, end, b"SLGM", statics, &mut |fid, flags, subs| {
             let gem = parse_slgm(fid, subs);
             // Inventory/equipment consumers resolve through `items`; keeping
             // gems only in `soul_gems` made authored loot appear unknown and
@@ -305,6 +306,7 @@ pub(super) fn dispatch_misc_stub_group(
             let mut common = common::CommonItemFields::from_subs_with_remap(subs, &remap);
             common.value = gem.value.max(0) as u32;
             common.weight = gem.weight;
+            common.quest_item = common::CommonItemFields::header_quest_item(game, flags);
             index.items.insert(
                 fid,
                 ItemRecord {

@@ -281,9 +281,9 @@ fn spend_one_from_row(world: &mut World, player: byroredux_core::ecs::EntityId, 
 /// position, like a use) and a created reference of the same base stands where the player does, which
 /// the ordinary placement spawns and the pickup path can take back. The reference carries a copy of
 /// the row's `ItemInstance` (quality, condition), so the item comes back from the floor unchanged
-/// (#7343, #7546). Refused for an equipped row, a dead player, or a base the pickup path would not
-/// take (a container, an uncatalogued form) — a dropped item must be one the player can pick up
-/// again.
+/// (#7343, #7546). Refused for an equipped row, a dead player, a Quest Item (#7842), or a base the
+/// pickup path would not take (a container, an uncatalogued form) — a dropped item must be one the
+/// player can pick up again.
 ///
 /// The Story Manager's `REMP` (Player Remove Item) needs the dropped reference as `R2`; the entity
 /// exists only once the placement spawns it, so the drop is queued on [`PendingDroppedItems`] and
@@ -305,6 +305,7 @@ pub(super) fn drop_item(world: &mut World, index: u32, form_id: u32) -> Mutation
     if world
         .get::<EquipmentSlots>(player)
         .is_some_and(|slots| slots.is_equipped(InventoryIndex(index)))
+        || super::quest_item(world, form_id)
         || !world
             .try_resource::<InventoryCatalog>()
             .is_some_and(|catalog| catalog.is_pickup_base(form_id))
@@ -435,6 +436,13 @@ pub(crate) fn apply_action(
 /// has no entry, the same fallback [`pickup_loot`] uses.
 pub(super) fn notify_refused_action(world: &World, action: byroredux_native_ui::InventoryAction) {
     use byroredux_native_ui::InventoryAction;
+    // A quest item's refusal is permanent, so it is named rather than "Can't drop … now" (#7842).
+    if let InventoryAction::Drop { form_id, .. } = action
+        && super::quest_item(world, form_id)
+    {
+        crate::notifications::push(world, "Quest items cannot be dropped.");
+        return;
+    }
     let (verb, form_id) = match action {
         InventoryAction::Consume { form_id, .. } => ("use", Some(form_id)),
         InventoryAction::Drop { form_id, .. } => ("drop", Some(form_id)),

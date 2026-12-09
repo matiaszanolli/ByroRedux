@@ -183,7 +183,7 @@ pub(crate) fn deposit_stack(
     expected: ItemStack,
     count: u32,
 ) -> Option<()> {
-    if player == target || !is_loot_source(world, target) || fallout_item_transfer_restriction(world, expected.base_form_id).is_some()
+    if player == target || !is_loot_source(world, target) || item_transfer_restriction(world, expected.base_form_id).is_some()
         || world.get::<byroredux_core::ecs::components::Locked>(target).is_some()
     {
         return None;
@@ -207,7 +207,9 @@ pub(crate) fn deposit_stack(
     Some(())
 }
 
-pub(crate) fn fallout_item_transfer_restriction(world: &World, form: u32) -> Option<&'static str> {
+/// Why the player may not put `form` into a container or sell it, if they may not: a Quest Item (Oblivion and
+/// Fallout 3/NV, read from the base record's header) or a Fallout Non-Playable item.
+pub(crate) fn item_transfer_restriction(world: &World, form: u32) -> Option<&'static str> {
     let index = world.try_resource::<crate::components::LoadedCellIndex>()?;
     let item = &index.0.items.get(&form)?.common;
     if item.quest_item {
@@ -217,6 +219,14 @@ pub(crate) fn fallout_item_transfer_restriction(world: &World, form: u32) -> Opt
     } else {
         None
     }
+}
+
+/// Whether `form` is a Quest Item, which the player can neither drop, store nor sell (UESP *Oblivion:Quest Items*;
+/// the Fallout 3/NV Quest Item checkbox). Only Oblivion and Fallout 3/NV records set it (#7842).
+pub(crate) fn quest_item(world: &World, form: u32) -> bool {
+    world
+        .try_resource::<crate::components::LoadedCellIndex>()
+        .is_some_and(|index| index.0.items.get(&form).is_some_and(|item| item.common.quest_item))
 }
 
 /// Whether `form` is an item the player never holds: a Fallout `BMDT` Non-Playable armor or weapon (the NPC

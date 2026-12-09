@@ -472,10 +472,11 @@ pub(crate) fn snapshot(world: &World) -> Option<byroredux_native_ui::BarterSnaps
     let (buy, sell) = if let Some(legacy) = &rules.fallout {
         (fallout_rows(legacy, session.stock, true), fallout_rows(legacy, player, false))
     } else {
+    // The restriction is on what the player gives up: a vendor's own quest-flagged stock can still be bought.
     let buy = grouped(world, session.stock)
         .into_iter()
         .filter(|(form, _)| *form != CURRENCY)
-        .filter(|(form, _)| crate::inventory::fallout_item_transfer_restriction(world, *form).is_none())
+        .filter(|(form, _)| !index.as_deref().is_some_and(|index| crate::inventory::non_playable_item(index, *form)))
         .filter_map(|(form, count)| {
             Some(view(
                 form,
@@ -488,7 +489,7 @@ pub(crate) fn snapshot(world: &World) -> Option<byroredux_native_ui::BarterSnaps
     let sell = grouped(world, player)
         .into_iter()
         .filter(|(form, _)| *form != CURRENCY && vendor_data.is_none_or(|vendor| rules.buys(vendor, *form)))
-        .filter(|(form, _)| crate::inventory::fallout_item_transfer_restriction(world, *form).is_none())
+        .filter(|(form, _)| crate::inventory::item_transfer_restriction(world, *form).is_none())
         .filter_map(|(form, count)| {
             Some(view(
                 form,

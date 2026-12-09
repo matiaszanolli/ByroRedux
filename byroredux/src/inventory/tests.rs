@@ -3924,3 +3924,45 @@ fn a_race_chosen_in_character_creation_moves_the_players_skills_and_racial_spell
     assert_eq!(world.get::<byroredux_scripting::RaceSpells>(player).unwrap().0, vec![0xB]);
     assert_eq!(base(&world, illusion), 40.0, "the saved values are not applied a second time");
 }
+
+/// #7842 — a Quest Item cannot be dropped: the row keeps its count, no reference is created, and the player is
+/// told why instead of "Can't drop … now". The same flag still refuses a deposit.
+#[test]
+fn a_quest_item_cannot_be_dropped() {
+    use byroredux_core::ecs::components::GlobalTransform;
+    let (mut world, player) = fixture();
+    byroredux_scripting::register(&mut world);
+    world.register::<GlobalTransform>();
+    world.insert(player, GlobalTransform::default());
+    world.insert_resource(crate::notifications::PlayerNotifications::default());
+    world.insert_resource(byroredux_scripting::CreatedReferences::default());
+    world.insert_resource(PendingDroppedItems::default());
+    world.insert_resource(crate::cell_loader::created::CreatedReferenceEntities::default());
+    world.insert_resource(crate::cell_loader::CurrentCellContext {
+        cell_editor_id: "Whiterun".to_owned(),
+        esm_path: String::new(),
+        masters: Vec::new(),
+    });
+    world.resource_mut::<InventoryCatalog>().containers.clear();
+    let quest = |quest_item| byroredux_plugin::esm::records::ItemRecord {
+        form_id: 0x5678,
+        common: byroredux_plugin::esm::records::common::CommonItemFields { quest_item, ..Default::default() },
+        kind: ItemKind::Misc,
+    };
+    let mut index = EsmIndex::default();
+    index.items.insert(0x5678, quest(true));
+    world.insert_resource(crate::cell_loader::LoadedCellIndex(std::sync::Arc::new(index)));
+
+    let action = byroredux_native_ui::InventoryAction::Drop { index: 1, form_id: 0x5678 };
+    assert_eq!(apply_action(&mut world, action), MutationResult::Unavailable);
+    assert_eq!(world.get::<Inventory>(player).unwrap().items[1].count, 12);
+    assert_eq!(world.resource::<byroredux_scripting::CreatedReferences>().iter().count(), 0);
+    assert_eq!(crate::notifications::drain(&world), vec!["Quest items cannot be dropped.".to_owned()]);
+    assert_eq!(item_transfer_restriction(&world, 0x5678), Some("Quest items cannot be stored."));
+
+    // The same row without the flag drops.
+    let mut index = EsmIndex::default();
+    index.items.insert(0x5678, quest(false));
+    world.insert_resource(crate::cell_loader::LoadedCellIndex(std::sync::Arc::new(index)));
+    assert_eq!(apply_action(&mut world, action), MutationResult::Dropped);
+}

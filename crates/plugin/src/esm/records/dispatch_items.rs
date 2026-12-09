@@ -33,8 +33,6 @@ pub(super) fn dispatch_item_group(
         });
     }
 
-    // Fallout's GECK Quest Item checkbox is bit 10 of the base-record header.
-    const QUEST_ITEM: u32 = 1 << 10;
     extract_records_with_modl_and_flags(reader, end, label, statics, &mut |fid, flags, subs| {
         let item = match label {
             b"APPA" => {
@@ -55,7 +53,7 @@ pub(super) fn dispatch_item_group(
             _ => unreachable!("dispatch_item_group: unexpected label {label:?}"),
         };
         if let Some(mut item) = item {
-            item.common.quest_item = game == GameKind::Fallout3NV && flags & QUEST_ITEM != 0;
+            item.common.quest_item = common::CommonItemFields::header_quest_item(game, flags);
             if game == GameKind::Fallout3NV {
                 item.common.fallout_equip_type = subs.iter().find(|sub| &sub.sub_type == b"ETYP")
                     .and_then(|sub| SubReader::new(&sub.data).u32().ok());

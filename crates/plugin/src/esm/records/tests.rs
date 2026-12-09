@@ -3637,3 +3637,40 @@ fn a_navmesh_a_later_plugin_deletes_leaves_the_merged_index() {
     assert!(!merged.navmeshes.contains_key(&NAVM), "the deletion removes the master's navmesh from the fold");
     assert!(merged.cells.cells.contains_key("navcell"), "the cell itself stays");
 }
+
+/// #7842 — Oblivion's Quest Item flag (record header bit 10) reaches every item arm: the shared item dispatch
+/// (`MISC`) and the two that bypass it (`CLOT`, `SLGM`). Skyrim marks quest objects through aliases, so the same
+/// bit on a Skyrim record is not a quest item.
+#[test]
+fn the_quest_item_header_flag_is_read_on_oblivion_items_and_not_on_skyrim() {
+    const QUEST_ITEM: u32 = 1 << 10;
+    let flagged = |mut record: Vec<u8>| {
+        record[8..12].copy_from_slice(&QUEST_ITEM.to_le_bytes());
+        record
+    };
+    let mut data = 5u32.to_le_bytes().to_vec();
+    data.extend_from_slice(&0.5f32.to_le_bytes());
+    let subs: Vec<(&[u8; 4], Vec<u8>)> = vec![
+        (b"EDID", b"TestQuestThing\0".to_vec()),
+        (b"MODL", b"clutter\\thing.nif\0".to_vec()),
+        (b"DATA", data),
+    ];
+    let mut bytes = build_oblivion_tes4();
+    for (label, form) in [(b"MISC", 0x0100_1001u32), (b"CLOT", 0x0100_1002), (b"SLGM", 0x0100_1003)] {
+        bytes.extend(wrap_group_obl(label, &flagged(build_record_obl(label, form, &subs))));
+    }
+    bytes.extend(wrap_group_obl(b"KEYM", &build_record_obl(b"KEYM", 0x0100_1004, &subs)));
+    let index = parse_esm_with_load_order(&bytes, Some(FormIdRemap::regular(2, vec![0]))).unwrap();
+    assert_eq!(index.game, GameKind::Oblivion);
+    for (form, quest) in [(0x0200_1001, true), (0x0200_1002, true), (0x0200_1003, true), (0x0200_1004, false)] {
+        assert_eq!(index.items[&form].common.quest_item, quest, "{form:08X}");
+    }
+
+    let mut hedr = 1.71f32.to_le_bytes().to_vec();
+    hedr.extend_from_slice(&[0; 8]);
+    let mut bytes = build_record(b"TES4", 0, &[(b"HEDR", hedr)]);
+    bytes.extend(wrap_group(b"MISC", &flagged(build_record(b"MISC", 0x0100_1001, &subs))));
+    let index = parse_esm_with_load_order(&bytes, Some(FormIdRemap::regular(2, vec![0]))).unwrap();
+    assert_eq!(index.game, GameKind::Skyrim);
+    assert!(!index.items[&0x0200_1001].common.quest_item);
+}
