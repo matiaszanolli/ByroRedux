@@ -3674,3 +3674,35 @@ fn the_quest_item_header_flag_is_read_on_oblivion_items_and_not_on_skyrim() {
     assert_eq!(index.game, GameKind::Skyrim);
     assert!(!index.items[&0x0200_1001].common.quest_item);
 }
+
+/// #7840 — an Oblivion sigil stone is an item: its 9-byte `DATA` (uses, value, weight) reaches `index.items`, which
+/// loot expansion, the inventory catalog and pickup read, and a leveled list holding it expands to it. The
+/// name-only `sigil_stones` table and the placement static stay.
+#[test]
+fn an_oblivion_sigil_stone_becomes_an_item() {
+    let mut data = vec![10u8];
+    data.extend_from_slice(&800u32.to_le_bytes());
+    data.extend_from_slice(&0.5f32.to_le_bytes());
+    let subs: Vec<(&[u8; 4], Vec<u8>)> = vec![
+        (b"EDID", b"SigilStone5A\0".to_vec()),
+        (b"FULL", b"Transcendent Sigil Stone\0".to_vec()),
+        (b"MODL", b"oblivion\\sigilstone\\sigilstone01.nif\0".to_vec()),
+        (b"ICON", b"oblivion\\sigilstone.dds\0".to_vec()),
+        (b"DATA", data),
+        (b"EFID", b"FIDG".to_vec()),
+        (b"EFIT", vec![0; 24]),
+    ];
+    let mut bytes = build_oblivion_tes4();
+    bytes.extend(wrap_group_obl(b"SGST", &build_record_obl(b"SGST", 0x0100_1234, &subs)));
+    let index = parse_esm_with_load_order(&bytes, Some(FormIdRemap::regular(2, vec![0]))).unwrap();
+    let id = 0x0200_1234;
+    let item = &index.items[&id];
+    assert_eq!(item.common.full_name, "Transcendent Sigil Stone");
+    assert_eq!((item.common.value, item.common.weight), (800, 0.5));
+    assert_eq!(item.common.icon_path, "oblivion\\sigilstone.dds");
+    assert!(matches!(item.kind, ItemKind::Misc));
+    assert!(index.sigil_stones.contains_key(&id) && index.cells.statics.contains_key(&id));
+    let mut inventory_forms = Vec::new();
+    crate::equip::expand_leveled_form_id(id, 1, &index, &mut inventory_forms);
+    assert_eq!(inventory_forms, vec![id]);
+}

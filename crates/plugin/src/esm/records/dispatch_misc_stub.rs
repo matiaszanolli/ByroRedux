@@ -283,7 +283,7 @@ pub(super) fn dispatch_misc_stub_group(
                 .birthsigns
                 .insert(fid, parse_minimal_esm_record(fid, subs));
         })?,
-        // CLOT and SLGM bypass `dispatch_item_group`, so they read the Quest Item flag themselves (#7842).
+        // CLOT, SGST and SLGM bypass `dispatch_item_group`, so they read the Quest Item flag themselves (#7842).
         b"CLOT" => extract_records_with_modl_and_flags(reader, end, b"CLOT", statics, &mut |fid, flags, subs| {
             let mut item = items::parse_clot(fid, subs, &remap);
             item.common.quest_item = common::CommonItemFields::header_quest_item(game, flags);
@@ -292,7 +292,10 @@ pub(super) fn dispatch_misc_stub_group(
                 .clothing
                 .insert(fid, parse_minimal_esm_record(fid, subs));
         })?,
-        b"SGST" => extract_records_with_modl(reader, end, b"SGST", statics, &mut |fid, subs| {
+        b"SGST" => extract_records_with_modl_and_flags(reader, end, b"SGST", statics, &mut |fid, flags, subs| {
+            let mut item = items::parse_sgst(fid, subs, &remap);
+            item.common.quest_item = common::CommonItemFields::header_quest_item(game, flags);
+            index.items.insert(fid, item);
             index
                 .sigil_stones
                 .insert(fid, parse_minimal_esm_record(fid, subs));

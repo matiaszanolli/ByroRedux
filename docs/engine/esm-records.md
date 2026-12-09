@@ -509,7 +509,9 @@ it grew from 18 maps in Session 12 to ~90 today. The struct opens with
   `impacts` (IPCT), `impact_data_sets` (IPDS), `reputations` (REPU).
 - **Oblivion-unique base records** (#966) — `birthsigns` (BSGN),
   `clothing` (CLOT), `apparatuses` (APPA), `sigil_stones` (SGST),
-  `soul_gems` (SLGM).
+  `soul_gems` (SLGM). CLOT, SGST (#7840) and SLGM also enter `items`, which
+  loot expansion, the inventory catalog and pickup read; a sigil stone is a
+  miscellaneous item with its `DATA` value and weight.
 - **Typed but unconsumed** (#6180, #6805, #6979) — ten maps have a full typed parser
   and are retained for the whole session, but nothing outside `records/` reads
   them yet: `enchantments` (ENCH), `reputations` (REPU),

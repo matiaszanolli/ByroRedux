@@ -1177,6 +1177,21 @@ pub fn parse_ammo(
     }
 }
 
+/// Oblivion SGST sigil stone, carried as a miscellaneous item (#7840): loot expansion, the inventory catalog and
+/// pickup all read `index.items`. `DATA` is always 9 bytes: uses (u8), value (u32), weight (f32) (UESP
+/// *Oblivion Mod:Mod File Format/SGST*; xEdit wbDefinitionsTES4.pas). The enchantment its `EFID`/`EFIT` effects
+/// grant is not modelled.
+pub fn parse_sgst(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>) -> ItemRecord {
+    let mut common = CommonItemFields::from_subs_with_remap(subs, remap);
+    if let Some(data) = subs.iter().find(|sub| &sub.sub_type == b"DATA" && sub.data.len() >= 9) {
+        let mut reader = SubReader::new(&data.data);
+        let _uses = reader.u8_or_default();
+        common.value = reader.u32_or_default();
+        common.weight = reader.f32_or_default();
+    }
+    ItemRecord { form_id, common, kind: ItemKind::Misc }
+}
+
 /// Oblivion CLOT: wearable clothing, with no armor rating or durability.
 /// BMDT is biped slots (u16), general flags (u8), padding (u8);
 /// DATA is value (u32), weight (f32). MODL/MOD3 are worn male/female meshes.

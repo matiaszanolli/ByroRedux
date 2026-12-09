@@ -3486,6 +3486,14 @@ fn parse_rate_oblivion_esm() {
         "OBL SGST = {} (expected >= 10)",
         index.sigil_stones.len(),
     );
+    // #7840 — every sigil stone is also an item carrying its DATA (vanilla: 60 uses, value 0, weight 1.0), or
+    // leveled loot, the catalog and pickup miss it.
+    let undecoded: Vec<_> = index
+        .sigil_stones
+        .keys()
+        .filter(|form| index.items.get(*form).is_none_or(|item| item.common.weight != 1.0))
+        .collect();
+    assert!(undecoded.is_empty(), "OBL SGST missing from items or without DATA weight: {undecoded:08X?}");
     assert!(
         index.soul_gems.len() >= 10,
         "OBL SLGM = {} (expected >= 10)",
