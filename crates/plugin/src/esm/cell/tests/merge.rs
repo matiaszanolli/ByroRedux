@@ -585,12 +585,7 @@ fn merge_from_partial_exterior_override_preserves_child_records() {
     base.is_interior = false;
     base.grid = Some((5, 7));
     base.display_name = Some("Base tile".into());
-    base.landscape = Some(LandscapeData {
-        heights: vec![42.0],
-        normals: None,
-        vertex_colors: None,
-        quadrants: std::array::from_fn(|_| TerrainQuadrant::default()),
-    });
+    base.landscape = Some(land_marker(42.0));
     base.navmeshes = vec![crate::esm::records::NavmRecord {
         form_id: 0x100,
         version: 1,
@@ -629,11 +624,8 @@ fn merge_from_partial_exterior_override_preserves_child_records() {
         "FULL is a CELL-record field: the override's absence stands (#6086)"
     );
     assert_eq!(
-        merged
-            .landscape
-            .as_ref()
-            .map(|land| land.heights.as_slice()),
-        Some([42.0].as_slice()),
+        merged.terrain().map(|land| land.heights.clone()),
+        Some(vec![42.0]),
         "an override without LAND must inherit the base terrain",
     );
     assert_eq!(
@@ -1005,13 +997,13 @@ fn cell_by_form_id_finds_interior_exterior_and_persistent_cells() {
     assert_eq!(index.cell_by_form_id(0x0A).unwrap().editor_id, "InteriorA");
 }
 
-fn land_marker(height: f32) -> LandscapeData {
-    LandscapeData {
+fn land_marker(height: f32) -> StoredLandscape {
+    StoredLandscape::decoded(LandscapeData {
         heights: vec![height],
         normals: None,
         vertex_colors: None,
         quadrants: std::array::from_fn(|_| TerrainQuadrant::default()),
-    }
+    })
 }
 
 fn exterior_cell(form_id: u32, grid: (i32, i32), land: Option<f32>) -> CellData {
@@ -1032,7 +1024,7 @@ fn world(form_id: u32, parent: Option<(u32, u16)>) -> WorldspaceRecord {
 }
 
 fn heights(index: &EsmCellIndex, world: &str, grid: (i32, i32)) -> Option<f32> {
-    index.exterior_cells[world][&grid].landscape.as_ref().map(|l| l.heights[0])
+    index.exterior_cells[world][&grid].terrain().map(|l| l.heights[0])
 }
 
 /// #5505 — a LAND-less cell of a land-inheriting child takes the parent's

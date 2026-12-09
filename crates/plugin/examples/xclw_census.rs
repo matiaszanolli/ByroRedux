@@ -74,7 +74,7 @@ fn main() -> anyhow::Result<()> {
                 default_height
             };
             let Some(eff) = effective else { continue };
-            let Some(land) = cell.landscape.as_ref() else {
+            let Some(land) = cell.terrain() else {
                 land_missing += 1;
                 continue;
             };

@@ -577,12 +577,12 @@ fn update_terrain_seam_stats(
 
     let mut check_pair = |a: (i32, i32), b: (i32, i32), direction: cell_loader::SeamDirection| {
         let (Some(land_a), Some(land_b)) = (
-            cells.get(&a).and_then(|c| c.landscape.as_ref()),
-            cells.get(&b).and_then(|c| c.landscape.as_ref()),
+            cells.get(&a).and_then(|c| c.terrain()),
+            cells.get(&b).and_then(|c| c.terrain()),
         ) else {
             return;
         };
-        let report = cell_loader::check_seam(land_a, land_b, direction);
+        let report = cell_loader::check_seam(&land_a, &land_b, direction);
         pairs_checked += 1;
         // #2371 live-data finding (2026-08-26): `pairs_dirty` — the field
         // `TerrainSeamStats::verdict()` fails on — is deliberately

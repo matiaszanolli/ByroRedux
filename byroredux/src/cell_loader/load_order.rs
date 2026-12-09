@@ -2598,16 +2598,16 @@ mod shared_parse_tests {
     /// A "Use Land Data" child worldspace with one LAND-less cell whose parent has LAND at the
     /// same grid: the shape `apply_exterior_processing` fills.
     fn index_with_a_land_less_child(game: esm::reader::GameKind) -> esm::records::EsmIndex {
-        use esm::cell::{CellData, LandscapeData, TerrainQuadrant, WorldspaceRecord};
+        use esm::cell::{CellData, LandscapeData, StoredLandscape, TerrainQuadrant, WorldspaceRecord};
         let tile = |land: Option<f32>| CellData {
             is_interior: false,
             grid: Some((4, 34)),
-            landscape: land.map(|height| LandscapeData {
+            landscape: land.map(|height| StoredLandscape::decoded(LandscapeData {
                 heights: vec![height],
                 normals: None,
                 vertex_colors: None,
                 quadrants: std::array::from_fn(|_| TerrainQuadrant::default()),
-            }),
+            })),
             ..Default::default()
         };
         let mut index = esm::records::EsmIndex { game, ..Default::default() };
@@ -2630,7 +2630,7 @@ mod shared_parse_tests {
     }
 
     fn child_height(index: &esm::records::EsmIndex) -> Option<f32> {
-        index.cells.exterior_cells["child"][&(4, 34)].landscape.as_ref().map(|l| l.heights[0])
+        index.cells.exterior_cells["child"][&(4, 34)].terrain().map(|l| l.heights[0])
     }
 
     /// #6591 - the landscape inheritance runs on every shared parse, so an index parsed for an

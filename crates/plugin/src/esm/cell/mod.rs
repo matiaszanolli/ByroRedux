@@ -43,7 +43,7 @@ pub use cell_data::CellData;
 pub use index::{
     CellRef, EsmCellIndex, OwnedCellRef, parse_esm_cells, parse_esm_cells_with_load_order,
 };
-pub use landscape::{LandscapeData, LandscapeTextureHavok, TerrainQuadrant, TerrainTextureLayer};
+pub use landscape::{LandscapeData, LandscapeTextureHavok, StoredLandscape, TerrainQuadrant, TerrainTextureLayer};
 pub use lighting::{CellLighting, HeightFogTail, StarfieldLighting};
 pub use placed_ref::{
     ActivateParent, AudioMarker, CellOwnership, EnableParent, LinkedRef, LockData, PlacedRef,

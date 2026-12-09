@@ -2,7 +2,12 @@
 //! type-hub split).
 //!
 //! Types: `TerrainTextureLayer`, `TerrainQuadrant`, `LandscapeData`,
-//! `LandscapeTextureHavok`.
+//! `StoredLandscape`, `LandscapeTextureHavok`.
+
+use std::borrow::Cow;
+use std::sync::Arc;
+
+use crate::esm::reader::{FormIdRemap, split_record_payload};
 
 /// An LTEX record's Havok data (#6048): what physics knows about ground
 /// painted with this texture. Layouts per xEdit `wbDefinitions*.pas`:
@@ -75,4 +80,115 @@ pub struct LandscapeData {
     pub vertex_colors: Option<Vec<u8>>,
     /// Texture layers per quadrant (0=SW, 1=SE, 2=NW, 3=NE).
     pub quadrants: [TerrainQuadrant; 4],
+}
+
+/// A cell's terrain as the index holds it (MRS-IDX-003): the `LAND` record's bytes as they
+/// are stored in the plugin, decoded when a consumer asks, because decoded terrain is 2 to 5
+/// times the stored bytes and a master has tens of thousands of cells.
+///
+/// [`Self::get`] is the one way to read it. It decodes with the parser's own decoder, so the
+/// heights, normals, vertex colours and texture layers are the ones the parse produced
+/// (MRS-IDX-004, checked by the record digest). A record built from decoded data (a runtime
+/// fixture, a test) holds that instead and `get` borrows it.
+#[derive(Clone)]
+pub struct StoredLandscape {
+    repr: Repr,
+}
+
+#[derive(Clone)]
+enum Repr {
+    Decoded(Box<LandscapeData>),
+    Stored(StoredRecord),
+}
+
+/// The record's data section exactly as the file holds it, and what decoding it needs.
+#[derive(Clone)]
+struct StoredRecord {
+    /// The `data_size` bytes after the record header: a 4-byte inflated size and a zlib stream
+    /// when [`Self::compressed`]. Exactly those bytes: no header, so the bytes a cell holds are
+    /// the bytes its record occupies in the plugin (MRS-IDX-003). A cell that inherits its
+    /// parent's terrain (`Use Land Data`) copies them.
+    payload: Box<[u8]>,
+    compressed: bool,
+    form_id: u32,
+    /// The plugin's FormID remap, one per plugin. Its LTEX references decode through it.
+    remap: Option<Arc<FormIdRemap>>,
+    /// What [`StoredLandscape::scale_heights`] has multiplied the heights by.
+    height_scale: f32,
+}
+
+impl StoredLandscape {
+    /// Hold `payload`, the data section of the `LAND` record `form_id`, which decoded when it
+    /// was read.
+    pub(crate) fn stored(payload: &[u8], compressed: bool, form_id: u32, remap: Option<Arc<FormIdRemap>>) -> Self {
+        Self {
+            repr: Repr::Stored(StoredRecord {
+                payload: Box::from(payload),
+                compressed,
+                form_id,
+                remap,
+                height_scale: 1.0,
+            }),
+        }
+    }
+
+    /// Hold terrain that is already decoded: a runtime-built cell or a test fixture, which
+    /// have no record to keep.
+    pub fn decoded(land: LandscapeData) -> Self {
+        Self { repr: Repr::Decoded(Box::new(land)) }
+    }
+
+    /// The decoded terrain: borrowed when it is held decoded, decoded now when it is held as
+    /// the stored record. A consumer that reads it more than once keeps the value.
+    pub fn get(&self) -> Cow<'_, LandscapeData> {
+        match &self.repr {
+            Repr::Decoded(land) => Cow::Borrowed(land),
+            Repr::Stored(record) => Cow::Owned(record.decode()),
+        }
+    }
+
+    /// Multiply every height by `factor` (Starfield's unit conversion, `spatial_units`).
+    pub fn scale_heights(&mut self, factor: f32) {
+        match &mut self.repr {
+            Repr::Decoded(land) => land.heights.iter_mut().for_each(|h| *h *= factor),
+            Repr::Stored(record) => record.height_scale *= factor,
+        }
+    }
+
+    /// The bytes of the stored record this holds, or `None` when it holds decoded terrain.
+    pub fn stored_len(&self) -> Option<usize> {
+        match &self.repr {
+            Repr::Decoded(_) => None,
+            Repr::Stored(record) => Some(record.payload.len()),
+        }
+    }
+}
+
+impl StoredRecord {
+    fn decode(&self) -> LandscapeData {
+        // The record inflated and split when it was stored, and the bytes have not changed.
+        let subs = split_record_payload(&self.payload, self.compressed, self.form_id)
+            .expect("a stored LAND record decoded when it was read");
+        let mut land = super::walkers::decode_land_subs(&subs, &|raw| {
+            self.remap.as_deref().map_or(raw, |remap| remap.remap(raw))
+        });
+        if self.height_scale != 1.0 {
+            land.heights.iter_mut().for_each(|h| *h *= self.height_scale);
+        }
+        land
+    }
+}
+
+impl From<LandscapeData> for StoredLandscape {
+    fn from(land: LandscapeData) -> Self {
+        Self::decoded(land)
+    }
+}
+
+/// The decoded terrain's text, so a digest of the index sees values and not the layout that
+/// holds them.
+impl std::fmt::Debug for StoredLandscape {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("StoredLandscape").field(&*self.get()).finish()
+    }
 }

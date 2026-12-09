@@ -9,7 +9,7 @@
 
 use std::mem::size_of;
 
-use super::cell::{CellData, LandscapeData, PlacedRef, PlacedRefExtra};
+use super::cell::{CellData, LandscapeData, PlacedRef, PlacedRefExtra, StoredLandscape};
 use super::records::EsmIndex;
 use super::records::script_instance::{PropertyValue, ScriptInstanceData};
 
@@ -78,6 +78,13 @@ impl PlacedRef {
     }
 }
 
+impl StoredLandscape {
+    /// Bytes this holds: the stored record's bytes, or the decoded terrain it was built from.
+    pub fn heap_bytes(&self) -> usize {
+        self.stored_len().unwrap_or_else(|| self.get().heap_bytes() + size_of::<LandscapeData>())
+    }
+}
+
 impl LandscapeData {
     /// Bytes the decoded terrain owns out of line.
     pub fn heap_bytes(&self) -> usize {
@@ -136,7 +143,7 @@ impl EsmIndex {
         for cell in self.all_cells() {
             bytes.placed_refs += vec(&cell.references)
                 + cell.references.iter().map(PlacedRef::heap_bytes).sum::<usize>();
-            bytes.terrain += cell.landscape.as_ref().map_or(0, LandscapeData::heap_bytes);
+            bytes.terrain += cell.landscape.as_ref().map_or(0, StoredLandscape::heap_bytes);
         }
         bytes
     }

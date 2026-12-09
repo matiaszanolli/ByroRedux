@@ -80,9 +80,7 @@ fn cell(cell: &mut CellData) {
     }
     optional(&mut cell.water_height);
     if let Some(land) = &mut cell.landscape {
-        for height in &mut land.heights {
-            *height *= UNITS;
-        }
+        land.scale_heights(UNITS);
     }
 }
 

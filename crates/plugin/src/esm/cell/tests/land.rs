@@ -50,7 +50,7 @@ fn parse_synthetic_land(subs: &[(&[u8; 4], Vec<u8>)]) -> LandscapeData {
         super::super::super::reader::EsmVariant::Tes5Plus,
     );
     let header = reader.read_record_header().unwrap();
-    parse_land_record(&mut reader, &header).unwrap()
+    parse_land_record(&mut reader, &header).unwrap().get().into_owned()
 }
 
 /// A flat VHGT payload: base offset 0.0, every row/column delta 0 —
@@ -385,4 +385,134 @@ fn vtxt_nonfinite_and_out_of_range_opacity_is_gated() {
     assert_eq!(alpha[3], 1.0, "finite opacity above 1.0 must clamp to 1.0");
     assert_eq!(alpha[4], 0.0, "negative finite opacity must clamp to 0.0");
     assert_eq!(alpha[5], 0.75, "in-range opacity passes through unchanged");
+}
+
+// ── Stored records (MRS-IDX-003 / -004) ───────────────────────────────────
+
+/// A LAND record carrying every kind of sub-record the decoder reads: heights, normals, colours,
+/// a base texture, and an additional layer with alpha.
+fn rich_land_subs() -> Vec<(&'static [u8; 4], Vec<u8>)> {
+    let mut vhgt = vec![0u8; 1093];
+    vhgt[..4].copy_from_slice(&2.5f32.to_le_bytes());
+    for (i, byte) in vhgt[4..].iter_mut().enumerate() {
+        *byte = (i % 7) as u8;
+    }
+    let mut btxt = Vec::new();
+    btxt.extend_from_slice(&0x0100_0123u32.to_le_bytes()); // LTEX, plugin-local top byte
+    btxt.extend_from_slice(&[0, 0, 0, 0]); // quadrant 0 + unused
+    let mut atxt = Vec::new();
+    atxt.extend_from_slice(&0x0100_0456u32.to_le_bytes());
+    atxt.extend_from_slice(&[1, 0]); // quadrant 1, unused
+    atxt.extend_from_slice(&3u16.to_le_bytes()); // layer
+    let mut vtxt = Vec::new();
+    vtxt.extend_from_slice(&5u16.to_le_bytes());
+    vtxt.extend_from_slice(&0u16.to_le_bytes());
+    vtxt.extend_from_slice(&0.5f32.to_le_bytes());
+    vec![
+        (b"VHGT", vhgt),
+        (b"VNML", vec![9u8; 3267]),
+        (b"VCLR", vec![200u8; 3267]),
+        (b"BTXT", btxt),
+        (b"ATXT", atxt),
+        (b"VTXT", vtxt),
+    ]
+}
+
+/// The same record, zlib-compressed the way a master stores most of its LAND records.
+fn build_compressed_land_record(form_id: u32, subs: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
+    use flate2::Compression;
+    use flate2::write::ZlibEncoder;
+    use std::io::Write;
+
+    let mut sub_data = Vec::new();
+    for (ty, payload) in subs {
+        put_sub(&mut sub_data, ty, payload);
+    }
+    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+    encoder.write_all(&sub_data).unwrap();
+    let zlib = encoder.finish().unwrap();
+    let mut buf = Vec::new();
+    buf.extend_from_slice(b"LAND");
+    buf.extend_from_slice(&(4 + zlib.len() as u32).to_le_bytes());
+    buf.extend_from_slice(&0x0004_0000u32.to_le_bytes()); // FLAG_COMPRESSED
+    buf.extend_from_slice(&form_id.to_le_bytes());
+    buf.extend_from_slice(&[0u8; 8]);
+    buf.extend_from_slice(&(sub_data.len() as u32).to_le_bytes());
+    buf.extend_from_slice(&zlib);
+    buf
+}
+
+fn stored_from(record: &[u8], remap: Option<crate::esm::reader::FormIdRemap>) -> (StoredLandscape, usize) {
+    let mut reader = crate::esm::reader::EsmReader::with_variant(record, crate::esm::reader::EsmVariant::Tes5Plus);
+    if let Some(remap) = remap {
+        reader.set_form_id_remap(remap);
+    }
+    let header = reader.read_record_header().unwrap();
+    let data_size = header.data_size as usize;
+    (parse_land_record(&mut reader, &header).unwrap(), data_size)
+}
+
+/// MRS-IDX-004: reading a stored record gives what decoding it at parse time gave, for a plain
+/// record and for a compressed one, with the LTEX references remapped through the plugin's remap.
+#[test]
+fn a_stored_record_reads_back_the_values_the_parse_decoded() {
+    let subs = rich_land_subs();
+    for record in [build_land_record(0x1234, &subs), build_compressed_land_record(0x1234, &subs)] {
+        let remap = || Some(crate::esm::reader::FormIdRemap::regular(2, vec![0]));
+        let (stored, _) = stored_from(&record, remap());
+
+        let mut reader = crate::esm::reader::EsmReader::with_variant(&record, crate::esm::reader::EsmVariant::Tes5Plus);
+        reader.set_form_id_remap(remap().unwrap());
+        let header = reader.read_record_header().unwrap();
+        let subs = reader.read_sub_records(&header).unwrap();
+        let direct = super::super::walkers::decode_land_subs(&subs, &|raw| reader.remap_form_id(raw));
+
+        assert_eq!(format!("{:?}", *stored.get()), format!("{direct:?}"));
+        let land = stored.get();
+        assert_eq!(land.heights.len(), 33 * 33);
+        assert_eq!(land.quadrants[0].base, Some(0x0200_0123), "the remap reaches the stored decode");
+        assert_eq!(land.quadrants[1].layers[0].ltex_form_id, 0x0200_0456);
+        assert_eq!(land.quadrants[1].layers[0].alpha.as_ref().unwrap()[5], 0.5);
+    }
+}
+
+/// MRS-IDX-003: what the index holds for a cell is the record's payload as stored, never more,
+/// and a compressed record stays compressed.
+#[test]
+fn a_cell_holds_at_most_its_stored_land_payload() {
+    let subs = rich_land_subs();
+    let plain = build_land_record(0x1234, &subs);
+    let compressed = build_compressed_land_record(0x1234, &subs);
+    let (plain_land, plain_size) = stored_from(&plain, None);
+    let (compressed_land, compressed_size) = stored_from(&compressed, None);
+
+    assert_eq!(plain_land.stored_len(), Some(plain_size));
+    assert_eq!(compressed_land.stored_len(), Some(compressed_size));
+    assert!(compressed_size < plain_size, "the stored form of a compressed record is its zlib stream");
+    assert!(compressed_land.heap_bytes() <= compressed_size, "the held bytes are the payload and nothing else");
+    assert_eq!(plain_land.heap_bytes(), plain_size);
+}
+
+#[test]
+fn heights_scaled_while_stored_match_heights_scaled_decoded() {
+    let record = build_compressed_land_record(0x1234, &rich_land_subs());
+    let (mut stored, _) = stored_from(&record, None);
+    let mut decoded = StoredLandscape::decoded(stored.get().into_owned());
+    stored.scale_heights(0.01);
+    decoded.scale_heights(0.01);
+    assert_eq!(stored.get().heights, decoded.get().heights);
+    assert_ne!(stored.get().heights, StoredLandscape::decoded(rich_decoded()).get().heights);
+}
+
+fn rich_decoded() -> LandscapeData {
+    let record = build_land_record(0x1234, &rich_land_subs());
+    stored_from(&record, None).0.get().into_owned()
+}
+
+#[test]
+fn decoded_terrain_is_borrowed_and_stored_terrain_is_decoded_on_read() {
+    let record = build_land_record(0x1234, &rich_land_subs());
+    let (stored, _) = stored_from(&record, None);
+    assert!(matches!(stored.get(), std::borrow::Cow::Owned(_)));
+    assert!(matches!(StoredLandscape::decoded(rich_decoded()).get(), std::borrow::Cow::Borrowed(_)));
 }

@@ -20,6 +20,8 @@
 use std::fmt;
 
 use super::cell::{CellData, LandscapeData, PlacedRef, PlacedRefExtra};
+#[cfg(test)]
+use super::cell::StoredLandscape;
 use super::records::EsmIndex;
 use super::structural_digest::structural_digest;
 
@@ -163,9 +165,12 @@ pub fn record_digest(index: &EsmIndex) -> RecordDigest {
         .iter()
         .map(|(key, cell)| (key, cell.references.iter().map(RefView).collect::<Vec<_>>()))
         .collect();
+    // Decoded for the digest: this holds a master's terrain decoded, as the index did.
+    let terrain_values: Vec<_> = cells.iter().map(|(_, cell)| cell.terrain()).collect();
     let terrain: Vec<_> = cells
         .iter()
-        .map(|(key, cell)| (key, cell.landscape.as_ref().map(LandView)))
+        .zip(&terrain_values)
+        .map(|((key, _), land)| (key, land.as_deref().map(LandView)))
         .collect();
     RecordDigest {
         placed_refs: structural_digest(&placed_refs),
@@ -183,7 +188,7 @@ mod tests {
         let mut index = EsmIndex::default();
         let cell = CellData {
             references: refs,
-            landscape,
+            landscape: landscape.map(StoredLandscape::decoded),
             ..CellData::default()
         };
         index.cells.cells.insert("cell".into(), cell);
@@ -215,15 +220,9 @@ mod tests {
         );
 
         let mut tilted = base();
-        tilted
-            .cells
-            .cells
-            .get_mut("cell")
-            .unwrap()
-            .landscape
-            .as_mut()
-            .unwrap()
-            .heights[5] = 2.0;
+        let mut tilted_land = land();
+        tilted_land.heights[5] = 2.0;
+        tilted.cells.cells.get_mut("cell").unwrap().landscape = Some(StoredLandscape::decoded(tilted_land));
         let tilted = record_digest(&tilted);
         assert_ne!(tilted.terrain, control.terrain);
         assert_eq!(tilted.placed_refs, control.placed_refs);

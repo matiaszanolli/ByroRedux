@@ -2,7 +2,7 @@
 //!
 //! Types: `CellData`.
 
-use super::{CellLighting, CellOwnership, LandscapeData, PlacedRef};
+use super::{CellLighting, CellOwnership, LandscapeData, PlacedRef, StoredLandscape};
 
 /// A cell (interior or exterior) with its placed object references.
 ///
@@ -50,7 +50,7 @@ pub struct CellData {
     /// Interior cell lighting (from XCLL subrecord).
     pub lighting: Option<CellLighting>,
     /// Landscape terrain data (from LAND record, exterior cells only).
-    pub landscape: Option<LandscapeData>,
+    pub landscape: Option<StoredLandscape>,
     /// Water plane height in Bethesda world units (Z-up), from the
     /// CELL record's XCLW sub-record. `None` when XCLW is absent, carries
     /// the "default" placeholder, or carries the no-water sentinel; use
@@ -226,6 +226,12 @@ pub struct CellData {
 }
 
 impl CellData {
+    /// This cell's decoded terrain, decoded now when the index holds the stored record
+    /// ([`StoredLandscape::get`]). Read it once and keep the value.
+    pub fn terrain(&self) -> Option<std::borrow::Cow<'_, LandscapeData>> {
+        self.landscape.as_ref().map(StoredLandscape::get)
+    }
+
     /// The combined-mesh hashes a loader may draw: the winning CELL's `XCRI` list, or nothing when
     /// [`Self::precombine_stale`] says an override invalidated it.
     pub fn active_precombined_mesh_hashes(&self) -> &[u32] {

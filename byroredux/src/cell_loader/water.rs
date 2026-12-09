@@ -1063,9 +1063,9 @@ fn distant_water_cells(
             grid: *grid,
             water_height: cell.water_height,
             explicit: cell.water_height_is_explicit,
+            // Decoded here, once a worldspace (MRS-IDX-003), for its lowest height only.
             land_min: cell
-                .landscape
-                .as_ref()
+                .terrain()
                 .map(|land| land.heights.iter().copied().fold(f32::INFINITY, f32::min)),
         })
         .collect()
@@ -2467,8 +2467,7 @@ mod tests {
                 "cell ({gx},{gy}) drew water at a height it does not resolve to"
             );
             assert!(
-                cell.landscape
-                    .as_ref()
+                cell.terrain()
                     .is_none_or(|land| land.heights.iter().any(|&h| h <= height)),
                 "cell ({gx},{gy}) drew water wholly under its terrain"
             );

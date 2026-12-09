@@ -612,16 +612,18 @@ it counts the same fields.
 | With no optional data | 98.2 % | 91.4 % | 88.2 % | 86.7 % | 75.6 % |
 | Most common optional field | `enable_parent` 9 661 | `emissive_light_ref` 18 013 | `emissive_light_ref` 11 592 | `enable_parent` 23 566 | `material_swap_ref` 154 155 |
 
-**Live heap after parse, before and after MRS-IDX-002**, MiB (`esm_dim8_bench
+**Live heap after parse, before and after Phase 3**, MiB (`esm_dim8_bench
 <master> --memory`, release, `ab9fcff28` plus the change; the record digest is
 equal on all five, § Record parity):
 
 | | Oblivion | Fallout 3 | New Vegas | Skyrim SE | Fallout 4 |
 |---|---:|---:|---:|---:|---:|
 | Before (table above) | 1 357 | 855 | 686 | 839 | 1 345 |
-| After | 941 | 639 | 571 | 589 | 824 |
+| After MRS-IDX-002 (placed references) | 941 | 639 | 571 | 589 | 824 |
 | Saved | 416 | 216 | 115 | 250 | 521 |
 | Temporary references, all cells, after | 59 | 48 | 29 | 68 | 187 |
+| After MRS-IDX-003 (terrain stored) | 410 | 407 | 365 | 422 | 545 |
+| Saved in all | 947 | 448 | 321 | 417 | 800 |
 
 **Unloaded cells' references.** On Fallout 4, the temporary references of every
 cell but `MedTekResearch01` take 557 MiB, 17 % of that scene's 3 210 MiB RSS
@@ -642,6 +644,27 @@ bound of MRS-IDX-003:
 | Total decompressed, MiB | 310 | 213 | 238 | 137 | 196 |
 
 Decoded terrain is 2 to 5 times the stored bytes.
+
+**Terrain is held as the stored record** since Phase 3 (MRS-IDX-003, -004).
+`CellData::landscape` is a `StoredLandscape`: the `LAND` record's data section
+exactly as the plugin stores it (zlib stream included), decoded when a consumer
+asks (`CellData::terrain()`, `StoredLandscape::get`). The decoder is the parse's
+own (`decode_land_subs`, with the plugin's FormID remap kept by `Arc`), the
+parse decodes each record once to reject a bad one, and the record digest of
+§ Record parity is equal before and after on all five masters, so every height,
+normal, vertex colour and texture layer reads as it did. Held terrain equals the
+stored total to the byte (`esm_dim8_bench --memory` against `--land`):
+
+| MiB | Oblivion | Fallout 3 | New Vegas | Skyrim SE | Fallout 4 |
+|---|---:|---:|---:|---:|---:|
+| Decoded terrain (table above) | 681 | 376 | 354 | 250 | 342 |
+| Stored `LAND` payloads | 160.2 | 155.3 | 157.2 | 87.7 | 73.3 |
+| Held terrain | 160.2 | 155.3 | 157.2 | 87.7 | 73.3 |
+
+Consumers decode once per use: a cell's spawn once, a LOD block once per cell of
+the block (not per vertex), a seam check twice a pair, and
+`distant_water_cells` once a worldspace for each cell's lowest height. A cell
+that inherits its parent's terrain (`Use Land Data`) copies the bytes.
 
 ### Record parity (MRS-IDX-005, A5)
 

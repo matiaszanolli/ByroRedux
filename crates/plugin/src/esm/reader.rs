@@ -16,6 +16,7 @@ use anyhow::{ensure, Result};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// Record flag: data is zlib-compressed. A storage detail of how the saving tool wrote the record, not one of its
 /// values: `pub(crate)` so the conflict report's field diff can leave it out (#7248).
@@ -441,7 +442,7 @@ pub struct EsmReader<'a> {
     /// plugin with no masters). `Some` = remap record FormID top bytes
     /// according to this plugin's position in the global load order.
     /// See [`FormIdRemap`] for the mapping rules.
-    form_id_remap: Option<FormIdRemap>,
+    form_id_remap: Option<Arc<FormIdRemap>>,
     record_type_trace: Option<Rc<RefCell<RecordTypeTrace>>>,
     /// The sub-records no parser decodes, gathered as records are read and skipped (LMC-REC-010); `None` unless
     /// [`Self::enable_opaque_collection`] asked for them.
@@ -844,7 +845,7 @@ impl<'a> EsmReader<'a> {
     /// records, when this reader is loading a plugin in a multi-plugin
     /// load order. See [`FormIdRemap`] for the rules. See #445.
     pub fn set_form_id_remap(&mut self, remap: FormIdRemap) {
-        self.form_id_remap = Some(remap);
+        self.form_id_remap = Some(Arc::new(remap));
     }
 
     /// Trace remapped record identities as existing parsers consume headers.
@@ -879,7 +880,19 @@ impl<'a> EsmReader<'a> {
     /// Get a clone of the installed FormID remap (if any).
     /// Used by parsers to remap cross-record FormID references.
     pub fn get_form_id_remap(&self) -> Option<FormIdRemap> {
+        self.form_id_remap.as_deref().cloned()
+    }
+
+    /// The installed FormID remap, shared: a record that keeps its stored bytes to decode
+    /// later (a `LAND`, MRS-IDX-003) holds this instead of a copy per record.
+    pub fn shared_form_id_remap(&self) -> Option<Arc<FormIdRemap>> {
         self.form_id_remap.clone()
+    }
+
+    /// The record's data section as stored, from the reader's position: what
+    /// [`split_record_payload`] reads. `None` when the file ends first. Does not advance.
+    pub(crate) fn record_payload(&self, header: &RecordHeader) -> Option<&'a [u8]> {
+        self.data.get(self.pos..self.pos.checked_add(header.data_size as usize)?)
     }
 
     /// Apply the installed FormID remap (if any) to a raw plugin-local
@@ -1115,134 +1128,19 @@ impl<'a> EsmReader<'a> {
 
     /// [`Self::read_sub_records`] without the opaque bookkeeping.
     fn decode_sub_records(&mut self, header: &RecordHeader) -> Result<Vec<SubRecord>> {
-        let data_start = self.pos;
-        let raw_data = if header.flags & FLAG_COMPRESSED != 0 {
-            // First 4 bytes = uncompressed size, rest is zlib.
-            ensure!(header.data_size >= 4, "Compressed record too small");
-            let decompressed_size = self.read_u32() as usize;
-            let compressed_len = header.data_size as usize - 4;
-            ensure!(
-                self.remaining() >= compressed_len,
-                "Truncated compressed data"
-            );
-            let compressed = &self.data[self.pos..self.pos + compressed_len];
-            self.pos += compressed_len;
-
-            // #3399 — `decompressed_size` is the record's own 4-byte
-            // prefix: attacker-controlled over the full u32 range, and
-            // previously fed straight to `Vec::with_capacity` (a lone
-            // `0xFFFFFFFF` bought a 4 GiB reservation) while
-            // `read_to_end` inflated with no output limit at all (a
-            // 100 MB record at DEFLATE's ~1000:1 reaches ~100 GB and
-            // takes the process down on allocation failure — not an
-            // `Err` any caller can handle). Bound both against the one
-            // quantity the file cannot inflate for free: its own
-            // compressed length.
-            let ceiling = record_inflation_ceiling(compressed_len);
-            ensure!(
-                decompressed_size <= ceiling,
-                "Compressed record {:08X} declares {} uncompressed bytes from {} compressed — over the {} ceiling; plugin is corrupt or hostile",
-                header.form_id,
-                decompressed_size,
-                compressed_len,
-                ceiling,
-            );
-            // The bounded zlib inflate is shared with the archive readers
-            // (`byroredux_bsa::inflate_bounded_zlib`, #7100): the decoder is
-            // held to `take(declared + 1)` so a prefix that lies downward is
-            // rejected, a short decode stays `Ok`, and a well-formed DEFLATE
-            // stream behind a corrupt Adler-32 trailer (FalloutNV.esm LAND
-            // 0x00150FC0, #3720) is recovered as raw DEFLATE only on an exact
-            // length match. One copy, so a change to the bomb bound or the
-            // recovery cannot reach the archives and miss the plugins.
-            byroredux_bsa::inflate_bounded_zlib(
-                compressed,
-                decompressed_size,
-                &format!("ESM record {:08X}", header.form_id),
-            )
-            .map_err(|e| anyhow::anyhow!("Compressed record {:08X}: {e}", header.form_id))?
-        } else {
-            let size = header.data_size as usize;
-            ensure!(self.remaining() >= size, "Truncated record data");
-            let slice = self.data[self.pos..self.pos + size].to_vec();
-            self.pos += size;
-            slice
-        };
-
-        // Parse sub-records from the (possibly decompressed) data.
-        let mut sub_pos = 0;
-        let mut subs = Vec::new();
-        while sub_pos + 6 <= raw_data.len() {
-            let sub_type = [
-                raw_data[sub_pos],
-                raw_data[sub_pos + 1],
-                raw_data[sub_pos + 2],
-                raw_data[sub_pos + 3],
-            ];
-            let sub_size =
-                u16::from_le_bytes([raw_data[sub_pos + 4], raw_data[sub_pos + 5]]) as usize;
-            sub_pos += 6;
-
-            // XXXX extended-size override — used when a sub-record's data
-            // exceeds 0xFFFF bytes (e.g. WRLD OFST in FalloutNV.esm). The
-            // XXXX sub-record itself carries a 4-byte u32 payload whose
-            // value is the TRUE data-byte count for the immediately
-            // following sub-record; that record's own 2-byte size field is
-            // meaningless and ignored.
-            if &sub_type == b"XXXX" {
-                if sub_size != 4 || sub_pos + 4 > raw_data.len() {
-                    break; // malformed — XXXX payload must be exactly 4 bytes
-                }
-                let extended_size = u32::from_le_bytes([
-                    raw_data[sub_pos],
-                    raw_data[sub_pos + 1],
-                    raw_data[sub_pos + 2],
-                    raw_data[sub_pos + 3],
-                ]) as usize;
-                sub_pos += 4; // consume the XXXX payload
-
-                // Read the oversized sub-record header (4-byte type + 2-byte
-                // size field — the size field is ignored; we use extended_size).
-                if sub_pos + 6 > raw_data.len() {
-                    break;
-                }
-                let next_type = [
-                    raw_data[sub_pos],
-                    raw_data[sub_pos + 1],
-                    raw_data[sub_pos + 2],
-                    raw_data[sub_pos + 3],
-                ];
-                sub_pos += 6; // skip type (4 B) + ignored 2-byte size field
-
-                if sub_pos + extended_size > raw_data.len() {
-                    break; // truncated oversized sub-record
-                }
-                let data = raw_data[sub_pos..sub_pos + extended_size].to_vec();
-                sub_pos += extended_size;
-                subs.push(SubRecord {
-                    sub_type: next_type,
-                    data,
-                });
-                continue;
-            }
-
-            if sub_pos + sub_size > raw_data.len() {
-                // Tolerate truncated final sub-record.
-                break;
-            }
-            let data = raw_data[sub_pos..sub_pos + sub_size].to_vec();
-            sub_pos += sub_size;
-            subs.push(SubRecord { sub_type, data });
+        let compressed = header.flags & FLAG_COMPRESSED != 0;
+        let size = header.data_size as usize;
+        if compressed {
+            ensure!(size >= 4, "Compressed record too small");
         }
-
-        // Ensure we consumed exactly data_size from the outer stream.
-        let consumed = self.pos - data_start;
-        if consumed != header.data_size as usize {
-            // Adjust position if we over/under-read (shouldn't happen, but defensive).
-            self.pos = data_start + header.data_size as usize;
-        }
-
-        Ok(subs)
+        ensure!(
+            self.remaining() >= size,
+            if compressed { "Truncated compressed data" } else { "Truncated record data" }
+        );
+        let payload = &self.data[self.pos..self.pos + size];
+        // Past the record before anything can fail, so a bad body costs that record and no more.
+        self.pos += size;
+        split_record_payload(payload, compressed, header.form_id)
     }
 
     /// Skip a record's data section without parsing. With opaque collection on, nobody decodes what is skipped, so all
@@ -1493,6 +1391,125 @@ impl<'a> EsmReader<'a> {
         self.pos += 4;
         v
     }
+}
+
+/// The sub-records of a record's data section as it is stored: `payload` is the `data_size`
+/// bytes after the header, a 4-byte inflated size and a zlib stream when `compressed`
+/// ([`FLAG_COMPRESSED`]). The one decoder for a record read from the file and for one whose
+/// stored bytes a parser kept to decode later (`LAND`, MRS-IDX-003), so the two cannot differ.
+pub(crate) fn split_record_payload(payload: &[u8], compressed: bool, form_id: u32) -> Result<Vec<SubRecord>> {
+    let inflated;
+    let raw_data: &[u8] = if compressed {
+        // First 4 bytes = uncompressed size, rest is zlib.
+        ensure!(payload.len() >= 4, "Compressed record too small");
+        let decompressed_size = u32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]]) as usize;
+        let compressed = &payload[4..];
+        let compressed_len = compressed.len();
+        // #3399 — `decompressed_size` is the record's own 4-byte
+        // prefix: attacker-controlled over the full u32 range, and
+        // previously fed straight to `Vec::with_capacity` (a lone
+        // `0xFFFFFFFF` bought a 4 GiB reservation) while
+        // `read_to_end` inflated with no output limit at all (a
+        // 100 MB record at DEFLATE's ~1000:1 reaches ~100 GB and
+        // takes the process down on allocation failure — not an
+        // `Err` any caller can handle). Bound both against the one
+        // quantity the file cannot inflate for free: its own
+        // compressed length.
+        let ceiling = record_inflation_ceiling(compressed_len);
+        ensure!(
+            decompressed_size <= ceiling,
+            "Compressed record {:08X} declares {} uncompressed bytes from {} compressed — over the {} ceiling; plugin is corrupt or hostile",
+            form_id,
+            decompressed_size,
+            compressed_len,
+            ceiling,
+        );
+        // The bounded zlib inflate is shared with the archive readers
+        // (`byroredux_bsa::inflate_bounded_zlib`, #7100): the decoder is
+        // held to `take(declared + 1)` so a prefix that lies downward is
+        // rejected, a short decode stays `Ok`, and a well-formed DEFLATE
+        // stream behind a corrupt Adler-32 trailer (FalloutNV.esm LAND
+        // 0x00150FC0, #3720) is recovered as raw DEFLATE only on an exact
+        // length match. One copy, so a change to the bomb bound or the
+        // recovery cannot reach the archives and miss the plugins.
+        inflated = byroredux_bsa::inflate_bounded_zlib(
+            compressed,
+            decompressed_size,
+            &format!("ESM record {:08X}", form_id),
+        )
+        .map_err(|e| anyhow::anyhow!("Compressed record {:08X}: {e}", form_id))?;
+        &inflated
+    } else {
+        payload
+    };
+
+    // Parse sub-records from the (possibly decompressed) data.
+    let mut sub_pos = 0;
+    let mut subs = Vec::new();
+    while sub_pos + 6 <= raw_data.len() {
+        let sub_type = [
+            raw_data[sub_pos],
+            raw_data[sub_pos + 1],
+            raw_data[sub_pos + 2],
+            raw_data[sub_pos + 3],
+        ];
+        let sub_size =
+            u16::from_le_bytes([raw_data[sub_pos + 4], raw_data[sub_pos + 5]]) as usize;
+        sub_pos += 6;
+
+        // XXXX extended-size override — used when a sub-record's data
+        // exceeds 0xFFFF bytes (e.g. WRLD OFST in FalloutNV.esm). The
+        // XXXX sub-record itself carries a 4-byte u32 payload whose
+        // value is the TRUE data-byte count for the immediately
+        // following sub-record; that record's own 2-byte size field is
+        // meaningless and ignored.
+        if &sub_type == b"XXXX" {
+            if sub_size != 4 || sub_pos + 4 > raw_data.len() {
+                break; // malformed — XXXX payload must be exactly 4 bytes
+            }
+            let extended_size = u32::from_le_bytes([
+                raw_data[sub_pos],
+                raw_data[sub_pos + 1],
+                raw_data[sub_pos + 2],
+                raw_data[sub_pos + 3],
+            ]) as usize;
+            sub_pos += 4; // consume the XXXX payload
+
+            // Read the oversized sub-record header (4-byte type + 2-byte
+            // size field — the size field is ignored; we use extended_size).
+            if sub_pos + 6 > raw_data.len() {
+                break;
+            }
+            let next_type = [
+                raw_data[sub_pos],
+                raw_data[sub_pos + 1],
+                raw_data[sub_pos + 2],
+                raw_data[sub_pos + 3],
+            ];
+            sub_pos += 6; // skip type (4 B) + ignored 2-byte size field
+
+            if sub_pos + extended_size > raw_data.len() {
+                break; // truncated oversized sub-record
+            }
+            let data = raw_data[sub_pos..sub_pos + extended_size].to_vec();
+            sub_pos += extended_size;
+            subs.push(SubRecord {
+                sub_type: next_type,
+                data,
+            });
+            continue;
+        }
+
+        if sub_pos + sub_size > raw_data.len() {
+            // Tolerate truncated final sub-record.
+            break;
+        }
+        let data = raw_data[sub_pos..sub_pos + sub_size].to_vec();
+        sub_pos += sub_size;
+        subs.push(SubRecord { sub_type, data });
+    }
+
+    Ok(subs)
 }
 
 #[cfg(test)]

@@ -106,7 +106,9 @@ impl ExteriorCellApplyJob {
         stamp_exterior_cell(world, cell_root, wctx);
         super::super::note_player_entered_cell(world, cell.form_id, &wctx.record_index);
         let first_entity = world.next_entity_id();
-        let has_land = cell.landscape.is_some();
+        // The cell's terrain, decoded once for this spawn (MRS-IDX-003).
+        let land = cell.terrain();
+        let has_land = land.is_some();
         log::info!(
             "  Cell ({},{}) '{}': {} references{}",
             gx,
@@ -137,7 +139,7 @@ impl ExteriorCellApplyJob {
         // Y-up height the density field compares blade heights against, with
         // no flip. (The plane's own placement still needs the full conversion;
         // that is `exterior_water_tile_transform` below.)
-        if let Some(ref land) = cell.landscape {
+        if let Some(land) = land.as_deref() {
             // #1855 — `spawn_terrain_mesh` already `log::warn!`s a mesh-upload
             // failure with its own (gx,gy) (the only realistic None cause in
             // production; the other — no GPU allocator — can't happen once
@@ -201,7 +203,7 @@ impl ExteriorCellApplyJob {
                 water_center,
                 half,
                 false,
-                cell.landscape.as_ref(),
+                land.as_deref(),
                 wctx.record_index.game,
             )
             .is_none()
@@ -241,7 +243,7 @@ impl ExteriorCellApplyJob {
 
         // Mid-cell terrain ground point — only meaningful for the
         // initial-load camera-positioning path used by the bulk loader.
-        let terrain_center = cell.landscape.as_ref().map(|land| {
+        let terrain_center = land.as_deref().map(|land| {
             let mid_height = land.heights[16 * 33 + 16];
             let world_x = gx as f32 * EXTERIOR_CELL_UNITS + 16.0 * 128.0;
             let world_y = gy as f32 * EXTERIOR_CELL_UNITS + 16.0 * 128.0;

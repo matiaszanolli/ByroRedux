@@ -476,7 +476,7 @@ pub(crate) fn parse_refr_group(
     reader: &mut EsmReader,
     end: usize,
     refs: &mut Vec<PlacedRef>,
-    landscape: &mut Option<LandscapeData>,
+    landscape: &mut Option<StoredLandscape>,
     navmeshes: &mut Vec<NavmRecord>,
     pathgrids: &mut Vec<crate::esm::records::PathGridRecord>,
     deleted: &mut Vec<u32>,
@@ -493,7 +493,7 @@ fn parse_refr_group_inner(
     reader: &mut EsmReader,
     end: usize,
     refs: &mut Vec<PlacedRef>,
-    landscape: &mut Option<LandscapeData>,
+    landscape: &mut Option<StoredLandscape>,
     navmeshes: &mut Vec<NavmRecord>,
     pathgrids: &mut Vec<crate::esm::records::PathGridRecord>,
     deleted: &mut Vec<u32>,
@@ -1095,17 +1095,38 @@ fn parse_refr_group_inner(
     Ok(())
 }
 
-/// Decode a LAND record's VHGT, VNML, and VCLR sub-records.
+/// Read a LAND record and keep its stored bytes, to decode when a consumer asks
+/// (MRS-IDX-003). The record is decoded once here, so a record that does not decode is
+/// dropped as before and a stored one always does.
+pub(crate) fn parse_land_record(
+    reader: &mut EsmReader,
+    header: &crate::esm::reader::RecordHeader,
+) -> Result<StoredLandscape> {
+    let payload = reader.record_payload(header);
+    let subs = reader.read_sub_records(header)?;
+    let remap = reader.shared_form_id_remap();
+    let land = decode_land_subs(&subs, &|raw| remap.as_deref().map_or(raw, |r| r.remap(raw)));
+    Ok(match payload {
+        Some(payload) => StoredLandscape::stored(
+            payload,
+            header.flags & crate::esm::reader::FLAG_COMPRESSED != 0,
+            header.form_id,
+            remap,
+        ),
+        None => StoredLandscape::decoded(land),
+    })
+}
+
+/// Decode a LAND record's VHGT, VNML, and VCLR sub-records. `remap` takes a raw plugin-local
+/// LTEX FormID to its load-order one.
 ///
 /// VHGT encoding (from UESP): the heightmap is delta-encoded with a
 /// column-then-row accumulator scheme. See the UESP wiki "Vertex Height
 /// Data" section for the canonical algorithm.
-pub(crate) fn parse_land_record(
-    reader: &mut EsmReader,
-    header: &crate::esm::reader::RecordHeader,
-) -> Result<LandscapeData> {
-    let subs = reader.read_sub_records(header)?;
-
+pub(crate) fn decode_land_subs(
+    subs: &[crate::esm::reader::SubRecord],
+    remap: &dyn Fn(u32) -> u32,
+) -> LandscapeData {
     let mut heights = vec![0.0f32; 33 * 33];
     let mut normals: Option<Vec<u8>> = None;
     let mut vertex_colors: Option<Vec<u8>> = None;
@@ -1115,7 +1136,7 @@ pub(crate) fn parse_land_record(
     // ...ATXT, VTXT, ATXT, VTXT... (each ATXT is followed by its VTXT).
     let mut pending_atxt: Option<(usize, u32, u16)> = None; // (quadrant, ltex_form_id, layer)
 
-    for sub in &subs {
+    for sub in subs {
         match sub.sub_type.as_slice() {
             b"VHGT" if sub.data.len() >= 1093 => {
                 // UESP VHGT algorithm: delta-encoded heightmap.
@@ -1146,7 +1167,7 @@ pub(crate) fn parse_land_record(
                 // `landscape_textures` map it is looked up in is keyed by the
                 // remapped record FormID.
                 let mut r = SubReader::new(&sub.data);
-                let ltex_id = reader.remap_form_id(r.u32_or_default());
+                let ltex_id = remap(r.u32_or_default());
                 let quadrant = r.u8_or_default() as usize;
                 if quadrant < 4 {
                     quadrants[quadrant].base = Some(ltex_id);
@@ -1174,7 +1195,7 @@ pub(crate) fn parse_land_record(
                         });
                 }
                 let mut r = SubReader::new(&sub.data);
-                let ltex_id = reader.remap_form_id(r.u32_or_default());
+                let ltex_id = remap(r.u32_or_default());
                 let quadrant = r.u8_or_default() as usize;
                 let _unused = r.u8_or_default();
                 let layer = r.u16_or_default();
@@ -1234,12 +1255,12 @@ pub(crate) fn parse_land_record(
         q.layers.sort_by_key(|l| l.layer);
     }
 
-    Ok(LandscapeData {
+    LandscapeData {
         heights,
         normals,
         vertex_colors,
         quadrants,
-    })
+    }
 }
 
 #[cfg(test)]

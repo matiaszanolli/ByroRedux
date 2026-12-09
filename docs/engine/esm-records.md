@@ -289,7 +289,7 @@ pub struct CellData {
     pub is_interior: bool,
     pub grid: Option<(i32, i32)>,
     pub lighting: Option<CellLighting>,        // XCLL
-    pub landscape: Option<LandscapeData>,      // LAND (exterior)
+    pub landscape: Option<StoredLandscape>,    // LAND (exterior), held as the stored record, decoded on read
     pub water_height: Option<f32>,             // XCLW (#397)
     pub image_space_form: Option<u32>,         // XCIM (Skyrim+)
     pub water_type_form: Option<u32>,          // XCWT

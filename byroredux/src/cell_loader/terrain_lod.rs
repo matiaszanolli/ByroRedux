@@ -23,6 +23,7 @@
 //! `WorldStreamingState.lod_blocks`, so a worldspace re-entry / teleport
 //! reclaims the prior ring instead of leaking it (#1373).
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use byroredux_core::ecs::components::RenderLayer;
@@ -31,7 +32,7 @@ use byroredux_core::ecs::{
 };
 use byroredux_core::math::coord::{zup_to_yup_pos, EXTERIOR_CELL_UNITS};
 use byroredux_nif::import::MaterialTextureSet;
-use byroredux_plugin::esm::cell::CellData;
+use byroredux_plugin::esm::cell::{CellData, LandscapeData};
 use byroredux_plugin::esm::reader::GameKind;
 use byroredux_renderer::{Vertex, VulkanContext};
 
@@ -975,6 +976,13 @@ fn spawn_lod_block(
 
     let n = (k as usize) * SAMPLES_PER_CELL + 1; // vertices per block edge
 
+    // Each cell's terrain decoded once for this block (MRS-IDX-003): the index holds the
+    // stored record, and the loops below read it per vertex.
+    let lands: HashMap<(i32, i32), Cow<'_, LandscapeData>> = (0..k)
+        .flat_map(|dy| (0..k).map(move |dx| (bx0 + dx, by0 + dy)))
+        .filter_map(|grid| Some((grid, cells_map.get(&grid)?.terrain()?)))
+        .collect();
+
     let mut vertices: Vec<Vertex> = Vec::with_capacity(n * n);
     // Parallel validity mask. Resident full-detail cells still contribute
     // their authored seam vertices: the neighboring LOD cell needs those
@@ -992,9 +1000,7 @@ fn spawn_lod_block(
             let world_x = origin_x + c as f32 * VERT_SPACING;
             let world_y_zup = origin_y + r as f32 * VERT_SPACING;
 
-            let land = cells_map
-                .get(&(gx, gy))
-                .and_then(|cell| cell.landscape.as_ref());
+            let land = lands.get(&(gx, gy));
 
             let Some(land) = land else {
                 // Placeholder vertex at y=0 (finite — never referenced by
@@ -1193,9 +1199,8 @@ fn spawn_lod_block(
         let base_ltex = (0..k)
             .flat_map(|dy| (0..k).map(move |dx| (dx, dy)))
             .find_map(|(dx, dy)| {
-                cells_map
+                lands
                     .get(&(bx0 + dx, by0 + dy))
-                    .and_then(|cell| cell.landscape.as_ref())
                     .and_then(|land| land.quadrants.iter().find_map(|q| q.base))
             });
         match synth_base_texture_path(layer_textures, base_ltex) {

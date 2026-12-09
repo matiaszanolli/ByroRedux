@@ -66,7 +66,7 @@ fn main() -> anyhow::Result<()> {
         let mut height: HashMap<Vertex, f32> = HashMap::new();
         let mut surface_at: HashMap<Vertex, f32> = HashMap::new();
         for (&(gx, gy), cell) in cells {
-            let Some(land) = cell.landscape.as_ref() else { continue };
+            let Some(land) = cell.terrain() else { continue };
             if land.heights.len() < SIDE * SIDE {
                 continue;
             }

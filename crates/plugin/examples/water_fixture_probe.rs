@@ -65,7 +65,7 @@ fn main() -> anyhow::Result<()> {
             } else {
                 cell.water_height.or(default_height)
             };
-            let (Some(surface), Some(land)) = (surface, cell.landscape.as_ref()) else {
+            let (Some(surface), Some(land)) = (surface, cell.terrain()) else {
                 continue;
             };
             if land.heights.len() < SIDE * SIDE {
