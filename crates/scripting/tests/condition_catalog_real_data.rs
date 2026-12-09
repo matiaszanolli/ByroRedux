@@ -104,7 +104,10 @@ fn fo3_index() -> Option<EsmIndex> {
 /// after that fire on FO3 too (a row's `Games` decides, not the commit that added it): #6545's
 /// `GetCurrentAIPackage` (110), `GetIsReference` (136), `IsOwner` (278) and `GetHitLocation` (391),
 /// then b73899734's `GetSleeping` (49), `GetUnconscious` (242) and `GetIsCreatureType` (438).
-/// Neither commit re-pinned this leg, so it sat red at 1,152 (#7357).
+/// Neither commit re-pinned this leg, so it sat red at 1,152 (#7357). `955e9676e` then catalogued
+/// `GetOffersServicesNow` (255), which 145 `Fallout3.esm` INFOs carry and `FalloutNV.esm` none, and did
+/// not re-pin it either: 1,009 (#7879). A new catalog row moves this number whenever its `Games`
+/// include FO3; re-run this leg with the change.
 #[test]
 #[ignore = "needs Fallout3.esm on disk"]
 fn fo3_dialogue_declined_by_unmodeled_conditions() {
@@ -122,7 +125,7 @@ fn fo3_dialogue_declined_by_unmodeled_conditions() {
     let declined_infos = infos.iter().filter(|info| declines(&info.conditions)).count();
     let declined_quests = index.quests.values().filter(|quest| declines(&quest.dialogue_conditions)).count();
     eprintln!("FO3 declined INFOs {declined_infos} of {}, quests {declined_quests}", infos.len());
-    assert_eq!(declined_infos, 1152, "declined FO3 INFOs moved");
+    assert_eq!(declined_infos, 1009, "declined FO3 INFOs moved");
     assert_eq!(declined_quests, 0, "declined FO3 quest dialogue gates moved");
 }
 

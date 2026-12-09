@@ -873,6 +873,11 @@ impl ConditionFunction {
 
     /// Every known (non-[`Unknown`](Self::Unknown)) function — the catalog the
     /// debug console enumerates and resolves names against.
+    ///
+    /// Adding a row whose games include one with a real-data leg moves that leg's
+    /// declined count: re-run the `--ignored` legs of
+    /// `crates/scripting/tests/condition_catalog_real_data.rs` with the change and
+    /// re-pin them (the FO3 leg drifted silently three times, #7879).
     pub const CATALOG: [ConditionFunction; 119] = [
         Self::GetDistance,
         Self::GetQuestVariable,
