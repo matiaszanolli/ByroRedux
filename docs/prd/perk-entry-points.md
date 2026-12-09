@@ -1,6 +1,6 @@
 # Perk Entry Points — Product Requirements
 
-**Status**: ACTIVE (2026-11-22). Revision 8 folds in review round 4; the history is §12. Statements
+**Status**: ACTIVE (2026-12-09). Revision 9 folds in review round 5; the history is §12. Statements
 about how an original engine, format or tool behaves cite external sources
 (the Creation Kit and GECK wikis in their local dumps, xEdit's record
 definitions); a claim that could not be verified is marked **Phase 0:
@@ -133,7 +133,7 @@ the reporting (PERK-DX-003) and shrinks the first class (PERK-SUB).
 ### 3.3 Inventory at HEAD
 
 The inventory below is the state at HEAD on 2026-11-20, re-read in review round 3
-against the code cited; the 2026-11-03 version listed items Phases 1 and 2 have
+against the code cited (R8 re-read on 2026-12-09); the 2026-11-03 version listed items Phases 1 and 2 have
 since shipped. It is hand-written and goes stale. The hook rows are not here: the
 hook catalog (`crates/scripting/src/perk_entry_points/catalog.rs`, PERK-HOOK-001)
 holds them and `perk.hooks` prints them; `perk.hooks pending` lists the rows still
@@ -170,7 +170,7 @@ which the Phase 0 census draft (#6651) has not classified.
 | R5 | Ability body | Shipped (#6654): the actor's `SpellList` follows its `Perks` (PERK-BODY-001, -002, `ability_entry_spell_follows_the_perk`) |
 | R6 | Quest body | Shipped (#6654): acquiring the entry's rank starts the quest and sets its stage (PERK-BODY-003); a live save load does not re-run it (`734bcb1fa`) |
 | R7 | Value-entry fragments (FO4) | Shipped (#6659): an applied entry with a bound `EPFB` fragment reports its run (PERK-HOOK-008) |
-| R8 | Taking a perk | Shipped (#6654): `levelup perk` applies the record conditions, level, playable flag and the `NNAM` chain (`perk_entry_points/gates.rs`, PERK-GATE-001 to -004) |
+| R8 | Taking a perk | Shipped (#6654): the gate plan (`perk_entry_points/gates.rs`, PERK-GATE-001 to -004) applies the record conditions, level, playable flag and the `NNAM` chain; `levelup perk` calls it, and so, since `e6900ece9` (#7042), does the FO3/FNV installed level-up menu (`byroredux/src/level_up.rs`) |
 | R9 | Concentrated Fire | `vats_queue_part` prices each repeat shot (#6422); `concentrated_shot: 1` at both scan sites prices a part's first shot (`systems/vats.rs`) |
 | R10 | Composition trace | Shipped (#6654): `perk.compose` calls `compose_entry_point_traced` (`byroredux/src/commands/perk.rs`) |
 | R11 | Hook indices in consumers | Shipped (#6657): the dialect owns the indices and the value-function set (PERK-DIA-002, -003) |
@@ -272,7 +272,10 @@ these close the Phase 0 verify rows they name):
   Point*) is owned by the VATS PRD's
   [VATS-PERK-006](vats.md#57-perk-hooks-vats-perk).
 - **PERK-NG-003.** A level-up menu or perk-chart screen. Menus are M48; this
-  PRD gates the data and the console path the menu will call.
+  PRD gates the data and the gate plan every path that takes a perk calls:
+  `levelup perk` and, since `e6900ece9` (#7042), the FO3/FNV installed level-up
+  menu (`byroredux/src/level_up.rs`). A Skyrim or Fallout 4 perk-chart screen
+  stays out of scope.
 - **PERK-NG-004.** The extender perk API (`GetNthEntryValue`,
   `SetNthPerkEntryValue1`, …). The SDK compatibility table owns extender
   functions ([LMC-SCR](legacy-mod-compatibility.md#54-scripts-lmc-scr)).
@@ -434,11 +437,12 @@ these close the Phase 0 verify rows they name):
   call site or the reason, and the tab subjects. A unit test MUST assert that
   every hook constant in the module has a row, and every Consumed row names
   its call site as a `path::function` whose source a scan test finds calling
-  a `compose_*` function.
+  a `compose_*` function. Shipped in #6654.
 - **PERK-HOOK-002.** The GECK's "Not Implemented" hooks (Adjust Range Penalty,
   Calculate Inventory AP Cost, Calculate Weapon Range, Get Bad Karma, Get Good
   Karma, Get Should Assist, Get Should Attack — GECK *Entry Point*)
   MUST be catalogued Inert on `Fallout3NV`, with that page as the source.
+  Shipped in #6654.
 - **PERK-HOOK-003.** FO3/FNV *Has Concentrated Fire* (33) MUST be composed from
   0 when VATS opens; when the result is non-zero, the VATS scan MUST pass the
   queued shot's repeat count as `concentrated_shot` instead of 1 (GECK: "If
@@ -451,22 +455,27 @@ these close the Phase 0 verify rows they name):
 - **PERK-HOOK-004.** FO3/FNV *Player Kill AP Reward* (35) MUST compose the AP
   restored when a VATS sequence ends with at least one kill, from a base of 0
   (GECK: "Modifies the AP reward from 0 to another value"). Its tabs 1 and 2
-  are weapon and target (xEdit FNV `epcWeaponTarget`), so weapon-conditioned
-  entries stay Subject-gated until the hook gets PERK-SUB-002's weapon subject.
+  are weapon and target (xEdit FNV `epcWeaponTarget`), and both are supplied:
+  the attacker's weapon as PERK-SUB-002 lends it, and the victim. Shipped in
+  #6657 (catalog row: consumed at `vats_sequence_end_system`).
 - **PERK-HOOK-005.** FNV *Action Point Regen* (39) and *Action Point Cost* (40)
   SHOULD compose the AP regeneration and the VATS AP cost, which the VATS
   PRD consumes ([VATS-PERK-004 and -005](vats.md#57-perk-hooks-vats-perk)).
   *Calculate Weapon Attack AP Cost* (3) is not the VATS cost: the GECK runs it
   "when the player attacks outside of VATS", and it is catalogued on its own
-  row. The GECK leaves the descriptions of 39 and 40 blank; **Phase 0:
-  verify** what value each composes (rate or multiplier; per shot or per
-  attack) from a vanilla entry's function and operand in the census and a perk
-  description that states the effect. Both carry a weapon tab (xEdit FNV
-  `epcWeapon`).
+  row. The GECK leaves the descriptions of 39 and 40 blank; the vanilla
+  entries and their perks' descriptions settle that 39 multiplies the AP
+  regeneration rate and 40 the cost of one queued attack
+  ([VATS design § Runtime status](../engine/vats.md#runtime-status)). Both carry
+  a weapon tab (xEdit FNV `epcWeapon`). Hooks 39 and 40 shipped in `db042e899`
+  (`compose_action_points`, called by `pool_regen_tick_system` and
+  `resolve_weapon` in `byroredux/src/systems/vats.rs`); hook 3 is still Pending
+  with this ID.
 - **PERK-HOOK-006.** *Add Leveled List On Death* (FO3/FNV 21, Skyrim 9, FO4 9)
   MUST add the entry's leveled list to the victim's inventory when the
   perk owner kills it, without running the inventory-add script events (GECK:
   "Adds to the inventory of the target without causing OnAdd blocks to run").
+  Shipped in #6657 (catalog row: consumed at `add_death_leveled_lists`).
 - **PERK-HOOK-007.** *Activate* (FO3/FNV 27, Skyrim 14, FO4 14) with
   *Add Activate Choice* MUST offer one extra choice labelled by `EPF2`
   (PERK-DEC-012) when the player activates a reference whose tabs pass; with
@@ -503,7 +512,8 @@ these close the Phase 0 verify rows they name):
   which waits on a damage-type model (§3.5).
 - **PERK-HOOK-011.** Skyrim's *Adjust Limb Damage* (4) and *Calculate Mine
   Explode Chance* (3), which the CK *Perk Entry Point* marks "Not Used", MUST
-  be catalogued Inert on `Skyrim`, with that page as the source.
+  be catalogued Inert on `Skyrim`, with that page as the source. Shipped in
+  #6654.
 - **PERK-HOOK-012.** Picking an activate choice, or a *Run Immediately* entry
   firing, MUST run what the entry carries: on FO4 the fragment bound to its
   `EPFB` (`report_perk_entry`); on Skyrim the fragment its `EPF3` index binds
@@ -556,7 +566,11 @@ these close the Phase 0 verify rows they name):
   conditions (PERK-DEC-001) fail on the player, naming the failing condition
   function. CK: "Sets the conditions necessary to make this perk available";
   FO4 CK: "When conditions are met this perk may be available during level up".
-  Shipped in #6654 (R8).
+  Shipped in #6654 (R8). On the FO3/FNV level-up menu the conditions are
+  evaluated with the skill points allocated in the same level-up
+  (`plan_take_perk_with_skill_increases`); **Phase 0: verify** that the original
+  menu does so, from a documented description of the level-up order or an
+  in-game count with a perk whose skill requirement the same level-up meets.
 - **PERK-GATE-002.** `levelup perk` MUST refuse a perk whose `DATA` level
   exceeds the player's level (FO4 CK: "The minimum player level where this
   perk becomes available"). On Skyrim the CK marks Level "Not applicable",
@@ -565,7 +579,7 @@ these close the Phase 0 verify rows they name):
   Shipped in #6654.
 - **PERK-GATE-003.** `levelup perk` MUST refuse a perk whose `DATA` playable
   flag is clear (CK: playable "identifies … that the perk can be chosen by the
-  player when leveling up").
+  player when leveling up"). Shipped in #6654.
 - **PERK-GATE-004.** Where a perk authors `NNAM`, taking the next rank MUST
   grant the `NNAM` perk rather than raising the held perk's rank. The
   Skyrim CK marks Num Ranks "Not applicable" and entry Rank "Not used"; the FO4
@@ -585,10 +599,11 @@ these close the Phase 0 verify rows they name):
   print the composed value and, per applied entry, the perk, the operation and
   the running value (`compose_entry_point_traced`). Shipped in #6654 (R10).
 - **PERK-DX-002.** A console command `perk.hooks [state]` MUST print the hook
-  catalog for the loaded dialect, one line per hook with its state.
+  catalog for the loaded dialect, one line per hook with its state. Shipped in
+  #6654.
 - **PERK-DX-003.** `perk.compose` MUST also list each held entry on the hook
   that did not apply, with its class (§3.2) and, for Unmodelled, the condition
-  function index.
+  function index. Shipped in #6654 (`perk_compose_prints_applied_and_skipped_entries`).
 - **PERK-DX-004.** At load-order install, the engine MUST log one line naming
   the loaded dialect with the counts of entries composed, entries on
   non-Consumed hooks by state, and entries skipped for an undecoded shape.
@@ -616,7 +631,7 @@ these close the Phase 0 verify rows they name):
 | 5 | FO3 *Calculate To Hit Chance* (8) "Broken as of 1.1.0035 patch" (GECK *Entry Point*) | Per §10 Q6 | Any mod that works around the broken hook | A perk that did nothing in the shipped game starts working → Q6 records it as a built-in fix entry or keeps it Inert; the VATS PRD's VATS-PERK-003 shows the result |
 | 6 | Ability spells live in the actor's spell list ("the Ability is added to the player's 'spell list'", GECK *Perk Entry*) | Derived from `Perks` and reconciled, if §10 Q7 takes its recommendation (PERK-BODY-002) | — | A script that `RemoveSpell`s a perk's ability sees it return on the next perk change → **Phase 0: verify** whether any vanilla script removes a perk-granted ability |
 | 7 | *Add Range To Value* adds `Random(X, Y)`, which the CK *Perk Entry Point* links to *RandomFloat - Utility* ("between the minimum and maximum values (inclusive)"); the distribution is not documented (**Phase 0: verify** by sampling the composed value of a test perk on a Consumed hook in the original game) | Draws uniformly from the seeded `StoryManagerRng` | — | A distribution that differs from the original's shifts averages, not ranges → visible in PERK-DX-001 |
-| 8 | Level-up availability enforced by the menu ("Level-Up Menu Conditions: When conditions are met this perk may be available during level up", FO4 CK *Perk*) | Enforced by the level-up path the menu will call (PERK-GATE) | — | None; script grants stay ungated (PERK-GATE-005) |
+| 8 | Level-up availability enforced by the menu ("Level-Up Menu Conditions: When conditions are met this perk may be available during level up", FO4 CK *Perk*) | Enforced by the gate plan that the FO3/FNV level-up menu and `levelup perk` both call (PERK-GATE) | — | None; script grants stay ungated (PERK-GATE-005) |
 | 9 | The activate choice appears in "the popup menu" (CK *Perk Fragments*) | Appears on an engine-native surface until M48's menus, per §10 Q5 | — | It does not look like the original's; the label and what picking it runs are the authored ones (PERK-HOOK-007, PERK-HOOK-012) |
 | 10 | xEdit declares a Quest entry's `Quest Stage` as `itU16` (FO3, FNV, TES5 and FO4 definitions) | Read as one byte on FO3, FNV and Skyrim, 16 bits on FO4 and later, as the vanilla data carries it (PERK-DEC-003, §3.5, #6784) | — | A mod authoring a stage above 255 on FO3, FNV or Skyrim reads its low byte; no vanilla entry does → the per-game rule is the parser's, tested in `parse_perk_skyrim_quest_stage_is_u8_with_unused_tail` |
 
@@ -740,9 +755,9 @@ named (§3.5). The catalog draft is unfinished: `perk.hooks pending` lists the r
 | Skyrim fragment index ↔ `EPF3` index (the `Skyrim.esm` census) | PERK-DEC-011 |
 | FO4 priority case (an in-game count; the data shows only that the case exists) | PERK-DIA-004 |
 | Per-hook tab subjects: Skyrim, and FO4 hooks other than 14 and 35 | PERK-SUB-001 |
-| FNV hooks 39 / 40 | PERK-HOOK-005 |
 | FO4 *Run Immediately* timing | PERK-HOOK-007 |
 | Whether a Quest entry's tabs gate it (an extender source) | PERK-BODY-003 |
+| Whether the level-up menu evaluates perk conditions with that level-up's skill points | PERK-GATE-001 |
 | Scripted removal of perk abilities | §6 row 6 |
 | *Add Range To Value* distribution | §6 row 7 |
 | FO3/FNV hook 8: what "Broken as of 1.1.0035" means, and a community fix | §10 Q6 |
@@ -762,7 +777,7 @@ catalog test passes. *Status: shipped, #6654 closed 2026-11-08.*
 PERK-SUB, PERK-HOOK-003 to -009 and -012. The activate legs need §10 Q5's
 surface; on its recommendation that is the `MessageBox` page, which exists at
 HEAD. Exit: §7.2 scenarios 4, 5, 7 and 8 pass; hook coverage and
-fireability published for FO3, FNV and Skyrim. *Status 2026-11-20: in progress (#6657).* Shipped: PERK-DIA-002/-003, PERK-SUB-002, PERK-HOOK-004 and -006, the repeat-shot half of PERK-HOOK-003, and the activate entries of PERK-HOOK-007/-012 for FO3/FNV and Skyrim. Open: what `perk.hooks pending` lists (PERK-HOOK-005, -009 and the rest), PERK-SUB-001's Skyrim subjects, and the published coverage numbers.
+fireability published for FO3, FNV and Skyrim. *Status 2026-12-09: in progress (#6657).* Shipped: PERK-DIA-002/-003, PERK-SUB-002, PERK-HOOK-004 and -006, the repeat-shot half of PERK-HOOK-003, hooks 39 and 40 of PERK-HOOK-005 (`db042e899`), and the activate entries of PERK-HOOK-007/-012 for FO3/FNV and Skyrim (unit test `activate_choice_runs_its_entry`). Open: what `perk.hooks pending` lists (PERK-HOOK-005's hook 3, PERK-HOOK-009 and the rest), PERK-SUB-001's Skyrim subjects, the live legs of §7.2 scenarios 7 (Concentrated Fire in `vats-targeting.sh`) and 8 (the FNV activate leg of `perk-entry-points.sh`), neither written at HEAD on 2026-12-09, and the published coverage numbers.
 
 **Phase 4 — Fallout 4.** PERK-DIA-001/004/005, PERK-HOOK-008/010 and the FO4
 legs of PERK-HOOK-007/012. Exit: the FO4 siblings of scenarios 4 and 8 pass;
@@ -931,3 +946,4 @@ Each needs the project owner. The recommendation is the first option.
 | 6 | 2026-11-05 | PERK-SUB-002 shipped ahead of Phases 0-2 at the owner's request, for the FNV perks that had no effect: hook 56's Target tab settled from the census, `IsWeaponSkillType` modeled from the newly decoded `DNAM` skill, R4 and §3.2 updated | claude: revise |
 | 7 | 2026-11-20 | Review round 3 folded in: §3.3 re-read at HEAD after Phases 1 and 2 shipped (D4, D5, D8, D10, R2, R5, R6, R8, R10 and the matching "Today" sentences), each phase's state recorded in §9 and the Tracking line, the Phase 0 verify tags the Phase 2–4 censuses closed rewritten as sourced facts (PERK-BODY-001/-003, PERK-GATE-002/-004, PERK-HOOK-010) with the measured answers moved to §3.5 and the Phase 0 table cut to the open items, PERK-DEC-003 stated per game with §6 row 10. The log had no rows for the 2026-11-06 to 2026-11-09 edits | claude: revise |
 | 8 | 2026-11-22 | Review round 4 folded in: the unclassified-hook count read from `perk.hooks pending` (271 of 324, not 272) in §3.3 and §9; §8 says which metrics are published and which wait on open phases, and the M24.2 row publishes decode mismatches (0 on five masters, #6652) and body coverage (3 of 3 on four games, `perk_body_census` 2026-11-22); D12 names its test; the status line trimmed | claude: revise |
+| 9 | 2026-12-09 | Review round 5 folded in: FNV hooks 39/40 consumed (`db042e899`) and their verify settled by the VATS design (PERK-HOOK-005, §9); the FO3/FNV level-up menu calls the gate plan (PERK-NG-003, §6 row 8, R8); draft-skill evaluation marked Phase 0: verify (PERK-GATE-001); hook 35's subjects supplied (PERK-HOOK-004); unwritten live legs of scenarios 7 and 8 named in Phase 3; shipped tags on DX-002/-003, GATE-003, HOOK-001/-002/-004/-006/-011 | claude: revise |
