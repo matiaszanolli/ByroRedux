@@ -1639,17 +1639,32 @@ pub fn parse_ingr(
     game: GameKind,
     remap: &Option<FormIdRemap>,
 ) -> ItemRecord {
-    let common = CommonItemFields::from_subs_with_remap(subs, remap);
+    let mut common = CommonItemFields::from_subs_with_remap(subs, remap);
     let mut magic_effects = Vec::new();
+    // #7841 — value and weight, per xEdit: Oblivion's and Fallout 3 / New Vegas's `DATA` is the Weight alone and the
+    // Value is `ENIT`'s leading s32; from Skyrim on (FO4 and Starfield too) `DATA` is Value s32 then Weight f32.
+    let weight_only_data = matches!(game, GameKind::Oblivion | GameKind::Fallout3NV);
     for sub in subs {
-        if &sub.sub_type == b"EFID" {
-            // #3714 SIBLING — embedded MGEF FormID. #5076 — Oblivion's is
-            // a 4-char effect code, not a FormID, and skips the remap.
-            magic_effects.push(remap_efid(
-                SubReader::new(&sub.data).u32_or_default(),
-                game,
-                remap,
-            ));
+        match &sub.sub_type {
+            b"DATA" if weight_only_data => common.weight = SubReader::new(&sub.data).f32_or_default(),
+            b"DATA" => {
+                let mut r = SubReader::new(&sub.data);
+                common.value = r.i32().unwrap_or_default().max(0) as u32;
+                common.weight = r.f32_or_default();
+            }
+            b"ENIT" if weight_only_data => {
+                common.value = SubReader::new(&sub.data).i32().unwrap_or_default().max(0) as u32;
+            }
+            b"EFID" => {
+                // #3714 SIBLING — embedded MGEF FormID. #5076 — Oblivion's is
+                // a 4-char effect code, not a FormID, and skips the remap.
+                magic_effects.push(remap_efid(
+                    SubReader::new(&sub.data).u32_or_default(),
+                    game,
+                    remap,
+                ));
+            }
+            _ => {}
         }
     }
     ItemRecord {
@@ -1900,6 +1915,33 @@ pub fn parse_note(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #7841 — an ingredient's value and weight, from each layout xEdit gives.
+    #[test]
+    fn ingr_value_and_weight_follow_the_per_game_layout() {
+        use crate::esm::records::test_support::sub;
+
+        let mut enit = 300i32.to_le_bytes().to_vec();
+        enit.extend([0u8; 4]);
+        let older = [sub(b"DATA", 0.5f32.to_le_bytes()), sub(b"ENIT", &enit)];
+        for game in [GameKind::Oblivion, GameKind::Fallout3NV] {
+            let common = parse_ingr(0x1, &older, game, &None).common;
+            assert_eq!((common.value, common.weight), (300, 0.5), "{game:?}");
+        }
+
+        let mut data = 12i32.to_le_bytes().to_vec();
+        data.extend(0.1f32.to_le_bytes());
+        let mut enit = 99i32.to_le_bytes().to_vec();
+        enit.extend([0u8; 4]);
+        let packed = [sub(b"DATA", &data), sub(b"ENIT", &enit)];
+        for game in [GameKind::Skyrim, GameKind::Fallout4, GameKind::Starfield] {
+            let common = parse_ingr(0x1, &packed, game, &None).common;
+            assert_eq!((common.value, common.weight), (12, 0.1), "{game:?}: DATA, not ENIT's ingredient value");
+        }
+
+        let negative = [sub(b"DATA", 0.5f32.to_le_bytes()), sub(b"ENIT", (-5i32).to_le_bytes())];
+        assert_eq!(parse_ingr(0x1, &negative, GameKind::Oblivion, &None).common.value, 0);
+    }
 
     #[test]
     fn fallout_auto_value_uses_the_effect_count_for_an_unpriced_ingestible() {

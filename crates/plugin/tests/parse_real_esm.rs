@@ -7473,3 +7473,29 @@ fn oblivion_placed_leveled_references_pick_actors() {
     assert_eq!(counted.len(), 8);
     assert!(index.leveled_creatures.values().filter_map(|list| list.creature_template).all(|id| index.actor(id).is_some()));
 }
+
+/// #7841 — `INGR` value and weight decode: Oblivion's from `ENIT` (value) and `DATA` (weight), Skyrim's from its
+/// packed `DATA`. Before the fix both were 0 on every ingredient. Oblivion's counts are the raw records that author a
+/// non-zero value (168 of 173) and weight (167); Skyrim SE measures a value on 90 of 94 and a weight on all 94.
+#[test]
+#[ignore = "needs Oblivion / Skyrim SE game data on disk"]
+fn parse_rate_ingr_value_and_weight() {
+    use byroredux_plugin::esm::records::ItemKind;
+    for (env, default, master, valued, weighted) in [
+        (test_paths::OBLIVION_ENV, test_paths::OBLIVION_DEFAULT, "Oblivion.esm", 168, 167),
+        (test_paths::SKYRIM_SE_ENV, test_paths::SKYRIM_SE_DEFAULT, "Skyrim.esm", 90, 94),
+    ] {
+        let Some(data) = data_dir(env, default) else {
+            eprintln!("[{master}] skipping: game data missing");
+            continue;
+        };
+        let bytes = std::fs::read(data.join(master)).expect("read master");
+        let index = parse_esm(&bytes).expect("parse master");
+        let ingredients: Vec<_> =
+            index.items.values().filter(|item| matches!(item.kind, ItemKind::Ingredient { .. })).collect();
+        let with_value = ingredients.iter().filter(|item| item.common.value > 0).count();
+        let with_weight = ingredients.iter().filter(|item| item.common.weight > 0.0).count();
+        eprintln!("[{master}] {} ingredients: value on {with_value}, weight on {with_weight}", ingredients.len());
+        assert_eq!((with_value, with_weight), (valued, weighted), "{master}");
+    }
+}
