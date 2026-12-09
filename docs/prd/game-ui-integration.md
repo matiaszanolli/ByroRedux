@@ -1,12 +1,12 @@
 # Game UI Integration — Product Requirements
 
-**Status**: ACTIVE (2026-12-09). Revision 14 folds in review round 5; the history is §12. Statements about
+**Status**: ACTIVE (2026-12-09). Revision 15 names #7949 as the owner of Phase 7's exit; the history is §12. Statements about
 how an original engine, file format or tool behaves cite external sources
 (the Creation Kit / GECK / CS wikis, xEdit's record definitions, Autodesk's
 Scaleform documentation, the Ruffle project); a claim that could not be
 verified is marked **Phase 0: verify** instead of being stated as fact.
 
-**Tracking**: #6641 (parent). Phases: #6643 (0), #6653 (1), #6661 (2), #6665 (3), #6666 (4), #6667 (5), #6668 (6). Phase 4's remaining Q1 surfaces: #7042. Oblivion's sleep/rest and level-up menu contract: #7048, built in #7086.
+**Tracking**: #6641 (parent). Phases: #6643 (0), #6653 (1), #6661 (2), #6665 (3), #6666 (4), #6667 (5), #6668 (6). Phase 4's remaining Q1 surfaces: #7042. Oblivion's sleep/rest and level-up menu contract: #7048, built in #7086; its exit script, #7949.
 
 **Scope**: The player-facing user interface of Oblivion, Fallout 3,
 Fallout: New Vegas, Skyrim and Fallout 4: which surface renders each of a
@@ -769,7 +769,7 @@ A*N*.
     GUI-XML-019 has no scenario yet; the script that writes these two picks
     its guild-bed fixture.
 
-For scenarios 11 and 12, the headless live script is **not written**. Engine
+For scenarios 11 and 12, the headless live script is **not written** (#7949). Engine
 tests cover part of them: `oblivion_bed_sleep_offers_only_the_oldest_pending_level`
 and `oblivion_rest_cancel_wait_and_interrupt_keep_a_pending_level`
 (`byroredux/src/skill_use_emit.rs`; passed at HEAD on 2026-11-27),
@@ -919,7 +919,7 @@ Leveling Phase 3](oblivion-skill-use-leveling.md#9-delivery-sequence)
 **Open.** The work is built and its issues are closed (#7086), exercised on a
 live Weynon House run with both the installed MenuXml documents and the native
 fallback, and by engine tests. The exit is not measured: the headless script for
-scenarios 11 and 12 is not written (§7.2), and no issue owns it yet.
+scenarios 11 and 12 is not written (§7.2), and #7949 owns it.
 
 Dependencies: M43's dialogue layers (closed) for Phase 4; M47.2 / M47.3 for
 the script queries and blocks of Phase 1 (`MenuMode`, `Begin MenuMode`,
@@ -1084,3 +1084,4 @@ Each needs the project owner. The recommendation is the first option.
 | 12 | 2026-11-27 | Owner approved revision 11's scope changes: GUI-NG-001 narrowed by Q7; Starfield out of scope (GUI-NG-009); GUI-PAGE-007; host behaviour coverage published in the M48 row; Phase 7 and the split requirement IDs | owner: approved |
 | 13 | 2026-11-27 | #7430 filed to own the two verify items that had no open issue (the HUD draw rule under a modal; menu flags and codes with no source); GUI-REG-003, GUI-REG-004 and the §9.1 open table name it | — |
 | 14 | 2026-12-09 | Review round 5 folded in: §9.1 MQ101 stage-0 gap settled by #7714 (open row removed); §3.1 rows 2, 5, 6 re-measured (Skyrim item / rest / console and Fallout 4 container drivers, `ShowAppearanceMenu`); GUI-OPS-002 citation; #7042 on the Tracking line and Phase 4; GUI-FONT-005 settled for FNV from the GECK GameSettings list, FO3 left a verify; Phase 7 reopened until its headless exit exists; GUI-XML-010 split into observables (-018, -019) with a scenario 12 leg; ROADMAP number linked, not restated | claude: revise |
+| 15 | 2026-12-09 | #7949 filed to own the headless script for scenarios 11 and 12; Phase 7 and the §7.2 note name it | — |
