@@ -1,6 +1,6 @@
 # Hair and Fur Shading — Product Requirements
 
-**Status**: ACTIVE (2026-12-09). Revision 13 folds in review round 2 and
+**Status**: ACTIVE (2026-12-09). Revision 14 records the owner's approval of revision 13, which folds in review round 2 and
 records Phase 1 as built (#7775); where each phase stands is its tracking
 issue's (the **Tracking** line), and the history of every revision is in §12.
 Statements about how the original games author hair, about file formats,
@@ -1063,3 +1063,4 @@ and A10 published for each.
 | 11 | 2026-12-06 | From the last Phase 0 checks: Skyrim armour shapes marked Hair Tint stay out of the class (new HAIR-CLS-016, HAIR-CLS-002, -006, §6 row 12, A1, Phase 1); HAIR-SHD-010 names a 0.03-unit gap; §6 row 2 verify item closed; A14 names its scenes | owner: approved |
 | 12 | 2026-12-06 | The preparation-time budget of HAIR-DER-014 is set in Phase 3, not Phase 0: nothing in the engine prepares hair data yet, so Phase 0 had no time to measure (HAIR-DER-014, Phase 3 exit) | owner: approved |
 | 13 | 2026-12-09 | Review round 2 folded in: Phase 1's build reflected (status line, HAIR-CLS-001, HAIR-BSDF-001, §3.1 / §3.2 re-measured at HEAD); the design linked as written (Related, §11); HAIR-BSDF-010 observable; values Phase 0 set linked to the design instead of "Phase 0 sets"; measured numbers linked, not restated; status line cut to the current revision | claude: revise |
+| 14 | 2026-12-09 | Owner approved revision 13: the review round 2 corrections as folded in | owner: approved |

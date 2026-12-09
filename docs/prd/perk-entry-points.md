@@ -1,6 +1,6 @@
 # Perk Entry Points — Product Requirements
 
-**Status**: ACTIVE (2026-12-09). Revision 9 folds in review round 5; the history is §12. Statements
+**Status**: ACTIVE (2026-12-09). Revision 10 records the owner's approval of revision 9, which folds in review round 5; the history is §12. Statements
 about how an original engine, format or tool behaves cite external sources
 (the Creation Kit and GECK wikis in their local dumps, xEdit's record
 definitions); a claim that could not be verified is marked **Phase 0:
@@ -947,3 +947,4 @@ Each needs the project owner. The recommendation is the first option.
 | 7 | 2026-11-20 | Review round 3 folded in: §3.3 re-read at HEAD after Phases 1 and 2 shipped (D4, D5, D8, D10, R2, R5, R6, R8, R10 and the matching "Today" sentences), each phase's state recorded in §9 and the Tracking line, the Phase 0 verify tags the Phase 2–4 censuses closed rewritten as sourced facts (PERK-BODY-001/-003, PERK-GATE-002/-004, PERK-HOOK-010) with the measured answers moved to §3.5 and the Phase 0 table cut to the open items, PERK-DEC-003 stated per game with §6 row 10. The log had no rows for the 2026-11-06 to 2026-11-09 edits | claude: revise |
 | 8 | 2026-11-22 | Review round 4 folded in: the unclassified-hook count read from `perk.hooks pending` (271 of 324, not 272) in §3.3 and §9; §8 says which metrics are published and which wait on open phases, and the M24.2 row publishes decode mismatches (0 on five masters, #6652) and body coverage (3 of 3 on four games, `perk_body_census` 2026-11-22); D12 names its test; the status line trimmed | claude: revise |
 | 9 | 2026-12-09 | Review round 5 folded in: FNV hooks 39/40 consumed (`db042e899`) and their verify settled by the VATS design (PERK-HOOK-005, §9); the FO3/FNV level-up menu calls the gate plan (PERK-NG-003, §6 row 8, R8); draft-skill evaluation marked Phase 0: verify (PERK-GATE-001); hook 35's subjects supplied (PERK-HOOK-004); unwritten live legs of scenarios 7 and 8 named in Phase 3; shipped tags on DX-002/-003, GATE-003, HOOK-001/-002/-004/-006/-011 | claude: revise |
+| 10 | 2026-12-09 | Owner approved revision 9: the review round 5 corrections as folded in | owner: approved |
