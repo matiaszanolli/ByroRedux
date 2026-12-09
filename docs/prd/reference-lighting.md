@@ -1,7 +1,7 @@
 # Reference-Quality Lighting — Product Requirements
 
-**Status**: ACTIVE (2026-12-09). Revision 79; the new wording of
-revisions 74 to 79 is not yet approved. The change history is in
+**Status**: ACTIVE (2026-12-09). Revision 80; the new wording of
+revisions 74 to 80 is not yet approved. The change history is in
 §12. Every decision in §10 is decided and every Phase 0 verify item is
 closed or filed as an issue (V16 filed in rev 60; V14 closed in rev 61; V15 closed in rev 62, its byte-cap gap decided in rev 63 as Q12).
 
@@ -1144,7 +1144,9 @@ reach.
   of the exact result on the A20 bike mask. V15's emulation of the encoder
   measured 0.0076 at most; the Rust encoder is re-measured by
   `the_bike_mask_round_trips_within_one_hundredth` (ignored: needs the New
-  Vegas data). No run of it is recorded.
+  Vegas data). Met in rev 80: run on 2026-12-09 at `216e62224` (rustc
+  1.100.0, a clean worktree, the base-game textures archives), worst texel
+  error 0.0076, the same as V15's emulation.
 - **RLT-IBL-020.** The derivation MUST add no per-frame GPU work: no shader
   change and no new pass, with A13 within its ceilings on the benchmark
   scenes and the A20 bike pose while derived maps are bound. Split from
@@ -1780,8 +1782,8 @@ four terms S3 (or L4 at S2 under Q5 Alternative B, §3), RLT-GI-005 shipped
 or re-decided by the owner, A11 passes on every Wave 1 title and on every
 Wave 2 title with an install, and A13 shows the milestone within its
 RLT-PERF-006 total on the benchmark scenes. The exit also closes what
-earlier phases left open (rev 74; rev 75 adds rows; revs 76 and 77
-remove RLT-CNT-005's and RLT-IBL-015's):
+earlier phases left open (rev 74; rev 75 adds rows; revs 76, 77 and 80
+remove RLT-CNT-005's, RLT-IBL-015's and RLT-IBL-019's):
 
 | Open item | State at HEAD on 2026-12-09 |
 |---|---|
@@ -1793,7 +1795,6 @@ remove RLT-CNT-005's and RLT-IBL-015's):
 | RLT-IBL-012 | No A11 run against the rev 78 declaration (height-mapped materials) |
 | RLT-IBL-014 | No per-route comparison of the Wave 1 scenes other than the A20 ring and the interior pose |
 | RLT-IBL-018 | No resident-byte reading of the A20 ring |
-| RLT-IBL-019 | No recorded run of `the_bike_mask_round_trips_within_one_hundredth` |
 | RLT-IBL-020 | No A13 reading of the benchmark scenes other than Prospector for Phase 4b |
 | RLT-CNT-004 | A20 records no streaming value; no engine run of the pinned A11, A12 or A13 harness is recorded |
 | A20 | No FO3 pose or capture |
@@ -2174,3 +2175,4 @@ Each needs the project owner. The recommendation is the first option.
 | 77 | 2026-12-09 | RLT-IBL-015's owed registry test added: `a_derived_map_is_one_slot_per_clamp_mode_shared_by_every_material` drives the texture registry with the binding's calls (one slot and one upload per role and clamp mode, shared by every material). Its Phase 5 row removed. | claude: revise |
 | 78 | 2026-12-09 | RLT-IBL-012's height-map exception measured (FNV 63, FO3 60 masked shapes with a separate height map; 11 TXST per game author a parallax map) and, at the owner's choice, to be narrowed to a height stored in the normal alpha. Its change declaration (RLT-CNT-002) is checked in before the code: no A11 scene changes. | claude: revise |
 | 79 | 2026-12-09 | RLT-IBL-012 met for height-mapped materials: `reads_specular_mask` skips only a height stored in the normal alpha, pinned by `a_height_map_disqualifies_only_a_height_stored_in_the_normal_alpha`. Its Phase 5 row now names the A11 run owed against the rev 78 declaration. | claude: revise |
+| 80 | 2026-12-09 | RLT-IBL-019 met: `the_bike_mask_round_trips_within_one_hundredth` run at `216e62224`, worst texel error 0.0076 (bound 0.01). Its Phase 5 row removed. | claude: revise |
