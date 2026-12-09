@@ -496,7 +496,7 @@ pub(crate) fn dispatch_new_oneshots(world: &World, audio_world: &mut AudioWorld)
             // missing entity and stops the handle.
             sound = sound.loop_region(..);
         }
-        let mut handle = match track.play(sound) {
+        let handle = match track.play(sound) {
             Ok(h) => h,
             Err(e) => {
                 log::warn!(
@@ -509,7 +509,8 @@ pub(crate) fn dispatch_new_oneshots(world: &World, audio_world: &mut AudioWorld)
             }
         };
         if world_muted {
-            handle.pause(linear_tween(0.0));
+            // Held on its track, as `hold_for_movie` holds the rest (#7867).
+            track.pause(linear_tween(0.0));
         }
         audio_world.active_sounds.push(ActiveSound {
             source: SoundSource::Emitter(p.entity),

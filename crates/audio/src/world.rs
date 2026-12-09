@@ -695,8 +695,11 @@ impl AudioWorld {
         if mute_world {
             // A sound already told to stop is left to finish its fade: kira's `pause` overwrites
             // `Stopping` and the release's `resume` would play the cut sound to its end (AUD-2).
+            // The sound's own track is paused, not the sound: kira counts a paused sound's
+            // `StartTime::Delayed` down, so a dialogue line's later segments would start on top of
+            // the first at the release; a paused track does not process its sounds (#7867).
             for sound in self.active_sounds.iter_mut().filter(|sound| !sound.stop_issued) {
-                sound.handle.pause(now);
+                sound.track.pause(now);
             }
             self.pending_oneshots.clear();
         }
@@ -710,7 +713,7 @@ impl AudioWorld {
             let now = linear_tween(0.0);
             // As in `hold_for_movie`: a stopping sound was never paused and must not be resumed.
             for sound in self.active_sounds.iter_mut().filter(|sound| !sound.stop_issued) {
-                sound.handle.resume(now);
+                sound.track.resume(now);
             }
         }
         self.movie_hold = MovieHold::default();

@@ -2487,17 +2487,65 @@ fn a_muting_movie_holds_the_emitters_dispatched_under_it() {
     assert!(!world.has::<OneShotSound>(ambient) && !world.has::<OneShotSound>(impact), "both markers are spent");
     assert_eq!(world.resource::<AudioWorld>().active_sound_count(), 1, "the loop is held, the one-shot dropped");
     let deadline = Instant::now() + std::time::Duration::from_secs(2);
-    while !matches!(world.resource::<AudioWorld>().active_sounds[0].handle.state(), PlaybackState::Paused) {
-        assert!(Instant::now() < deadline, "the loop never reported Paused under the hold");
+    // Held on its track (#7867).
+    while !matches!(world.resource::<AudioWorld>().active_sounds[0].track.state(), kira::track::TrackPlaybackState::Paused) {
+        assert!(Instant::now() < deadline, "the loop's track never reported Paused under the hold");
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
 
     world.resource_mut::<AudioWorld>().release_movie_hold();
     let deadline = Instant::now() + std::time::Duration::from_secs(2);
-    while !matches!(world.resource::<AudioWorld>().active_sounds[0].handle.state(), PlaybackState::Playing) {
+    while !matches!(world.resource::<AudioWorld>().active_sounds[0].track.state(), kira::track::TrackPlaybackState::Playing) {
         assert!(Instant::now() < deadline, "the release never resumed the loop");
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
+}
+
+/// #7867 — the movie hold pauses a sound's track, not the sound: kira counts a paused sound's
+/// `StartTime::Delayed` down, but a paused track does not process its sounds, so a delayed dialogue
+/// segment's delay freezes with it. Through kira's mock backend (128-frame chunks at 1 kHz), a
+/// one-second delay on a track held for 1.5 s is still pending 0.256 s after the release, while the
+/// same delay on an unheld track has run out.
+#[test]
+fn a_held_track_freezes_a_delayed_start() {
+    use kira::backend::mock::{MockBackend, MockBackendSettings};
+    use kira::track::SpatialTrackBuilder;
+
+    let mut manager = AudioManager::<MockBackend>::new(AudioManagerSettings {
+        backend_settings: MockBackendSettings { sample_rate: 1_000 },
+        ..Default::default()
+    })
+    .expect("mock manager");
+    let listener = manager.add_listener(glam::Vec3::ZERO, glam::Quat::IDENTITY).expect("listener");
+    let sound = Arc::new(StaticSoundData {
+        sample_rate: 1_000,
+        frames: Arc::new([Frame::ZERO; 5_000]),
+        settings: kira::sound::static_sound::StaticSoundSettings::default(),
+        slice: None,
+    });
+    let delayed = crate::cache::with_start_delay(&sound, 1.0);
+    let mut held = manager.add_spatial_sub_track(&listener, glam::Vec3::ZERO, SpatialTrackBuilder::new()).expect("track");
+    let mut free = manager.add_spatial_sub_track(&listener, glam::Vec3::ZERO, SpatialTrackBuilder::new()).expect("track");
+    held.pause(linear_tween(0.0));
+    let held_sound = held.play((*delayed).clone()).expect("play");
+    let free_sound = free.play((*delayed).clone()).expect("play");
+    // A handle's position is published at the start of each processing pass, so one pass per chunk.
+    let run = |manager: &mut AudioManager<MockBackend>, chunks: usize| {
+        for _ in 0..chunks {
+            manager.backend_mut().on_start_processing();
+            manager.backend_mut().process();
+        }
+        manager.backend_mut().on_start_processing();
+    };
+
+    run(&mut manager, 12); // 1.536 s
+    assert!(free_sound.position() > 0.0, "the unheld delay ran out");
+    assert_eq!(held_sound.position(), 0.0);
+    held.resume(linear_tween(0.0));
+    run(&mut manager, 2); // 0.256 s
+    assert_eq!(held_sound.position(), 0.0, "the held delay did not count down under the hold");
+    run(&mut manager, 8); // 1.024 s more
+    assert!(held_sound.position() > 0.0, "and it starts once its own second has passed");
 }
 
 /// AUD-1 — a stream with no frames is refused at load: played as a looping music stem it spun a kira
