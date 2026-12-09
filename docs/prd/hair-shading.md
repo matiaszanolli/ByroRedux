@@ -1,26 +1,8 @@
 # Hair and Fur Shading — Product Requirements
 
-**Status**: ACTIVE (2026-12-06). Revision 12 moves the preparation-time budget
-of HAIR-DER-014 to Phase 3, with the owner's approval. Revision 11 keeps three Skyrim armour shapes
-marked Hair Tint out of the hair class (new HAIR-CLS-016), gives HAIR-SHD-010 a
-measured gap, closes the verify item of §6 row 2 and names the A14 scenes, with
-the owner's approval. Revision 10 takes fibre absorption and highlight
-widths from Karis 2016 (HAIR-BSDF-003, -004, Q1), drops a wrong example from
-HAIR-BSDF-007, derives Oblivion's strand direction under the confidence rule
-(Q11) and closes the verify items Phase 0 answered, with the owner's approval. Revision 9 closes the Starfield and FaceGen
-verify items from Phase 0, adds HAIR-CLS-014 and -015 and Q12 (Starfield joins
-Wave 3 with its authored values), and records the owner's reading of Q11's
-root-end bar, with the owner's approval. Revision 8 amends Q11 after the labelling
-(direction bar 25°, the sample is the first 20 hair cards) with the owner's
-approval. Revision 7 rewords classification from the
-Phase 0 census (HAIR-CLS-002, -005, -006, -007, -009, new -011 to -013, S12,
-Q3) with the owner's approval. Revision 6 files the tracking issues and
-starts the work. Revision 5 records the owner's approval and decides Q1–Q3,
-Q5, Q6, Q10 and Q11 as recommended. Revision 4 re-planned M57 as one hair
-pipeline for every game (classify, prepare, render): derived hair inputs
-(§5.2), a solid core with a soft fringe (§5.6) and distance detail (§5.8),
-retiring HAIR-SHD-001, HAIR-SHD-002, HAIR-TMP-001 and HAIR-NG-007. Nothing
-below is built as a result of this document yet.
+**Status**: ACTIVE (2026-12-09). Revision 13 folds in review round 2 and
+records Phase 1 as built (#7775); where each phase stands is its tracking
+issue's (the **Tracking** line), and the history of every revision is in §12.
 Statements about how the original games author hair, about file formats,
 about published hair models and about other engines cite external sources
 (niftools `nif.xml`, UESP and the Creation Kit / GECK wikis, the Material
@@ -48,8 +30,9 @@ and fringe apply with or without ray tracing.
 #7777 (3), #7778 (4), #7779 (5). Phase 0's verify items are listed in #7774.
 
 **Related**: this document states the *promise*; the designs below own the
-*how*. The fibre BSDF itself has no design yet: Phase 0 writes
-`docs/engine/hair-shading.md` (§9) and registers it in the engine index.
+*how*. The hair design, [hair-shading.md](../engine/hair-shading.md#design-2026-12-06-proposed),
+was written in Phase 0 and owns the fibre BSDF, the strand frame, the derived
+inputs, the edges and the shadow coverage.
 
 | Mechanism | Owning design |
 |---|---|
@@ -66,7 +49,7 @@ and fringe apply with or without ray tracing.
 | Anisotropic GGX on non-hair content; the hair/anisotropy boundary | [Material & Decal Layering PRD § MDL-ANI](material-decal-layering.md#56-anisotropic-specular-mdl-ani) (M59, its Q5) |
 | Offline reference renderer for the fibre model | [Path Tracing Reference Mode PRD](path-tracing-reference-mode.md) (M51) |
 | Precedent for deriving a missing map from a game's textures: authored map wins, off-thread generation, per-machine cache | [EXAL § Terrain height maps, disk cache](../engine/exal-terrain-height.md#disk-cache) |
-| Fibre BSDF, strand frame, derived inputs, hair edges and shadow coverage | [Hair shading](../engine/hair-shading.md) — Phase 0 is writing it; only the signal census exists |
+| Fibre BSDF, strand frame, derived inputs, hair edges and shadow coverage | [Hair shading § Design](../engine/hair-shading.md#design-2026-12-06-proposed); what Phase 1 built: [§ Phase 1](../engine/hair-shading.md#phase-1-class-and-views-2026-12-07) |
 
 Normative terms **MUST**, **SHOULD** and **MAY** have their RFC 2119
 meanings, as in the related designs. Requirement IDs use the `HAIR-` prefix.
@@ -155,37 +138,39 @@ so.
 ### 3.1 Hair signals per game
 
 Every hair signal the original data authors, cited, with what the engine
-does with it today. The inventory below is the state at HEAD on 2026-12-05.
+does with it today. The inventory below is the state at HEAD on 2026-12-09; Phase 1
+(`654b75a9c`) changed rows S1, S5 and S6.
 Counts come from the Phase 0 census
 ([hair shading design](../engine/hair-shading.md#signal-census-2026-12-05),
 `hair_signal_census`), run over base game and official DLC files.
 
 | # | Game | Hair signal (external source) | Family | Today |
 |---|---|---|---|---|
-| S1 | Skyrim LE / SE, FO4 | `BSLightingShaderProperty` shader type 6, "Hair Tint", carrying `Hair Tint Color` (nif.xml `BSLightingShaderType`, `BSLightingShaderProperty`) | shader | Census: it also marks 133 Fallout 4 architecture, crate and power-armour shapes whose material file has `bHair` off (HAIR-CLS-011). Forwarded as `material_kind` 6 by `normalize_shader_type` (`crates/nif/src/import/material/dedicated_shader.rs`); the `materialKind == 6u` branch in `triangle.frag` multiplies albedo by the tint and nothing else. The surface is lit by the same GGX lobe as every other surface. |
+| S1 | Skyrim LE / SE, FO4 | `BSLightingShaderProperty` shader type 6, "Hair Tint", carrying `Hair Tint Color` (nif.xml `BSLightingShaderType`, `BSLightingShaderProperty`) | shader | Sets the hair class with source `shader` since Phase 1 (HAIR-CLS-002; `ImportedMaterial::hair_class`, `crates/nif/src/import/types/material.rs`), withheld where HAIR-CLS-011 or -016 applies. Census: it also marks Fallout 4 architecture, crate and power-armour shapes whose material file has `bHair` off (HAIR-CLS-011). Forwarded as `material_kind` 6 by `normalize_shader_type` (`crates/nif/src/import/material/dedicated_shader.rs`); the `materialKind == 6u` branch in `triangle.frag` multiplies albedo by the tint and nothing else. The surface is lit by the same GGX lobe as every other surface. |
 | S2 | Fallout 76 | `BSShaderType155` value 5, "Hair Tint"; `BSShaderCRC32` flag `HAIRTINT` (nif.xml) | shader | Type normalised to kind 6 (`fo76_hair_tint_remaps_material_kind_to_skyrim_constant`, `crates/nif/src/import/material/shader_type_data_tests.rs`); the CRC32 constant is defined (`bs_shader_crc32::HAIRTINT`, `crates/nif/src/shader_flags.rs`) with no reader. FO76 is out of scope (§7.1). |
 | S3 | Skyrim LE / SE | `SkyrimShaderPropertyFlags1` bit 18 `Hair_Soft_Lighting`, "keeps from going too bright under lights (hair shader only)" (nif.xml) | shader | Not decoded: `skyrim_slsf1` in `crates/nif/src/shader_flags.rs` defines no constant for bit 18. |
 | S4 | Skyrim LE / SE, FO4 | `SLSF2` / `F4SF2` bit 21 `Anisotropic_Lighting` (nif.xml; Skyrim's entry is annotated "Hair only?") | shader | Constants defined (`skyrim_slsf2::ANISOTROPIC_LIGHTING`, `fo4_slsf2::ANISOTROPIC_LIGHTING`); not consumed. `translate_material` writes `anisotropic: 0.0` (`byroredux/src/material_translate.rs`, #3613). |
-| S5 | Fallout 4 | BGSM `bHair` + `cHairTintColor`; `bAnisoLighting` (Material Editor: fields in `MaterialLib/BGSM.cs`; tooltips "Toggle hair rendering." and "Toggle anisotropic lighting." in `Main.cs`) | material | Parsed as `BgsmFile::hair`, `hair_tint_color`, `aniso_lighting` (`crates/bgsm/src/bgsm.rs`). No consumer: `hair` is referenced nowhere outside the crate, and `aniso_lighting` is listed in the decoded-but-unsunk ledger in `byroredux/src/asset_provider/material/merge.rs` (#2704). Census: it does not agree with S1: hair assets mostly carry S5 alone, and FaceGen shapes name no material file. |
-| S6 | Fallout 3, FNV | `BSShaderPPLightingProperty` flags-1 bit 18 `Hair` (nif.xml `BSShaderFlags`) | shader | Surfaced as `ImportedMaterial::fallout_hair` (#6130; `fo3nv_hair_bit_is_surfaced_on_the_material`). Its only consumer is `bake_fallout_hair_tint` (`byroredux/src/npc_spawn/resumable/runtime.rs`), which turns the tint mask into vertex colour at spawn; it does not reach the canonical `Material`. |
+| S5 | Fallout 4 | BGSM `bHair` + `cHairTintColor`; `bAnisoLighting` (Material Editor: fields in `MaterialLib/BGSM.cs`; tooltips "Toggle hair rendering." and "Toggle anisotropic lighting." in `Main.cs`) | material | Parsed as `BgsmFile::hair`, `hair_tint_color`, `aniso_lighting` (`crates/bgsm/src/bgsm.rs`). Since Phase 1, `hair` reaches the material as `material_file_hair` (`byroredux/src/asset_provider/material/merge.rs`) and only withholds S1 (HAIR-CLS-011); it does not set the class yet (HAIR-CLS-003, Phase 5). `aniso_lighting` is listed in the decoded-but-unsunk ledger in `byroredux/src/asset_provider/material/merge.rs` (#2704). Census: it does not agree with S1: hair assets mostly carry S5 alone, and FaceGen shapes name no material file. |
+| S6 | Fallout 3, FNV | `BSShaderPPLightingProperty` flags-1 bit 18 `Hair` (nif.xml `BSShaderFlags`) | shader | Surfaced as `ImportedMaterial::fallout_hair` (#6130; `fo3nv_hair_bit_is_surfaced_on_the_material`). Since Phase 1 it sets the hair class on the canonical `Material` with source `shader` (HAIR-CLS-004; `fo3nv_hair_bit_sets_hair_class`). `bake_fallout_hair_tint` (`byroredux/src/npc_spawn/resumable/runtime.rs`) still turns the tint mask into vertex colour at spawn. |
 | S7 | Skyrim, FO4 | `HDPT` `PNAM` part type: 3 Hair, 4 Facial Hair, 6 Eyebrows (UESP `Skyrim Mod:Mod File Format/HDPT`; the SKSE function page CK wiki `GetType - HeadPart` gives the same values as Hair, Beard, Brows). FO4: the FO4 CK wiki `HeadPart` says only "a facial feature such as hair, a beard, or a scar"; xEdit's `wbDefinitionsFO4.pas` numbers FO4's the same way (checked in Phase 0). | record (FO4 only, rev 7) | Census: on Skyrim every hair-part model without S1 is Argonian horns or brows, so the record is not used there; on FO4 24 of 91 hair and 39 of 42 facial-hair models carry no shader or material signal. Decoded as `HdptRecord::part_type` (`crates/plugin/src/esm/records/misc/character.rs`, #5408). Used only to assemble the head on the pre-baked arm's FaceGen-miss fallback (`prebaked.rs`, `HEAD_PART_TYPE_FACE`); on the common path the hair arrives inside the per-NPC FaceGen head mesh, where no record is attached to the hair shape. Not used for material classification. |
 | S8 | Oblivion, FO3, FNV | The `HAIR` record's model (`MODL`): UESP `Oblivion Mod:Mod File Format/HAIR` (`MelModel()`); GECK wiki `Hair` ("Art file: Filename of 3D model (.NIF) used for hair") | not a signal (rev 7) | Census: the records also name Argonian horns and fins, a blindfold and headbands, and their flags do not separate them; on FO3 / FNV all 61 models already carry S6. Parsed as `HairRecord`; the runtime arm resolves the FaceGen recipe's hair form through `index.hair` and loads its `model_path` in `RuntimePhase::Hair` (`runtime.rs`). Not used for material classification. |
 | S9 | Oblivion | `HairShaderProperty`, a base-only `BSShaderProperty` subclass (nif.xml, `versions="#BETHESDA#"`) | shader | Parsed as `BSShaderPropertyBaseOnly`; only `env_map_scale` is read (`apply_base_only_shader_property`, `crates/nif/src/import/material/legacy_properties.rs`). Census: no `HairShaderProperty` block in any vanilla mesh of any censused game. |
 | S10 | Starfield | `BSMaterial::HairSettingsComponent`, a class the game's own component database declares, with 26 fields (`Enabled`, `Roughness`, the transmission scales, the edge-mask and dither ranges, `Tangent`, `TangentBend`, the backscatter terms …). The class and field names are read from `materialsbeta.cdb` (format: gibbed `Gibbed.Starfield` `ComponentDatabaseFile.cs`); what the fields do in the game's shader is not documented anywhere this PRD cites. | material (rev 9) | Census ([engine design § Starfield](../engine/hair-shading.md#starfield-hair-signal-s10-2026-12-06)): 11 hair and beard materials carry it and none of 19,797 other mesh-named materials, so it has no false positive among what the meshes name. `Enabled` is authored on 2 of its 15 instances. Not read by the engine; no hair classification today. |
-| S11 | Fallout 4 | `Fallout4ShaderPropertyFlags1` bit 18 `Hair` (nif.xml `F4SF1`) | shader | Constant defined (`fo4_slsf1::HAIR`, `crates/nif/src/shader_flags.rs`); no reader. Census: set on hair, including 1,030 FaceGen shapes without S1; overruled by HAIR-CLS-011 where a material file says otherwise. |
+| S11 | Fallout 4 | `Fallout4ShaderPropertyFlags1` bit 18 `Hair` (nif.xml `F4SF1`) | shader | Constant defined (`fo4_slsf1::HAIR`, `crates/nif/src/shader_flags.rs`); no engine reader (the census example reads it). Census: set on hair, including 1,030 FaceGen shapes without S1; overruled by HAIR-CLS-011 where a material file says otherwise. |
 | S12 | Oblivion | `NiMaterialProperty` named `Hair`, which selects the game's hair shader (CS wiki, *Working With Nifs 301: Properties Breakdown*, § MaterialProperty; local dump `cs-uesp-wiki`) | shader | Not captured: `apply_material_property` (`crates/nif/src/import/material/legacy_properties.rs`) reads the property's values, not its name. Census: 52 shapes in 51 models, 45 of the 57 `HAIR` models among them; on no Argonian horn model. |
 | — | all | A texture path containing `hair` | not a signal (keyword) | `classify_pbr_keyword` (`crates/core/src/ecs/components/material.rs`) returns roughness 0.6, metalness 0 for it. This sets PBR scalars only and is not a hair signal under this PRD (HAIR-CLS-006). |
 | — | Skyrim | Dismember partition `SBP_31_HAIR` / `SBP_131_HAIR` / `SBP_141_LONGHAIR` (nif.xml `BSDismemberBodyPartType`) | not a signal (partition) | A visibility slot, not a material: nif.xml lists slot 31 as also "Far(Dragon), Mask2(Dragonpriest)" and slot 131 "use on hoods", so it does not identify a hair surface. |
 
 ### 3.2 Rendering path at HEAD
 
-The paths a hair card takes today, at HEAD on 2026-12-05. Each row is what
+The paths a hair card takes today, at HEAD on 2026-12-09; Phase 1 changed none of
+them (hair-class surfaces are still shaded by the surface lobe). Each row is what
 a requirement in §5 changes, or deliberately keeps.
 
 | # | Path | Today | Requirement |
 |---|---|---|---|
 | P1 | Direct specular | Isotropic GGX. The anisotropic GGX lobe (`distributionGGXAniso` in `include/pbr.glsl`, branch in `include/lighting.glsl`) runs only when `mat.anisotropic > 0`, which no translated content sets (`material_translate.rs`, #3613); reachable by `mat.set` only. | HAIR-BSDF |
-| P2 | Strand frame | `Vertex` carries a tangent; legacy meshes take it from the `NiBinaryExtraData` "Tangent space" blob or synthesise it from UVs (`crates/nif/src/import/mesh/tangent.rs`, nifly `CalcTangentSpace`). Which UV axis follows the strand on a hair card is not known. | HAIR-TAN |
+| P2 | Strand frame | `Vertex` carries a tangent; legacy meshes take it from the `NiBinaryExtraData` "Tangent space" blob or synthesise it from UVs (`crates/nif/src/import/mesh/tangent.rs`, nifly `CalcTangentSpace`). Phase 0 found V the better strand axis, by a small margin (HAIR-TAN-002); nothing uses it yet. | HAIR-TAN |
 | P3 | Raster coverage | `alphaComparePass` discard for alpha-tested materials (`triangle.frag`). An alpha-blended fragment outputs the coverage value (texture or opacity-map alpha × material alpha × vertex alpha) for every material except glass, so blended hair on every game blends by its texture alpha (#7767; before it, only kind 6 did, and the rest blended at material alpha). | HAIR-EDGE-002 |
 | P4 | Shadow rays | Mesh BLAS geometry is built `GeometryFlagsKHR::OPAQUE` (`triangle_geometry`, `crates/renderer/src/vulkan/acceleration/predicates.rs`) and every shadow-transport ray query uses `gl_RayFlagsOpaqueEXT` (`include/shadow_transport.glsl`; the `gl_RayFlagsNoOpaqueEXT` queries in the tree are the volumetric window-glass portal test and the ground-cover cover probe). Alpha is handled by re-tracing past uncovered hits up to `MAX_ALPHA_SKIP_LAYERS` (8) layers in `traceShadowTransmittanceDetailed`; the opaque walk then ends and the segment proceeds as unoccluded by opaque geometry. | HAIR-SHD-004 |
 | P5 | Shadow coverage | `rayHitHasCoverage` (`include/ray_hit.glsl`) is binary: an alpha-tested texel blocks or not; an alpha-blended, non-glass texel blocks fully at alpha ≥ 1/255. A hair fringe at alpha 0.3 is a full blocker. The ray half of #7767, open on this date, replaces the test with fractional transmittance for lit blends and leaves alpha-tested cut-outs binary. | HAIR-SHD-009 |
@@ -276,7 +261,8 @@ older cards; Q7 does not depend on it.
 - **HAIR-G-004 — No new shimmer.** Hair-pixel temporal noise under TAA and
   FSR on a still camera is no worse than the Phase 0 baseline.
 - **HAIR-G-005 — Bounded cost.** The GPU cost delta of the feature on the
-  Wave 1 close-up bench is published and within the budget Phase 0 sets.
+  Wave 1 close-up bench is published and within the budget the design sets
+  ([§ A8](../engine/hair-shading.md#a8-cost-hair-g-005)).
 - **HAIR-G-006 — One pipeline.** No stage after classification takes the
   source game as an input.
 - **HAIR-G-007 — Hair reads as strands.** On the labelled sample of Q11,
@@ -333,10 +319,11 @@ older cards; Q7 does not depend on it.
 
 - **HAIR-CLS-001.** The translate step MUST set the hair class on the
   canonical `Material` for every mesh that carries a hair signal of §3.1,
-  and the renderer MUST select the fibre BSDF from that class alone. Today
-  no canonical hair class exists: kind 6 drives a tint multiply only, and
-  the FO3/FNV bit stops at `ImportedMaterial`. The GPU carrier is Q2; it
-  MUST NOT be `material_kind` 6 for non-Skyrim sources (HAIR-CLS-008).
+  and the renderer MUST select the fibre BSDF from that class alone. Built
+  in Phase 1 (#7775): the class is a field of the canonical `Material`,
+  carried to the GPU as `MAT_FLAG_HAIR` (Q2), and hair is still shaded with
+  the surface lobe. The carrier MUST NOT be `material_kind` 6 for non-Skyrim
+  sources (HAIR-CLS-008).
 - **HAIR-CLS-002.** A Skyrim or FO4 `BSLightingShaderProperty` of shader
   type 6 (S1) MUST translate to the hair class with source `shader`, except
   where HAIR-CLS-011 or HAIR-CLS-016 overrules it.
@@ -385,9 +372,8 @@ older cards; Q7 does not depend on it.
   and that carries no shader or material signal, MUST translate to the hair
   class with source `record`. The part list is the NPC's own `PNAM` head parts
   and the parts they list in `HNAM`, resolved across the load order. Phase 0
-  measured it: 1,290 of the 1,291 hair- or beard-named FaceGen shapes that
-  carry no shader or material signal name a part of their own NPC, and the
-  one left has no NPC the parse could find
+  measured that it covers the hair- and beard-named FaceGen shapes that carry
+  no shader or material signal
   ([engine design § FaceGen](../engine/hair-shading.md#facegen-link-per-npc-hair-cls-013-2026-12-06)).
   An NPC whose record has no part list of its own gets no class from this
   rule.
@@ -436,7 +422,8 @@ older cards; Q7 does not depend on it.
   the outermost cards and increase toward the scalp.
 - **HAIR-DER-006.** A derivation that fails the design's confidence rule
   MUST yield the default for that input on that material; a partly trusted
-  map MUST NOT be used. Phase 0 sets the rule from its measurements.
+  map MUST NOT be used. The design sets the rule per input
+  ([§ Derived inputs](../engine/hair-shading.md#derived-inputs)).
 - **HAIR-DER-007.** With all four inputs at default, the fibre model MUST
   produce the same image as a build that never ran the prepare step.
 - **HAIR-DER-008.** `mat.dump` MUST print each input's provenance
@@ -459,7 +446,7 @@ older cards; Q7 does not depend on it.
   through the descriptor file of Q10.
 - **HAIR-DER-014.** The time to prepare a material and the bytes it holds in
   memory and in the cache MUST be reported. The bytes MUST stay within the
-  budget Phase 0 sets, and the time within a budget Phase 3 sets from the
+  budget the design sets ([§ Derived-data budget](../engine/hair-shading.md#derived-data-budget-hair-der-014-2026-12-06)), and the time within a budget Phase 3 sets from the
   first derivation that runs in the engine.
 
 ### 5.3 Fibre BSDF (`HAIR-BSDF`)
@@ -467,9 +454,9 @@ older cards; Q7 does not depend on it.
 - **HAIR-BSDF-001.** For direct light, a `fibre` fragment MUST evaluate a
   BSDF factored into R, TT and TRT lobes, each a product of a
   longitudinal and an azimuthal term (Marschner et al. 2003; Chiang et al.
-  2016 Eq. 1-2), in place of the surface GGX lobe. Today hair-class
-  surfaces do not exist and kind 6 is lit by GGX (P1). The model family is
-  Q1.
+  2016 Eq. 1-2), in place of the surface GGX lobe. At HEAD hair-class
+  surfaces exist (Phase 1) and are lit by the surface GGX lobe (P1). The
+  model family is Q1.
 - **HAIR-BSDF-002.** The fibre's index of refraction MUST default to 1.55,
   the value Karis 2016 (slide 26) gives for human hair, and MUST be a
   named constant in the generated Rust→GLSL constants contract, not a
@@ -513,7 +500,9 @@ older cards; Q7 does not depend on it.
   whole specular response.
 
 - **HAIR-BSDF-010.** Strand variation SHOULD vary the highlight's shift or
-  roughness between strands.
+  roughness between strands, observable as a non-zero A6 difference image
+  with strand variation on and off, on a card whose strand variation input
+  is not `default`.
 - **HAIR-BSDF-011.** The longitudinal shift of the R, TT and TRT lobes MUST
   be a set of named constants citing the model they come from, applied
   toward the root as the strand direction orients it.
@@ -537,10 +526,9 @@ older cards; Q7 does not depend on it.
   authored data in this order: an authored tangent stream (`BSTriShape`
   tangents, the `NiBinaryExtraData` tangent blob), then a tangent
   synthesised from the UV axis the Phase 0 census finds the strands follow.
-  Phase 0 found V the better axis on the labelled cards, but evenly split on
-  FO3 and only slightly ahead on FNV and Skyrim SE (11, 10, 12, 18 and 15 of
-  20 on FNV, FO3, Skyrim SE, Oblivion and FO4), and no vanilla FO4 hair
-  material able to name a `flow_texture`.
+  Phase 0 found V the better axis on the labelled cards, by a small margin
+  on most games, and no vanilla FO4 hair material able to name a
+  `flow_texture` ([§ Strand frame](../engine/hair-shading.md#strand-frame)).
 - **HAIR-TAN-003.** A `fibre` fragment whose tangent, projected onto the
   shading normal, is degenerate MUST shade as `fibre-fallback` (the surface
   lobe) rather than produce NaN, reusing the #3984 projection guard in
@@ -566,9 +554,9 @@ older cards; Q7 does not depend on it.
 - **HAIR-SHD-004.** When the walk exhausts `MAX_ALPHA_SKIP_LAYERS` inside
   hair, the segment MUST NOT be reported fully lit by default; the design
   MUST choose the exhaustion value (for example, the transmittance
-  accumulated so far). Phase 0 measured the Wave 1
-  close-ups: the walk reached the shared budget of 8 on 96 of 6.6 million
-  light rays, so hair gets no budget of its own.
+  accumulated so far). Phase 0 found the walk rarely reaches the shared
+  budget on the Wave 1 close-ups, so hair gets no budget of its own
+  ([§ Shadow-walk depth in hair](../engine/hair-shading.md#shadow-walk-depth-in-hair-hair-shd-004-2026-12-06)).
 - **HAIR-SHD-005.** Hair MUST stay in its render layer's opaque visibility
   bucket (`VISIBILITY_LAYER_DYNAMIC_ACTOR` for actor draws, P6); the
   feature MUST NOT add a visibility bit.
@@ -597,7 +585,8 @@ older cards; Q7 does not depend on it.
 - **HAIR-EDGE-002.** Every hair-class draw MUST draw its fringe blended by
   its coverage, depth-tested against the core, writing no depth.
 - **HAIR-EDGE-003.** The core threshold MUST come from one documented rule
-  over the authored alpha state, set in Phase 0 from the census, and
+  over the authored alpha state, the rule of the design's
+  [§ Core threshold](../engine/hair-shading.md#core-threshold-hair-edge-003-2026-12-06), and
   `mat.dump` MUST print the value with whether it was authored or an engine
   constant.
 - **HAIR-EDGE-004.** Hair coverage in raster MUST NOT depend on a random
@@ -620,20 +609,22 @@ older cards; Q7 does not depend on it.
 - **HAIR-TMP-003.** On a still camera over the Wave 1 close-ups, the
   frame-to-frame luminance variance of hair pixels (selected by the hair
   class, not by colour) under `--upscaler taa` and under FSR SHOULD NOT
-  exceed the Phase 0 baseline by more than the tolerance Phase 0 sets from
-  two baseline runs. Phase 0 found TAA's mesh-ID test is not the limit (at
-  most 0.7 % of hair edge pixels): the blend opt-out is, on every New Vegas
-  hair pixel and 18–27 % of Skyrim SE's.
+  exceed the Phase 0 baseline by more than the tolerance rule of the design's
+  [§ A7](../engine/hair-shading.md#a7-temporal-stability-hair-tmp-003). Phase 0 found that TAA's
+  mesh-ID test is not the limit on hair and the blend opt-out is
+  ([§ TAA history on hair](../engine/hair-shading.md#taa-history-on-hair-hair-tmp-003-2026-12-06)).
 - **HAIR-TMP-004.** After a pinned camera pan over a Wave 1 close-up, hair
   edge pixels SHOULD match a still capture at the same pose within the
-  tolerance Phase 0 sets, so the fringe leaves no trail.
+  tolerance the design sets ([§ HAIR-TMP-004](../engine/hair-shading.md#hair-tmp-004-pan)), so the fringe leaves no trail.
 
 ### 5.8 Detail at distance (`HAIR-LOD`)
 
-- **HAIR-LOD-001.** Below a projected size Phase 0 sets, hair SHOULD take a
+- **HAIR-LOD-001.** Below the projected size the design sets
+  ([§ Distance threshold](../engine/hair-shading.md#distance-threshold-hair-lod-001-2026-12-06)), hair SHOULD take a
   cheaper path, and the design MUST name what that path drops.
 - **HAIR-LOD-002.** At the switching size, the two paths MUST differ in mean
-  luminance on the hair probe by no more than the tolerance the design sets.
+  luminance on the hair probe by no more than the tolerance the design sets
+  ([§ Distance](../engine/hair-shading.md#distance)).
 - **HAIR-LOD-003.** A debug command MUST report the per-frame count of hair
   draws on each path.
 
@@ -1030,7 +1021,7 @@ and A10 published for each.
 | Derive-and-cache precedent for a missing map | [exal-terrain-height.md § Disk cache](../engine/exal-terrain-height.md#disk-cache) |
 | What may not be committed | [LEGAL § Contributors](../../LEGAL.md#contributors) |
 | Hair motion's neighbour | [PHYSAL](../engine/physal.md) |
-| Fibre model, strand frame, derived inputs, thresholds | `docs/engine/hair-shading.md` (Phase 0) |
+| Fibre model, strand frame, derived inputs, thresholds | [hair-shading.md](../engine/hair-shading.md#design-2026-12-06-proposed) |
 | Live milestone state and published metrics | [ROADMAP.md](../../ROADMAP.md) |
 
 ### 11.1 External sources
@@ -1071,3 +1062,4 @@ and A10 published for each.
 | 10 | 2026-12-06 | From the Phase 0 design: real-time absorption and longitudinal widths follow Karis 2016, azimuthal widths are fixed, hair roughness is an engine constant (HAIR-BSDF-003, -004, §6 row 2, Q1); HAIR-BSDF-007 no longer cites Chiang's fourth lobe, which is bounces inside one fibre; Oblivion's strand direction is derived under the confidence rule (Q11); verify items closed: S7, §3.4 inputs, HAIR-BSDF-004, HAIR-TAN-002, HAIR-SHD-004, HAIR-TMP-003 | owner: approved |
 | 11 | 2026-12-06 | From the last Phase 0 checks: Skyrim armour shapes marked Hair Tint stay out of the class (new HAIR-CLS-016, HAIR-CLS-002, -006, §6 row 12, A1, Phase 1); HAIR-SHD-010 names a 0.03-unit gap; §6 row 2 verify item closed; A14 names its scenes | owner: approved |
 | 12 | 2026-12-06 | The preparation-time budget of HAIR-DER-014 is set in Phase 3, not Phase 0: nothing in the engine prepares hair data yet, so Phase 0 had no time to measure (HAIR-DER-014, Phase 3 exit) | owner: approved |
+| 13 | 2026-12-09 | Review round 2 folded in: Phase 1's build reflected (status line, HAIR-CLS-001, HAIR-BSDF-001, §3.1 / §3.2 re-measured at HEAD); the design linked as written (Related, §11); HAIR-BSDF-010 observable; values Phase 0 set linked to the design instead of "Phase 0 sets"; measured numbers linked, not restated; status line cut to the current revision | claude: revise |
