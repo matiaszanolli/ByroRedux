@@ -1456,3 +1456,104 @@ fn a_cut_archive_names_the_table_it_ran_out_in() {
     assert!(labels.contains("BSA header"), "{labels:?}");
     assert!(labels.contains("BSA folder record 0"), "{labels:?}");
 }
+
+/// A legacy-header DDS of `width x height`, `mips` levels, FourCC `fourcc`
+/// (block-compressed, `block_bytes` per 4x4 block), and the byte length of
+/// each level. Payload bytes count up so a slice is recognisable.
+fn synthetic_dds(width: u32, height: u32, mips: u32, fourcc: &[u8; 4], block_bytes: usize) -> (Vec<u8>, Vec<usize>) {
+    let mut dds = vec![0u8; 128];
+    dds[..4].copy_from_slice(b"DDS ");
+    dds[4..8].copy_from_slice(&124u32.to_le_bytes());
+    dds[12..16].copy_from_slice(&height.to_le_bytes());
+    dds[16..20].copy_from_slice(&width.to_le_bytes());
+    dds[28..32].copy_from_slice(&mips.to_le_bytes());
+    dds[80..84].copy_from_slice(&4u32.to_le_bytes());
+    dds[84..88].copy_from_slice(fourcc);
+    let levels: Vec<usize> = (0..mips)
+        .map(|k| {
+            let blocks = |edge: u32| (edge >> k).max(1).div_ceil(4) as usize;
+            blocks(width) * blocks(height) * block_bytes
+        })
+        .collect();
+    let payload_len: usize = levels.iter().sum();
+    dds.extend((0..payload_len).map(|i| (i % 251) as u8));
+    (dds, levels)
+}
+
+/// The DDS `dds` with only its payload from level `first` down.
+fn expected_floor(dds: &[u8], levels: &[usize], first: usize) -> Vec<u8> {
+    let start: usize = 128 + levels[..first].iter().sum::<usize>();
+    let mut out = dds[..128].to_vec();
+    out.extend_from_slice(&dds[start..]);
+    out
+}
+
+fn floor_of(tag: &str, dds: &[u8], compress: bool, embed_name: bool) -> Vec<u8> {
+    let bytes = build_v105_archive("textures\\synthetic", "floor.dds", dds, compress, embed_name);
+    let path = write_temp_v105(tag, &bytes);
+    let archive = BsaArchive::open(&path).expect("open synthetic archive");
+    let _ = std::fs::remove_file(&path);
+    archive
+        .extract_texture_floor("textures\\synthetic\\floor.dds")
+        .expect("floor read")
+}
+
+/// TXS-SRC-002 — a 1024x512 DXT5 chain's floor starts at level 2 (256x128),
+/// whether the body is raw or LZ4-compressed behind an embedded name.
+#[test]
+fn texture_floor_slices_raw_and_compressed_bodies_alike() {
+    let (dds, levels) = synthetic_dds(1024, 512, 11, b"DXT5", 16);
+    let expected = expected_floor(&dds, &levels, 2);
+    assert_eq!(floor_of("floor_raw", &dds, false, false), expected);
+    assert_eq!(floor_of("floor_raw_name", &dds, false, true), expected);
+    assert_eq!(floor_of("floor_lz4_name", &dds, true, true), expected);
+}
+
+/// BC1 blocks are 8 bytes: the floor offset must use them, not 16.
+#[test]
+fn texture_floor_sizes_bc1_levels_by_their_block() {
+    let (dds, levels) = synthetic_dds(512, 512, 10, b"DXT1", 8);
+    assert_eq!(floor_of("floor_bc1", &dds, false, false), expected_floor(&dds, &levels, 1));
+}
+
+/// What the floor read cannot slice comes back whole: a chain already
+/// inside the floor, a cubemap, a file that is not a DDS.
+#[test]
+fn texture_floor_returns_unsliceable_files_whole() {
+    let (small, _) = synthetic_dds(256, 256, 9, b"DXT5", 16);
+    assert_eq!(floor_of("floor_small", &small, false, false), small);
+    let (mut cube, _) = synthetic_dds(1024, 1024, 11, b"DXT5", 16);
+    cube[112..116].copy_from_slice(&0xFE00u32.to_le_bytes());
+    assert_eq!(floor_of("floor_cube", &cube, true, false), cube);
+    let text = b"not a texture at all".to_vec();
+    assert_eq!(floor_of("floor_text", &text, false, false), text);
+}
+
+/// TXS-SRC-002 on shipped archives: every texture's floor is its whole
+/// file's header followed by the tail of its payload, for New Vegas's raw
+/// bodies and Skyrim SE's LZ4 ones. Counts how many were sliced.
+#[test]
+#[ignore = "requires installed New Vegas and Skyrim SE texture archives"]
+fn shipped_texture_floors_are_the_tail_of_the_whole_file() {
+    for archive_path in [fnv_textures_bsa(), skyrim_textures0_bsa()] {
+        if archive_missing(&archive_path) {
+            continue;
+        }
+        let archive = BsaArchive::open(&archive_path).expect("open archive");
+        let mut sliced = 0;
+        for path in archive.list_files().into_iter().filter(|p| p.ends_with(".dds")).take(2_000) {
+            let whole = archive.extract(path).expect("whole read");
+            let floor = archive.extract_texture_floor(path).expect("floor read");
+            if floor.len() == whole.len() {
+                assert_eq!(floor, whole, "{path}");
+                continue;
+            }
+            let header_len = if &whole[84..88] == b"DX10" { 148 } else { 128 };
+            assert_eq!(floor[..header_len], whole[..header_len], "{path}");
+            assert_eq!(floor[header_len..], whole[whole.len() - (floor.len() - header_len)..], "{path}");
+            sliced += 1;
+        }
+        eprintln!("{}: {sliced} floors sliced", archive_path.display());
+        assert!(sliced > 0, "no texture in {} was sliced", archive_path.display());
+    }
+}
