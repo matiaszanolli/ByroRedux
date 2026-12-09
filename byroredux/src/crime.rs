@@ -14,10 +14,12 @@
 //!   crime that was witnessed by anyone", `GetPCFactionSteal`), and a
 //!   *witnessed* theft adds `item value × fCrimeGoldSteal` to the bounty.
 //! * **Assault** is striking a non-hostile NPC; a witnessed one adds
-//!   `iCrimeGoldAttack`. It is charged once per victim: the original turns
-//!   the victim hostile, and a hostile victim is self-defence, which "is not
-//!   a crime". A kill in one hit is only a murder ("you will only receive a
-//!   bounty for murder").
+//!   `iCrimeGoldAttack`. It is charged once per fight: the original turns
+//!   the victim hostile, and its later blows in that fight are not charged
+//!   again. A kill in one hit is only a murder ("you will only receive a
+//!   bounty for murder"), and so is a kill by a later blow: self-defence is
+//!   legal only against an *unprovoked* assault (UESP *Skyrim:Crime*), and
+//!   the fight is the player's (#7803).
 //! * **Murder** is killing a non-hostile NPC; a witnessed one adds
 //!   `iCrimeGoldMurder`. The victim's factions get the Murder flag whoever
 //!   saw it (`GetPCFactionMurder`).
@@ -239,12 +241,53 @@ fn charge(world: &World, model: CrimeModel, bounty: i32, doing: &str) -> i32 {
     bounty
 }
 
-/// Marks an NPC the player has already assaulted, so the hits that follow
-/// are not charged again. Transient: a loaded save forgets it.
+/// Marks an NPC the player assaulted, for the fight that assault started (#7803): set on every game when a strike
+/// is judged a crime, and kept while the victim fights or flees the player ([`settle_assault_marks`] drops it once
+/// it does neither). Its later blows are not charged again, but a kill among them is still murder: self-defence is
+/// legal only against an *unprovoked* assault (UESP *Skyrim:Crime*), and the victim of the player's assault is not
+/// making one. Transient: a loaded save forgets it.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct AssaultedByPlayer;
 impl Component for AssaultedByPlayer {
     type Storage = SparseSetStorage<Self>;
+}
+
+/// Whether `victim` is in a fight with `player`: fighting them, or fleeing them.
+fn in_fight_with(world: &World, victim: EntityId, player: EntityId) -> bool {
+    world.get::<byroredux_scripting::AiCombatState>(victim).is_some_and(|state| state.target == player)
+        || world
+            .get::<crate::systems::flee::FleeState>(victim)
+            .is_some_and(|flee| flee.flight == crate::systems::flee::Flight::From(player))
+}
+
+/// #7803 — whether a strike by `aggressor` on `victim` falls in a fight the player started with an assault, so a
+/// kill is murder although the victim is fighting back. Judge it with [`player_strike_is_crime`], before the strike.
+pub(crate) fn player_started_fight(world: &World, aggressor: EntityId, victim: EntityId) -> bool {
+    crate::systems::PlayerEntity::get(world) == Some(aggressor)
+        && world.get::<AssaultedByPlayer>(victim).is_some()
+        && in_fight_with(world, victim, aggressor)
+}
+
+/// Drop the [`AssaultedByPlayer`] mark of every NPC no longer in a fight with the player: the fight the assault
+/// started is over (lost contact, a stopped combat, a death), so a later one it starts itself is self-defence.
+/// Runs each frame after the victim of the frame's hits has answered them (`provocation_system`).
+pub(crate) fn settle_assault_marks(world: &World) {
+    let Some(player) = crate::systems::PlayerEntity::get(world) else {
+        return;
+    };
+    let ended: Vec<EntityId> = match world.query::<AssaultedByPlayer>() {
+        Some(marks) => marks.iter().map(|(victim, _)| victim).collect(),
+        None => return,
+    };
+    let ended: Vec<EntityId> = ended.into_iter().filter(|&victim| !in_fight_with(world, victim, player)).collect();
+    if ended.is_empty() {
+        return;
+    }
+    if let Some(mut marks) = world.query_mut::<AssaultedByPlayer>() {
+        for victim in ended {
+            marks.remove(victim);
+        }
+    }
 }
 
 /// Whether a strike by `aggressor` on `victim` is a crime against a non-hostile NPC (every
@@ -261,8 +304,8 @@ pub(crate) fn player_strike_is_crime(world: &World, aggressor: EntityId, victim:
     !fighting_player && !crate::systems::faction_hostility::actor_would_attack(world, victim, aggressor)
 }
 
-/// The player struck `victim`, which [`player_strike_is_crime`] judged a crime; `killed` makes it
-/// a murder. Every game records who saw it; where the game has a [`CrimeModel`] the victim's
+/// The player struck `victim`, which [`player_strike_is_crime`] judged a crime, or killed it in a fight they
+/// started ([`player_started_fight`]); `killed` makes it a murder. Every game records who saw it; where the game has a [`CrimeModel`] the victim's
 /// factions are flagged, and a witnessed strike adds its bounty and calls the guards. Returns the
 /// bounty added.
 pub(crate) fn report_strike(world: &World, player: EntityId, victim: EntityId, killed: bool) -> i32 {
@@ -270,17 +313,20 @@ pub(crate) fn report_strike(world: &World, player: EntityId, victim: EntityId, k
     let seen_by = witnesses(world, player);
     let victim_ref = reference_of(world, victim);
     record_crime(world, kind, victim_ref, &seen_by);
-    let Some(model) = world.try_resource::<CrimeModel>().map(|model| *model) else {
-        return 0;
-    };
+    // #7803 — the fight this strike starts is the player's on every game, with or without a bounty.
     let assaulted_before = world.get::<AssaultedByPlayer>(victim).is_some();
-    if !killed && assaulted_before {
-        return 0;
-    }
     if !assaulted_before {
         if let Some(mut marks) = world.query_mut::<AssaultedByPlayer>() {
             marks.insert(victim, AssaultedByPlayer);
         }
+    }
+    let Some(model) = world.try_resource::<CrimeModel>().map(|model| *model) else {
+        return 0;
+    };
+    if !killed && assaulted_before {
+        return 0;
+    }
+    if !assaulted_before {
         // M43 — the Story Manager's `ASSU` (Assault Actor) event, once per victim like the
         // charge (`report_strike` is only called for a strike judged a crime).
         crate::systems::story_events::raise_assault_story_event(world, victim, player, true);

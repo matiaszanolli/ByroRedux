@@ -837,8 +837,10 @@ pub(crate) fn combat_damage_system(world: &World, _dt: f32) {
             defense.map_or(damage, |defense| damage * defense.factor()) * vats_multiplier
         };
         let damage = scale_damage(damage);
-        // Judged before the strike lands: a kill clears the victim's combat state.
+        // Judged before the strike lands: a kill clears the victim's combat state. A kill in a fight the player
+        // started is murder although the victim is fighting back (#7803).
         let crime = crate::crime::player_strike_is_crime(world, event.aggressor, target);
+        let players_fight = !crime && crate::crime::player_started_fight(world, event.aggressor, target);
         let Some((before, after)) = apply_health_damage(world, target, vitals.health, damage)
         else {
             continue;
@@ -905,7 +907,7 @@ pub(crate) fn combat_damage_system(world: &World, _dt: f32) {
             award_kill_experience(world, target, vitals.health);
             add_death_leveled_lists(world, event.aggressor, target);
         }
-        if crime {
+        if crime || (killed && players_fight) {
             crate::crime::report_strike(world, event.aggressor, target, killed);
         }
 
@@ -2746,19 +2748,19 @@ mod tests {
 
     /// #7678 — the player strikes a bystander. The first blow is judged a crime *before* the victim is
     /// fighting back (`provocation_system` runs after the damage pass), so it is charged as assault; the
-    /// victim then turns on the player, and a killing blow on someone fighting the player is self-defence
-    /// ("a hostile victim is self-defence, which is not a crime", `crime.rs`), not a murder. A victim that
-    /// never answers keeps the old outcome: assault, then murder.
+    /// victim then turns on the player. #7803 — the fight is the player's, so the blow that kills it is still
+    /// a murder (self-defence is legal only against an *unprovoked* assault), with the Murder faction flag.
+    /// A victim that never answers keeps the same outcome: assault, then murder.
     #[test]
     fn a_struck_bystander_fights_back_after_the_first_blow_is_charged() {
         use crate::systems::faction_hostility::provocation_system;
         use byroredux_core::character::CrimeModel;
-        use byroredux_scripting::obscript_ledger::ObScriptLedger;
+        use byroredux_scripting::obscript_ledger::{FactionFlag, ObScriptLedger};
         let model = CrimeModel::OBLIVION;
         let gold = |world: &World| world.resource::<ObScriptLedger>().crime_gold;
 
-        // Health 15, blows of 10: the second one kills.
-        let (world, player, victim) = crime_strike_fixture(15.0, 10.0);
+        // Health 25, blows of 10: the third one kills.
+        let (world, player, victim) = crime_strike_fixture(25.0, 10.0);
         combat_damage_system(&world, 0.0);
         assert_eq!(gold(&world), model.attack_gold, "the first blow is an assault, judged before the victim reacts");
         assert!(world.get::<byroredux_scripting::AiCombatState>(victim).is_none(), "the damage pass arms nothing itself");
@@ -2769,15 +2771,64 @@ mod tests {
             "the struck bystander turns on the player"
         );
         combat_damage_system(&world, 0.0);
-        assert!(world.has::<Dead>(victim), "the second blow kills");
-        assert_eq!(gold(&world), model.attack_gold, "killing someone who is fighting you is self-defence, not murder");
+        assert!(!world.has::<Dead>(victim));
+        assert_eq!(gold(&world), model.attack_gold, "a later blow in the fight is not charged again");
+        combat_damage_system(&world, 0.0);
+        assert!(world.has::<Dead>(victim), "the third blow kills");
+        assert_eq!(gold(&world), model.attack_gold + model.murder_gold, "a kill in the player's fight is murder");
+        assert!(world.resource::<ObScriptLedger>().flag(FactionFlag::Murder, 0xBBB));
 
-        // The contrast: with no answer from the victim the same two blows are an assault and a murder.
+        // The contrast: with no answer from the victim the same blows are an assault and a murder.
         let (world, _player, victim) = crime_strike_fixture(15.0, 10.0);
         combat_damage_system(&world, 0.0);
         combat_damage_system(&world, 0.0);
         assert!(world.has::<Dead>(victim));
         assert_eq!(gold(&world), model.attack_gold + model.murder_gold);
+    }
+
+    /// #7803 — the assault's mark lasts as long as the fight it started. Once the victim is out of it (lost
+    /// contact, a stopped combat), a fight the NPC starts itself is self-defence: killing it is no murder.
+    #[test]
+    fn a_kill_in_a_fight_the_npc_started_after_the_assault_ended_is_self_defence() {
+        use crate::systems::faction_hostility::provocation_system;
+        use byroredux_core::character::CrimeModel;
+        use byroredux_scripting::obscript_ledger::ObScriptLedger;
+        use byroredux_scripting::AiCombatState;
+        let model = CrimeModel::OBLIVION;
+        let gold = |world: &World| world.resource::<ObScriptLedger>().crime_gold;
+
+        let (world, player, victim) = crime_strike_fixture(15.0, 10.0);
+        combat_damage_system(&world, 0.0);
+        provocation_system(&world, 0.0);
+        assert!(world.has::<crate::crime::AssaultedByPlayer>(victim), "the fight is under way");
+        world.query_mut::<AiCombatState>().unwrap().remove(victim);
+        world.query_mut::<byroredux_scripting::HitEvent>().unwrap().remove(victim);
+        provocation_system(&world, 0.0);
+        assert!(!world.has::<crate::crime::AssaultedByPlayer>(victim), "the fight ended, and its mark with it");
+
+        // The NPC starts a fight of its own, and the player kills it.
+        world.query_mut::<AiCombatState>().unwrap().insert(
+            victim,
+            AiCombatState { target: player, attack_cooldown_remaining: 0.0 },
+        );
+        strike_again(&world, player, victim, 10.0);
+        combat_damage_system(&world, 0.0);
+        assert!(world.has::<Dead>(victim));
+        assert_eq!(gold(&world), model.attack_gold, "self-defence against an unprovoked fight is no crime");
+    }
+
+    /// #7803 — a game with no bounty model still marks the fight the player started, so its kill reaches
+    /// `report_strike` as a murder (recorded in the witnesses' crime knowledge).
+    #[test]
+    fn the_players_fight_is_marked_without_a_bounty_model() {
+        use crate::systems::faction_hostility::provocation_system;
+        let (mut world, player, victim) = crime_strike_fixture(25.0, 10.0);
+        world.remove_resource::<byroredux_core::character::CrimeModel>();
+        combat_damage_system(&world, 0.0);
+        provocation_system(&world, 0.0);
+        assert!(crate::crime::player_started_fight(&world, player, victim));
+        combat_damage_system(&world, 0.0);
+        assert!(crate::crime::player_started_fight(&world, player, victim), "a blow that does not kill keeps the fight");
     }
 
     /// M47.2 — a strike carries the damage the aggressor's perks compose:

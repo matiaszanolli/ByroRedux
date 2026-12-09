@@ -389,6 +389,8 @@ pub(crate) fn provocation_system(world: &World, _dt: f32) {
     for (victim, aggressor) in hits {
         provoke(world, victim, aggressor);
     }
+    // #7803 — once its victim has answered the hit, an assault's fight is over if the victim is not in it.
+    crate::crime::settle_assault_marks(world);
 }
 
 /// Answer one landed hit by `aggressor` on `victim`.

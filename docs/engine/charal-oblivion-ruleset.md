@@ -1532,9 +1532,12 @@ GMSTs overriding the defaults, consumed by `byroredux/src/crime.rs`.
   the player, still on record as stolen; the fine and the sentence still apply.
   That is the engine's choice, not a documented rule. Not built: the skill loss
   for time served (UESP names no rule for which skill).
-- Assault is charged once per victim (the original turns the victim
-  hostile; a hostile victim is self-defence). A kill in one blow is only a
-  murder. "Non-hostile" is the hostility pass's own judgement plus not
+- Assault is charged once per fight (the original turns the victim
+  hostile, and its later blows in that fight are not charged again). A kill
+  in one blow is only a murder, and so is a kill by a later blow in a fight
+  the player started: self-defence is legal only against an unprovoked
+  assault (#7803). A fight the NPC starts itself, after the player's has
+  ended, is self-defence. "Non-hostile" is the hostility pass's own judgement plus not
   already fighting the player; the Attack flag only marks factions the
   player belongs to (`GetPCFactionAttack`). Not built: a guard kill that
   incurs a bounty with no witness, hostile spell effects as assault,
