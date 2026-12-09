@@ -127,8 +127,9 @@ pub const BLOCK_ON_RESET: u16 = 0x1e;
 /// three games).
 const AXIS_COMMANDS: [u16; 7] = [0x1004, 0x1006, 0x1007, 0x1008, 0x1009, 0x100a, 0x100b];
 
-/// Maximum recursive nesting accepted from untrusted compiled ObScript.
-const MAX_OBSCRIPT_VM_NESTING: usize = 32;
+/// Maximum recursive nesting accepted from untrusted compiled ObScript. The schematic reader
+/// (`obscript_schematics`) holds the same bound on its `if` tree and expressions (#7823).
+pub(crate) const MAX_OBSCRIPT_VM_NESTING: usize = 32;
 
 /// A runtime value crossing the host boundary. ObScript variables are
 /// numerics (short/long/float — computed in f32, narrowed on assignment by

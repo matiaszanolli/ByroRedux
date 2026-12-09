@@ -17,7 +17,7 @@ pub mod fixture;
 pub mod takeover;
 
 use crate::obscript::{opcode, statement_frame};
-use crate::obscript_vm::{ObScriptProgram, BLOCK_GAME_MODE};
+use crate::obscript_vm::{ObScriptProgram, BLOCK_GAME_MODE, MAX_OBSCRIPT_VM_NESTING};
 
 const GET_ACTOR_VALUE: u16 = 0x100e;
 const PLAY_SOUND: u16 = 0x1026;
@@ -372,6 +372,11 @@ impl Reader<'_> {
             match frame.opcode {
                 opcode::END => return open.is_empty().then_some(nodes),
                 opcode::IF => {
+                    // The tree is dropped and walked recursively, so it nests no deeper than the VM
+                    // lets a script (#7823).
+                    if open.len() >= MAX_OBSCRIPT_VM_NESTING {
+                        return None;
+                    }
                     let condition = self.condition(payload)?;
                     open.push(OpenIf { outer: std::mem::take(&mut nodes), arms: Vec::new(), condition: Some(condition), at: frame.next });
                 }
@@ -444,8 +449,11 @@ impl Reader<'_> {
     }
 
     /// A reverse-polish expression: space-prefixed escapes between ASCII numbers and operators.
+    /// An operand chain deeper than [`MAX_OBSCRIPT_VM_NESTING`] is declined: [`Expr`] is dropped,
+    /// compared and walked recursively (#7823).
     fn expr(&self, bytes: &[u8]) -> Option<Expr> {
-        let mut stack = Vec::new();
+        // Each operand with the depth of the tree under it.
+        let mut stack: Vec<(Expr, usize)> = Vec::new();
         let mut at = 0;
         while at < bytes.len() {
             if bytes[at] == b' ' {
@@ -466,38 +474,42 @@ impl Reader<'_> {
                     let cmd = self.word(bytes, x + 1)?;
                     let length = usize::from(self.word(bytes, x + 3)?);
                     let args = self.args(bytes.get(x + 5..x + 5 + length)?)?;
-                    stack.push(Expr::Call { caller, cmd, args });
+                    stack.push((Expr::Call { caller, cmd, args }, 0));
                     at = x + 5 + length;
                 }
                 b's' | b'f' if escaped => {
-                    stack.push(Expr::Var(Variable::Local(self.word(bytes, at + 1)?)));
+                    stack.push((Expr::Var(Variable::Local(self.word(bytes, at + 1)?)), 0));
                     at += 3;
                 }
                 b'G' if escaped => {
-                    stack.push(Expr::Global(self.form(self.word(bytes, at + 1)?)?));
+                    stack.push((Expr::Global(self.form(self.word(bytes, at + 1)?)?), 0));
                     at += 3;
                 }
                 b'n' if escaped => {
-                    stack.push(Expr::Num(i32::from_le_bytes(bytes.get(at + 1..at + 5)?.try_into().ok()?) as f32));
+                    stack.push((Expr::Num(i32::from_le_bytes(bytes.get(at + 1..at + 5)?.try_into().ok()?) as f32), 0));
                     at += 5;
                 }
                 _ => {
                     let end = bytes[at..].iter().position(|&b| b == b' ').map_or(bytes.len(), |n| at + n);
                     let token = std::str::from_utf8(&bytes[at..end]).ok()?;
                     if let Ok(number) = token.parse::<f32>() {
-                        stack.push(Expr::Num(number));
+                        stack.push((Expr::Num(number), 0));
                     } else {
                         let name = ["==", "!=", ">=", "<=", ">", "<", "&&", "||", "+", "-", "*", "/"].into_iter().find(|&name| name == token)?;
-                        let right = stack.pop()?;
-                        let left = stack.pop()?;
-                        stack.push(op(name, left, right));
+                        let (right, right_depth) = stack.pop()?;
+                        let (left, left_depth) = stack.pop()?;
+                        let depth = left_depth.max(right_depth) + 1;
+                        if depth > MAX_OBSCRIPT_VM_NESTING {
+                            return None;
+                        }
+                        stack.push((op(name, left, right), depth));
                     }
                     at = end;
                 }
             }
         }
         match stack.len() {
-            1 => stack.pop(),
+            1 => stack.pop().map(|(expr, _)| expr),
             _ => None,
         }
     }

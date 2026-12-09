@@ -111,3 +111,47 @@ fn a_refused_commit_runs_nothing_of_the_arm() {
     assert!(!ran.contains(&SHOW_MESSAGE), "no success is reported: {ran:04x?}");
     assert!(!ran.contains(&REMOVE_ITEM) && !ran.contains(&ADD_ITEM_HEALTH_PERCENT), "{ran:04x?}");
 }
+
+/// A `GameMode` block of `depth` nested `if 1` / `endif`.
+fn nested_ifs(depth: usize) -> ScriptRecord {
+    let mut script = workbench(Vec::new(), 10);
+    let open = statement(0x16, &[0, 0, 2, 0, b' ', b'1']);
+    script.compiled = [
+        statement(0x1d, &[]),
+        statement(0x10, &[0, 0, 0, 0, 0, 0]),
+        open.repeat(depth),
+        statement(0x19, &[]).repeat(depth),
+        statement(0x11, &[]),
+    ]
+    .concat();
+    script
+}
+
+fn read_body(script: &ScriptRecord) -> Option<Vec<Node>> {
+    let blocks = ObScriptProgram::new(script).blocks()?;
+    Reader { script }.body(blocks[0].body_offset())
+}
+
+/// `1 1 +` then `operands - 1` more `1 +`: a left-leaning tree `operands` operators deep.
+fn operator_chain(operators: usize) -> Vec<u8> {
+    [&b" 1 1 +"[..], &b" 1 +".repeat(operators - 1)].concat()
+}
+
+#[test]
+fn an_if_nest_past_the_vm_bound_is_declined_not_built() {
+    // The bound itself still reads (the control), one more does not, and a script nested far past
+    // anything a stack survives (#7823: 200,000 aborted the process) is declined the same way.
+    assert!(read_body(&nested_ifs(MAX_OBSCRIPT_VM_NESTING)).is_some());
+    assert!(read_body(&nested_ifs(MAX_OBSCRIPT_VM_NESTING + 1)).is_none());
+    assert!(read_body(&nested_ifs(200_000)).is_none());
+}
+
+#[test]
+fn an_expression_nested_past_the_vm_bound_is_declined_not_built() {
+    let script = workbench(Vec::new(), 10);
+    let reader = Reader { script: &script };
+    assert!(reader.expr(&operator_chain(MAX_OBSCRIPT_VM_NESTING)).is_some());
+    assert!(reader.expr(&operator_chain(MAX_OBSCRIPT_VM_NESTING + 1)).is_none());
+    // The longest chain a `u16` expression length can carry.
+    assert!(reader.expr(&operator_chain(16_000)).is_none());
+}
