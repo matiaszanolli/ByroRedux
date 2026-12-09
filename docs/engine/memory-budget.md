@@ -220,8 +220,8 @@ process (Skyrim's run was also 126 MiB into swap).
 of every cycle in `soak.csv` (MRS-GRW-001, Phase 1), the split of MRS-GRW-002
 is published for the streaming-off arm (§ Split, below), and the soak gates the
 Q8 bound itself (MRS-GRW-003, § Gate). Each structure that outlives a cell
-unload has its bound and its `mem:` field in § What can grow (MRS-GRW-004),
-except the five rows that name none. Runs from before the
+unload has its bound in § What can grow (MRS-GRW-004), and a `mem:` field
+where that bound moves with the session. Runs from before the
 fix are also in [Texture Streaming § Soaks](texture-streaming.md#123-soaks-a9-a10) and
 [§ Reads in flight](texture-streaming.md#126-reads-in-flight-and-eviction-order-7417-2026-11-25-and--26).
 
@@ -384,8 +384,8 @@ above saw no net growth in any.
 | Texture prefetch store | 256 MiB of ready bytes (`STAGED_BYTE_CAP`; § Texture Prefetch Store) | none |
 
 The five rows with no `mem:` field are bounded by a constant that does not move
-with the session, so a soak could not show them grow. MRS-GRW-004 as worded asks
-for a field on each; those fields are not built.
+with the session, so a soak could not show them grow. MRS-GRW-004 asks for no
+field on them (revision 15).
 
 ### A15 (2026-12-09)
 

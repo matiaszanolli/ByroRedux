@@ -11,7 +11,9 @@ keeps texture streaming off in the reference configuration now that the
 engine default streams BA2 textures. Revision 11 folds in review round 3. Revision 12 records that §3.1 row 12
 now counts the emissive map. Revision 13 records the owner's Q9 decision
 (process VRAM is NVML's figure) and closes Phase 1. Revision 14 records the
-Phase 2 gate and A15.
+Phase 2 gate and A15. Revision 15 records the owner's rewording of
+MRS-GRW-004 (a cache bounded by a constant needs no `mem:` field) and closes
+Phase 2.
 Statements about how an original engine, format, tool or library behaves
 cite external sources; a claim that could not be verified is marked
 **Phase 0: verify** instead of being stated as fact.
@@ -475,7 +477,10 @@ growth that remains is split by owner in
 - **MRS-GRW-004.** Every cache that outlives a cell unload MUST have, listed
   in [Memory Budget § Session growth](../engine/memory-budget.md#session-growth),
   a byte cap or a stated bound and why it holds (a content limit, or a cost
-  per never-reused id), and the `mem:` fields MUST report its size.
+  per never-reused id). The `mem:` fields MUST report the size of each one
+  whose bound moves with the session (a content limit or a cost per id). One
+  bounded by a constant in the code (an entry count or a byte budget) needs no
+  field, since a soak cannot show it grow.
 
 ---
 
@@ -548,7 +553,7 @@ figures read low; the soak counts swap in its sum instead (§2).
 | A12 | Record sizes | `esm_dim8_bench --memory` and `--land` on each wave 1 master, and a locator timing mode (new, Phase 6) | MRS-IDX-003, MRS-IDX-007 and MRS-IDX-008 hold; MRS-IDX-011's table is published |
 | A13 | Geometry rebuild | `m-exteriors.sh fnv boundary`, once normally and once with the MRS-GEO-003 switch; the census on A2's scene | the rebuild log shows the device copy in the normal run and the read-back with the switch (MRS-GEO-002); MRS-GEO-003, MRS-GEO-005 and MRS-GEO-007 hold |
 | A14 | Queue and clips | every A1–A3 scene | peak queued bytes within MRS-UPL-001; no logged frame-thread clip build over MRS-ANM-002's bound |
-| A15 | Session growth | 30-minute `p5-soak.sh fnv`, streaming off and on | MRS-GRW-001 columns present; MRS-GRW-003 holds in both arms; every cache in the Memory Budget § Session growth table has a cap or bound and a `mem:` column (MRS-GRW-004) |
+| A15 | Session growth | 30-minute `p5-soak.sh fnv`, streaming off and on | MRS-GRW-001 columns present; MRS-GRW-003 holds in both arms; every cache in the Memory Budget § Session growth table has a cap or bound, and a `mem:` column where MRS-GRW-004 requires one |
 | A16 | No unloaded world | FO4 `MedTekResearch01`; Starfield `aaaMarkers` in wave 2 | MRS-G-007 holds |
 
 ---
@@ -620,14 +625,13 @@ and #7717 is closed; the next revision sets the wave 1 budgets (Q1).
 attributes. Exit: A15 passes, or the remaining growth is published with the
 owner that holds it.
 
-**Open at HEAD (2026-12-09, `f2cac5a04`).** The growth fix landed ahead of
-Phase 1 (#7718, `a3dd81d12`). MRS-GRW-003's gate is built and A15 ran: both
-arms pass it, and the `mem:` columns are present
+**Met (2026-12-09, `f2cac5a04`).** The growth fix landed ahead of Phase 1
+(#7718, `a3dd81d12`). MRS-GRW-003's gate is built and A15 passes: both arms
+hold the Q8 bound, and the `mem:` columns are present
 ([Memory Budget § A15](../engine/memory-budget.md#a15-2026-12-09)). MRS-GRW-004
-is built for every structure whose bound moves with the session; five caches
-bounded by a constant (an entry cap or a byte budget) have their bound in the
-table but no `mem:` field, which A15's last condition asks for. #7718 stays open
-on those five fields.
+holds as revision 15 words it: every structure whose bound moves with the
+session has its `mem:` field, and the five caches bounded by a constant have
+their bound in the table. #7718 is closed.
 
 **Phase 3 — Compact records.** MRS-IDX-002…005. Exit: A5 passes on every wave
 1 master and the record-index owner bytes are published against Phase 1.
@@ -806,3 +810,4 @@ Where the superseded draft's items went:
 | 12 | 2026-12-09 | §9 Phase 1 status: row 12's report counts the emissive map of a material that authors no emission (#7717), which closes the Starfield item; no requirement changed | — |
 | 13 | 2026-12-09 | Owner decided Q9 (added this revision): process VRAM is NVML's per-process figure, which the `mem:` line and per-load marks now read; §9 Phase 1 exit met, #7717 closed | — |
 | 14 | 2026-12-09 | Phase 2 status: MRS-GRW-003 gate shipped, A15 run (both arms pass Q8), MRS-G-006 met under the gate; MRS-GRW-004 built except five constant-bounded caches' `mem:` fields (#7718); no requirement changed | — |
+| 15 | 2026-12-09 | Owner reworded MRS-GRW-004: a cache bounded by a constant in the code needs no `mem:` field; A15's last condition follows. §9 Phase 2 exit met, #7718 closed | — |
