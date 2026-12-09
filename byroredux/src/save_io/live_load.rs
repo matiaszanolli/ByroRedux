@@ -1382,7 +1382,7 @@ pub(super) fn reinstate_spawned_item_instances(
         };
         let id = pool.allocate(instance);
         drop(pool);
-        match world.get_mut::<Inventory>(entity).and_then(|mut inventory| {
+        match world.get_mut::<Inventory>(entity).and_then(|inventory| {
             inventory.items.get_mut(stack).map(|item| item.instance = Some(id))
         }) {
             Some(()) => reinstated += 1,
@@ -1546,7 +1546,6 @@ mod translator_after_reload_tests {
     use super::translator_after_reload;
     use byroredux_core::ecs::World;
     use byroredux_core::form_id::{FormIdPair, LocalFormId, PluginId};
-    use byroredux_core::stable_form_id::FormIdTranslator as _;
     use byroredux_plugin::esm::reader::GlobalSlot;
 
     /// #7819 — a session with nothing loaded has no load order before the reload, which installs one: the steps after
