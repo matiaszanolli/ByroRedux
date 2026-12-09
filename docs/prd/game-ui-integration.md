@@ -1,12 +1,12 @@
 # Game UI Integration — Product Requirements
 
-**Status**: ACTIVE (2026-11-27). Revision 13 names #7430 as the owner of two open verify items; the history is §12. Statements about
+**Status**: ACTIVE (2026-12-09). Revision 14 folds in review round 5; the history is §12. Statements about
 how an original engine, file format or tool behaves cite external sources
 (the Creation Kit / GECK / CS wikis, xEdit's record definitions, Autodesk's
 Scaleform documentation, the Ruffle project); a claim that could not be
 verified is marked **Phase 0: verify** instead of being stated as fact.
 
-**Tracking**: #6641 (parent). Phases: #6643 (0), #6653 (1), #6661 (2), #6665 (3), #6666 (4), #6667 (5), #6668 (6). Oblivion's sleep/rest and level-up menu contract: #7048, built in #7086.
+**Tracking**: #6641 (parent). Phases: #6643 (0), #6653 (1), #6661 (2), #6665 (3), #6666 (4), #6667 (5), #6668 (6). Phase 4's remaining Q1 surfaces: #7042. Oblivion's sleep/rest and level-up menu contract: #7048, built in #7086.
 
 **Scope**: The player-facing user interface of Oblivion, Fallout 3,
 Fallout: New Vegas, Skyrim and Fallout 4: which surface renders each of a
@@ -125,16 +125,16 @@ behaviour class per host call, one report.
 
 Phase 0 replaced the hand-written inventory (GUI-REG-006): every menu of each game, with its Q1 target surface, is in the checked-in inventories `docs/data/game-ui/menu-inventory-{oblivion,fo3,fnv,skyrim-se,fallout4}.tsv`. What is built is recorded in the [ROADMAP M48 row](../../ROADMAP.md#tier-7--deep-gameplay-systems), which holds every published number, and the registry, stack and path service are designed in [UI System § Menu registry, stack and path access](../engine/ui.md#menu-registry-stack-and-path-access-m48-design-phase-0). The state before the work, on 2026-11-03, is revision 9's §3.1.
 
-What is not built yet, re-measured at HEAD on 2026-11-27:
+What is not built yet, re-measured at HEAD on 2026-12-09:
 
 | # | Item | At HEAD |
 |---|---|---|
 | 1 | Scaleform AS2 extensions | No `_global.gfxExtensions` / `scaleform.gfx.*` surface exists in `crates/ui/src` (GUI-GFX-001, -003, -004; Phase 3) |
-| 2 | Host behaviour | Every catalog method carries its Phase 0 class, and calls are classed live (`ui.host`). Handlers are registered for four Skyrim dialogue methods (`SERVED_METHODS`, `byroredux/src/scaleform_dialogue.rs`) and the message box's `buttonPress` (`scaleform_messagebox.rs`), and the HUD driver installs response handlers (`scaleform_hud.rs`). A headless Skyrim SE run on 2026-11-27 saw the dialogue movie's count go from `H1 served 0` to `H1 served 1` on one click (`ui.host` counts calls and does not name the served ones; `buttonPress` was not exercised). Coverage per game is not complete or published (GUI-HOST-002, -005, -006, GUI-EVT-004; Phase 3) |
+| 2 | Host behaviour | Every catalog method carries its Phase 0 class, and calls are classed live (`ui.host`). The drivers that serve H1 calls are, in `byroredux/src/`, `scaleform_dialogue.rs`, `scaleform_messagebox.rs`, `scaleform_items.rs` (Skyrim inventory, container and barter), `scaleform_rest.rs` (Skyrim Sleep/Wait), `scaleform_console.rs` and `scaleform_fo4_container.rs`; the HUD driver installs response handlers (`scaleform_hud.rs`). The live H1 observation is in the [ROADMAP M48 row](../../ROADMAP.md#tier-7--deep-gameplay-systems), and the menus still without a feed are #7042. H1 coverage per game is not measured or published (GUI-HOST-002, -005, -006, GUI-EVT-004; Phase 3) |
 | 3 | FO3 / FNV `-s` strings | `&-sName;` entities are not resolved: `expand_entity` (`crates/menuxml/src/parse.rs`) returns a name with a capital letter as the bare text `-sName`, and a name with none becomes `0` (read from the code; GUI-FONT-005, Phase 3) |
 | 4 | UI frame cost | `--bench-frames` output has one combined `ui_ms` (`byroredux/src/app_events/harness.rs`), whose timer also covers video and loading-screen ticks. There is no per-menu figure and nothing is published (GUI-OPS-003, -004; Phase 3's exit) |
-| 5 | Race menu | `Game.ShowRaceMenu()` opens the native race and sex page (`Effect::ShowRaceMenu`, GUI-PAGE-002, -003); Phase 5's exit, scenario 9 on Skyrim SE and FNV, is open (#6667) |
-| 6 | Wave 2 | Fallout 4's AS3 extensions, and Fallout 3 and Oblivion beyond the menus already served (Phase 6, #6668); Fallout 4's menu open and close events already run (`crates/scripting/src/fragment/menu_events.rs`) |
+| 5 | Race menu | `Game.ShowRaceMenu()` opens the native race and sex page (`Effect::ShowRaceMenu`, GUI-PAGE-002); Fallout 4's other modes lower to `Effect::ShowAppearanceMenu` (`crates/scripting/src/translate/effects/model.rs`), which opens no editor (GUI-PAGE-003). Phase 5's exit, scenario 9 on Skyrim SE and FNV, is open (#6667) |
+| 6 | Wave 2 | Fallout 4's AS3 extensions, and Fallout 3 and Oblivion beyond the menus already served (Phase 6, #6668). Already running on Fallout 4: its menu open and close events (`crates/scripting/src/fragment/menu_events.rs`) and its installed ContainerMenu movie (`byroredux/src/scaleform_fo4_container.rs`) |
 
 ### 3.2 Host-method behaviour classes
 
@@ -436,9 +436,12 @@ methods:
   settings, with the plugin's `GMST` records overriding it and a
   case-insensitive lookup. **Settled in Phase 0 (§9.1):** they are
   game-setting references, but the plugin's `GMST` records alone resolve one
-  name per game (1 of 102 on FO3, 1 of 145 on FNV); the defaults live in the
-  executable. **Phase 0: verify** the FNV default text, settled by a readable
-  source for it (its executable is packed; #6665).
+  name per game (1 of 102 on FO3, 1 of 145 on FNV). FNV's defaults are listed
+  in [GECK: Complete List of GameSettings](https://geckwiki.com/index.php?title=Complete_List_of_GameSettings),
+  which names 143 of the 145; the other two (`sModffects`, `sReputationSwap`)
+  are declared gaps. **Phase 0: verify** FO3's default text, settled by a
+  documented list of its game settings; the executable is not an R3 source,
+  so the executable values in `menu-string-refs-fo3.tsv` stay hints (#6665).
 
 ### 5.7 Script and engine events (`GUI-EVT`)
 
@@ -565,9 +568,20 @@ methods:
   `menus\sleep_wait_menu.xml` holds `_waitquestion` and `_restquestion` and
   selects one through the root's `user0` (read from `Oblivion - Misc.bsa`
   with `bsa_extract_one` on 2026-11-27).
-- **GUI-XML-010.** Which beds and bedrolls the player may use MUST follow the
-  original's rules for
-  [legal beds and bedrolls](https://en.uesp.net/wiki/Oblivion:Sleeping_and_Eating).
+- **GUI-XML-010.** A bed or bedroll whose ownership names no one or the player
+  MUST count as usable for GUI-XML-005: `SetOwnership` with no owner "makes it
+  legal to sleep in the bed"
+  ([CS: Rent A Room Tutorial](https://cs.uesp.net/wiki/Rent_A_Room_Tutorial);
+  [UESP: Sleeping and Eating](https://en.uesp.net/wiki/Oblivion:Sleeping_and_Eating)
+  lists unowned beds as free to use).
+- **GUI-XML-018.** A bed or bedroll another actor owns MUST NOT open
+  `SleepWaitMenu` in sleep mode: `SetOwnership <NpcID>` makes it "illegal to
+  sleep in the bed"
+  ([CS: Rent A Room Tutorial](https://cs.uesp.net/wiki/Rent_A_Room_Tutorial)).
+- **GUI-XML-019.** A bed or bedroll owned by a faction the player belongs to
+  MUST open `SleepWaitMenu` in sleep mode: joining the Mages or Fighters Guild
+  "gives you a free bed in almost every town"
+  ([UESP: Sleeping and Eating](https://en.uesp.net/wiki/Oblivion:Sleeping_and_Eating)).
 - **GUI-XML-011.** A sleep that an enemy encounter ends early MUST NOT emit a
   successful completion; it MAY emit `SleepCompleted` with
   `interrupted = true` (OSL-SLP-002). This places no requirement on encounter
@@ -594,9 +608,9 @@ methods:
   count and pause state. It joins `hud.status` / `hud.debug`, which stay.
 - **GUI-OPS-002.** A `ui.host <menu>` console command MUST report, for one
   open menu, the count of calls per behaviour class and the distinct H3 /
-  H4 method names, bounded the way the drain's diagnostic set is bounded
-  today (`MAX_DISTINCT_HOST_METHOD_NAMES`, defined in `crates/ui/src/host.rs`,
-  applied in the host-report drain in `byroredux/src/app_frame.rs`).
+  H4 method names, bounded the way the bridge's own name sets are bounded
+  (`MAX_DISTINCT_HOST_METHOD_NAMES`, defined in `crates/ui/src/host.rs`,
+  applied per menu by `HostCallReport::record` in `crates/ui/src/behaviour.rs`).
 - **GUI-OPS-003.** UI cost per frame (Ruffle tick + render + readback +
   upload, plus MenuXml raster) MUST be measurable per open menu and
   published under the ROADMAP bench methodology
@@ -643,7 +657,7 @@ because the machinery is per track.
 
 | Game | In scope | Why / wave |
 |---|---|---|
-| Oblivion | yes | Wave 2, ahead of its engine Tier 3 because it shares FNV's MenuXml machinery and its HUD already ships (M48.4). Sleep/rest and level-up use the Oblivion MenuXml driver (GUI-XML-004…017). |
+| Oblivion | yes | Wave 2, ahead of its engine Tier 3 because it shares FNV's MenuXml machinery and its HUD already ships (M48.4). Sleep/rest and level-up use the Oblivion MenuXml driver (GUI-XML-004…019). |
 | Fallout 3 | yes | Wave 2. MenuXml track, HUD shipped (M48.5); shares FNV's profile, so its MenuXml menus (GUI-XML) land with FNV's in Phase 3, which the [VATS PRD](vats.md) depends on |
 | Fallout: New Vegas | yes | Wave 1. Reference title and second playable route; MenuXml track |
 | Skyrim (LE / SE / AE) | yes | Wave 1. First playable route; AVM1 profile and the SkyUI-class protocols, measured on SE. LE is parse-only in the [compatibility matrix](../../ROADMAP.md#compatibility-matrix), so its live scenarios wait for LE cells to load. LE needs no new profile (§9.1) but has two gaps, both #6826's: `ToggleFavorite` is not in the catalog, and LE ships some menus only as `interface\exported\*.gfx` while the HUD path is fixed to `interface\hudmenu.swf` |
@@ -737,17 +751,23 @@ A*N*.
     document. Check that the level is unchanged while the player edits
     their three picks. Confirm and assert that only those attributes
     rise by their earned bonuses up to 100, the level rises by one, and
-    only the oldest pending level is consumed (GUI-XML-005…008, -014…-016).
+    only the oldest pending level is consumed (GUI-XML-005…008, -010,
+    -014…-016).
 12. **Oblivion sleep refusals and fallback.** Reset the pending-level
     fixture for each leg. Cancel the duration picker, confirm a wait, and
     have a deterministic test interruption end a confirmed sleep before
     its requested duration. Each yields zero successful sleep completions,
     leaves the pending level and attributes unchanged, and keeps
-    `LevelUpMenu` closed. An uninterrupted sleep
+    `LevelUpMenu` closed. In `BrumaOlavsTapAndTack`, activate
+    `BrumaOlavsRentBed` before renting it (the vanilla rent script clears its
+    owner with `SetOwnership`): `SleepWaitMenu` does not open in sleep mode
+    (GUI-XML-018). An uninterrupted sleep
     with no pending level produces a completion and returns to play.
     Repeat the successful menu actions with the corresponding MenuXml
     document withheld and the native fallback installed. Check the same
-    menu codes and leveling results (GUI-XML-009, -011…-013).
+    menu codes and leveling results (GUI-XML-009, -011…-013, -018).
+    GUI-XML-019 has no scenario yet; the script that writes these two picks
+    its guild-bed fixture.
 
 For scenarios 11 and 12, the headless live script is **not written**. Engine
 tests cover part of them: `oblivion_bed_sleep_offers_only_the_oldest_pending_level`
@@ -827,7 +847,7 @@ statement that revision 10 carried and that the 2026-11-27 re-check refuted.
 | GUI-HOST-001 / -003 classes | Every catalog entry has a target class; no entry can be H4 (§3.2), and Skyrim's `GameDelegate.call` sites with run-time names are the measured H4 risk. Online-service methods are H2. A handler must return a value wherever a movie uses a `Command`'s result. | `host-classes-*.tsv` |
 | GUI-GFX-003 extension members | Measured per game. Every Fallout 4 and Starfield movie using `scaleform.gfx.*` defines those classes itself as no-op stubs, so GUI-GFX-002 means overriding them by ABC injection. The pinned Ruffle has none of the AS2 extension names. | `gfx-extensions-*.tsv`; `crates/ui/examples/gfx_extension_census.rs` |
 | GUI-HUD-003 / -005 feed paths | Skyrim feeds sit under `_root.HUDMovieBaseInstance`; Fallout 4's are document-relative with 0..1 setters, and `HUDCompassWidget` has no ActionScript (later served by #7036). FFDec was not installed; Fallout 4 "engine fed" rows are inferred. | `hud-feeds-*.tsv`; `crates/ui/examples/hud_feed_paths.rs` |
-| GUI-FONT-005 | `&-sName;` XML entities name built-in settings whose default text is in the executable; the masters' `GMST` records resolve almost none. FO3 defaults are readable; FNV's executable is SteamStub-packed. Lookup is case-insensitive. | `menu-string-refs-*.tsv`; `crates/plugin/examples/menu_gmst_census.rs strings` |
+| GUI-FONT-005 | `&-sName;` XML entities name built-in settings; the masters' `GMST` records resolve almost none. FNV's defaults are in [GECK: Complete List of GameSettings](https://geckwiki.com/index.php?title=Complete_List_of_GameSettings) (143 of 145 names, re-checked 2026-12-09 against the local dump); FO3 has no documented list found yet, and the table's executable values are hints only. Lookup is case-insensitive. | `menu-string-refs-*.tsv`; `crates/plugin/examples/menu_gmst_census.rs strings` |
 | GUI-PAGE-005 strings | Engine text and vanilla equivalents are listed per page; the residues Phase 0 found are fixed (#6825). | `native-page-strings.tsv` |
 | §7.1 Skyrim LE | **No new profile.** Two gaps: `ToggleFavorite` is missing from the catalog, and LE ships some menus only as `interface\exported\*.gfx` while `ScaleformGame::menu_path` is fixed to `interface\hudmenu.swf`. | `host-diff-skyrim-le-vs-se.tsv` |
 | §7.1 Starfield / Q6 | **Out of M48.** Its movies, the HUD included, use a `BSUIDataManager` / `UIDataShuttleConnector` data-model contract, not a `BGSCodeObj` function table, so the Fallout 4 adapter finds nothing. | `gfx-extensions-starfield.tsv` |
@@ -837,21 +857,11 @@ statement that revision 10 carried and that the 2026-11-27 re-check refuted.
 
 `crates/plugin/examples/info_result_census.rs` greps the `INFO` result scripts of an ObScript-era master.
 
-**Open at the Phase 0 exit**, with each item's state re-checked on 2026-11-27. The table lists what is still
+**Open at the Phase 0 exit**, with each item's state re-checked on 2026-12-09. The table lists what is still
 open; the other items it named at the exit are answered (the Fallout 4 compass, #7036; `ShowMap`, #6823; the
-native-page residues, #6825; the AVM2 path adapter, which Phase 2 built with its absent-path test).
-
-**Skyrim MQ101 stage 0 (#6824).** The runtime retains the QSDT conditions but
-does not evaluate them for Papyrus fragments. The VMAD parser drops the
-log-entry index, the fragment loader groups effects by quest and stage, and
-`quest_fragment_dispatch_system` runs the combined chain.
-`quest_terminal_stage_system` evaluates the conditions for terminal flags
-and successor quests after fragment dispatch.
-
-Skyrim SE binds `Fragment_27` and `Fragment_156` to stage 0 log entries 3
-and 4, respectively. Their `MQQuickstart` comparisons are 3 and 4 and
-the normal value is 0. Stage 75's `Fragment_13` has no log-entry condition.
-#7714 tracks the runtime gate and its regression test before Skyrim A9.
+native-page residues, #6825; the AVM2 path adapter, which Phase 2 built with its absent-path test; Skyrim MQ101's
+stage 0 quickstart fragments, which since #7714 (`c1253300e`, 2026-12-05) run only when their stage log entry's
+conditions pass, with Fallout 4 and Starfield (VMAD v6) bindings ungated until their index is checked).
 
 | Item | Why open | Owner |
 |---|---|---|
@@ -860,8 +870,7 @@ the normal value is 0. Stage 75's `Fragment_13` has no log-entry condition.
 | Skyrim `call` callback reaching the vitals and compass angle | Bytecode reading only. The HUD meters are fed through the path service, so nothing depends on it today. | #6826 |
 | Ruffle's behaviour for the `provisional:` extension rows | Rest on Autodesk semantics, not a Ruffle test. | #6826 |
 | Skyrim LE: `ToggleFavorite`, exported `.gfx` menu paths | Catalog and path-resolution gaps; LE is in scope (§7.1). | #6826 |
-| FNV default setting text (GUI-FONT-005) | Packed executable. | #6665 |
-| Gate Skyrim MQ101 stage 0 fragments on their authored conditions | Dispatch currently ignores the log-entry conditions. The fix gates Skyrim A9. | #7714 |
+| FO3 default setting text (GUI-FONT-005) | No documented list of FO3's game settings found; FNV's is the GECK list. | #6665 |
 | Whether `ShowRaceMenu` returns before its menu closes, on every game (GUI-PAGE-002) | No script found tells the two apart. | #6667 |
 
 **Phase 1 — Registry and stack.** GUI-REG-001…011, GUI-PAGE-001,
@@ -892,7 +901,7 @@ GUI-PAGE-005/006. Exit: Phase P passes on the chosen surface on both
 games (`dt1-dialogue-layers.sh` on FNV, the new Phase P leg of
 `dt2-skyrim-forcegreet.sh` on Skyrim, GUI-PAGE-004), and menu surface
 coverage is published for both.
-**Closed** (#6666); Skyrim dialogue runs on `dialoguemenu.swf` (S1) and New Vegas dialogue on `dialog_menu.xml` (S2), with the results in the ROADMAP M48 row.
+**Dialogue closed** (#6666): Skyrim dialogue runs on `dialoguemenu.swf` (S1) and New Vegas dialogue on `dialog_menu.xml` (S2), with the results in the ROADMAP M48 row. **The other menus Q1 assigns are open** on #7042; menu surface coverage is in the compatibility matrix's menu column.
 
 **Phase 5 — Race menu.** GUI-PAGE-002/003/007 per Q4. Exit: scenario 9 passes
 on Skyrim SE and FNV, and the MQ101 Known Issue is closed in ROADMAP.
@@ -904,13 +913,13 @@ every in-scope game.
 **Open** (#6668): §3.1 row 6.
 
 **Phase 7 — Oblivion sleep and level-up menus** (#7048, built in #7086).
-GUI-XML-004…017, on the playable bindings of [Oblivion Skill-Use
+GUI-XML-004…019, on the playable bindings of [Oblivion Skill-Use
 Leveling Phase 3](oblivion-skill-use-leveling.md#9-delivery-sequence)
 (#7047). Exit: scenarios 11 and 12 pass.
-**Closed as issues** (#7086) on a live Weynon House run, with both the
-installed MenuXml documents and the native fallback, and on engine tests. The
-scripted headless check for the two scenarios is not written (§7.2), so the
-exit has no re-runnable measurement yet.
+**Open.** The work is built and its issues are closed (#7086), exercised on a
+live Weynon House run with both the installed MenuXml documents and the native
+fallback, and by engine tests. The exit is not measured: the headless script for
+scenarios 11 and 12 is not written (§7.2), and no issue owns it yet.
 
 Dependencies: M43's dialogue layers (closed) for Phase 4; M47.2 / M47.3 for
 the script queries and blocks of Phase 1 (`MenuMode`, `Begin MenuMode`,
@@ -1074,3 +1083,4 @@ Each needs the project owner. The recommendation is the first option.
 | 11 | 2026-11-27 | Review round 4 folded in. §9.1 and requirements corrected where refuted: vanilla uses `MenuMode` codes; FNV `VCG01` and FO3 `CG00` also call `ShowRaceMenu`, and no caller proves the call's return timing (GUI-PAGE-002 narrowed, GUI-PAGE-007 added as an engine choice). §3.1 rows 2–4, GUI-HUD-004, GUI-REG-005, line references, resolved verify notes and orphaned owners updated. Starfield moved out of §7.1 scope as Q6 decided (GUI-NG-009); Skyrim LE's gaps owned. Q7 decided: one narrow Ruffle text patch, GUI-NG-001 reworded. One observable per ID (GUI-REG-012, -013, GUI-XML-008…017); §6 rows 9–11; scenarios 8, 9, 11, 12; four stale HEAD citations in §2 and GUI-HOST-002; §8 homes and denominator; Phase 7; design owners; §9.1 shortened | claude: revise |
 | 12 | 2026-11-27 | Owner approved revision 11's scope changes: GUI-NG-001 narrowed by Q7; Starfield out of scope (GUI-NG-009); GUI-PAGE-007; host behaviour coverage published in the M48 row; Phase 7 and the split requirement IDs | owner: approved |
 | 13 | 2026-11-27 | #7430 filed to own the two verify items that had no open issue (the HUD draw rule under a modal; menu flags and codes with no source); GUI-REG-003, GUI-REG-004 and the §9.1 open table name it | — |
+| 14 | 2026-12-09 | Review round 5 folded in: §9.1 MQ101 stage-0 gap settled by #7714 (open row removed); §3.1 rows 2, 5, 6 re-measured (Skyrim item / rest / console and Fallout 4 container drivers, `ShowAppearanceMenu`); GUI-OPS-002 citation; #7042 on the Tracking line and Phase 4; GUI-FONT-005 settled for FNV from the GECK GameSettings list, FO3 left a verify; Phase 7 reopened until its headless exit exists; GUI-XML-010 split into observables (-018, -019) with a scenario 12 leg; ROADMAP number linked, not restated | claude: revise |
