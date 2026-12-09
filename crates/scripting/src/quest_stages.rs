@@ -129,6 +129,10 @@ pub struct QuestStageState {
     /// their startup stage runs (CK *OnInit*, [`Self::take_started`]). Process-local like `events`.
     #[cfg_attr(feature = "save", serde(skip, default))]
     started: Vec<QuestFormId>,
+    /// Quests whose script state a fragment's deferred writes already reset at the point of `Start()`, so the
+    /// dispatch's reset ([`Self::take_started`]) must not forget what the fragment wrote after it (#7820).
+    #[cfg_attr(feature = "save", serde(skip, default))]
+    state_reset: Vec<QuestFormId>,
 }
 
 impl Resource for QuestStageState {}
@@ -234,6 +238,24 @@ impl QuestStageState {
         };
         self.events.push(event);
         Some(event)
+    }
+
+    /// Record that `quest`'s script state was reset where its fragment started it (#7820).
+    pub fn note_state_reset(&mut self, quest: QuestFormId) {
+        if !self.state_reset.contains(&quest) {
+            self.state_reset.push(quest);
+        }
+    }
+
+    /// Whether `quest`'s script state was already reset where a fragment started it; consumes the record (#7820).
+    pub fn take_state_reset(&mut self, quest: QuestFormId) -> bool {
+        match self.state_reset.iter().position(|reset| *reset == quest) {
+            Some(index) => {
+                self.state_reset.swap_remove(index);
+                true
+            }
+            None => false,
+        }
     }
 
     /// The quests started since the last call, in order, each once (a game whose dispatch never takes

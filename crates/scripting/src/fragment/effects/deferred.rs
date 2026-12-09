@@ -298,6 +298,10 @@ pub struct DeferredFragmentEffects {
         byroredux_plugin::esm::records::condition::ConditionStringId,
         crate::ScriptObject,
     )>,
+    /// #7820 — each quest this fragment started, with how many variable and object writes were queued when it did:
+    /// the quest's script-state reset (CK *OnInit*) applies at that point of the write stream, so what the fragment
+    /// wrote before `Start()` is forgotten and what it wrote after stays.
+    pub(in crate::fragment) quest_starts: Vec<(QuestFormId, usize, usize)>,
     /// M47.2 — update registrations Papyrus VM runs asked for: the owner,
     /// the script, the change.
     pub(in crate::fragment) script_updates: Vec<(u32, String, super::UpdateRequest)>,
@@ -369,6 +373,7 @@ impl DeferredFragmentEffects {
             faction_relations: Vec::new(),
             quest_variables: Vec::new(),
             quest_objects: Vec::new(),
+            quest_starts: Vec::new(),
             script_updates: Vec::new(),
             faction_changes: Vec::new(),
             alias_overrides: Vec::new(),
@@ -529,8 +534,7 @@ impl DeferredFragmentEffects {
         self.flush_reference_motion_type_changes(world);
         self.flush_cinematic_presentation(world);
         self.flush_faction_changes(world);
-        self.flush_quest_variables(world);
-        self.flush_quest_objects(world);
+        self.flush_quest_script_state(world);
         self.flush_script_updates(world);
         self.flush_faction_relations(world);
 
@@ -1173,38 +1177,61 @@ impl DeferredFragmentEffects {
         }
     }
 
-    fn flush_quest_variables(&mut self, world: &World) {
-        if !self.quest_variables.is_empty() {
-            match world.try_resource_mut::<crate::QuestScriptVariables>() {
-                Some(mut variables) => {
-                    for (quest, variable, value) in self.quest_variables.drain(..) {
-                        variables.set(quest, variable, value);
-                    }
-                }
-                None => {
-                    log::debug!(
-                        "{} quest-variable write(s) dropped: QuestScriptVariables not installed",
-                        self.quest_variables.len()
-                    );
-                    self.quest_variables.clear();
-                }
-            }
-        }
+    /// Note that this fragment started `quest`: its script-state reset lands here in the write stream (#7820).
+    pub(in crate::fragment) fn note_quest_started(&mut self, quest: QuestFormId) {
+        self.quest_starts.push((quest, self.quest_variables.len(), self.quest_objects.len()));
     }
 
-    fn flush_quest_objects(&mut self, world: &World) {
-        if !self.quest_objects.is_empty() {
-            match world.try_resource_mut::<crate::QuestScriptObjects>() {
-                Some(mut objects) => {
-                    for (quest, variable, value) in self.quest_objects.drain(..) {
-                        objects.set(quest, variable, value);
-                    }
+    /// Apply the queued script-variable and object writes in order, resetting each quest this fragment started at the
+    /// point it started (#7820): the reset the dispatch would otherwise run afterwards erases the writes made after
+    /// `Start()`.
+    fn flush_quest_script_state(&mut self, world: &World) {
+        let resets: Vec<(Vec<QuestFormId>, usize, usize)> = std::mem::take(&mut self.quest_starts)
+            .into_iter()
+            .filter_map(|(quest, at_variable, at_object)| {
+                let owners = crate::fragment::reference::quest_script_reset_owners(world, quest)?;
+                if let Some(mut stages) = world.try_resource_mut::<QuestStageState>() {
+                    stages.note_state_reset(quest);
                 }
-                None => {
-                    log::debug!("object script-variable writes dropped: QuestScriptObjects not installed");
-                    self.quest_objects.clear();
+                Some((owners, at_variable, at_object))
+            })
+            .collect();
+        let variables = std::mem::take(&mut self.quest_variables);
+        match world.try_resource_mut::<crate::QuestScriptVariables>() {
+            Some(mut store) => {
+                let count = variables.len();
+                for (position, (quest, variable, value)) in variables.into_iter().enumerate() {
+                    for reset in resets.iter().filter(|reset| reset.1 == position) {
+                        reset.0.iter().for_each(|owner| store.reset(*owner));
+                    }
+                    store.set(quest, variable, value);
+                }
+                for reset in resets.iter().filter(|reset| reset.1 >= count) {
+                    reset.0.iter().for_each(|owner| store.reset(*owner));
                 }
             }
+            None if !variables.is_empty() => {
+                log::debug!("{} quest-variable write(s) dropped: QuestScriptVariables not installed", variables.len())
+            }
+            None => {}
+        }
+
+        let objects = std::mem::take(&mut self.quest_objects);
+        match world.try_resource_mut::<crate::QuestScriptObjects>() {
+            Some(mut store) => {
+                let count = objects.len();
+                for (position, (quest, variable, value)) in objects.into_iter().enumerate() {
+                    for reset in resets.iter().filter(|reset| reset.2 == position) {
+                        reset.0.iter().for_each(|owner| store.reset(*owner));
+                    }
+                    store.set(quest, variable, value);
+                }
+                for reset in resets.iter().filter(|reset| reset.2 >= count) {
+                    reset.0.iter().for_each(|owner| store.reset(*owner));
+                }
+            }
+            None if !objects.is_empty() => log::debug!("object script-variable writes dropped: QuestScriptObjects not installed"),
+            None => {}
         }
     }
 

@@ -27,6 +27,7 @@ pub(super) fn apply_quest_scoped_effect(
             let previous_stage = stages.set_stage(quest, *stage);
             if !was_started {
                 deferred.scene_actor_bindings_dirty = true;
+                deferred.note_quest_started(quest);
             }
             Some(QuestStageAdvanced {
                 quest,
@@ -44,6 +45,7 @@ pub(super) fn apply_quest_scoped_effect(
             let event = stages.start_quest(quest, start_up_stage);
             if event.is_some() {
                 deferred.scene_actor_bindings_dirty = true;
+                deferred.note_quest_started(quest);
             }
             event
         }

@@ -1174,6 +1174,56 @@ fn a_quest_resets_its_script_state_as_it_starts_unless_run_once() {
     );
 }
 
+/// #7820 — a quest's reset as it starts lands where `Start()` runs in the fragment: what the fragment wrote to
+/// the started quest's script before it is forgotten, what it wrote after stays (and so does it through the
+/// dispatch's own reset, which must not run a second time).
+#[test]
+fn a_write_after_start_survives_the_started_quests_reset() {
+    const OTHER: QuestFormId = QuestFormId(0x0001_0F30);
+    let other_script = parsed_source("ScriptName VmStartedScript extends Quest\nInt Property Before Auto\nInt Property After Auto\n");
+    let script = parsed_source(
+        "ScriptName QF_VmStartThenWrite extends Quest\n\
+         Quest Property Other Auto\n\
+         Function Fragment_1()\n\
+           VmStartedScript o = Other as VmStartedScript\n\
+           o.Before = 3\n\
+           Other.Start()\n\
+           o.After = 7\n\
+         EndFunction\n",
+    );
+    let scripts: HashMap<String, Arc<Script>> = [("vmstartedscript".to_owned(), Arc::clone(&other_script))].into();
+    let library = Installed(&scripts);
+    let needed = check_function_reason(Arc::clone(&script), "Fragment_1", Some(&library)).expect("runs");
+    let mut world = world_with_fragment(script);
+    let other_vmad = ScriptInstanceData {
+        version: 5,
+        object_format: 2,
+        scripts: vec![ScriptInstance { name: "VmStartedScript".into(), status: 0, properties: Vec::new() }],
+    };
+    world.init_resource::<crate::QuestScriptVariables>();
+    world.init_resource::<crate::QuestScriptObjects>();
+    world.insert_resource(crate::QuestScriptInstances(Arc::new([(OTHER, other_vmad)].into())));
+    {
+        let mut fragments = world.resource_mut::<crate::QuestStageFragments>();
+        for needed in needed {
+            fragments.insert_vm_script(needed);
+        }
+        let mut vmad = vmad();
+        vmad.scripts[0].properties.push(ScriptProperty {
+            name: "Other".into(),
+            status: 1,
+            value: PropertyValue::Object { form_id: OTHER.0, alias: -1 },
+        });
+        fragments.insert_vmad(Q, vmad);
+    }
+    world.resource_mut::<QuestStageState>().set_stage(Q, 10);
+    crate::fragment::quest_fragment_dispatch_system(&world);
+    crate::fragment::quest_fragment_dispatch_system(&world);
+    let read = |name: &str| world.resource::<crate::QuestScriptVariables>().get(OTHER, crate::QuestScriptVariables::property_key(name));
+    assert_eq!(read("Before"), None, "written before Start(): forgotten by the reset");
+    assert_eq!(read("After"), Some(7.0), "written after Start(): kept, on this dispatch and the next");
+}
+
 /// A script whose `OnInit` the VM cannot run is declined whole, so it never half-runs.
 #[test]
 fn a_quest_script_with_an_unmodelled_oninit_is_declined() {

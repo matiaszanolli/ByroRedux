@@ -987,6 +987,44 @@ pub fn quest_script_init_system(world: &World, _dt: f32) {
     run_deliveries(world, deliveries);
 }
 
+/// The quest and its alias scripts' owners whose script state forgets its writes as `quest` starts (CK *OnInit*), or
+/// `None` for a quest that does not reset: one without Papyrus scripts, or a Run Once quest.
+pub(crate) fn quest_script_reset_owners(world: &World, quest: QuestFormId) -> Option<Vec<QuestFormId>> {
+    let papyrus = world.try_resource::<crate::QuestScriptInstances>().is_some_and(|instances| instances.0.contains_key(&quest));
+    let run_once = world
+        .try_resource::<crate::quest_stages::QuestDefinitionRegistry>()
+        .is_some_and(|registry| registry.is_run_once(quest));
+    if !papyrus || run_once {
+        return None;
+    }
+    Some(
+        std::iter::once(quest)
+            .chain(world.try_resource::<AliasScriptOwners>().into_iter().flat_map(|owners| {
+                owners
+                    .table()
+                    .iter()
+                    .filter(|(_, (owner_quest, _))| *owner_quest == quest.0)
+                    .map(|(owner, _)| QuestFormId(*owner))
+                    .collect::<Vec<_>>()
+            }))
+            .collect(),
+    )
+}
+
+/// Forget every write to `owners`' scripts, numeric and object.
+pub(crate) fn reset_quest_script_state(world: &World, owners: &[QuestFormId]) {
+    if let Some(mut variables) = world.try_resource_mut::<crate::QuestScriptVariables>() {
+        for owner in owners {
+            variables.reset(*owner);
+        }
+    }
+    if let Some(mut objects) = world.try_resource_mut::<crate::QuestScriptObjects>() {
+        for owner in owners {
+            objects.reset(*owner);
+        }
+    }
+}
+
 /// CK *OnInit*: "OnInit is called again when an object is reset. All your variables and properties
 /// will be reset before OnInit is called. For Quests and Aliases this will happen when your quest
 /// starts", unless the quest is Run Once ("Ticking the 'Run Once' flag, however, prevents the Quest
@@ -1004,32 +1042,13 @@ pub(crate) fn reset_started_quests(world: &World) {
     }
     let mut deliveries = Vec::new();
     for quest in started {
-        let papyrus = world.try_resource::<crate::QuestScriptInstances>().is_some_and(|instances| instances.0.contains_key(&quest));
-        let run_once = world
-            .try_resource::<crate::quest_stages::QuestDefinitionRegistry>()
-            .is_some_and(|registry| registry.is_run_once(quest));
-        if !papyrus || run_once {
+        // #7820 — a fragment that started the quest reset it where it did, so the writes it made after `Start()` stay.
+        let already_reset = world.try_resource_mut::<QuestStageState>().is_some_and(|mut stages| stages.take_state_reset(quest));
+        let Some(owners) = quest_script_reset_owners(world, quest) else {
             continue;
-        }
-        let owners: Vec<QuestFormId> = std::iter::once(quest)
-            .chain(world.try_resource::<AliasScriptOwners>().into_iter().flat_map(|owners| {
-                owners
-                    .table()
-                    .iter()
-                    .filter(|(_, (owner_quest, _))| *owner_quest == quest.0)
-                    .map(|(owner, _)| QuestFormId(*owner))
-                    .collect::<Vec<_>>()
-            }))
-            .collect();
-        if let Some(mut variables) = world.try_resource_mut::<crate::QuestScriptVariables>() {
-            for owner in &owners {
-                variables.reset(*owner);
-            }
-        }
-        if let Some(mut objects) = world.try_resource_mut::<crate::QuestScriptObjects>() {
-            for owner in &owners {
-                objects.reset(*owner);
-            }
+        };
+        if !already_reset {
+            reset_quest_script_state(world, &owners);
         }
         log::debug!("quest {:08X} started: its script state reset", quest.0);
         let scripts = world

@@ -61,6 +61,7 @@ pub(super) fn apply_scene_effect(
                 let event = stages.start_quest(quest, start_up_stage);
                 if event.is_some() {
                     deferred.scene_actor_bindings_dirty = true;
+                    deferred.note_quest_started(quest);
                 }
                 event
             } else {
