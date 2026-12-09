@@ -524,7 +524,6 @@ fn every_component_or_resource_impl_is_saved_or_explicitly_allowlisted() {
         ("WorkerPool", "the engine's worker threads, queues and counters (PRD worker-pool, WKP-POOL-005): closures and thread handles that cannot be serialised and hold nothing the world needs; a load re-derives whatever its materials still want"),
         ("TerrainHeightService", "session cache of generated terrain height maps and their pool jobs (#6195); the maps themselves persist in the on-disk cache, keyed by source-texture bytes"),
         ("SelectedRef", "debug-console selection using session-local entity identity"),
-        ("StreamStateSnapshots", "actor state parked between an ordinary stream-tile eviction and that same tile's reload within one worldspace session (#3299) — not cleared by drain_streaming_state (its own unload batch re-captures every resident actor, and those rows carry persistent-root actors across a worldspace crossing, #7710); a row is consumed by the restore that claims it and a save load removes the store. A save reloads cells from authored data and the real registry saves resident actors' own components, so persisting this scratch would be a second, staler source of truth for state the save system already owns"),
         ("SkinSlotPool", "GPU bone-palette allocation bookkeeping rebuilt as skinned meshes spawn"),
         ("OwnershipTracker", "derived entity-ownership index rebuilt by spawn/stamp paths"),
         ("OwnershipTelemetry", "diagnostic counters derived from OwnershipTracker"),
@@ -1451,7 +1450,8 @@ fn every_delta_column_is_parked_or_explicitly_not() {
         ("ScriptTimer", "ScriptState.timer"),
         ("RumbleOnActivate", "ScriptState.rumble"),
     ];
-    /// (delta column, the `ActorStreamSnapshot` field that carries it).
+    /// (delta column, the `ActorStreamSnapshot` field that carries it). The save load reads each for the
+    /// hysteresis ring's references (`park_unresolved_actor_progress`, #7857).
     const STREAM_SNAPSHOT: &[(&str, &str)] = &[
         ("Transform", "position"),
         ("TravelState", "travel_destination"),
@@ -1618,10 +1618,20 @@ fn every_delta_column_is_parked_or_explicitly_not() {
         "#6085: parked fields with no delta column or listed reason: {orphan_fields:?}",
     );
     let snapshot_src = include_str!("../cell_loader/stream_snapshot.rs");
+    // #7857 — the load side: a reference the reload did not stream back gets the row built from its saved columns.
+    let ring_park = snapshot_src
+        .split("pub(crate) fn park_unresolved_actor_progress(")
+        .nth(1)
+        .and_then(|body| body.split("\n}\n").next())
+        .expect("the save load's ring park");
     for (column, field) in STREAM_SNAPSHOT {
         assert!(
             snapshot_src.contains(&format!("pub(crate) {field}:")),
             "{column} -> ActorStreamSnapshot.{field}: no such field",
+        );
+        assert!(
+            ring_park.contains(&format!("\"{column}\"")),
+            "{column}: the save load's ring park does not read it, so a ring actor's {field} is lost (#7857)",
         );
     }
 }
@@ -1676,7 +1686,9 @@ fn the_schema_fingerprint_is_pinned() {
     // component codec column, registered after `CharacterIdentity`.
     // #7811 — `LeveledActorPicks` (the actor each placed leveled-actor reference generated) joined the registry as
     // a new resource column, registered after `PersistentReferenceStates`.
-    const BASELINE_SCHEMA_FINGERPRINT: u64 = 0x6cd8_6a66_5ebb_d7e5;
+    // #7857 — `StreamStateSnapshots` (evicted actors' package progress) joined the registry as a new resource
+    // column, registered after `LeveledActorPicks`.
+    const BASELINE_SCHEMA_FINGERPRINT: u64 = 0xa024_72ca_19ab_39d1;
     let actual = build_save_registry().schema_fingerprint();
     assert_eq!(
         actual, BASELINE_SCHEMA_FINGERPRINT,

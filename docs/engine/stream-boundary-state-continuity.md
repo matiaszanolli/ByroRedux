@@ -148,8 +148,7 @@ assumed):
   (`cell_loader::reference_state`, the `scripts` map) and put back by the
   script attach. The same row carries the actor's `ScriptPackage` (#6072)
   and a corpse's root pose (#6073): a corpse has no package state, so this
-  snapshot never kept a row for it, and the snapshot is cleared on every
-  drain and never saved. #6085 added the actor's `ActiveMagicEffects`
+  snapshot never kept a row for it. #6085 added the actor's `ActiveMagicEffects`
   (parked with its `ActorValues` as one unit, so a timed *Recover* effect's
   pending revert survives — otherwise the buff turned permanent), the
   `WeaponDrawn` / `IgnoreCrime` markers, and the `ScriptTimer` /
@@ -170,8 +169,14 @@ in this codebase gets (`crates/core/src/ecs/resources/ownership.rs`):
 - A snapshot that's never claimed (the tile never comes back — worldspace
   changed, save loaded elsewhere, session ended) is bounded by what writes
   it, not by a clear: one row per actor with package state (the key is the
-  actor's FormID), consumed by the restore that claims it, and the whole
-  store removed by a save load (`reference_state.rs`). **A worldspace drain
+  actor's FormID), consumed by the restore that claims it. **The store is
+  saved (#7857):** for an actor that is not resident a row is the only
+  record of its progress. A save load replaces the outgoing session's store
+  with the saved one after the reload, applies the rows of actors the reload
+  made resident (`restore_resident_actor_snapshots`), and builds rows for the
+  hysteresis ring's actors, which were resident when the save was taken and
+  are not streamed back, from their own saved columns
+  (`park_unresolved_actor_progress`). **A worldspace drain
   does not clear it (#7710).** The drain unloads the whole resident set and
   the persistent root in one batch, and that batch's own eviction captures a
   row for every actor, so a clear before it emptied nothing that outlived the
@@ -179,7 +184,7 @@ in this codebase gets (`crates/core/src/ecs/resources/ownership.rs`):
   (companions, quest NPCs: freed from radius streaming but drained at every
   worldspace crossing) from losing its Travel / Escort progress on each door
   round trip. A row therefore can outlive the worldspace session it was
-  captured in, up to the next restore of that actor or a save load, and
+  captured in, up to the next restore of that actor, and
   restores that older position and `Seated` state (`install_package_now`
   reselects at the first tick). Bounding rows by game time is open work, not
   done.

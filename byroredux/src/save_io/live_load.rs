@@ -867,7 +867,9 @@ pub fn execute_pending_save_loads(
     // this very cell first among them, but the window equally covers
     // inventory/equipment/weapon/actor-values/dead rows. Rows whose
     // reference is not resident stay parked for the next eviction.
-    let restored_rows = crate::cell_loader::reference_state::restore_resident(world);
+    let restored_rows = crate::cell_loader::reference_state::restore_resident(world)
+        // #7857 — and the saved package progress of actors that were evicted when the save was taken.
+        + crate::cell_loader::stream_snapshot::restore_resident_actor_snapshots(world);
     // #6133 — a dead row restored here is on an already-resident placement.
     crate::combat::release_held_dead_actor_reconciliations(world);
     if restored_rows > 0 {
@@ -951,6 +953,8 @@ pub fn execute_pending_save_loads(
     // The parked rows decode the same columns the overlay does, so through the same load order.
     let (parked_rows, report) = translated(translator.clone(), || {
         crate::cell_loader::reference_state::park_unresolved_snapshot_rows(world, &snapshot, &unresolved)
+            // #7857 — the ring's package progress (travel, escort, a scripted greeting) for the respawn.
+            + crate::cell_loader::stream_snapshot::park_unresolved_actor_progress(world, &snapshot, &unresolved)
     });
     tally(report);
     if parked_rows > 0 {

@@ -932,7 +932,8 @@ fn saved_type_shape_changes_require_format_major_bump() {
     // #7805 — v160 is a semantic bump with no shape change: level-up points moved from a skill's `base`
     // (now re-derived from SPECIAL) to its `stored` layer.
     // #7824 — refreshed WITH a major bump (v160 -> v161): `SavedReferenceState` gained the required `additions_only`.
-    const BASELINE_MAJOR: u16 = 161;
+    // #7857 — refreshed WITH a major bump (v161 -> v162): the new saved `StreamStateSnapshots`.
+    const BASELINE_MAJOR: u16 = 162;
     // #4465 — refreshed WITH a major bump (v24 -> v25). `ReferenceState`
     // gained the required `picked_up` tombstone field (the durable half of
     // the P3 `PickedUp` marker, carried through the registered
@@ -1440,7 +1441,9 @@ fn saved_type_shape_changes_require_format_major_bump() {
     // `#[serde(skip, default)]` process-local list like its `started` sibling, so no saved shape changed.
     // The fingerprint hashes the declaration's text, skipped fields included; removing that one field
     // from the hashed text gives back the previous value exactly.
-    const BASELINE_SHAPE_FINGERPRINT: u64 = 0xd7c2_285b_61fa_8f14;
+    // #7857 — v162: `StreamStateSnapshots` (and its `ActorStreamSnapshot` rows) joined the saved registry as a NEW
+    // resource column, refreshed WITH the major bump above.
+    const BASELINE_SHAPE_FINGERPRINT: u64 = 0x434a_8e49_f5a9_fa90;
     // #6715 — refreshed WITHOUT a major bump: `CurrentCellContext` and
     // `CurrentExteriorContext` moved from `cell_loader/transition.rs` to
     // `components/indices.rs`, and each shape string is keyed by its file path.
@@ -1747,6 +1750,7 @@ fn source_discovery_follows_registry_and_nested_save_modules() {
         "scripting/src/actor_value_save.rs",
         "cell_loader/reference_state.rs",
         "cell_loader/leveled_actor.rs",
+        "cell_loader/stream_snapshot.rs",
     ] {
         assert!(
             sources.iter().any(|path| path.ends_with(suffix)),

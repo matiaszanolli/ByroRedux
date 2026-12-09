@@ -1168,6 +1168,24 @@ pub(crate) fn restore_resident(world: &mut World) -> usize {
     applied
 }
 
+/// One saved component column, by the saved entity id, for parking rows of references the reload did not
+/// stream back (#5054). A column that does not decode parks nothing and says so.
+pub(crate) fn saved_column<T: serde::de::DeserializeOwned>(
+    snapshot: &byroredux_save::Snapshot,
+    name: &str,
+) -> HashMap<u32, T> {
+    let Some(value) = snapshot.components.get(name) else {
+        return HashMap::new();
+    };
+    match serde_json::from_value::<Vec<(u32, T)>>(value.clone()) {
+        Ok(rows) => rows.into_iter().collect(),
+        Err(e) => {
+            log::warn!("save load: column '{name}' failed to decode for parking: {e}");
+            HashMap::new()
+        }
+    }
+}
+
 /// #5054 — park the saved state of references the load did not respawn.
 ///
 /// An exterior save holds resident cells out to the streaming hysteresis
@@ -1189,67 +1207,52 @@ pub(crate) fn park_unresolved_snapshot_rows(
     if unresolved.is_empty() || world.try_resource::<PersistentReferenceStates>().is_none() {
         return 0;
     }
-    fn column<T: serde::de::DeserializeOwned>(
-        snapshot: &byroredux_save::Snapshot,
-        name: &str,
-    ) -> HashMap<u32, T> {
-        let Some(value) = snapshot.components.get(name) else {
-            return HashMap::new();
-        };
-        match serde_json::from_value::<Vec<(u32, T)>>(value.clone()) {
-            Ok(rows) => rows.into_iter().collect(),
-            Err(e) => {
-                log::warn!("save load: column '{name}' failed to decode for parking: {e}");
-                HashMap::new()
-            }
-        }
-    }
-    let mut inventories = column::<Inventory>(snapshot, "Inventory");
-    let mut equipment = column::<EquipmentSlots>(snapshot, "EquipmentSlots");
-    let mut weapons = column::<EquippedWeapon>(snapshot, "EquippedWeapon");
+    let mut inventories = saved_column::<Inventory>(snapshot, "Inventory");
+    let mut equipment = saved_column::<EquipmentSlots>(snapshot, "EquipmentSlots");
+    let mut weapons = saved_column::<EquippedWeapon>(snapshot, "EquippedWeapon");
     let mut values = HashMap::new();
-    for (entity, saved) in column::<byroredux_scripting::actor_value_save::SavedActorValues>(snapshot, "ActorValues") {
+    for (entity, saved) in saved_column::<byroredux_scripting::actor_value_save::SavedActorValues>(snapshot, "ActorValues") {
         match byroredux_scripting::actor_value_save::load_values(world, entity, saved) {
             Ok(Some(value)) => { values.insert(entity, value); }
             Ok(None) => {}
             Err(e) => log::warn!("save load: ActorValues entity {entity} cannot be parked: {e}"),
         }
     }
-    let mut spells = column::<byroredux_scripting::SpellList>(snapshot, "SpellList");
-    let mut perks = column::<byroredux_core::character::Perks>(snapshot, "Perks");
+    let mut spells = saved_column::<byroredux_scripting::SpellList>(snapshot, "SpellList");
+    let mut perks = saved_column::<byroredux_core::character::Perks>(snapshot, "Perks");
     let mut controls =
-        column::<byroredux_scripting::ActorControlState>(snapshot, "ActorControlState");
-    let mut bleedouts = column::<byroredux_scripting::Bleedout>(snapshot, "Bleedout");
-    let mut dismembers = column::<byroredux_core::character::DismemberRecord>(snapshot, "DismemberRecord");
+        saved_column::<byroredux_scripting::ActorControlState>(snapshot, "ActorControlState");
+    let mut bleedouts = saved_column::<byroredux_scripting::Bleedout>(snapshot, "Bleedout");
+    let mut dismembers = saved_column::<byroredux_core::character::DismemberRecord>(snapshot, "DismemberRecord");
     let mut script_packages =
-        column::<byroredux_scripting::script_packages::ScriptPackage>(snapshot, "ScriptPackage");
-    let mut transforms = column::<byroredux_core::ecs::Transform>(snapshot, "Transform");
+        saved_column::<byroredux_scripting::script_packages::ScriptPackage>(snapshot, "ScriptPackage");
+    let mut transforms = saved_column::<byroredux_core::ecs::Transform>(snapshot, "Transform");
     let mut two_states =
-        column::<byroredux_scripting::TwoStateActivator>(snapshot, "TwoStateActivator");
+        saved_column::<byroredux_scripting::TwoStateActivator>(snapshot, "TwoStateActivator");
     let mut variables =
-        column::<byroredux_scripting::ScriptVariables>(snapshot, "ScriptVariables");
-    let mut timers = column::<byroredux_scripting::ScriptTimer>(snapshot, "ScriptTimer");
-    let mut rumbles = column::<byroredux_scripting::papyrus_demo::RumbleOnActivate>(
+        saved_column::<byroredux_scripting::ScriptVariables>(snapshot, "ScriptVariables");
+    let mut timers = saved_column::<byroredux_scripting::ScriptTimer>(snapshot, "ScriptTimer");
+    let mut rumbles = saved_column::<byroredux_scripting::papyrus_demo::RumbleOnActivate>(
         snapshot,
         "RumbleOnActivate",
     );
     let mut effects = HashMap::new();
-    for (entity, saved) in column::<byroredux_scripting::actor_value_save::SavedActiveMagicEffects>(snapshot, "ActiveMagicEffects") {
+    for (entity, saved) in saved_column::<byroredux_scripting::actor_value_save::SavedActiveMagicEffects>(snapshot, "ActiveMagicEffects") {
         match byroredux_scripting::actor_value_save::load_active_effects(world, entity, saved) {
             Ok(Some(value)) => { effects.insert(entity, value); }
             Ok(None) => {}
             Err(e) => log::warn!("save load: ActiveMagicEffects entity {entity} cannot be parked: {e}"),
         }
     }
-    let weapon_drawn = column::<byroredux_scripting::obscript_state::WeaponDrawn>(
+    let weapon_drawn = saved_column::<byroredux_scripting::obscript_state::WeaponDrawn>(
         snapshot,
         "WeaponDrawn",
     );
-    let ignore_crime = column::<byroredux_scripting::obscript_state::IgnoreCrime>(
+    let ignore_crime = saved_column::<byroredux_scripting::obscript_state::IgnoreCrime>(
         snapshot,
         "IgnoreCrime",
     );
-    let dead = column::<Dead>(snapshot, "Dead");
+    let dead = saved_column::<Dead>(snapshot, "Dead");
 
     // One resource guard at a time (#4982): read the store's keys, drop it,
     // then take the pool.

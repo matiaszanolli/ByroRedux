@@ -750,7 +750,11 @@ pub const FORMAT_MAGIC: &[u8; 8] = b"BYRSAVE\0";
 /// v160 -> v161 (#7824): each parked `ReferenceState` row gained `additions_only`, a required field marking a row
 /// parked from a still-disabled reference, whose inventory and values are what scripts added to it and are
 /// laid over the authored ones on respawn instead of replacing them. A v160 row cannot say which kind it is.
-pub const FORMAT_MAJOR: u16 = 161;
+///
+/// v161 -> v162 (#7857): a new resource column, `StreamStateSnapshots` (the package progress of evicted actors: a
+/// finished errand or escort, a pending scripted greeting; stable FormIDs). A v161 save never held it, so an actor
+/// evicted when it was taken would run its finished package again.
+pub const FORMAT_MAJOR: u16 = 162;
 /// Additive-format version. Bumped when fields are added compatibly.
 pub const FORMAT_MINOR: u16 = 0;
 

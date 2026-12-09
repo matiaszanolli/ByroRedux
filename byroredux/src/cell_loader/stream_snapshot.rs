@@ -42,7 +42,17 @@
 //! spreading the hash exists to produce. Animation-phase state is out of
 //! scope for the reasons §4 records. Script locals, a script package and a
 //! corpse's pose are parked in the durable `reference_state` row instead
-//! (#6071–#6073), which survives drains and saves; this store does neither.
+//! (#6071–#6073).
+//!
+//! ## Saves (#7857)
+//!
+//! The store is saved: for an actor that is not resident a row is the only
+//! record of its progress. A load restores it after the reload, applies the
+//! rows of actors the reload made resident
+//! ([`restore_resident_actor_snapshots`]), and builds rows for the actors
+//! of the hysteresis ring, which were resident when the save was taken and
+//! are not streamed back, from their own saved columns
+//! ([`park_unresolved_actor_progress`]).
 
 use byroredux_core::ecs::components::{FormIdComponent, Furniture, GlobalTransform, Transform};
 use byroredux_core::ecs::resource::Resource;
@@ -72,8 +82,9 @@ use byroredux_core::ecs::components::Escorted;
 pub(crate) const POSITION_DIVERGENCE_EPSILON: f32 = 8.0;
 
 /// One actor's carried-over state. Every reference is a FormID, never an
-/// `EntityId` — see [`StreamStateSnapshots`].
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// `EntityId` — see [`StreamStateSnapshots`]. Saved as it is (#7857), its
+/// FormIDs through the stable-FormID adapter.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ActorStreamSnapshot {
     /// Where the actor actually was when its tile was evicted.
     pub(crate) position: Vec3,
@@ -84,6 +95,7 @@ pub(crate) struct ActorStreamSnapshot {
     pub(crate) rotation: Quat,
     /// `AmbientPackageRuntime.active_package_form_id` — a FormID, so
     /// trivially safe to carry.
+    #[serde(with = "byroredux_core::stable_form_id::option")]
     pub(crate) active_package_form_id: Option<u32>,
     /// `TravelState.destination`, resolved once and frozen by
     /// `travel_system`, so restoring it verbatim resumes rather than
@@ -117,6 +129,7 @@ pub(crate) struct ActorStreamSnapshot {
     /// snapshot would name a dead one — or, worse, a live but *different*
     /// entity. This is the concrete reason the store cannot be
     /// "serialize the component, deserialize it back".
+    #[serde(with = "byroredux_core::stable_form_id::option")]
     pub(crate) seated_furniture_form_id: Option<u32>,
     /// `Seated.animation_restore` — the five plain scalars `sandbox_seat_system`
     /// captured before parking the actor in its seat (#3333).
@@ -162,15 +175,38 @@ pub(crate) fn rotation_matches(a: Quat, b: Quat) -> bool {
 
 /// FormID-keyed store of actor state captured at tile eviction.
 ///
-/// Bounded per §5: cleared wholesale on `drain_streaming_state`, the single
-/// choke point every exterior teardown funnels through. A snapshot is only
-/// ever meaningful for "the player might walk back to this exact tile in
-/// this exact worldspace session", and a drain is precisely the moment that
-/// stops being true — so a TTL would be a more complicated way to express a
-/// weaker rule.
-#[derive(Debug, Default)]
+/// Bounded per §5: a row is consumed by the restore that claims it. A
+/// snapshot is only ever meaningful for "the player might walk back to this
+/// exact tile", so a TTL would be a more complicated way to express a weaker
+/// rule.
+///
+/// Saved (#7857): for an actor that is not resident a row is the only record
+/// of its package progress (a finished errand or escort, a pending scripted
+/// greeting), so a save taken after its tile was evicted would otherwise lose
+/// it, and the finished package would run, and fire its fragments, again.
+/// The keys and the FormIDs inside go through the stable-FormID adapter.
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct StreamStateSnapshots {
-    by_form_id: HashMap<u32, ActorStreamSnapshot>,
+    #[serde(with = "stable_rows")]
+    by_form_id: Rows,
+}
+
+type Rows = HashMap<u32, ActorStreamSnapshot>;
+
+/// `stable_form_id::map` named at the one map type: called generically from
+/// this crate, its `&M: IntoIterator` bound overflows the trait search (as
+/// `leveled_actor`'s picks note).
+mod stable_rows {
+    use super::{ActorStreamSnapshot, Rows};
+    use byroredux_core::stable_form_id::map;
+
+    pub(super) fn serialize<S: serde::Serializer>(rows: &Rows, serializer: S) -> Result<S::Ok, S::Error> {
+        map::serialize::<Rows, u32, ActorStreamSnapshot, S>(rows, serializer)
+    }
+
+    pub(super) fn deserialize<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Rows, D::Error> {
+        map::deserialize::<Rows, u32, ActorStreamSnapshot, D>(deserializer)
+    }
 }
 
 impl Resource for StreamStateSnapshots {}
@@ -625,6 +661,95 @@ pub(crate) fn restore_actor_snapshot(
     }
 
     restored
+}
+
+/// #7857 — the save load's restore for actors the reload made resident. The
+/// reload spawned them with the store absent (`without_parked_state`), so no
+/// spawn claimed a row; the saved store exists again only once the resources
+/// are restored. A row whose actor is resident now was captured while that
+/// actor was evicted, so the save holds no column of its own for it: apply
+/// the row as the respawn would have, from where the reload placed the actor.
+/// An actor that also has saved columns gets them from the overlay after
+/// this. Returns the rows applied.
+pub(crate) fn restore_resident_actor_snapshots(world: &mut World) -> usize {
+    let form_ids: Vec<u32> = match world.try_resource::<StreamStateSnapshots>() {
+        Some(store) => store.by_form_id.keys().copied().collect(),
+        None => return 0,
+    };
+    let resident: Vec<(EntityId, u32)> = form_ids
+        .into_iter()
+        .filter_map(|form_id| {
+            byroredux_scripting::condition::resolve_entity_by_global_form_id(world, form_id)
+                .map(|entity| (entity, form_id))
+        })
+        .collect();
+    let mut applied = 0;
+    for (entity, form_id) in resident {
+        let (position, rotation) = world
+            .get::<Transform>(entity)
+            .map(|transform| (transform.translation, transform.rotation))
+            .unwrap_or_default();
+        if restore_actor_snapshot(world, entity, form_id, position, rotation) {
+            applied += 1;
+        }
+    }
+    applied
+}
+
+/// #7857 — the save load's half for the hysteresis ring (#5054): an actor
+/// resident when the save was taken, which the reload did not stream back.
+/// Its progress is in the save's own columns, which the overlay cannot apply
+/// without the entity, so build the row its eviction would have captured and
+/// leave it for the respawn. The ambient package that ran is not saved (it is
+/// re-derived), so the row names none and its markers go on the package the
+/// respawn installs, as the overlay's do on a resident actor. A seat is not
+/// rebuilt: the saved `Seated` holds the furniture's entity, not its FormID,
+/// and the package re-seats the actor. Returns the rows parked.
+pub(crate) fn park_unresolved_actor_progress(
+    world: &mut World,
+    snapshot: &byroredux_save::Snapshot,
+    unresolved: &[(u32, byroredux_core::form_id::FormIdPair)],
+) -> usize {
+    use super::reference_state::saved_column;
+    if unresolved.is_empty() || world.try_resource::<StreamStateSnapshots>().is_none() {
+        return 0;
+    }
+    let mut transforms = saved_column::<Transform>(snapshot, "Transform");
+    let mut travels = saved_column::<TravelState>(snapshot, "TravelState");
+    let traveled = saved_column::<Traveled>(snapshot, "Traveled");
+    let escorted = saved_column::<Escorted>(snapshot, "Escorted");
+    let mut greets = saved_column::<Option<crate::systems::forcegreet::SavedForceGreet>>(
+        snapshot,
+        "ForceGreetDirective",
+    );
+    let rows: Vec<(u32, ActorStreamSnapshot)> = unresolved
+        .iter()
+        .filter_map(|&(old, pair)| {
+            let transform = transforms.remove(&old)?;
+            let row = ActorStreamSnapshot {
+                position: transform.translation,
+                rotation: transform.rotation,
+                active_package_form_id: None,
+                travel_destination: travels.remove(&old).map(|travel| travel.destination),
+                traveled: traveled.contains_key(&old),
+                escorted: escorted.contains_key(&old),
+                greeted: false,
+                scripted_greet: greets.remove(&old).flatten(),
+                find_progress: None,
+                seated_furniture_form_id: None,
+                seated_animation_restore: None,
+                seated_marker_idx: None,
+            };
+            // The store's key is the reference's global FormID (`FormIdPool::local_of`).
+            row.has_package_state().then_some((pair.local.0, row))
+        })
+        .collect();
+    let parked = rows.len();
+    let mut store = world.resource_mut::<StreamStateSnapshots>();
+    for (form_id, row) in rows {
+        store.insert(form_id, row);
+    }
+    parked
 }
 
 #[cfg(test)]
@@ -1151,5 +1276,114 @@ mod tests {
         at(&mut world, actor, Vec3::new(5.0, 0.0, 0.0));
         capture_actor_snapshots(&mut world, &[actor]);
         assert!(world.resource::<StreamStateSnapshots>().is_empty());
+    }
+
+    fn progress_row(destination: Vec3) -> ActorStreamSnapshot {
+        ActorStreamSnapshot {
+            position: Vec3::new(3900.0, 0.0, 250.0),
+            rotation: Quat::IDENTITY,
+            active_package_form_id: None,
+            travel_destination: Some(destination),
+            traveled: true,
+            escorted: true,
+            greeted: false,
+            scripted_greet: None,
+            find_progress: None,
+            seated_furniture_form_id: None,
+            seated_animation_restore: None,
+            seated_marker_idx: None,
+        }
+    }
+
+    fn save_and_decode(world: &World) -> (byroredux_save::SaveRegistry, byroredux_save::Snapshot) {
+        let registry = crate::save_io::build_save_registry();
+        let snapshot = byroredux_save::save_world(world, &registry).unwrap();
+        let bytes = byroredux_save::encode(&snapshot, registry.schema_fingerprint()).unwrap();
+        let decoded = byroredux_save::decode(&bytes, registry.schema_fingerprint()).unwrap();
+        (registry, decoded)
+    }
+
+    /// #7857 — the saved store follows its plugins: the actor key and the package and furniture FormIDs inside
+    /// are stable identities, and the row of an actor whose plugin the load lacks is dropped.
+    #[test]
+    fn the_saved_store_follows_a_changed_load_order() {
+        use byroredux_core::stable_form_id::test_support::shift;
+        let mut store = StreamStateSnapshots::default();
+        let mut row = progress_row(Vec3::X);
+        row.active_package_form_id = Some(0x0200_0030);
+        row.seated_furniture_form_id = Some(0x0200_0040);
+        row.seated_marker_idx = Some(1);
+        row.find_progress = Some((2, false));
+        store.insert(0x0200_0010, row);
+        store.insert(0x0100_0011, progress_row(Vec3::Y));
+        let (loaded, _) = shift(&store, &[]);
+        assert_eq!(loaded.len(), 1, "the removed plugin's actor is dropped");
+        let moved = loaded.get(0x0100_0010).expect("the shifted plugin's actor, at its new slot");
+        assert_eq!(moved.active_package_form_id, Some(0x0100_0030));
+        assert_eq!(moved.seated_furniture_form_id, Some(0x0100_0040));
+        assert_eq!((moved.traveled, moved.escorted, moved.find_progress), (true, true, Some((2, false))));
+    }
+
+    /// #7857 path 2 — the save was taken after the actor's tile was evicted: its row is saved, comes back
+    /// with the load, and is applied once the actor is resident (the reload spawned it with no store).
+    #[test]
+    fn a_saved_row_is_applied_to_an_actor_the_load_made_resident() {
+        const ACTOR: u32 = 0x0001_9011;
+        let destination = Vec3::new(4000.0, 0.0, 250.0);
+        let mut src = fixture();
+        src.resource_mut::<StreamStateSnapshots>().insert(ACTOR, progress_row(destination));
+        let (registry, decoded) = save_and_decode(&src);
+
+        let mut dst = fixture();
+        byroredux_save::restore_resources(&mut dst, &registry, &decoded).unwrap();
+        assert_eq!(dst.resource::<StreamStateSnapshots>().len(), 1, "the row came back with the save");
+        let actor = spawn_with_form_id(&mut dst, ACTOR);
+        at(&mut dst, actor, Vec3::new(100.0, 0.0, 250.0));
+        assert_eq!(restore_resident_actor_snapshots(&mut dst), 1);
+        assert!(dst.get::<Traveled>(actor).is_some(), "a finished errand stays finished");
+        assert!(dst.get::<Escorted>(actor).is_some(), "a finished escort does not run again");
+        assert_eq!(dst.get::<TravelState>(actor).map(|travel| travel.destination), Some(destination));
+        assert_eq!(dst.get::<Transform>(actor).map(|t| t.translation), Some(Vec3::new(3900.0, 0.0, 250.0)));
+        assert!(dst.resource::<StreamStateSnapshots>().is_empty(), "the row is consumed");
+    }
+
+    /// #7857 path 1 — the save was taken while the actor stood in the hysteresis ring: resident, so its progress
+    /// is in its own columns, but the reload does not stream it back. The load builds the row its eviction would
+    /// have written, and the respawn gets the finished markers and the pending scripted greeting.
+    #[test]
+    fn a_ring_actors_saved_progress_is_parked_for_its_respawn() {
+        use crate::systems::forcegreet::{ForceGreetDirective, SavedForceGreet};
+        const ACTOR: u32 = 0x0001_9012;
+        let destination = Vec3::new(4000.0, 0.0, 250.0);
+        let walked = Vec3::new(3900.0, 0.0, 250.0);
+        let mut src = fixture();
+        let actor = spawn_with_form_id(&mut src, ACTOR);
+        at(&mut src, actor, walked);
+        src.insert(actor, TravelState { destination });
+        src.insert(actor, Traveled);
+        src.insert(actor, Escorted);
+        let greet = SavedForceGreet { topic: Some(0x0000_0777), radius: 150.0 };
+        src.insert(actor, greet.restore().unwrap());
+        // A placed static with a transform and nothing else parks no row.
+        let bystander = spawn_with_form_id(&mut src, 0x0001_9013);
+        at(&mut src, bystander, Vec3::ONE);
+        let (registry, decoded) = save_and_decode(&src);
+
+        let mut dst = fixture();
+        byroredux_save::restore_resources(&mut dst, &registry, &decoded).unwrap();
+        let remap = byroredux_save::build_form_id_remap(&dst, &registry, &decoded);
+        let unresolved = byroredux_save::unresolved_form_id_pairs(&registry, &decoded, &remap);
+        assert_eq!(unresolved.len(), 2, "neither reference was streamed back");
+        assert_eq!(park_unresolved_actor_progress(&mut dst, &decoded, &unresolved), 1);
+
+        let authored = Vec3::new(100.0, 0.0, 250.0);
+        let respawned = spawn_with_form_id(&mut dst, ACTOR);
+        at(&mut dst, respawned, authored);
+        assert!(restore_actor_snapshot(&mut dst, respawned, ACTOR, authored, Quat::IDENTITY));
+        assert!(dst.get::<Traveled>(respawned).is_some() && dst.get::<Escorted>(respawned).is_some());
+        assert_eq!(dst.get::<TravelState>(respawned).map(|travel| travel.destination), Some(destination));
+        assert_eq!(dst.get::<Transform>(respawned).map(|t| t.translation), Some(walked));
+        let directive = dst.get::<ForceGreetDirective>(respawned).map(|d| (d.topic, d.radius));
+        assert_eq!(directive, Some((Some(0x0000_0777), 150.0)), "the scripted greeting is still pending");
     }
 }

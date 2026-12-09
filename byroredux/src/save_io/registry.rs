@@ -412,6 +412,10 @@ pub fn build_save_registry() -> SaveRegistry {
     r.register_resource_codec("PersistentReferenceStates",
         crate::cell_loader::reference_state::save_parked, crate::cell_loader::reference_state::load_parked);
     r.register_resource::<crate::cell_loader::leveled_actor::LeveledActorPicks>("LeveledActorPicks");
+    // #7857 — the package progress of evicted actors (a finished errand or escort, a pending scripted greeting),
+    // which no column of theirs holds while they are not resident. Restored after the reload, not before: the
+    // reload's teardown and spawns run without the store (`without_parked_state`).
+    r.register_resource::<crate::cell_loader::stream_snapshot::StreamStateSnapshots>("StreamStateSnapshots");
     // M45.1 — the cell identity + plugin set the save was taken in,
     // so `load` knows which cell to reload before applying deltas.
     r.register_resource::<CurrentCellContext>("CurrentCellContext");

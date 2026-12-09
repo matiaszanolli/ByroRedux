@@ -37,6 +37,8 @@ const STABLE: &[&str] = &[
     "VmModEventBuilders",
     // Hand Equipment #7399 — the hands' readied spells (`left_spell` / `right_spell`), stable FormIDs.
     "EquipmentSlots",
+    // #7857 — evicted actors' package progress: keyed by the actor's FormID, the package and seat furniture inside.
+    "StreamStateSnapshots",
     // Restored before the cell reload (`PRE_RELOAD_RESOURCES`): the live load reloads the session's own plugins, so
     // the load order they read through before the reload is the one it rebuilds (Phase 7 slice 3).
     "ReferenceEnableState", "ReferenceLockState", "ReferenceScriptState", "ScriptedFactionChanges",
