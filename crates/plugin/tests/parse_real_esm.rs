@@ -2574,12 +2574,13 @@ fn parse_rate_fnv_esm() {
         index.recipe_records.len(),
     );
 
-    // At least one EXPL must have parsed damage > 0 — proves the DATA
-    // sub-record decode fires.
+    // EXPL damage decodes from the DATA sub-record. #7832 — the floor is the
+    // count measured since #6541 moved the read to xEdit's offset (89 of 154);
+    // the old 100 was set while the decoder read the radius as the damage.
     let expls_with_damage = index.explosions.values().filter(|e| e.damage > 0.0).count();
     assert!(
-        expls_with_damage >= 100,
-        "EXPL with damage > 0 = {}/{}, expected >= 100 (DATA decode \
+        expls_with_damage >= 89,
+        "EXPL with damage > 0 = {}/{}, expected >= 89 (DATA decode \
          regression)",
         expls_with_damage,
         index.explosions.len(),
