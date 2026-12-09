@@ -82,11 +82,11 @@ since shipped; still real gaps — world-query search across unloaded data, cond
 injected packages/spells/keywords/names/voice-type/combat overlays — don't re-file as discoveries), crate docstrings
 (`translate/mod.rs`, `fragment.rs`, `fragment/vm/`, `fragment/budget.rs`, `cleanup.rs` marker house rules).
 
-**Known-open — cite, don't re-file** (re-verified 2026-12-07 with `gh issue view`; #7403 closed 2026-11-29 with the hand-equipment PRD's SHIPPED move —
+**Known-open — cite, don't re-file** (re-verified 2026-12-09 with `gh issue view`; #5764, #6657, #6667, #7059 and #7661 are the cited ones still open; #7403 closed 2026-11-29 with the hand-equipment PRD's SHIPPED move —
 its native, `Actor.HasMagicEffectWithKeyword`, is `54d314395`, `has_magic_effect_with_keyword_reads_only_applied_effects`; #6657 — M24.2 Phase 3, condition subjects and the FO3/FNV/Skyrim hooks — is open too, and still collects `Refs #6657` getter commits): #5764 (interpreter deferral ~0.8 µs a delivery; a value-called function or an
 array/struct-holding frame cannot suspend — the budget-split residual; its idle-walk half shipped as `11685934d`,
 Dim 2),
-Closed since the 2026-11-30 sync: #7714 (bound stage fragments gate on their log entry, `c1253300e`, Dim 2),
+Closed since the 2026-12-07 sync (details in the Dims named): #7802 (Dim 2), #7820 (Dim 2), #7858 (Dim 2), #7824 (Dim 4), #7821 / #7822 / #7751 / #7932 / #7748 (Dim 7), #7823 (Dim 6), #7923 / #7927 / #7928 (Dim 3 / Dim 1) and #7878 (`RemoveReputation` 0x123a is hosted beside `AddReputation` by `bump_reputation` over `remove_standing`, flooring each axis at 0, `f1b993519`, Dim 6). Closed since the 2026-11-30 sync: #7714 (bound stage fragments gate on their log entry, `c1253300e`, Dim 2),
 #7621 (ObScript load-order queries, `801fa653d`, Dims 6/7), #7624 (VM declines logged, `d806620bf`, Dim 4), #7589 (jail
 confiscation, `e37234f40`, Dim 2), #7558 (`6b7b68a44`, Dim 6) and #4137 (retitled to the `DPLT` default package list,
 `6805b264b`, `/audit-ai`; its Use Script half is Dim 4). Closed since the 2026-11-14 sync: #6854 (XCT Phase 3 — offscreen arrival, multi-hop, followers, census; `4b71155ca`/`52e514b62`, Dim 4), #6899 (`PlayMusic` replaces the
@@ -278,7 +278,7 @@ they cannot see:
   generation-keyed index rebuilt only when `FormIdComponent` membership moves, first duplicate wins as the old scan did,
   #6338 `ab3a604bf`) and its inverse `entity_global_form_id` returns 0x14 for the player
   (#5979 `a6e66a08c`, which deleted the per-writer copies) — a local 0x14 special-case elsewhere is drift, and the
-  number is spelled `PLAYER_REFERENCE` (the plugin actor module, re-exported by the scripting crate; #7527 `881482a13`). A VMAD
+  number is spelled `PLAYER_REFERENCE` (the plugin actor module, re-exported by the scripting crate; #7527 `881482a13`), and the currency form 0x0F is `guards::CURRENCY_FORM` (the VM's per-game caps / gold / credits names alias it; #7927 / #7928 `c7ae4e313`, the workspace guard `no_production_source_redeclares_the_player_reference_or_currency_form`). A VMAD
   `None` object property resolves to absent, never form 0 (`ScriptInstance::object_form_id`, #5971 `34cc809ae`). `Disable`/`Enable` classify the receiver through the same
   alias-aware `receiver_object` as their siblings (an alias-bound marker must not decline alone).
 - **Placeholders are coverage with a hole**: `Effect::is_placeholder` (`ShowAppearanceMenu`, `RequestSave`,
@@ -349,7 +349,11 @@ apply_effect_itself, the_nested_lock_residual_list_names_every_type_apply_effect
   `Globals` first, quest resources second) on any path are the finding. The stage/objective *pair* itself is taken
   TypeId-sorted everywhere — `resource_2_mut` for writes, `World::try_resource_2` for the guard-free getter
   (`evaluate_guard_guard_free`, #6101 `824c620a5`; TypeIds move with the feature set, so a code-order pair reddens the
-  lock-order lane in only some builds) — two sequential `resource::<…>()` reads of the pair are the recurrence.
+  lock-order lane in only some builds) — two sequential `resource::<…>()` reads of the pair are the recurrence. A guard
+  evaluated under those write guards reads quest status from the held `QuestStageState`, never through a second guard:
+  `IsEssential()` goes through `bleedout::is_essential_with_stages` and `running_alias_flags_of_entity_in`, since the
+  plain getters retake the guard and panicked the lock tracker when an alias carried the Essential flag (#7802 `b5574303c`,
+  `an_is_essential_guard_under_the_quest_write_guards_reads_the_held_stages`).
 - **A VM run holds the quest write guards** (regression guards, 2026-11-29 ECS audit): a resource or storage its natives
   read must never be held elsewhere while quest state is read. `check_quest_own_scripts` copies the `QuestScriptInstances`
   table and drops it and `QuestOwnScripts` first (the MCM natives), the ambient pass, `explain_ambient_packages` and
@@ -451,7 +455,11 @@ apply_effect_itself, the_nested_lock_residual_list_names_every_type_apply_effect
   #5984 `73fddb4b8`). Allocation caps (#5791 `5c3c5758d`): `MAX_ARRAY_ELEMENTS` / `MAX_STRING_BYTES` reuse the SDK's
   `MAX_SCRIPT_ARRAY_ELEMENTS` (512) / `MAX_SCRIPT_STRING_BYTES` (4 KiB) and stop the run in `Expr::New`, array
   literals, `Add`/`Insert` and both string-concat sites; a stored script variable follows at most `MAX_STORED_DEPTH`
-  = 8 levels (a struct cycle `s.m = s` stops instead of overflowing the stack, #5983 `9018a5523`). The *checks* run
+  = 8 levels (a struct cycle `s.m = s` stops instead of overflowing the stack, #5983 `9018a5523`). A non-finite float
+  stops the run where the VM produces it — float `+ - * /` and `Math.Sqrt` / `Pow` / `Log` / `Exp` go through `finite`,
+  as an integer division by zero stops — and a `String` cast reads "inf" / "NaN" as 0, so none reaches a quest variable,
+  global or `JcHeap` that every later save would then fail on (#7858 `974353266`, `a_non_finite_float_stops_the_script_before_it_is_kept`,
+  `a_non_finite_math_result_stops_the_script`; a new float-producing native that skips `finite` is the regression). The *checks* run
   under `catching_panics` (#6000), the run itself does not (populate does); the
   production `unreachable!`/`expect` arms in `fragment/vm/interp.rs` each rest on a "loaded/checked above" invariant — re-verify.
   Script variables live in the saved `QuestScriptVariables` (numbers) / `QuestScriptObjects` (objects, strings,
@@ -466,6 +474,11 @@ apply_effect_itself, the_nested_lock_residual_list_names_every_type_apply_effect
   `quest_fragment_dispatch_system` and again before each queued stage. A start path that does not push onto that
   list, or a stage run without the call ahead of it, is the finding
   (`a_quest_resets_its_script_state_as_it_starts_unless_run_once`, `a_quest_script_oninit_follows_the_saved_gate`).
+  A fragment's own `Start()` resets where it runs, not afterwards: `note_quest_started` records the write-stream
+  positions and `flush_quest_script_state` applies `quest_script_reset_owners` / `reset_quest_script_state` at that point
+  (writes before `Start()` are forgotten, writes after it stay) and marks `QuestStageState::state_reset`, which the
+  dispatch's reset consumes (`take_state_reset`) to skip the wipe and still deliver `OnInit` (#7820 `338c6dc5e`,
+  `a_write_after_start_survives_the_started_quests_reset`).
 - **Frame budget** (`fragment/budget.rs`, #5763): `VmFrameBudget` = `DEFAULT_FRAME_BUDGET` (10 000 statements) per
   frame, `RUN_START_COST` (16) per run, renewed by `event_cleanup_system` — a budget nothing renews kills the
   interpreter after one frame. A run that has not started defers onto `FragmentExecutionQueue` with zero delay; a
@@ -576,11 +589,11 @@ calling `take_requests` is the recurrence).
   table (indices verified against TES5Edit; a function is added as one `condition/catalog.rs` `ROWS` entry, in `CATALOG` order; `CATALOG` was 24 at #5380 `395d2d831`, which added 56 `GetQuestRunning`,
   74 `GetGlobalValue`, 77 `GetRandomPercent` — the last rides `StoryManagerRng`, a documented 50.0 with none
   installed, and draws an integer 0..=99 as the CK says — `pick(100)`, #5646 `6701086fd`; the module-doc table and a row-count pin
-  (`the_module_doc_table_lists_the_whole_catalog`) track the catalog, #5648 `2ed7f8ec3`. `GetQuestRunning`
+  (`the_module_doc_table_lists_the_whole_catalog`) track the catalog, #5648 `2ed7f8ec3`. A row whose `Games` include FO3 moves the declined-INFO pin of `crates/scripting/tests/condition_catalog_real_data.rs` (1 009 of `Fallout3.esm`'s INFOs since `GetOffersServicesNow`, #7879 `3a080ca3c`): re-run and re-pin that leg with the row. `GetQuestRunning`
   reads `is_running` alone — a stopped/completed/failed quest is not running, #5636 `aac92c6ca`; the plugin-side
   `param1_is_form_id` load-order remap mirrors the catalog by index, with rows for 56/71/74 and an exhaustive
   mirror test, #5637 `722c06a76`; M47.2 grew `CATALOG` to 48, #5778 `71e488a26` to 52, #5750/#6251/the crime
-getters to 77, #6460 `102e4f5cd` + the tempering read to 88, #6558 `612f876f9` +9 to 97, #6545 `d3db6fd58` +4 to 101 and #6657's `IsWeaponSkillType` (109, FO3/FNV) to 102 and `GetPermanentActorValue` (495, FO3/FNV, #6654 `3ae93950b`) to 103 and `GetSleeping`/`GetUnconscious`/`GetIsCreatureType` (PERK-HOOK-007, `b73899734`) to 106 and Skyrim-only `IsTorchOut` (102, `d3460fa73`) to 107, and `GetOffersServicesNow` (255, true when the `ActivePackages` row's `PackageRegistry` record has package flag bit 0, `955e9676e`, `get_offers_services_now_reads_the_active_package`) to 108 and FO3/FNV's VATS camera-path family — `GetVATSValue` 408 (`84b551a75`), the area checks 518-521 (`359e65b1c`) and the visibility checks 525-528 (`d46924740`), all read from `vats_context.rs`'s `VatsActionContext` and answering 0 outside playback; 518-528 resolve to `Unknown` in other games through `from_index_in` — to 117, then `HasSpell` (264, `SpellList`; Skyrim and later) with Skyrim's 543 second index for `GetQuestCompleted` (`2005a26d9`) and `ModdedItemHasKeyword` (749, the `ModdedItem` keywords, `ee21ba7d2`) to 119 (the array length is the live count; #6251 `f57c75616` added 35 `GetDisabled`, 47 `GetItemCount`
+getters to 77, #6460 `102e4f5cd` + the tempering read to 88, #6558 `612f876f9` +9 to 97, #6545 `d3db6fd58` +4 to 101 and #6657's `IsWeaponSkillType` (109, FO3/FNV) to 102 and `GetPermanentActorValue` (495, FO3/FNV, #6654 `3ae93950b`) to 103 and `GetSleeping`/`GetUnconscious`/`GetIsCreatureType` (PERK-HOOK-007, `b73899734`) to 106 and Skyrim-only `IsTorchOut` (102, `d3460fa73`) to 107, and `GetOffersServicesNow` (255, true when the `ActivePackages` row's `PackageRegistry` record has package flag bit 0, `955e9676e`, `get_offers_services_now_reads_the_active_package`) to 108 and FO3/FNV's VATS camera-path family — `GetVATSValue` 408 (`84b551a75`), the area checks 518-521 (`359e65b1c`) and the visibility checks 525-528 (`d46924740`), all read from `vats_context.rs`'s `VatsActionContext` and answering 0 outside playback (`GetVATSValue`'s form-parameter rule has one copy, the plugin's `vats_value_param_is_form_id`; the scripting crate's twin was deleted, #7923 `6c561f8fd`); 518-528 resolve to `Unknown` in other games through `from_index_in` — to 117, then `HasSpell` (264, `SpellList`; Skyrim and later) with Skyrim's 543 second index for `GetQuestCompleted` (`2005a26d9`) and `ModdedItemHasKeyword` (749, the `ModdedItem` keywords, `ee21ba7d2`) to 119 (the array length is the live count; #6251 `f57c75616` added 35 `GetDisabled`, 47 `GetItemCount`
 (a form list sums its members), 64 `GetIsCreature`, 84 `GetDeadCount`, 131 `GetPCIsSex`, 289 `IsInCombat`, FNV's
 420/421 `GetObjectiveCompleted`/`Displayed`, 431 `GetHealthPercentage`, 546 `GetQuestCompleted`; #5750 `20d01cd6c`
 426/427 `GetIsVoiceType` and 700 `IsCommandedActor`; the crime commits the `GetCrimeGold`/`GetCrime`/`IsGuard`/
@@ -748,7 +761,13 @@ Untrusted-Input: Yes — `.pex` bytes come from possibly-modded archives.
   the disable edge still waits for the next cell load. A root being filled keeps the scripts it attached while disabled:
   `attach_script_for_refr` returns early for it (`is_realizing_root`) and sends only the load event, once, if something
   had attached (`ScriptsAwaitingLoad`, #7465 `6d634071b`, `filling_a_disabled_root_sends_the_load_event_without_attaching_again`).
-  A re-attach there doubles every VM and provider handler and resets recognized behaviour. An XESP child resolves
+  A re-attach there doubles every VM and provider handler and resets recognized behaviour. A script's `AddItem` /
+  actor-value write on a still-disabled actor lands on a bare root, and neither the build nor an unload may discard
+  it: the build adds the script's stacks on top of the record's inventory and lays the script's values over the authored
+  ones (`ActorValues::overlay`), and an eviction row parked from a root that still withholds its content is marked
+  `additions_only`, which `restore` lays over the authored state instead of replacing it — a required saved field, so
+  `FORMAT_MAJOR` 161, #7824 `2f5cee45d`, `a_disabled_actors_parked_additions_go_on_top_of_its_authored_state`,
+  `an_enabled_actors_build_keeps_the_items_a_script_added_while_it_was_disabled`. An XESP child resolves
   through `reference_enabled_from`: the chain is followed (cycle-capped) to its first parent-less reference, whose
   scripted Enable/Disable beats its authored flag, flipping once per inverted hop; a child cannot be toggled
   independently (CK *Reference*), and a parent-disabled child keeps a content-withheld root with identity + scripts
@@ -769,7 +788,7 @@ Untrusted-Input: Yes — `.pex` bytes come from possibly-modded archives.
   them; `unload.rs` calls `raise_unload_events` on the victims *before* despawn (`OnCellDetach` / `OnUnload`) — but a
   save load's own teardown must not deliver them: `byroredux/src/save_io/live_load.rs` calls `discard_pending_unload_deliveries` and
   `rebaseline_actor_watch` (no cross-timeline `OnUnload` / `OnEnterBleedout` / `OnCombatStateChanged` /
-  `OnLocationChange`; #6083 `4b8e62d87`, `a_load_discards_the_unload_events_its_own_teardown_raised`). An
+  `OnLocationChange`; #6083 `4b8e62d87`, `a_load_discards_the_unload_events_its_own_teardown_raised`). The ledgers a live load restores before the reload (`ReferenceEnableState`, `ActorRelocations`, `LeveledActorPicks`, the rest of `PRE_RELOAD_RESOURCES`) translate through the load order the reload will install: `translator_before_reload` falls back to the shared parse of the plugins it loads when the session has none, else every saved pair reads as the null form (#7950 `aa6a7dae0`, `pre_reload_ledgers_translate_when_the_session_has_no_load_order`). An
   evicted reference's `TwoStateActivator` / `ScriptVariables` (ObScript object locals included), `ScriptTimer` /
   `RumbleOnActivate` (#6085 `3b9060701`) and its `ScriptPackage` slot are parked in the eviction row
   (`cell_loader/reference_state.rs`, `/audit-gameplay`) and put back over the defaults the re-attach stamps, before the
@@ -866,7 +885,7 @@ The M47.2 MQ101 cart sequence is the first scripted sequence that drives *animat
   `dead_player_holds_the_forcegreet_directive`, `open_conversation_holds_or_consumes_the_forcegreet_directive`.
   Pass 2 re-reads the open conversation partner per open (`open_conversation_partner`), so a second same-tick
   greeter holds instead of stripping the first's line (#5642 `c0c9c9d1b`,
-  `two_same_frame_force_greeters_open_one_conversation`).
+  `two_same_frame_force_greeters_open_one_conversation`). A restrained greeter takes no walk step: out of reach it holds the directive where it stands, in reach it greets (`flee::is_restrained`, #7863 `d2aae959d`, `a_restrained_greeter_greets_only_from_where_it_stands`); the dialogue systems' `npc_dialogue::open_conversation_partner` is the one reader of the surface's partner for the package side's hold (#7852 `d3c5dd963`).
   Walk steps write `Transform` (not `GlobalTransform`) and `PhysicsWorld` is held for the step alone (#5373/#5371
   `f0c683ef1`), through the shared `navmesh_path::apply_walk_step` (#7701 `a153f615d`,
   `cached_single_actor_movers_share_apply_walk_step`). A directive no package owns (script, crime alarm, guard rush) is
@@ -896,6 +915,9 @@ The M47.2 MQ101 cart sequence is the first scripted sequence that drives *animat
   The tree build is linear in sibling-group size and the walk runs on an explicit stack capped at
   `MAX_WALK_DEPTH` = 64 (#5643 `b79f0d2eb`, `a_huge_sibling_group_builds_and_keeps_every_member`,
   `a_hugely_nested_tree_walks_without_overflowing_the_stack`).
+  The walk holds no `SceneQuestAliasRegistry` guard: `required_event_slots` copies the required `FromEvent` slots out
+  first, because its conditions read `QuestStageState` and a fragment guard under the quest write guards reads the
+  registry (an Essential alias) — the reverse order was a lock-order cycle (#7802 `b5574303c`).
   `story_manager_dispatch_system` (exclusive, Update; `StoryClock` synced from `GameTimeRes` first) drains the
   `StoryEvent` marker (Pattern B) and `PendingScriptStoryEvents` (script-raised `SCPT`, below) and walks the event mnemonic's `SMEN` root: a node whose CTDA set holds any
   uncatalogued function **declines before evaluation** — neither starts nor consumes, the walk continues to its
@@ -1016,7 +1038,7 @@ The M47.2 MQ101 cart sequence is the first scripted sequence that drives *animat
   not a world position, #5384 `faf8e5682`); the player's subtree is never queued or cell-owned, and
   `purge_cinematic_retention_state(world, ctx)` releases the still-pending roots' whole `Children` closure
   (minus the player rig) through `release_entities` at session replacement (#5379 `203be9ed4`; the closure and
-  the render-side release, #5490 `99cd9fd6c`). `release_finished_tethers` clears `vehicle`, so `ExitCart`'s exit
+  the render-side release, #5490 `99cd9fd6c`); `retry_cinematic_readoption` collects the player subtree before taking its storage guards and walks `Children` only after they drop (#7945 `520133db8`, tidying: no cycle was reachable). `release_finished_tethers` clears `vehicle`, so `ExitCart`'s exit
   heading falls back to the rider's own rotation — equal only because `vehicle_attachment_system` last wrote
   `vehicle.rotation * vehicle_local_rotation` (`released_rider_exit_heading_matches_the_attached_heading`, #5461).
   Pins: `systems/cinematic.rs` (the #3817 lifecycle pair plus `parented_subtree_rides_the_roots_adoption`,
@@ -1118,8 +1140,10 @@ SCTX frontend (`ScriptSource::Obscript` placeholder).
   refusal ends the script (`a_taken_commit_runs_everything_but_its_item_statements`,
   `a_refused_commit_runs_nothing_of_the_arm`). An inventory changed twice, or a success message after a refusal, is
   the finding; `take_over` copies out of `ScriptCrafting` (unsaved) before calling the transaction. This is a second
-  `SCDA` reader without the VM's nesting cap: its `if` stack is explicit, but dropping the tree, `only_bookkeeping`
-  and `conjuncts` recurse. The output condition above 1.0 is an interim clamp (#7661, open); the transaction itself is
+  `SCDA` reader: its `if` stack is explicit, but dropping the tree, `only_bookkeeping` and `conjuncts` recurse, so it
+  declines past `MAX_OBSCRIPT_VM_NESTING` open `if`s and that depth of operators in one expression (#7823 `8458f4d8c`,
+  `an_if_nest_past_the_vm_bound_is_declined_not_built`, `an_expression_nested_past_the_vm_bound_is_declined_not_built`;
+  a new recursive walk that skips the bound is the regression). The output condition above 1.0 is an interim clamp (#7661, open); the transaction itself is
   `/audit-gameplay`'s. Live gate `docs/smoke-tests/crafting-fo3.sh`.
 - **`obscript_quest_tick_system`** (exclusive `Stage::Update`): runs only *running* quests' GameMode block — due
   quests in FormID order, never `QuestStageState`'s `HashMap` order (#6013 `cbee28109`; two quests polling
@@ -1165,7 +1189,7 @@ SCTX frontend (`ScriptSource::Obscript` placeholder).
   page (`crafting::request_category`, `a83e1eb58`).
   Skyrim's Papyrus `MusicType.Add` / `Remove` (no longer a no-op, `fdd2c34a6`) queue onto `PendingMusicTypes`
   (`music_requests.rs`) only for a form `MusicTracks` knows; `MusicController::apply_music_type_requests` keeps one
-  request per form, the lowest priority number takes `Layer::Script`, a finished or missing playlist retires its request,
+  request per form, the lowest priority number takes `Layer::Script`, a finished or missing playlist retires its request (a track whose stream dies on a decode error is logged once, listed through `SoundFailures` and not offered again, so the playlist moves on, #7827 `a4b2782b1`),
   and the stack survives cell changes but a save load clears it (`end_session_music`,
   `discard_outgoing_session_requests`; `music_type_requests_follow_priority_and_restore_the_next_eligible_type`,
   `finished_music_type_retires_and_load_clears_the_remaining_requests`).
@@ -1265,7 +1289,15 @@ registry by design).
   `production_file_replacement_uses_the_shared_atomic_writer`). `install_json_util` runs on every cell load and must keep
   a store that already serves the profile directory, with its unsaved changes (#7472 `490636c3d`,
   `a_cell_load_keeps_the_json_util_files_a_script_has_changed`). Bounds: `MAX_FILE_BYTES` (4 MiB), `MAX_OPEN_FILES` (256), `MAX_RESIZE` (500),
-  JContainers `MAX_OBJECTS` (262 144). Changed JsonUtil files are written after a save commits and discarded by a
+  `MAX_PATH_INDEX` (`MAX_FILE_BYTES / 5`; `set_path` refuses a larger index whole, before touching the document, #7821
+  `e60926072`, `a_path_index_past_the_bound_is_refused_untouched`), JContainers `MAX_OBJECTS` (262 144),
+  `MAX_ARRAY_ITEMS` (2 Mi; `add` / `addFromArray` past it add nothing) and `MAX_DEPTH` (128; `to_json` returns `None`,
+  so `writeToFile` writes nothing and `toJSONString` is empty; `deep_copy` walks an explicit stack, #7822 `fd99449cf`,
+  `a_deep_chain_copies_without_recursing_and_keeps_its_cycles`, `a_graph_nested_past_the_depth_bound_is_not_written`,
+  `jarray_add_from_array_stops_at_the_array_bound`). A profile file that does not read or parse is never replaced
+  (`json_fault`, `read_profile_file`, #7751 `5e766dd86`, `a_profile_file_that_does_not_read_is_never_replaced`), and
+  a successful JsonUtil write clears the shipped file's read error so only the first save over a broken shipped file is
+  special-cased (#7932 `8e64e3c9c`, `a_broken_shipped_file_does_not_block_saves_after_the_first`). Changed JsonUtil files are written after a save commits and discarded by a
   load. `StorageUtilValues`, `JcHeap`, the registration stores above and the hand slots are saved columns
   (`/audit-save` for the format verdicts).
 - **MCM host** (`mcm.rs`, `mcm/helper/`, `docs/engine/mcm-host.md`): the engine's own config-base scripts shadow
@@ -1276,7 +1308,10 @@ registry by design).
   `McmHelperStore` and `McmHost` while profile directory, plugin names and slots match (`McmInstallation`); a changed
   load order resets both, and a save load goes through `mcm_files::reset_session` (#7476 `89d32b948`,
   `a_cell_load_keeps_registered_mcm_hotkeys_and_the_open_page`). A control or hotkey action runs
-  only after the VM has checked its function — whole or not at all — and `RunConsoleCommand` is declined.
+  only after the VM has checked its function — whole or not at all — and `RunConsoleCommand` is declined. `mcm::accept`
+  (the console and the panel share it) refuses a non-finite slider value and leaves the dialog open, and the console's
+  `obscript.cmd` / `anim.var` numbers parse through `parse_finite` — a NaN written to a global or script variable fails
+  every later save (#7748 `610f5d670`).
 - **Untrusted-input**: preflight/lowering run on `.pex`-derived data and provider manifests. `compatibility`
   caps its script table (`MAX_COMPATIBILITY_SCRIPTS`, `truncated()` must surface); lowering recursion is capped
   (`MAX_PROVIDER_HANDLER_NESTING` = 32 — an `elseif` chain counts its clause index into the depth so lowering and

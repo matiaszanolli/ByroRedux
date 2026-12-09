@@ -20,20 +20,20 @@ a dimension whose Paths have no commits since the last `AUDIT_SAFETY_*` report.
 
 Census recipe: `grep -rwo unsafe <crate>/src | wc -l` for tokens, `grep -rnE 'unsafe[[:space:]]*\{' <crate>/src`
 for blocks — **read the hits**: word counts also match prose and source-scan strings (`byroredux` reports 10 tokens and
-only 6 real blocks). Re-measured 2026-12-07 at dbb7d35cf: since 73e54c199 the renderer gained 15 blocks and four `unsafe fn`
-and no impl, all but one block from the radiance cache (65abea8bd, dbb7d35cf: 12 blocks plus `dispatch` /
-`write_header` / `record_telemetry_readback` / `destroy` in `vulkan/radiance_cache.rs`, 2 blocks in `context/draw.rs`; the
-other is the AS size query `static_blas_size` in `acceleration/blas_static.rs`); no other crate's count moved. All the
-radiance-cache blocks carry `// SAFETY:` comments since dbb7d35cf. Earlier per-sync
-deltas are in this file's git history:
+only 6 real blocks). Re-measured 2026-12-09 at 4d8be3be9: since the 12-07 census (dbb7d35cf: 1061 tokens, 742 blocks, 128 `unsafe fn`, 48 `unsafe impl`) the
+renderer gained 7 blocks, two `unsafe fn` and three impls; no other crate's count moved. The blocks are the geometry read-back
+`extend_from_bytes` and its copy / read helpers in `vulkan/buffer.rs` (+3, #7721 44973ee6b), the `try_or_cleanup_submit!` macro in
+`vulkan/mod.rs` (+1, #7905), and the ignored headless cloud-deck harness `vulkan/cloud_noise/metrics.rs` (3 blocks, `unsafe fn measure` / `run`;
+test-only); the 15 → 6 drop in `texture_registry/mod.rs` is the bindless descriptor layer moving to `texture_registry/descriptors.rs` (9, #7916), not
+removed surface. Earlier per-sync deltas are in this file's git history:
 
-- `crates/renderer/src`: **1061** word tokens — 742 `unsafe {`
-  blocks, 128 declared `unsafe fn` (`grep -E '^\s*(pub(\([a-z]+\))?\s+)?unsafe fn'`; the loose `grep 'unsafe fn'` reads ~231: prose and source-scan
-  strings; the newest are the four radiance-cache fns above, then `create_blas_storage` and `dispatch_local_fire`, and before them `texture::submit_initial_layouts`, #6146, and the local-grid / linear-capture record fns, and `TerrainPatchPass::record`, and `record_terrain_patch_blas` / `destroy_terrain_patch_blas` / the private `record_patch_blas_frame` in `blas_terrain_patch.rs`), 48 `unsafe impl` (every one a `NoUninit`, the
-  `buffer.rs` primitive macro and `[T; N]` blanket included; newest: `GpuSkyAperturePlane` in `scene_buffer/gpu_types.rs`, `TerrainPatchPush` in `terrain_patch.rs`, `FarSunProjection` in `composite.rs`; earlier: `NoUninit for ScatterPush` / `BladePush` / `BenchPush`, #6033 02b828fff, then #6270
+- `crates/renderer/src`: **1075** word tokens — 749 `unsafe {`
+  blocks, 130 declared `unsafe fn` (`grep -E '^\s*(pub(\([a-z]+\))?\s+)?unsafe fn'`; the loose `grep 'unsafe fn'` reads ~231: prose and source-scan
+  strings; the newest are the harness's `measure` / `run`, then the four radiance-cache fns (`dispatch` / `write_header` / `record_telemetry_readback` / `destroy`), `create_blas_storage` and `dispatch_local_fire`, and before them `texture::submit_initial_layouts`, #6146, and the local-grid / linear-capture record fns, and `TerrainPatchPass::record`, and `record_terrain_patch_blas` / `destroy_terrain_patch_blas` / the private `record_patch_blas_frame` in `blas_terrain_patch.rs`), 51 `unsafe impl` (49 `NoUninit`, the
+  `buffer.rs` primitive macro and `[T; N]` blanket included, plus the two `AnyBitPattern` of the #7721 read-back, `u32` in `buffer.rs` and `Vertex` in `vertex.rs` (Dim 2); newest `NoUninit`: `BladeFragPush` in `groundcover.rs`, `GpuSkyAperturePlane` in `scene_buffer/gpu_types.rs`, `TerrainPatchPush` in `terrain_patch.rs`, `FarSunProjection` in `composite.rs`; earlier: `NoUninit for ScatterPush` / `BladePush` / `BenchPush`, #6033 02b828fff, then #6270
   dedf6c0d6 added `Push` (shadow filter), `AtrousPush`, `WaterPush`, `PresentationPushConstants` and both skin push structs
   and routed those casts plus the geometry / morph-weight / bind-inverse bulk views through `byte_view`, dropping their
-  hand-rolled `from_raw_parts` blocks), ~868 `SAFETY` mentions. Growth since 10-15 is new
+  hand-rolled `from_raw_parts` blocks), ~878 `SAFETY` mentions. Growth since 10-15 is new
   passes — `vulkan/shadow_filter.rs` (10 blocks + `unsafe fn destroy`) and the SKYAL cloud-shadow bake
   `vulkan/sky_cube/cloud_shadow.rs` (7 now, + `unsafe fn record` / `destroy`, c231f5b5f); since 10-31 the world-space combustion local
   grid `vulkan/volumetrics/local_grid.rs` (12 blocks now, #6533 / d3e3acc7b) and the M-LIGHT scene-linear capture
@@ -50,7 +50,7 @@ deltas are in this file's git history:
   `vulkan/groundcover/{construct,frame}.rs` (16 + 6 today). Since 11-14 the +25 blocks / +79 tokens are mostly the edition-2024 migration (153f611a7, 607e2e9a1): *unsafe_op_in_unsafe_fn* is warn-by-default in edition 2024 and CI runs clippy with `-D warnings`, so an `unsafe fn` body now wraps its operations in an `unsafe {}` block with a `// SAFETY: this is the whole body of the `unsafe fn`…` comment (`sync.rs` 3 → 7, `geometry_pass.rs` 2 → 7, `skin_compute.rs` 10 → 15, `sky_cube.rs` 6 → 10, `water.rs` 13 → 16), plus `unsafe fn dispatch_far_sun` / `descriptors::destroy_pass_object_sets`; the pass-teardown consolidation (#6371) took blocks back out (`volumetrics/init.rs` 17 → 12, `groundcover_models.rs` 14 → 10, `teardown.rs` 5 → 2). Apart from `terrain_patch.rs` and `blas_terrain_patch.rs` above, no new file with blocks. #6358 (0288f468d) turned `vulkan/gpu_timers.rs`'s 50 per-pass `cmd_<pass>_start/_end` methods into
   `cmd_start` / `cmd_end` over `TimerPass` table rows, taking it from 66 blocks (the old densest file) to 18 — the −48 block drop is that
   consolidation, not removed unsafe surface. Densest files: `vulkan/acceleration/blas_static.rs` (29), `vulkan/context/resize.rs` (28),
-  `vulkan/groundcover_bench.rs` (26), `vulkan/composite.rs` (25), `vulkan/presentation.rs` / `context/helpers.rs` (21 each), `vulkan/svgf.rs` / `vulkan/bloom.rs` (20 each), `vulkan/texture.rs` (19; svgf fell 22 → 19 when #6371 b7fe116f1 routed its teardown through `descriptors::destroy_pass_objects`). Compare against the previous
+  `vulkan/groundcover_bench.rs` (26), `vulkan/composite.rs` (25), `vulkan/presentation.rs` / `context/helpers.rs` / `vulkan/buffer.rs` (21 each), `vulkan/svgf.rs` / `vulkan/bloom.rs` (20 each), `vulkan/texture.rs` (19; svgf fell 22 → 19 when #6371 b7fe116f1 routed its teardown through `descriptors::destroy_pass_objects`). Compare against the previous
   report, not this text.
 - Tail: `crates/fsr3-sys` 10 blocks in `src` (one is the test-only `byro_fsr3_abi_layout` probe; Dim 1) plus 20 in the
   `examples/vulkan_context_smoke.rs` harness, `crates/nif` 1
@@ -127,7 +127,7 @@ First step: `grep -nE 'unsafe|# Safety|extern "C' crates/fsr3-sys/src/lib.rs cra
   fn appears (then it becomes a live CRITICAL surface).
 
 ### 2. Memory Corruption / UB
-Paths: `crates/core/src/ecs/query.rs`, `crates/nif/src/{stream,header}.rs`, `crates/bink2/src/simd.rs`, `crates/renderer/src/vulkan/{buffer,scene_buffer/gpu_types,material}.rs`, `Cargo.toml`
+Paths: `crates/core/src/ecs/query.rs`, `crates/nif/src/{stream,header}.rs`, `crates/bink2/src/simd.rs`, `crates/renderer/src/vulkan/{buffer,scene_buffer/gpu_types,material}.rs`, `crates/renderer/src/mesh/geometry_ssbo.rs`, `crates/scripting/src/{json_util,jcontainers}.rs`, `Cargo.toml`
 First step: `grep -rnE 'transmute|from_raw_parts|set_len|from_utf8_unchecked|unsafe impl' crates byroredux tools --include='*.rs' | grep -v test`
 
 - **ECS cached-pointer contract** (#35/#1367): audit lives in `/audit-ecs` Dim 3 (four derefs, Miri job); report a
@@ -150,6 +150,22 @@ First step: `grep -rnE 'transmute|from_raw_parts|set_len|from_utf8_unchecked|uns
   fresh capacity, then `set_len`; a big-endian compile-error gate protects the LE layout. A regression is any
   path that hands spare `Vec` capacity to a `Read` impl again. A new `unsafe impl AnyBitPattern` needs a padding-free,
   every-bit-pattern-valid proof.
+- **Device read-back `AnyBitPattern`** (`vulkan/buffer.rs`, #7721 44973ee6b): the renderer's own twin of the NIF marker,
+  `pub(crate) unsafe trait AnyBitPattern: NoUninit` (impls `u32` and `Vertex`, the latter proven by its all-array fields and
+  zero padding). It gates `extend_from_bytes`, the one `reserve` → `copy_nonoverlapping` → `set_len` site, which the pool
+  rebuild's `read_runs_back` (`mesh/geometry_ssbo.rs`) feeds from `GpuBuffer::read_range_to_host` in chunks through one reused
+  host readback. It asserts a whole number of elements and copies bytes, so the source needs no alignment; a regression is a
+  new impl for a type with a `bool` / enum / niche field, or a second `set_len` over read-back bytes.
+- **Script-host allocation and recursion bounds** (`/audit-scripting` owns the VM; the unsafe-free memory-safety half lives
+  here, as these were process aborts): JsonUtil's `set_path` refuses an index at or past `MAX_PATH_INDEX` (`MAX_FILE_BYTES / 5`) before
+  it touches the document (#7821, e60926072, `a_path_index_past_the_bound_is_refused_untouched`); JContainers `deep_copy` walks an
+  explicit stack, `to_json` declines a graph deeper than `MAX_DEPTH` (128) and `JArray` growth stops at `MAX_ARRAY_ITEMS` (#7822,
+  fd99449cf, `a_deep_chain_copies_without_recursing_and_keeps_its_cycles`, `a_graph_nested_past_the_depth_bound_is_not_written`,
+  `jarray_add_from_array_stops_at_the_array_bound`); a non-finite float result stops the Papyrus script before anything keeps it
+  (#7858, 974353266, `a_non_finite_float_stops_the_script_before_it_is_kept`). Same class, other readers: the workbench schematic
+  reader shares `MAX_OBSCRIPT_VM_NESTING` (#7823, 8458f4d8c), `fontconfig.txt` is capped at 16 libraries / 1024 map lines /
+  a 128 MiB shared inflate budget (#7826, aa8cc32bc), and the loose `.mat` graph walk stops at `MAX_PARENT_DEPTH` with one root
+  (#7846, b5f837f55). A new native that sizes a container from a script or file integer needs the same ceiling.
 - **pex opcode decode** is no longer an unsafe surface: `OpCode::from_u8` is a safe table lookup and the crate inherits
   the workspace `forbid` (13831994c). Decoder correctness is `/audit-papyrus`.
 - **Bink 2 SIMD kernels** (`crates/bink2/src/simd.rs`, 15 blocks): each kernel is a safe `#[target_feature(enable = "avx2")]`
@@ -178,11 +194,11 @@ First step: `cargo test -p byroredux rapier_release && grep -rn 'DeferredDestroy
   broad-phase state per unloaded cell; guard `byroredux/src/cell_loader/rapier_release_tests.rs`
   (`release_sweeps_both_ragdoll_and_rapier_handles`) — confirm it still asserts emptiness.
 - **Deferred destroy**: `DeferredDestroyQueue<T>` (`deferred_destroy.rs`) has four production instantiations —
-  mesh vertex/index buffers (`mesh.rs`), retired instance SSBOs (`scene_buffer/buffers.rs`), BLAS entries and
+  mesh vertex/index buffers and the global geometry pair a pool rebuild swaps out (`mesh.rs`, `mesh/geometry_ssbo.rs`), retired instance SSBOs (`scene_buffer/buffers.rs`), BLAS entries and
   BLAS scratch (`acceleration/mod.rs`). Textures use a different mechanism: per-entry `pending_destroy` drained
   by `TextureRegistry::tick_deferred_destroy` (`texture_registry/release.rs`, backlog published as
   `texture_pending_destroy_count`); M39 promotions, demotions and evictions retire the replaced image through that same
-  queue (`texture_registry/upload.rs`, TXS-RES-004) — an immediate destroy of a replaced mip chain is UAF. All ticks run AFTER the in-flight fence wait
+  queue (`texture_registry/upload.rs`, TXS-RES-004; streaming is on by default for BA2 textures since #6629, 7e84795be, `TextureStreamingMode::Auto`, so this path is live in every BA2 game) — an immediate destroy of a replaced mip chain is UAF. All ticks run AFTER the in-flight fence wait
   (`context/sync_and_acquire_frame.rs`) and shutdown drains; a missed drain leaks GPU memory, a too-early
   destroy is UAF (CRITICAL). Skin-compute resources use no shared queue — verify their own path when touched.
 - **Texture refs on cell unload**: every component that stores a `resolve_texture` handle must be read by
@@ -208,7 +224,7 @@ First step: `cargo test -p byroredux rapier_release && grep -rn 'DeferredDestroy
 - **Deliberate leaks are not findings.** A failed one-time submit follows the #4891 policy — destroy on
   `NotSubmitted`, `std::mem::forget` on `OneTimeCommandError::may_be_in_flight` (`vulkan/texture.rs`), since the GPU may
   still be executing against the handles. Pass constructors and recreate paths apply it too: volumetrics / density-noise
-  init (#5947, cf1a234d0), the shadow filter's construct and resize layout walk (#6063, 4a6128389,
+  init (#5947, cf1a234d0; the cloud deck's own noise volumes, `CloudNoiseVolumes::new` in `vulkan/cloud_noise.rs`, share that upload and match on `may_be_in_flight` the same way), the shadow filter's construct and resize layout walk (#6063, 4a6128389,
   `a_failed_layout_submit_leaks_instead_of_destroying`), and since #6146 (4cd4bacbd) the water-caustic / SVGF / caustic / TAA
   init arms and the water-caustic and TAA resize arms through `texture::release_after_failed_submit` (destroy only on
   `NotSubmitted`; the seven `initialize_layouts` walks share `submit_initial_layouts`; pinned by
@@ -216,7 +232,7 @@ First step: `cargo test -p byroredux rapier_release && grep -rn 'DeferredDestroy
   shape counts since #6348, ad04a66b2). The other half — a walk that fails on a pass that must not run on UNDEFINED images
   (G-buffer, bloom, SVGF / TAA / caustic resize) — fails closed with `Err` since #6343 (9be0666fd,
   `a_failed_layout_walk_fails_closed_instead_of_warning_and_continuing`); the failure arms are source-shape pinned only,
-  there is no fault-injection hook, so a leak-vs-destroy change there is a needs-validation hypothesis. Constructors push each created resource into the shared
+  there is no fault-injection hook, so a leak-vs-destroy change there is a needs-validation hypothesis. The init walks outside `initialize_layouts` follow the same rule since #7905 (ed5d88b5f): the radiance cache's `initialize_buffer` goes through `try_or_cleanup_submit!` (`vulkan/mod.rs`; plain `try_or_cleanup!` destroys on every error, so it must not wrap a step that submits), and ReSTIR's `zero_fill`, the exposure resource's clear and both placeholder clears call `release_after_failed_submit` directly; ReSTIR's creation loop also destroys the slots it already made when a later allocation fails instead of dropping them into `GpuBuffer`'s debug leak assert. `no_one_time_submit_init_destroys_without_the_in_flight_check` (`vulkan/texture.rs`) scans the thirteen files that use `try_or_cleanup!` for a wrapped submitting step and pins the guarded arms at those four sites. Constructors push each created resource into the shared
   `try_or_cleanup!` partial before filling it, so a failed `write_mapped` cannot drop a buffer the cleanup never saw
   (`GpuBuffer::Drop`'s debug leak assert fires on it; #5946, 267279ac2, pinned for volumetrics by
   `every_created_resource_is_pushed_before_anything_else_runs`). Flag the reverse — an unconditional `destroy` after a submit
@@ -248,21 +264,21 @@ First step: `cargo test -p byroredux rapier_release && grep -rn 'DeferredDestroy
   undrained `TexturesDelta` (500fcb8ca). `EguiPass` teardown ordering is `/audit-concurrency` Dim 6.
 - **GPU allocation inventory** (BLAS/TLAS + scratch, terrain-patch per-FIF host readbacks and the per-mesh patch BLAS + shared scratch, G-buffer, SVGF/TAA history, caustic accumulators, skin
   slots, MaterialBuffer, volumetric/bloom pyramids, ground-cover and sky-bake buffers, the radiance cache's fixed SSBO
-  and its 8-byte readback): each tracked and freed;
+  and its host readback, 8 bytes per frame slot since #7871): each tracked and freed;
   budgets are `docs/engine/memory-budget.md` — do not re-derive.
 - **CPU unbounded growth**: `Vec` / `HashMap` keyed by cell or path that never shrinks. Per-id tables are guarded:
   mesh and static-BLAS slots are boxed and sparse-storage index pages are freed at the load boundary (a3dd81d12), and a
   released texture keeps its bindless slot for the same cache key, so reloads do not consume new ones and no other key
   gets it (#7724, 35b314812 — a read overtaken by the release must stay discarded). `MaterialTable` is
   cleared at the top of every frame (`material_table.clear()`, `byroredux/src/render/mod.rs`) and cannot grow;
-  `AnimationClipRegistry` stub growth is documented in `/audit-ecs` Dim 7.
+  `AnimationClipRegistry` stub growth is documented in `/audit-ecs` Dim 7. Physics shapes are shared by content key (`ShapeKey`, `crates/physics/src/world/shape_cache.rs`, MRS-COL-001, 70251a454) and the cache holds them weakly, swept at the top of each `register_newcomers` batch, so the last body to go frees the shape (`a_cached_shape_lives_only_as_long_as_a_body_holds_it`); a strong handle stored in the cache is the leak.
 
 ### 4. Unsafe-Block Discipline — are the stated invariants TRUE?
 Paths: `crates/renderer/src/vulkan/`, `crates/renderer/src/lib.rs`
 First step: `grep -rn undocumented_unsafe_blocks crates` (expect the one `deny` in `crates/renderer/src/lib.rs`, no `allow` escapes), then the census recipe
 
 - **Guard (renderer)**: `crates/renderer/src/lib.rs` carries `#![deny(clippy::undocumented_unsafe_blocks)]` (#1904), so a
-  comment-less `unsafe {}` in the renderer fails `cargo clippy` in the CI job `Test + Check + Clippy`; it is inert under
+  comment-less `unsafe {}` in the renderer fails `cargo clippy` in the CI job `cargo-lint` (*Clippy + feature gates*, split off the test job by 0f2156f7c; the old *Test + Check + Clippy* name is gone); it is inert under
   `cargo build` / `cargo test`. Since #5121 (530c9e7aa) the workspace step runs `--keep-going` and a dedicated step
   (`cargo clippy -p byroredux-renderer --no-deps -- -D clippy::undocumented_unsafe_blocks`) re-lints the renderer on
   its own closure, so an upstream crate's new-toolchain clippy failure can no longer disarm the gate — confirm both survive. Confirm the `deny` is
@@ -308,7 +324,8 @@ verification" (`/audit-concurrency` guardrail); report emitted validation errors
   `try_or_cleanup!`. Both tests are source / arithmetic checks: GPU-assisted validation of the shaders' indexing has not
   run to completion (it segfaulted on lavapipe and did not finish on a 4070 Ti, cause unknown). Still true:
   `CACHE_ENTRY_STRIDE` reserves 64 B where the SPIR-V `ArrayStride` is 48 (over-allocation, commented at the constant).
-  Its barriers are `/audit-concurrency` Dim 2.
+  The telemetry readback keeps each slot's 8 bytes apart (`telemetry_slot_offset`, #7871 cd6d248ce, `each_frame_slot_reads_back_its_own_telemetry`),
+  so a harvest after its own fence never reads the other slot's in-flight copy. Its barriers are `/audit-concurrency` Dim 2.
 - `VK_KHR_ray_query` is enabled and feature-gated before any ray-query use.
 - **Compute layout hygiene**: images used as storage-write + sampled-read stay in `GENERAL`; `initialize_layouts`
   transitions every mip / FIF slot once; caustic / volumetric-inject CLEAR-before-COMPUTE (a missing clear is
@@ -351,7 +368,7 @@ First step: `cargo test -p byroredux-renderer gpu_material gpu_instance gpu_came
   `bindings.glsl` plus its standalone shader copies change together.
 
 ### 7. GPU-Fed Data & Shader Loop Bounds
-Paths: `crates/renderer/shaders/{triangle.frag,include/bindings.glsl}`, `crates/renderer/src/{shader_constants.rs,shader_constants_data.rs,texture_registry/mod.rs}`, `byroredux/src/material_translate.rs`, `byroredux/src/app_frame.rs`, `crates/core/src/ecs/resources/skin_slot_pool.rs`
+Paths: `crates/renderer/shaders/{triangle.frag,include/bindings.glsl}`, `crates/renderer/src/{shader_constants.rs,shader_constants_data.rs}`, `crates/renderer/src/texture_registry/{mod,descriptors}.rs`, `byroredux/src/material_translate.rs`, `byroredux/src/app_frame.rs`, `crates/core/src/ecs/resources/skin_slot_pool.rs`
 First step: `cargo test -p byroredux-renderer shader_constants && cargo test -p byroredux bone_palette_overflow`
 
 - **RT glass loop bound**: the unbounded-recursion guard is `MAX_REFRACT_PASSTHRUS` (`= 2 + 2 * MAX_RAY_QUALITY_TIER`,
@@ -376,7 +393,7 @@ First step: `cargo test -p byroredux-renderer shader_constants && cargo test -p 
   SUBMIT-time latch (set only after `queue_submit` returns `Ok`); reading the record-time `skin.dispatch_ran`
   instead loses palettes on the three tail `Err` sites of `draw_frame`. Verify the check and latch resets survive.
 - **Bindless first-level table (#6629, f754eee28)**: `textureFirstLevel[handle]` (set 0 binding 2, a per-FIF host-visible
-  `u32[max_textures]`, `texture_registry/mod.rs`) is read by `residentLod()` (`include/bindings.glsl`) with no GPU bounds
+  `u32[max_textures]`, built and written in `texture_registry/descriptors.rs` since #7916) is read by `residentLod()` (`include/bindings.glsl`) with no GPU bounds
   check, like `material_id`: the CPU keeps `handle < max_textures` (the registration reject) and `write_mapped_at` bounds-checks
   the byte range. The slot's level is written in the same call as its descriptor (immediate and replay paths) so a frame never
   pairs a view with another image's level; the binding has no `UPDATE_AFTER_BIND`, so it is written before a set is first bound
@@ -434,7 +451,7 @@ First step: `cargo tree -p byroredux-mod-runtime | grep -i wasi` (must print not
 - **Lifecycle**: a fault in one `LifecyclePhase` cannot leave the instance usable; `shutdown` is idempotent; a
   trapping guest is quarantined, not retried in a loop.
 - **Untrusted bytes at compile time**: `SandboxRuntime::compile` takes arbitrary bytes bounded by
-  `max_component_bytes`; a malformed component is `SandboxError`, never a panic.
+  `max_component_bytes`; a malformed component is `SandboxError`, never a panic. The extension world is versioned with `wit/host.wit`'s package (`EXTENSION_WORLD_VERSION`, 0.2.0 since #6938, eb99ff9c6, which widened inventory `biped-slots` to all 64 bits instead of dropping Starfield's `BO64` layer); a manifest asking for an older world is refused before its component is compiled, and a WIT edit without a version bump is the regression.
 - **Guest entry vs ECS guards / host `Mutex`**: `/audit-concurrency` Dim 3.
 
 ## Procedure

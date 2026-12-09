@@ -81,51 +81,58 @@ Tech-debt findings default to **LOW** (see `_audit-severity.md`). Promote only o
      echo "test files >2000 total LOC (lower priority, separate bucket): $(find crates byroredux tools -name '*.rs' -not -path 'tools/nifskope/*' -exec wc -l {} + | awk '$1>2000 && $2!="total"' | wc -l)"
    } > /tmp/audit/tech-debt/baseline.txt
    ```
-   Measured 2026-12-07 at f4dbde87b, the previous sync's figures (73e54c199) in parentheses (diff direction only, re-run, never quote):
+   Measured 2026-12-09 at 4d8be3be9, the previous sync's figures (f4dbde87b) in parentheses (diff direction only, re-run, never quote):
    - markers 43 (43): 21 are `XXXX` false positives (one a comment in `crates/plugin/src/esm/cell/helpers.rs`, two the extended-size test fixture
      in `crates/plugin/src/esm/decode_probe.rs` (LMC-REC-010), three the `--type XXXX` usage placeholder in
      `crates/plugin/examples/dump_wths_refl.rs`), 18 are the FO4 `HACK` terminal FourCC (M43's `byroredux/src/lockpick.rs`, the tests in
      `byroredux/src/interaction.rs`, `byroredux/src/commands/story_actions.rs`, two comment mentions under `byroredux/src/boot/schedule/`,
      and the `crates/plugin/tests/parse_real_esm.rs` pair), 3 are quoted upstream FIXMEs and 1 a documented `TBD` — Dim 5. **Zero** real
      TODOs, so a fresh one is notable;
-   - `allow(dead_code)` 52 (45). Not debt: the 12 in `crates/core/src/ecs/lock_tracker.rs` (11 `cfg(test)` TypeId-only
+   - `allow(dead_code)` 52 (52, the same files and counts). Not debt: the 12 in `crates/core/src/ecs/lock_tracker.rs` (11 `cfg(test)` TypeId-only
      markers, c5113f0d9, plus the release-profile `type_name` field), the three reasoned ones in `crates/menuxml/tests/common/mod.rs` (each
      corpus file is its own test crate), the reasoned module-wide one in `crates/spt/examples/common/corpus.rs`, the `block` field in
      `crates/ui/examples/hud_feed_paths.rs`, and the `cfg(test)` type-ascription guards in
      `crates/renderer/src/vulkan/context/mod.rs`, `crates/renderer/src/vulkan/shadow_filter.rs` and
-     `byroredux/src/render/skin_offsets_hasher_tests.rs` (#6687, #6686). The seven new ones: two in the hair censuses' shared
+     `byroredux/src/render/skin_offsets_hasher_tests.rs` (#6687, #6686). The seven that arrived by 2026-12-07: two in the hair censuses' shared
      `byroredux/examples/hair_census/mod.rs` (the item-level one is redundant under the module-wide one), and five in
      `byroredux/src/worker_pool/mod.rs` over the cancel / `wanted` / per-kind-pending API that only tests call (Dim 8 candidates).
      #6987 (33b5e554c) turned four production-dead `cfg_attr(not(test), allow(dead_code))` items into plain `#[cfg(test)]`; a fresh
      one is the same finding again — `WorkerPool::pending` carries one;
    - `unimplemented!/todo!()` **0** (a fresh hit is notable);
-   - `#[ignore]` 569 (547; tools-inclusive). The additions are mostly real-data gates (crafting among them), plus peak-RSS tests
+   - `#[ignore]` 588 (569; tools-inclusive). The additions are mostly real-data gates, plus peak-RSS tests
      that must run alone and one fixture writer; no hosted runner executes them;
-   - production >2000 LOC: **5** (3):
-     - `crates/renderer/src/shader_constants_data.rs` 3659 (3628): a data table with the generator split out (#5808), about 1600 lines of
+   - production >2000 LOC: **2** (5):
+     - `crates/renderer/src/shader_constants_data.rs` 3832 (3659): a data table with the generator split out (#5808), about 1700 lines of
        it code and the rest comments or blank. Dim 1, not a split candidate.
-     - `crates/renderer/src/texture_registry/upload.rs` 2097 (2049) and `byroredux/src/app_frame.rs` 2063 (2045): still over, live
-       findings; read each structure and propose an axis, not a name.
-     - `crates/renderer/src/texture_registry/mod.rs` 2027 (1988) and `crates/core/src/ecs/resources/mod.rs` 2007 (1941):
-       **newly crossed**, both live findings.
-   - total-LOC >2000 bucket: 102 (101), the five above included.
+     - `byroredux/src/combat.rs` 2044 (1973): **newly crossed** (the #7803 / #7853 / #7809 / #6943 / #6259 combat fixes added to it),
+       a live finding; read its structure and propose an axis, not a name.
+     - The other three of the last snapshot are now children: #7915-#7918 (9e4e0f19f, f3cc4499c, aecabc5f4, ca274bf3f) split
+       `crates/renderer/src/texture_registry/upload.rs` (2097 → 1164), `crates/renderer/src/texture_registry/mod.rs` (2027 → 1402),
+       `byroredux/src/app_frame.rs` (2063 → 1375) and `crates/core/src/ecs/resources/mod.rs` (2007 → a 206-line hub); see the
+       split list below.
+   - total-LOC >2000 bucket: 100 (102), the two above included.
 
-   **Watch list** within 5% (1900+): `byroredux/src/combat.rs` 1973 (1973, the closest),
-   `byroredux/src/asset_provider/material/merge.rs` 1970 (1966), `byroredux/src/app_step.rs` 1968 (1961),
-   `byroredux/src/systems/character.rs` 1943 (1943), `crates/renderer/src/vulkan/context/build_and_upload_instances.rs`
-   1926 (1926). Just under the band (1800–1899): `crates/renderer/src/vulkan/volumetrics.rs` (1889),
-   `crates/plugin/src/esm/records/items.rs` (1869, newly), `crates/physics/src/world/mod.rs` (1855),
-   `crates/nif/src/import/material/mod.rs` (1839), `crates/renderer/src/vulkan/composite.rs` (1829), `crates/hkx/src/behavior.rs` (1823),
-   `crates/scripting/src/scene/quest_alias.rs` (1814), `byroredux/src/npc_spawn/ai_package.rs` (1806). The instance list is
+   **Watch list** within 5% (1900+): `byroredux/src/asset_provider/material/merge.rs` 1982 (1970, the closest),
+   `byroredux/src/app_step.rs` 1968 (1968), `byroredux/src/systems/character.rs` 1953 (1943),
+   `crates/renderer/src/vulkan/buffer.rs` 1929 (newly), `crates/renderer/src/vulkan/context/build_and_upload_instances.rs` 1926 (1926),
+   `crates/plugin/src/esm/records/items.rs` 1914 (1869). Just under the band (1800–1899): `crates/renderer/src/vulkan/volumetrics.rs` (1892),
+   `crates/physics/src/world/mod.rs` (1865), `crates/nif/src/import/material/mod.rs` (1840),
+   `crates/scripting/src/scene/quest_alias.rs` (1835), `crates/renderer/src/vulkan/composite.rs` (1829), `crates/hkx/src/behavior.rs` (1823),
+   `byroredux/src/npc_spawn/ai_package.rs` (1817). The instance list is
    regenerated every audit from `dim1_big.txt` — trust the recipe and the count delta over the names.
 
    **Already split, so measure by children** (a child that grows back over the line is a live finding): `crates/scripting/src/fragment/vm.rs`,
    `crates/scripting/src/translate/effects.rs`, `crates/scripting/src/condition.rs`, `byroredux/src/save_io.rs` and
    `crates/plugin/src/esm/cell/mod.rs` are ~130–300-line hubs over `vm/`, `effects/`, `condition/`, `save_io/` and `cell/` directories
-   (largest non-test child ~1630 total lines; the inline-test files beside them run to several thousand); `byroredux/src/npc_spawn/` (#6357; `ai_package.rs` ~1800 production lines), `byroredux/src/inventory/` (#6356), `crates/audio/src/`
+   (largest non-test child `byroredux/src/save_io/live_load.rs`, ~1960 total lines; the inline-test files beside them run to several thousand); `byroredux/src/npc_spawn/` (#6357; `ai_package.rs` ~1800 production lines), `byroredux/src/inventory/` (#6356), `crates/audio/src/`
    (#6140), `crates/nif/src/import/types/` (#6141), `crates/scripting/src/obscript_effects/` (#6355),
    `crates/plugin/src/esm/records/misc/world/` (#6947, by record family) and the former *crates/debug-ui/src/panels.rs* (#6578) have no
-   child near it. #6143's frame and Vulkan-driver splits are held by `function_size_pin_tests.rs`. `byroredux/src/interaction.rs` shed its
+   child near it. The 2026-12-08 wave (#7915-#7918) is held the same way: `crates/renderer/src/texture_registry/` gained
+   `streaming.rs` (streaming policy, 983 lines, from `upload.rs`) and `descriptors.rs` (the bindless layer, 645, from `mod.rs`),
+   `byroredux/src/app_frame/` gained `groundcover.rs` and `ui_overlay.rs`, and `crates/core/src/ecs/resources/` gained
+   `telemetry.rs` (the diagnostics bridges, 1555 production lines, the largest child) and `capture.rs`; a child that
+   grows back over the line is a live finding. #7919 cut `step_skyrim_items` in `byroredux/src/scaleform_items.rs` into callback
+   dispatch and movie feed, pinned in `scheduler_access_tests.rs`. #6143's frame and Vulkan-driver splits are held by `function_size_pin_tests.rs`. `byroredux/src/interaction.rs` shed its
    player-input half to `byroredux/src/input_actions.rs` (#7489, a906dbdea; it re-exports them), and
    `App::step_streaming_session`'s phases moved to `byroredux/src/app_step/streaming.rs` (#7491, 6ba6f8194), though the parent
    `app_step.rs` has since grown into the watch band. `byroredux/src/app_events.rs`'s harness drivers and telemetry mirroring moved
@@ -208,6 +215,13 @@ and case rules); navigation-graph A* is `byroredux/src/systems/astar.rs` (#7499)
 global memory barriers are `descriptors::memory_barrier` (#7495, `global_memory_barriers_use_the_shared_helper`); CHARAL's authored-GMST
 sanitiser is `crates/core/src/character/gmst.rs` (#7484, signed and non-negative policies); and durable file replacement is
 `atomic_file::atomic_write` (#7483, `production_file_replacement_uses_the_shared_atomic_writer`).
+The 2026-12-08 wave: the player's reference and the currency form are `PLAYER_REFERENCE`
+(`crates/plugin/src/esm/records/actor/mod.rs`) and `CURRENCY_FORM` (`crates/scripting/src/guards.rs`), a per-game name aliasing them
+(#7927 / #7928, `no_production_source_redeclares_the_player_reference_or_currency_form`; #7923, 6c561f8fd, deleted the scripting
+crate's second copy of the `GetVATSValue` form-parameter set); five paged MenuXml menus share `ListCursor` and `wheel_step`
+(`byroredux/src/menu_xml_input.rs`, #7920, a312df49b); a menu document's driver state is the `MenuState` enum
+(`byroredux/src/menuxml_document.rs`, #7921, a86d81f32); and the four steps that took, opened and put back the actor clip provider go
+through `with_actor_clip_provider` (`byroredux/src/app_step.rs`, #7922, 67deb0689).
 Background CPU work has one home, `byroredux/src/worker_pool/` (#7795, 96f3af106):
 `scenario_6_nothing_else_builds_a_pool_or_a_background_thread` (`byroredux/src/worker_pool/tests.rs`) fails a thread pool or
 thread built in the bin or `crates/*/src` outside it, excepting the video and debug-server listener threads. It walks its own
@@ -242,7 +256,7 @@ it). STALE refs are auto-eligible findings (trivial). Guards that already police
   heading, name or no name. It reads only modified `.rs` files outside `third_party/` and only unambiguous same-indent owners;
   run it locally as `python3 scripts/check-rust-doc-owners.py <last-report-HEAD> HEAD`.
 - **Status-doc line ceilings**: `readme_and_roadmap_hold_their_line_ceilings` (`byroredux/src/workspace_hygiene_tests.rs`,
-  #5332) fails README.md > 600 or ROADMAP.md > 800 lines (`wc -l` agrees with it). At f4dbde87b README.md reads 600 (at the cap) and ROADMAP.md 799 (the clean-room section lives in `docs/clean-room-decoders.md` to keep README under its cap) — a red hygiene test there is a finding (trim, do not raise the cap). The `docs/engine/game-loop.md`
+  #5332) fails README.md > 600 or ROADMAP.md > 800 lines (`wc -l` agrees with it). At 4d8be3be9 README.md reads 600 and ROADMAP.md 800 (both at the cap, so the next added line fails the test; the clean-room section lives in `docs/clean-room-decoders.md` to keep README under its cap) — a red hygiene test there is a finding (trim, do not raise the cap). The `docs/engine/game-loop.md`
   live-schedule table must name EVERY registered system: `every_registered_system_is_named_in_the_live_schedule_table`
   (`byroredux/src/workspace_hygiene_tests.rs`, #6583 4b13fd4d6, superseding #6378's by-name list) reads each `scheduler.add*`
   call under `boot/schedule/` from disk, so a new per-subsystem file is covered automatically; it matches whole identifiers.
@@ -371,7 +385,7 @@ cargo machete --with-metadata 2>/dev/null || echo "cargo machete not installed �
   keep there and on deps used only under a non-default feature. Since the 1.100 pin, cargo's own `cargo::unused_dependencies`
   lint (warn by default) covers that last case on any full-target build: its first run caught `byroredux`'s non-optional
   `tracing-subscriber`, referenced only under `feature = "tracing-tracy"` (3c9949ec9 made it optional behind that feature).
-- **Clippy gate** (CI job `Test + Check + Clippy` runs `cargo clippy --workspace --keep-going -- -D warnings` plus a
+- **Clippy gate** (CI job `Clippy + feature gates` (split from the former `Test + Check + Clippy`, 0f2156f7c; tests and the lock-order detector run in `Test + lock-order detector`) runs `cargo clippy --workspace --keep-going -- -D warnings` plus a
   renderer-only `undocumented_unsafe_blocks` re-lint, #5121; the toolchain is pinned by `rust-toolchain.toml` since #5308 (b24cb46b6) —
   1.96.0, raised to 1.100.0 by 3c9949ec9 on 2026-11-14 under the deliberate-bump rule: the full gate run locally first — after floating
   `stable` let rustc 1.99's *chunks_exact_to_as_chunks* wave turn the gate red for four days; rustc 1.96 (800802516) and 1.98
@@ -399,7 +413,7 @@ cargo machete --with-metadata 2>/dev/null || echo "cargo machete not installed �
 - Each `#[allow(dead_code)]`: called now or still dead? Delete if dead. `pub fn` in a private module nobody imports (`cargo +nightly rustc -p <crate> -- -W unused`);
   `mod.rs`/`lib.rs` re-exports with no consumer;
   rustc reports no unused `pub` item in a library crate, so zero-caller functions there need a reference search (#7522,
-  68a06d180 removed 15); `_`-prefixed params that survived a refactor (delete, do not rename);
+  68a06d180 removed 15; #7930, 5929fd7a4 removed two `MeshRegistry` methods, one a wrapper only its own tests called; #7944, 49df86404 deleted the REFR XATO / XTXR texture-set path and left overlay fields with no writer, #7954 open); `_`-prefixed params that survived a refactor (delete, do not rename);
   `// removed: …` breadcrumbs (delete completely); re-exports of deleted types "for compatibility" (no external consumers
   exist — pure rot); `#[deprecated]` items with no consumers; `Cargo.toml` feature flags with one branch always on/off.
 - **Do NOT flag**: `cfg(test)` / `cfg(debug_assertions)`-gated code, FFI boundary functions, or the public API of a

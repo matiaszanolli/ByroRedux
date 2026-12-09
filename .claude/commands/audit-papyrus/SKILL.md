@@ -122,7 +122,16 @@ First step: `cargo test -p byroredux-pex -- decompile::tests`
   prefix sums and the per-temporary `mentions` lists (`read_next` binary-searches them; each entry records whether that instruction reads the temporary, #7845
   `7fc5c5bc9`) — **no
   per-instruction rescan of the instruction list, symbol table, locals or user-flag table** (R4); a new lookup
-  that walks any of them per instruction is the regression.
+  that walks any of them per instruction is the regression. The script's variables are indexed ONCE per script
+  (`ScriptCx::new`, lower-cased name to `Sym`); `FnCx` keeps only its own parameters/locals/`self` in `own_syms`
+  and falls back to the script map — copying the variables per function costs functions × variables (#7845; guards
+  `r4_many_functions_over_many_variables_cost_near_linear_time`, `r4_merges_read_by_one_long_call_cost_near_linear_time`).
+- **Repeated type strings are budgeted** (#7814 `d2a248a7f`): `Sym` borrows its type name (`&str`), but the tree
+  needs an owned `Type` at every cast, `array_create` and `struct_create` (`declared_type` in `ops.rs`) and a
+  variable's default is copied into every property it backs (`script.rs`). Each is charged to the script-wide
+  `CopyBudget` (`ScriptCx::copies`, sized by `string_byte_budget` over the string table) and fails with
+  `DecompileError::StringBudgetExceeded` past it — one 88 KB script once grew 230 MB. A new owned copy of a stored
+  string in the tree must go through `copies.charge`; guard `r1_repeating_a_stored_string_is_budgeted`.
 - **Pending temporaries** (`slots`/`live`, `set_pending`/`take_pending`): a temp-producing instruction is held, the
   FIRST read consumes it (`operand`), unread ones are flushed in definition order as `ExprStmt` (`flush`;
   `flush_through` when a temporary is overwritten), and a non-temp destination flushes first and becomes an
@@ -165,7 +174,11 @@ First step: `cargo test -p byroredux-pex -- decompile::`; with game data: the `p
 - **`&&` / `||` merges** (`short_circuit`, `merge_target`, `region_end`, `merge_ahead`): `jmpf`/`jmpt v L` over a
   pure region (`impure` prefix sums) whose last instruction writes `v`. A temporary's merged value stays pending;
   a plain variable (`v = a || f()`) is marked `forced` (temp-like) when `merge_ahead` holds and the merge ends in
-  one `Assign`; a closing `jmp +1` after the last write is not part of the value, and any other jump into the
+  one `Assign`. `merge_ahead` requires the variable's DECLARED type to be `Bool` (#7813 `af198afef` — the compiler
+  also jumps on object/number variables, and `r = x; if r; r = r.next()` once became `r = x && r.next()`) and looks
+  ahead only to `FnCx::limit` — the block, loop condition or merge region being decompiled — the same bound the fold
+  uses (#7812 `b27eb4b89`; an unconsumed mark made every later write to the variable lose its target). Guards
+  `r8_only_a_bool_variable_takes_a_value_merge`, `r8_a_write_ending_a_block_does_not_hide_later_assignments`; a closing `jmp +1` after the last write is not part of the value, and any other jump into the
   join point makes it an `if` (`incoming` count). These are heuristics tuned to the corpus: adjudicate a
   suspected mis-fold by evidence — a corpus script whose golden output differs, or a hand-built shape the
   compiler really emits — not speculation. A fold that fabricates `&&`/`||` where an `if` was authored, or

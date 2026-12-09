@@ -115,10 +115,15 @@ fails, c2d3914bf #5780).
   *nif_v10x_stride_drift_resolved*); Starfield shader over-read (#1510: gate FO76-tail fields
   on `bsver < STARFIELD`, since `#BS_F76#` is stream 155 only); root-NiNode / inline-type-name
   truncation recovers rather than hard-`Err` (#688/#698). A recovered scene must stay visible
-  downstream: every consumer (REFR loader, streaming pre-parse worker, NPC loader) passes it
+  downstream: every consumer (REFR loader, streaming pre-parse worker, NPC loader, `.kf` loaders,
+  VATS camera, loading wheel) passes it
   through `note_scene_health` (`byroredux/src/parsed_nif_cache.rs`: `truncated` /
   `recovered_blocks` warn once per path, counted as `partial_nifs=` on the streaming bench
   line; bbb4dc3d7, #6115) — a new parse consumer caching a partial scene silently is the finding.
+  The guard `every_scene_consumer_reports_partial_scenes` walks every production file of the
+  binary that calls `byroredux_nif::parse_nif(` (e75a59be3, #7883 — it once read four
+  `cell_loader` files and missed the VATS camera and loading wheel), and a consumer logs the
+  parse error with its path rather than reading it as "no such asset".
 - If a corpus is available: report consumed-vs-`block_size` mismatches by block type with
   counts; any non-zero on a *known* type is drift; separately any `no_block_sizes` truncation.
 **Output**: `/tmp/audit/nif/dim_1.md`

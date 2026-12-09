@@ -12,6 +12,7 @@
 #   cited.txt                    every #NNN cited by an audit skill, shared file or specialist agent
 #   closed_since.tsv             number<TAB>title, closed since the base commit date
 #   cited_closed_recent_map.txt  `#N: skill …` for cited issues closed since base
+#   routed.tsv                   path<TAB>risk<TAB>owners for each file changed since the base
 #   weights.tsv                  skill<TAB>routed-changed-files<TAB>cited-closed-since
 #   proposals.md                 empty collector for out-of-scope agent proposals
 # and checks that groups.txt covers every audit-* directory exactly once.
@@ -59,7 +60,8 @@ done
 # Changed files routed through the ownership map; `per-game` fans out to every
 # title; `Dim N` qualifiers and `(…)` notes are dropped.
 games="fnv fo3 oblivion skyrim fo4 starfield"
-routed="$(git diff --name-only "$base..HEAD" | .claude/commands/_audit-route.sh | cut -f3 \
+git diff --name-only "$base..HEAD" | .claude/commands/_audit-route.sh > "$scratch/routed.tsv"
+routed="$(cut -f3 "$scratch/routed.tsv" \
     | sed -E 's/\([^)]*\)//g; s/Dims? [0-9+-]+//g; s/[;,]/\n/g' | sed -E 's/^ +| +$//g' | grep -v '^$' \
     | sed "s/^per-game$/${games// /\\n}/" | sort | uniq -c)"
 {

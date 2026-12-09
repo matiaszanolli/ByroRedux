@@ -185,8 +185,8 @@ First step: `cargo test -p byroredux-core -- character::leveling character::rege
   `612bd179e`) banks into `LevelUpPoints` (`character/components.rs`; the half point rides in
   `skill_point_fraction` via `grant_skill_points`; pin `skill_point_rewards_follow_each_fallout`), with INT read
   through the *Base* view (base + `set_override`, not current — #5917 `9c087f15e`) and perk hook 10 (Adjust
-  Gained Skill Points) composed at the consumer, not in the ruleset. `levelup` spends skill points on the AV
-  *base* and perk points only under the PERK's authored `num_ranks` (`PerkEntryTable::num_ranks`; #5924
+  Gained Skill Points) composed at the consumer, not in the ruleset. `levelup` spends skill points on the AV's
+  *stored* layer (`level_up::increase_skill` → `add_stored`; the FO3/FNV player's base is re-derived from SPECIAL and would drop them, #7805 `3285a0dc9`) and perk points only under the PERK's authored `num_ranks` (`PerkEntryTable::num_ranks`; #5924
   `c3239fd55`). **FO3/FNV LevelUpMenu** (`e6900ece9`): it and `levelup` share `level_up::{skill_value,skill_room,increase_skill,apply_perk}` — a second copy is the regression; perk eligibility previews the draft skill spend through `plan_take_perk_with_skill_increases` (added only to the subject's `GetActorValue` / base / permanent condition reads), and `confirm_fallout` builds and validates the whole draft before replacing any component (`fallout_confirmation_validates_the_whole_draft_before_spending`). It opens only on the `Fallout3NV` menu game, outside chargen and combat; a cancel leaves the rewards banked. `with_gmst` requests exactly `["fXPLevelUpBase","fXPLevelUpMult"]` on Skyrim and
   `["iXPBumpBase","iXPBase","iMaxCharacterLevel"]` on the Fallout curves (#5915 `8791be5fe` — the cap is
   overlaid only when authored and ≥ 1, so `BrokenSteel.esm` lifts FO3's 20 to 30; pins
@@ -216,18 +216,18 @@ First step: `cargo test -p byroredux-core -- character::leveling character::rege
 - **VATS model** (`vats.rs`): every number resolves load-order-merged GMST -> compiled-in default (`with_gmst`; a bounded family rejects
   out-of-range authored values); `FALLOUT_NV` carries the six re-tunes FalloutNV.esm authors (#6424), FO3 the wiki defaults; the model is the
   profile's `vats()` row (#6423) — `build_vats_model` must not test the game. Check each default against `charal-fnv-fo3-ruleset.md`
-  (*VATS tuning, Action Points regen and the radiation gauge*); steps in `to_hit_chance` marked RECONSTRUCTED stay marked until the #6350 captures land (#6403 closed as a documented placeholder). `VatsHitInput::part_to_hit` is the `BPND`@8 0-100 chance, not a 255 sentinel (#6764 `c100b400c`). **Limb effects** (`limb_effects.rs`): `LimbEffectModel::FALLOUT.with_gmst` — leg speed, arm melee/gun-spread terms from the load order's settings; the crippled test is `condition <= 0` on a *present* value (an absent AV is never a limb at 0); the un-cripple threshold is unverified (VATS-LIMB-012 since PRD revision 12; `byroredux/src/limbs.rs` and `docs/engine/vats-limb-captures.md` still label it VATS-LIMB-005).
+  (*VATS tuning, Action Points regen and the radiation gauge*); steps in `to_hit_chance` marked RECONSTRUCTED stay marked until the #6350 captures land (#6403 closed as a documented placeholder). `VatsHitInput::part_to_hit` is the `BPND`@8 0-100 chance, not a 255 sentinel (#6764 `c100b400c`). **Limb effects** (`limb_effects.rs`): `LimbEffectModel::FALLOUT.with_gmst` — leg speed, arm melee/gun-spread terms from the load order's settings; the arm penalty applies to Melee and Unarmed damage (`arm_penalty_counts_both_arms` in `limbs.rs`: Hand-to-Hand anim type 0 — knuckles, power fists, gauntlets — counts both arms like a two-handed weapon, #6943 `1f28dbfd9`; bare Fists author 0 damage so the term is 0 there); the crippled test is `condition <= 0` on a *present* value (an absent AV is never a limb at 0); the un-cripple threshold is unverified (VATS-LIMB-012 since PRD revision 12; the capture sheet's table row says 012 since #7870 `789a8fe5c`, but its section 5 heading and the `byroredux/src/limbs.rs` header still label it VATS-LIMB-005).
 - **Affliction pool** = the *composed* value (`AfflictionTable::pool_value` reads `ActorValues::current`, the layer `GetAV` and the HUD rad gauge read; writers accumulate on `mod_temporary`/`mod_permanent`, the `damage` layer is not the pool — #6428 `cf58dec5a`, `the_rad_gauge_and_the_affliction_pool_read_one_write`); rad accumulation and RADS-stage penalties are unbuilt.
 - **Affliction** = diff-and-reapply (remove previous band's penalty before applying the new one — a
   missing removal compounds); bands half-open and consistent; `band_for` vs `band_by_key` tie-break (#4456).
 - **Resistance/reputation**: `damage_multiplier` clamps `[0, cap]`, never negative (no healing);
   `STANDING_GRID` axes `[infamy][fame]` (transpose = plausible wrong standing); karma/affinity clamp both
-  ends; per-faction `FactionRepThresholds` rows match the capture row-for-row. `FactionReputation` is a saved player column (#6759 `8fc1a9ef9`; `AfflictionStatus` still has no production mutator; `Background`'s writers are `SetClass` on the player and `player_identity_sync_system`, both keeping `CharacterIdentity.class_form_id` the source of truth, #7348).
+  ends; per-faction `FactionRepThresholds` rows match the capture row-for-row. The fame/infamy axes accrue independently but are NOT monotonic: `FactionReputation::remove_fame`/`remove_infamy` (floored at 0, no-op for an unknown faction) back the hosted `RemoveReputation` (#7878 `f1b993519`; *RemoveReputationExact* stays unhosted) — a doc or test still saying "never drops" is stale. `FactionReputation` is a saved player column (#6759 `8fc1a9ef9`; `AfflictionStatus` still has no production mutator; `Background`'s writers are `SetClass` on the player and `player_identity_sync_system`, both keeping `CharacterIdentity.class_form_id` the source of truth, #7348).
 - **Crime** (`crime.rs`): `CrimeModel::OBLIVION` / `SKYRIM` are profile rows (`crime()`; `None` on FO3/FNV/FO4/FO76/Starfield — FO3/FNV
   crime is faction-based and unmodelled), installed as a resource by `byroredux/src/crime.rs`, never a consumer `GameKind` match. Check each
   default against its cited CS/UESP line (`fCrimeGoldSteal` 0.5, attack 40, murder 1000, prison divisor 100, `rush_bounty` 500 =
   Oblivion.esm's authored `iCrimeGoldAttackMin`); `theft_rounds_up` (Oblivion up, min 1 septim; Skyrim down) and the saturating
-  `as i32` casts; `with_gmst` ignores non-finite/negative values; Skyrim's jail sentence is capped by `max_sentence_days` = `Some(7.0)` (engine rule, not a GMST; Oblivion `None`, #6757 `a28b85810`). Pins `a_theft_fines_half_the_value_rounded_up_and_never_less_than_one`,
+  `as i32` casts; `with_gmst` ignores non-finite/negative values; Skyrim's jail sentence is capped by `max_sentence_days` = `Some(7.0)` (engine rule, not a GMST; Oblivion `None`, #6757 `a28b85810`). A fight the player started stays the player's: `AssaultedByPlayer` (`byroredux/src/crime.rs`) is set on every game (with or without a `CrimeModel`) when a strike is judged a crime, kept while the victim fights or flees the player, and dropped by `settle_assault_marks` once it does neither — a kill under the mark is murder, since self-defence is legal only against an unprovoked assault (#7803 `4d8be3be9`). Pins `a_theft_fines_half_the_value_rounded_up_and_never_less_than_one`,
   `skyrim_rounds_a_theft_down_and_keeps_the_bounty_per_crime_faction`. Trespass 5 / pickpocket 25 are `CrimeModel` fields (`trespass_gold`/`pickpocket_gold`, read from `iCrimeGoldTresspass`/`iCrimeGoldPickpocket` in `with_gmst`, #6427 `3a0b6be0a`,
   `the_trespass_and_pickpocket_fines_are_authored_settings`), read by `crates/scripting/src/crime_faction.rs::faction_fine` only where a faction's Crime tab does not author them; a fixed const there is the regression.
 - Every constant here needs a **Source**; regen rates and band thresholds are exactly the numbers typed
@@ -303,7 +303,11 @@ First step: `cargo test -p byroredux --bin byroredux resolve_inherited_call_site
 - `resolve` = `index.actor_value_form_id(editor_id)`: an unresolved EditorID skips its formula
   (`push_derived` resolve-or-skip), never registers one keyed on `0`.
 - Ordering: base attributes + skills written before dependent derived stats; FO3/FNV class auto-calc
-  `skill = 2 + 2×SPECIAL + ceil(Luck/2)` implemented, tag-skill part still *absent* not guessed.
+  `skill = 2 + 2×governing + ceil(Luck/2)` implemented, tag-skill part still *absent* not guessed. The rule lives in
+  CHARAL once (`fnv_fo3_base_skill`, `fallout.rs`): the NPC auto-calc in `actor_value_derive.rs` calls it, and the
+  player's skills are `PlayerOnly` derived rows (`CharacterRuleset::push_player_skill`, resolved only when Luck resolves) refreshed with
+  Health/AP, so a SPECIAL change (chargen's `Special` answer runs `player_derived_stats_system` the same frame) moves them
+  (#7805 `3285a0dc9`; the *#2934 doctrine gap* is closed). A second copy of the coefficients is the regression.
   FO3/FNV NPC Health is the **NPC** curve, not the player row (#5238 `c71eeed80`): `NpcHealthCurve` in
   `NpcStatModel::ClassAutoCalc` = `NPC_` `DATA` Base Health + `fAVDNPCHealthEnduranceMult`·(END + offset) +
   `fAVDNPCHealthLevelMult`·(L + `level_anchor`), measured 5 / 5 / −1 / −1. `with_gmst` overlays the Endurance
@@ -338,18 +342,18 @@ First step: `cargo test -p byroredux --bin byroredux resolve_inherited_call_site
   through `byroredux_scripting::obscript_more::set_player_tag_skill` (the `SetPlayerTagSkill` path, `fAVDTagSkillBonus`,
   three slots) — a second tag-bonus implementation is the regression; traits are `Perks::set_rank(…, 1)` / `remove` over
   the playable `is_trait` PERKs. Name/sex/race and the script-set class (`class_form_id`, written by `SetClass`, 0 = the record's own; #7348 `19daf084e`, a stable-FormID column like the race, `df5db4b46`) live in the saved `CharacterIdentity`; `Background` is not saved, so
-  `player_identity_sync_system` re-seeds its race and class from the identity (each only when set, writes only on a change; a class a script gives another actor is still unsaved). The SPECIAL/skill code ranges
+  `player_identity_sync_system` re-seeds its race and class from the identity (each only when set, writes only on a change; a class a script gives another actor is still unsaved). **A race chosen in chargen** (`ChargenChoice::RaceSex`, #7828 `083200c06`) calls `change_player_race` (`inventory/catalog.rs`): it builds the player template for the old and new race (`player_record_as`) and applies the *difference* — each actor-value base moves by what the two derivations differ by (SPECIAL, tagged skills and gear stay), the old race's spells come off with their modifiers and the new race's go on, `RaceSpells` takes the new set, the pools refresh. `RaceSpells` is not saved, so when the sync system puts a differing race back on `Background` it calls `restamp_race_spells` (pin `a_race_chosen_in_character_creation_moves_the_players_skills_and_racial_spells`); a second stamping path that reads only the Player record's own race is the regression. The SPECIAL/skill code ranges
   (`SPECIAL_CODES` 5..=11, `SKILL_CODES` 32..=45) are Fallout actor-value codes hard-wired in the module — the one
   non-table per-game constant set in the population path; verify they stay chargen-only and that retired skills
   (`OBSOLETE_MARKER`, FNV's Big Guns) are never offered.
 - **One ceiling composition**: `ActorValue::undamaged()` (base + set_override + stored + permanent + temporary) is the
   single ceiling; `current()` is `undamaged() − damage`. HUD bar fractions, debug vitals and the SDK projection
   read through it (the SDK folds `set_override` into base — `ActorValueState` has no override slot); a reader that
-  re-sums layers by hand is the regression (#5508 `627149b62`, `undamaged_includes_every_layer_but_damage`).
+  re-sums layers by hand is the regression (#5508 `627149b62`, `undamaged_includes_every_layer_but_damage`). `ActorValues::overlay` lays a script's writes made on a still-disabled actor over the authored stamp (a base the script set wins, offsets add) so `Enable()` keeps them (#7824 `2f5cee45d`).
 - `setav`/`modav` write the *base* component, not a derived output the next tick recomputes — except the
   player's `PlayerOnly` derived pools: `setav`/SDK `SetBase` there route through
   `CharacterRuleset::player_base_write` (`PlayerBaseWrite::OnTop` for a pool; `ReadBack` for an FO3/FNV player
-  skill, re-derived from SPECIAL since #7805 `3285a0dc9`) into the `set_override` layer (`ActorValues::set_override`, composed
+  skill, re-derived from SPECIAL since #7805 `3285a0dc9`; `Base` for everything the ruleset does not refresh — the old *is_player_derived_pool* predicate is gone) into the `set_override` layer (`ActorValues::set_override`, composed
   total = formula base + value + any constant-spell modifier), because `refresh_player_only_bases` would revert a
   base write in one tick (#5239 `2464a52d7`; re-layered by #5412 `a614eb273` — the first destination,
   `set_permanent`, erased carried ability bonuses and made their removal subtract twice;

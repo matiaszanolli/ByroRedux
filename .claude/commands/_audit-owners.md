@@ -20,7 +20,7 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `crates/renderer/shaders/terrain_patch.comp` | exterior Dim 2, renderer, performance | HIGH |
 | `crates/renderer/src/vulkan/terrain_patch.rs` | exterior Dim 2, renderer, safety, concurrency, performance | HIGH |
 | `crates/renderer/src/vulkan/acceleration/blas_terrain_patch.rs` | exterior Dim 2, renderer, safety, concurrency, performance | HIGH |
-| `crates/renderer/src/vulkan/cloud_noise.rs` | exterior, renderer, safety, concurrency, performance | HIGH |
+| `crates/renderer/src/vulkan/cloud_noise` | exterior, renderer, safety, concurrency, performance | HIGH |
 | `crates/renderer/shaders/include/interior_sky.glsl` | renderer, exterior | HIGH |
 | `crates/renderer/shaders/include/clouds.glsl` | exterior, renderer | HIGH |
 | `crates/renderer/{src/radiance_cache.rs,shaders/radiance_cache_,shaders/include/radiance_cache.glsl}` | renderer Dim 2, safety, concurrency, performance | HIGH |
@@ -43,6 +43,7 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `crates/renderer/src/texture_registry` | renderer, performance, parsers Dim 6 | MEDIUM |
 | `crates/renderer/src/source_scan.rs` | renderer, tech-debt | LOW |
 | `crates/renderer/src/mesh/pool_limits.rs` | renderer, performance, exterior, speedtree | HIGH |
+| `crates/renderer/src/{mesh/geometry_ssbo,vertex}.rs` | renderer, performance, safety | HIGH |
 | `crates/renderer/` | renderer, performance | HIGH |
 | `crates/fsr3-sys/` | renderer Dim 11, safety Dim 1 | HIGH |
 | `crates/core/src/character/{spell_cast,bow,block,fall,armor_rating}.rs` | character, gameplay; oblivion, skyrim | HIGH |
@@ -53,6 +54,7 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `crates/core/src/stable_form_id` | ecs, concurrency, save, scripting | HIGH |
 | `crates/core/src/ui_labels.rs` | ui, ecs | MEDIUM |
 | `crates/core/src/ecs/resources/menu_registry` | ui, ecs, concurrency, scripting Dim 5 | HIGH |
+| `crates/core/src/ecs/resources/{telemetry,capture}.rs` | ecs, concurrency, performance, tooling | HIGH |
 | `crates/core/src/animation/` | ecs Dim 9, nif, nifal | MEDIUM |
 | `crates/core/src/ecs/components/groundcover` | exterior | MEDIUM |
 | `crates/core/src/ecs/components/water` | exterior, physics | MEDIUM |
@@ -93,6 +95,7 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `crates/plugin/src/esm/records/actor/npc.rs` | esm, character Dim 4, performance Dim 7; per-game | HIGH |
 | `crates/plugin/src/esm/cell/support.rs` | esm, physics, performance Dim 7; per-game | HIGH |
 | `crates/plugin/tests/lod_family_census.rs` | esm, exterior; oblivion, fo3, fnv | MEDIUM |
+| `crates/plugin/tests/ai_package_census.rs` | esm, ai Dim 1, performance Dim 7; per-game | HIGH |
 | `crates/plugin/src/esm/records/god_rays.rs` | esm, exterior, renderer, performance Dim 7; skyrim, fo4 | MEDIUM |
 | `crates/plugin/src/esm/records/calendar.rs` | esm, ai Dim 1, scripting, performance Dim 7; per-game | MEDIUM |
 | `crates/plugin/src/{activation,archive_pairing}` | mods Dim 1, tooling Dim 4, performance Dim 7; per-game | HIGH |
@@ -119,6 +122,7 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `crates/menuxml/` | ui, parsers | MEDIUM |
 | `crates/spt/` | speedtree | MEDIUM |
 | `crates/terrain-height/` | exterior Dim 2, performance | MEDIUM |
+| `crates/physics/src/world/shape_cache.rs` | physics, safety, performance | HIGH |
 | `crates/physics/` | physics, safety | HIGH |
 | `crates/scripting/src/fragment/{vm,budget.rs,reference.rs}` | scripting, concurrency, performance Dim 1, tech-debt Dim 1 | HIGH |
 | `crates/scripting/src/magic.rs` | scripting, gameplay, character | MEDIUM |
@@ -222,6 +226,7 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `byroredux/src/cell_loader/load_order_hand_catalog_tests.rs` | esm Dim 3-4, gameplay, performance; per-game | MEDIUM |
 | `byroredux/src/cell_loader/load_order_scale_tests.rs` | esm Dim 3-4, performance; per-game | MEDIUM |
 | `byroredux/src/cell_loader/skinned_` | nifal, renderer, ecs Dim 9, performance; per-game | MEDIUM |
+| `byroredux/src/cell_loader/leveled_actor.rs` | gameplay, save, esm Dim 4, scripting; per-game; performance | MEDIUM |
 | `byroredux/src/cell_loader` | per-game; performance | MEDIUM |
 | `byroredux/src/legacy_mask.rs` | nifal, renderer, performance Dim 7, concurrency Dim 7; fo3, fnv | MEDIUM |
 | `byroredux/src/worker_pool/` | concurrency Dim 7, performance Dim 7, ecs, tooling | HIGH |
@@ -267,6 +272,7 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `byroredux/src/systems/{mines,iron_sights}.rs` | gameplay, scripting Dim 5, ecs, performance | MEDIUM |
 | `byroredux/src/systems/stance.rs` | character, gameplay, ecs, performance | MEDIUM |
 | `byroredux/src/systems/animation.rs` | ecs, performance, ai Dim 3, nifal Dim 7; fnv, fo3 | MEDIUM |
+| `byroredux/src/systems/{gait,transition}.rs` | ai Dim 3, ecs, performance | MEDIUM |
 | `byroredux/src/systems/` | ecs, performance | MEDIUM |
 | `byroredux/src/render/{sky,water,groundcover}.rs` | exterior, renderer, performance, concurrency Dim 7 | MEDIUM |
 | `byroredux/src/render/` | renderer, performance, concurrency Dim 7 | MEDIUM |
@@ -298,7 +304,7 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `byroredux/src/hud.rs` | ui, gameplay; oblivion, fo3, fnv | MEDIUM |
 | `byroredux/src/objectives.rs` | gameplay Dim 5, ui, scripting | MEDIUM |
 | `byroredux/src/player_body.rs` | gameplay Dim 1, ecs Dim 9, save, physics Dim 4, concurrency Dim 4 | MEDIUM |
-| `byroredux/src/detection` | character, gameplay, ai Dim 4, ecs; oblivion | MEDIUM |
+| `byroredux/src/detection` | character, gameplay, ai Dim 4, ecs, performance; oblivion | MEDIUM |
 | `byroredux/src/skill_use_emit` | character, gameplay, ecs; oblivion | MEDIUM |
 | `byroredux/src/scaleform_hud.rs` | ui | MEDIUM |
 | `byroredux/src/{menu_stack,menu_drivers,menu_xml_input,menuxml_document,menuxml_dialogue,menuxml_message,scaleform_dialogue,scaleform_messagebox}` | ui, gameplay Dim 2, ecs | MEDIUM |
@@ -385,6 +391,8 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `byroredux/src/workspace_hygiene_tests.rs` | tech-debt | LOW |
 | `byroredux/src/app_events.rs` | ui, ecs | MEDIUM |
 | `byroredux/src/app_frame.rs` | renderer, performance, concurrency, ui Dim 5+6 | HIGH |
+| `byroredux/src/app_frame/ui_overlay.rs` | ui Dim 5+6, performance, ecs | MEDIUM |
+| `byroredux/src/app_frame/groundcover.rs` | exterior, renderer, performance, ecs | MEDIUM |
 | `byroredux/src/app_step.rs` | save, performance, exterior | MEDIUM |
 | `byroredux/src/app_step/` | save, performance, exterior, concurrency Dim 7, ecs | MEDIUM |
 | `byroredux/src/components/door.rs` | gameplay Dim 2, scripting, ecs | MEDIUM |

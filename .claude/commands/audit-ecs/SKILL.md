@@ -70,7 +70,7 @@ The lane's latest red batches: `d6e2f30e5` (13 failing tests; none could deadloc
 `CharacterController` before `Transform`, character spawn `Transform` before `DoorTeleport`, the door fade reads
 `CrossSpaceHop` before its `AnimatedAlpha` write, and `cinematic_horse_route_system` clones `PackageTargetRegistry`
 rather than hold it over component locks — and `7fdf24a16` (a crafting bench measurement holding `CraftingSession`
-while taking `CraftingBook`).
+while taking `CraftingBook`). Two more Children-walk inversions closed 2026-12-09: #7806 `4b0ed76d5` (`SpeechTarget::bind` held `Name` and the `StringPool` while `collect_subtree` took `Children`, the reverse of the subtree name map's order; aborted a debug build with the detector in an ordinary actor cell; the placed-water walk in `cell_loader/water.rs` had the same shape) and #7945 `520133db8` (`retry_cinematic_readoption` collected under its `Transform` / `CellRoot` / `Parent` guards; tidying only, no cycle was reachable). #7817's `capture_spawned_item_instances` (`byroredux/src/save_io/live_load.rs`) took `Inventory` before `ItemInstancePool`, the save path's reverse, and closed a cycle in its own test under `BYRO_LOCK_ORDER_CHECK=1` until `4c085efa7` took the pool first.
 
 A wrong lock order is HIGH. This dimension owns the *machinery*; system-level cycles, canonical-order
 adherence and CI detector coverage are `/audit-concurrency` Dim 3 and Dim 5.
@@ -144,7 +144,7 @@ First step: `grep -rn 'type Storage = PackedStorage' crates byroredux --include=
   the incremental world-bound propagation, `physics_sync_system`'s unregistered-shape absence
   cache (`sync.rs`), `trap_contact_system`'s trap → scripted-owner map (`TrapOwnerCache`,
   `byroredux/src/systems/trap_hits.rs`, rebuilt only when the six storages it derives from change membership) and
-  `archetype_idle_system`'s settled-pass gate (`byroredux/src/systems/archetype_idle.rs`) and
+  `archetype_idle_system`'s settled-pass gate (`byroredux/src/systems/archetype_idle.rs`; its key carries `ArchetypeIdleClips::generation`, so a lazily built clip that lands or fails reopens the pass, and an actor whose entry is `NotBuilt` waits instead of joining `unmatched`, #7720 `3c9951abe`) and
   `FormIdPool::entity_with_local` (`crates/core/src/form_id.rs`, #6338 `ab3a604bf`: the local → entity index the
   Flee / UseWeapon package systems resolve a target through per actor per frame, keyed on `FormIdComponent`'s
   generation + the pool length, behind a leaf `Mutex`; a duplicate id keeps the first entity in storage order,
@@ -204,11 +204,11 @@ First step: `grep -n 'unsafe' crates/core/src/ecs/query.rs` (expect exactly 4 de
   `.extend(<binding>.0.iter()…)` worklist push outside its counted allowlist (`hierarchy.rs`, `ragdoll.rs`,
   `ragdoll_pose.rs`). It matches that one spelling only, so a walk that pushes children another way (propagation in
   `systems.rs`, `systems/bounds.rs`, the subtree name map in `anim_convert.rs`) is still checked by hand for a visited
-  set + budget. Call the collector *before* taking any other storage guard (#5954 above).
+  set + budget. Call the collector *before* taking any other storage guard (#5954 above; #7806 / #7945 are the same rule).
 
 ### 4. Resources & World-Level State
 
-Paths: `crates/core/src/ecs/{resource.rs,resources/,game_profiles.rs,debug_load.rs,metrics.rs}`, `world.rs` resource half
+Paths: `crates/core/src/ecs/{resource.rs,resources/,game_profiles.rs,debug_load.rs,metrics.rs}`, `world.rs` resource half (`resources/mod.rs` kept under the 2000-production-line cap by #7918 `ca274bf3f`: the diagnostic stats moved to `resources/telemetry.rs` and the screenshot / depth capture bridges to `resources/capture.rs`, re-exported, so a path or `git log` for either must name the new file)
 First step: `git log --since=<last-report-date> --format='%h %s' -- crates/core/src/ecs/resources`
 
 - `resource()` / `resource_mut()` panic with the type name when never inserted; `try_*` return `None`.
@@ -223,7 +223,7 @@ First step: `git log --since=<last-report-date> --format='%h %s' -- crates/core/
   site inserting a *configured* value, such as `TerrainHeightService`, is legitimately different).
   `World::resource_count()` (#6706 `70e58334f`) exists so `register_installs_the_same_resource_set` can pin the
   scripting crate's `register` to the exact resource count it produced before it became a flat list of per-subsystem `install`
-  calls (138 then, 162 at 2026-12-07 — the assert moves with every subsystem that adds a resource; read the live value); a resource dropped from an `install` shows up there, not as a missing-resource panic at first use.
+  calls (138 then, 162 at 2026-12-09 — the assert moves with every subsystem that adds a resource; read the live value); a resource dropped from an `install` shows up there, not as a missing-resource panic at first use.
 - **Read accessors, one spelling each**: the bin reads the player entity only through `PlayerEntity::get(world)`
   (`byroredux/src/systems/character.rs`, #6362 `67722b6e4` — it replaced 66 hand-spelled reads, and
   `no_source_hand_spells_the_player_entity_read` keeps it so). It is deliberately NOT synchronised with the scripting
@@ -249,7 +249,7 @@ First step: `git log --since=<last-report-date> --format='%h %s' -- crates/core/
   `Bounded` for documented caches, `Occupancy` only for series that legitimately move with the camera (the two ground-cover
   classes, `texture_resident_bytes` — M39 streaming promotes and evicts with what is wanted; a strictly increasing
   series must also rise past `OCCUPANCY_GROWTH_TOLERANCE_PERMILLE` of its first sample, #6058 `adaa7a263`;
-  `geometry_pool_bytes` and `upload_queue_bytes`, `0def84e78`, are Occupancy too). A leaking class reclassified `Bounded`/`Monotonic`/`Occupancy` to turn the gate
+  `geometry_pool_bytes` and `upload_queue_bytes`, `0def84e78`, are Occupancy too, and so is `collider_bytes`, the host bytes of the collision shapes the Rapier colliders hold with a shared `Arc` buffer counted once, MRS-COL-003 `70251a454`; `handle_slot_table_bytes`, the two tables indexed by mesh handle, is `Monotonic` because handles are never reused, MRS-GRW-004 — 34 classes at 2026-12-09, `classes_cover_every_field`). A leaking class reclassified `Bounded`/`Monotonic`/`Occupancy` to turn the gate
   green is the finding.
 - `WorkerPool` (`byroredux/src/worker_pool/`, a never-saved resource): a job is a `Send + 'static` closure with its
   input moved in, so it cannot borrow the `World`; `PoolHandle::apply` hands results to the thread that owns the
@@ -262,7 +262,7 @@ First step: `git log --since=<last-report-date> --format='%h %s' -- crates/core/
 
 ### 5. System & Scheduler Wiring, Declared Access
 
-Paths: `crates/core/src/ecs/{scheduler,access,system}.rs`, `byroredux/src/boot/schedule/` (78 files), `byroredux/src/boot/registries.rs`, `byroredux/src/scheduler_access_tests.rs`, `byroredux/src/fixed_simulation.rs`
+Paths: `crates/core/src/ecs/{scheduler,access,system}.rs`, `byroredux/src/boot/schedule/` (79 files), `byroredux/src/boot/registries.rs`, `byroredux/src/scheduler_access_tests.rs`, `byroredux/src/fixed_simulation.rs`
 First step: `cargo test -p byroredux -- system_access_declaration_tests scheduler_access` then `rg -n '^\s*scheduler\.add_to\(' byroredux/src/boot/schedule/` (must be empty)
 
 Under the fixed simulation (`run_gameplay_scheduler`, `1164ffd16`) one rendered frame runs the whole schedule 0 to
@@ -305,7 +305,7 @@ examples (#6962 `365f6fa3e`: `perk_entry_composition_access` / `perk_fragment_re
   callees to depth 3, plus the explicit cross-file hops in `PARALLEL_SYSTEMS`) and fails if an acquired
   type is missing from its `Access`; `the_parallel_system_table_covers_every_parallel_registration`
   fails when an `add_to_with_access` lands outside the table; some declared exclusives have a
-  `<system>_declares_everything_it_acquires` test: 20 of them (plus `npc_dialogue_selection_declares_everything_the_spoken_fragment_path_acquires` and `extension_custom_event_dispatch_declares_its_snapshot_queues_and_commands`) against 59 `add_exclusive_with_access` registrations at 2026-12-05, so most exclusive rows have no scan; recount with `rg -c 'fn \w+_declares_everything_it_acquires' byroredux/src/boot/schedule/mod.rs` (two of the matches are the shared helper and the parallel-system scan) and `rg -c 'add_exclusive_with_access\(' byroredux/src/boot/schedule`, and never copy either number. The scan's source blobs must reach every file of a split module: `FRAGMENT_EFFECTS_SRC` had omitted 8 of the 19 files under `fragment/effects/`, and `fragment_effects_src_covers_every_effect_file` / `condition_src_covers_every_condition_file` now walk the two directories (#7478; #7479 / #7480 added the combat rows' missing cross-file hops and the extension custom-event row, which had declared only `ExtensionHostSlot`; all `1223ccccb`). A new hand-listed `include_str!` blob over another directory has no such walk. The rows that gained scans, each after its declaration had drifted: #7318 `40b2cda36` added the
+  `<system>_declares_everything_it_acquires` test: 20 of them (plus `npc_dialogue_selection_declares_everything_the_spoken_fragment_path_acquires` and `extension_custom_event_dispatch_declares_its_snapshot_queues_and_commands`) against 59 `add_exclusive_with_access` registrations at 2026-12-09, so most exclusive rows have no scan; recount with `rg -c 'fn \w+_declares_everything_it_acquires' byroredux/src/boot/schedule/mod.rs` (two of the matches are the shared helper and the parallel-system scan) and `rg -c 'add_exclusive_with_access\(' byroredux/src/boot/schedule`, and never copy either number. The scan's source blobs must reach every file of a split module: `FRAGMENT_EFFECTS_SRC` had omitted 8 of the 19 files under `fragment/effects/`, and `fragment_effects_src_covers_every_effect_file` / `condition_src_covers_every_condition_file` now walk the two directories (#7478; #7479 / #7480 added the combat rows' missing cross-file hops and the extension custom-event row, which had declared only `ExtensionHostSlot`; all `1223ccccb`). A new hand-listed `include_str!` blob over another directory has no such walk. The rows that gained scans, each after its declaration had drifted: #7318 `40b2cda36` added the
   cross-file hops of `interaction_system` (`supports_rest` / `player_in_jail`) and `combat_damage_system` (the kill branch: `raise_kill_story_event`, `note_death`,
   `mod_misc_stat`, challenges); #7319 `623fccb8c` six exclusives — `detection_tick_system`, `sneak_stance_system`, `player_cast_system`,
   `player_bow_system`, `player_seat_system`, `combat_input_system` — whose rows had under-declared what their cross-file callees take, so the
@@ -518,7 +518,7 @@ First step: `cargo test -p byroredux-core resolve_pbr`
   `resolve_pbr_fills_only_missing_slot`, `resolve_pbr_clamps_authored_out_of_range`; clobbering authored
   scalars or breaking idempotency is a finding.
 - `Material::hair` (`HairClass`, `crates/core/src/ecs/components/hair.rs`, #7775) is set by `translate_material`
-  from the imported source's `hair_class`; the only other writer is the `mat.set … hair` console toggle. Saved with `Material` (v158).
+  from the imported source's `hair_class`; the only other writer is the `mat.set … hair` console toggle. Saved with `Material` (v158, #7775 `654b75a9c`).
 - Other producers (Starfield CDB via `crates/sfmaterial/`) go through `translate_material` /
   `resolve_pbr`; `crates/debug-ui/` must not register or mutate gameplay components.
 
@@ -583,7 +583,8 @@ blending, root-motion split and text-key dispatch, driven by an ECS system.
   body-part / Special Idle Fallout `PlayIdle` requests over the actor's still-advancing base clip, which supplies the
   unkeyed bones and returns at its playhead (`docs/engine/animation.md`); `7cf4e0079` gates the walk clips and graph
   locomotion on active cinematic pose ownership, so a finished `PlayIdle`'s request history no longer parks a moving
-  actor. #7457 / #7458 were open at 2026-12-07 (check state).
+  actor. #7457 / #7458 are still open at 2026-12-09.
+- **`AnimationClip::derived_motion`** (`Option<DerivedMotionRecord>`, `animation/types.rs`, the MOT-DATA record of the character-movement work): a required field of every `AnimationClip` literal, so a new one must set it (`acb2ded87` set `None` in 15 engine files and three test literals after `9f0da8c35` broke the build). At HEAD nothing computes one — no producer sets anything but `None`, and its doc names a *build_derived_motion_record* that does not exist — while `byroredux/src/systems/{gait,transition}.rs` and the `boot/schedule/pre_physics.rs` stub are files no `mod` declares yet; treat a clip with `Some(..)` or a schedule row naming them as new, unreviewed surface.
 - **Clip sinks**: the loose-NIF, KF and cell-REFR spawn sites attach a clip's non-transform channels and read
   its start phase through `anim_convert::attach_clip_sinks` / `clip_start_phase` (#5590 `d58e7dbad`, pinned by
   a source-scan test) — a hand-rolled fourth copy is the drift.

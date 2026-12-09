@@ -48,8 +48,9 @@ fi
 ENGINE_PROC="${ENGINE_PROC:-byroredux}"
 DEBUG_PORT="${BYRO_DEBUG_PORT:-9876}"
 
-# Same tolerance the skill's baseline diff uses for `entities_total`. The two
-# numbers are captured at different moments of the same run (the `bench:` line
+# Same tolerance the skill's baseline diff uses for `entities_scene` and
+# `entities_logical` (#7854); this cross-check compares their sum, the total. The
+# two numbers are captured at different moments of the same run (the `bench:` line
 # at frame N, the `stats` line once `byro-dbg` attaches), so streaming can move
 # them slightly; mis-attribution moves them by orders of magnitude.
 ENTITIES_TOLERANCE_PCT="${ENTITIES_TOLERANCE_PCT:-2}"

@@ -20,8 +20,9 @@ code bug, REPORT it.
    Correct any text that frames a closed issue as open, known-open, unfixed or pending. Find the fixing commit
    (`git log --oneline --grep '#NNNN'`), read what it changed, and restate the current behaviour, citing the
    short hash. Where a guard test exists, keep the item as "regression guard: fixed in <hash>, pinned by <test>".
-2. **Delta read.** Run `git log --oneline {{BASE}}..HEAD -- <paths your skills own>` (see `_audit-owners.md` and
-   `weights.tsv`). Read the diffs that touch anything your skill asserts: struct sizes, counts, constants,
+2. **Delta read.** Run `git log --oneline {{BASE}}..HEAD -- <paths your skills own>` (see `_audit-owners.md`,
+   `weights.tsv`, and `routed.tsv` in `{{SCRATCH}}`: every changed file as `path<TAB>risk<TAB>owners`, to filter for
+   your skills). Read the diffs that touch anything your skill asserts: struct sizes, counts, constants,
    function, test or file names, invariants, file splits.
 3. **Premise check.** Re-measure numeric claims (sizes, counts, FORMAT_MAJOR, LOC, test names) against the live
    tree with grep or wc. Never copy a number from another doc.
@@ -37,8 +38,10 @@ code bug, REPORT it.
   If you edit text one of them matches on, read that test first and keep it passing.
 - Match each skill's existing style and density. Correct in place; don't append changelog prose.
 - Don't commit and don't touch the git index.
-- When you finish: `bash .claude/commands/_audit-validate.sh 2>&1 | grep -E 'FAIL|STALE|OK:'`. Your edits must
-  introduce no failures.
+- When you finish, do not run `_audit-validate.sh` (concurrent runs overload the machine and see each other's
+  half-edits; the orchestrator runs it once). Self-check what you wrote: every backticked path exists
+  (`git ls-files <path>`) and every backticked identifier is on a non-comment code line (`git grep -nw <name>`).
+  Your edits must introduce no failures.
 
 ## Final report (keep it under ~400 words)
 1. Per skill: what was wrong and what you changed, one line each.

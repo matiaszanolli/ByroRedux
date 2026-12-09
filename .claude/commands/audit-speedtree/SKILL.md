@@ -5,7 +5,7 @@ argument-hint: "--focus <dimensions> --depth shallow|deep"
 
 # SpeedTree Subsystem Audit
 
-Audit `crates/spt` (~11.8k LOC in `src/`, ~4.9k of it the feature-gated `recon` harness and ~3.6k
+Audit `crates/spt` (~13.5k LOC in `src/`, ~5.4k of it the feature-gated `recon` harness and ~4.0k
 `generate/`, both counts with their tests; `.spt` is pre-Skyrim only — Skyrim+ trees are NIFs rooted
 at `BSTreeNode`, `/audit-nif`). On the default engine path it does two things: (1) walks the `.spt`
 parameter stream as tag-length-value data, and (2) emits a **placeholder billboard** `ImportedScene`
@@ -35,7 +35,12 @@ under Settled facts; no numbered dimension covers the generator or the tool them
   also uses); fronds are not built. Leaf cards go on every branch above the trunk that has no branch
   of its own (`Carriers::Childless`; on the trunk when there is no level above it), which the owner
   chose by eye (f4dbde87b); `LastLevel` and `EveryBranch` are its rivals. A part with no texture source is left out and named, which is
-  not Partial (TREE-GEN-031). The engine and the recon tool build a variant through the one
+  not Partial (TREE-GEN-031). A variant whose bark overruns the vertex or triangle budget has its wood
+  thinned until it fits — end caps above the trunk, then ring sides and segments from the deepest level
+  up, the trunk last — instead of ending as `Fallback::Budget` (325a9f05f, Refs #7449; a variant still over
+  budget at the leanest bark, as *shrubhydrangeabluesu* is at 17,010 vertices, falls back as before); a size whose box round the bark and leaf vertices has a non-finite
+  centre or radius ends as `Fallback::NotFinite` (e5c66a7d3, #7908; `generate/tests.rs`), so an
+  astronomically large tree never reaches the mesh upload or a BLAS. The engine and the recon tool build a variant through the one
   `generate::Prepared` / `variant_seeds` pair (`generate/prepared.rs`); `import/generated.rs`
   (`grow_variant` on any thread, `GrownVariant::import` with the string pool, `import_variant` for
   both) turns it into at most two meshes, bark and leaf cards (c73493582, c8dc1d5ac, e933e8039).
@@ -61,19 +66,34 @@ under Settled facts; no numbered dimension covers the generator or the tool them
   (`a_rival_is_adopted_only_past_the_margin_and_without_losing_models`) and the corpus test.
 - **Comparison tool** (TREE Phase 2; `recon/compare.rs` over the CPU rasteriser `recon/raster.rs`,
   command `examples/spt_compare.rs`, design `exal-trees.md` §11): the per-tree checks, outline
-  measures, recognition ranks and review sheets. Hold it to: its limits equal PRD §8.1; the frame
+  measures, recognition ranks and review sheets, and since #7449 the recognition score
+  (`recon/score.rs`, `spt_compare --score tuning|held-out`: self-recognition over engine seeds 1-8
+  ranked against a seed-9 tree of every non-exempt model, the default-on gate of TREE-VER-021 with
+  the PRD §8.1 numbers; 5d6596734). The checked-in owner state lives in `review.rs` (always compiled)
+  and its files: `review-ledger.tsv` (a verdict holds only while the output hash it judged still
+  matches, TREE-VER-017/-018), `original-manifest.tsv` (TREE-VER-024) and `held-out-scores.tsv`,
+  written by `spt_review` / `spt_compare`; no engine code reads them yet (TREE-GEN-016, -030 are
+  unbuilt). Hold it to: its limits equal PRD §8.1; the frame
   comes from record data, never from the reference's opaque area (TREE-VER-001/-003); the generator
   takes nothing from it (TREE-GEN-022); and it generates and scores **only tuning-set models** —
-  held-out references appear only as ranking candidates. A way to score a held-out model without
-  recording the computation (TREE-VER-022/-023) is a finding. Sheets hold game images and are not
+  held-out references appear only as ranking candidates, except in a `--score held-out` run, which
+  appends its result to `held-out-scores.tsv` (generator version, commit, passing or not) *before*
+  printing it and prints the set's totals only. `spt_compare <dir> --held-out` (held-out review
+  sheets) and `spt_review record` (a held-out verdict) refuse unless the current generator version's
+  held-out score is recorded (f918198cf, b598694ad). A way to score a held-out model without
+  recording the computation (TREE-VER-022/-023) is a finding. The first held-out run (9ac323587,
+  generator 56cc959ad19b54c0) did not pass the gate (top five 12.5 % against a 48.2 % threshold), so
+  the preview setting stays off by default; per-set approval rates come from `spt_review status`
+  (f6370fb7f, TREE-VER-012). Sheets hold game images and are not
   checked in. A failing check or a poor rank is the report's result, not a defect in the tool.
   Guards: `recon/compare/tests.rs` and `recon/raster.rs`'s tests (CI's recon lane).
 
 **Not here**: distant tree/object LOD (`/audit-exterior`). Drawing near trees as geometry is the
 promise of `docs/prd/speedtree-geometry.md` (ACTIVE since 2026-11-28: ByroRedux builds its own
-generator; tracking #7445, phases #7446-#7451). Phase 0 (#7446) and Phase 1 decoding (#7447) are
-closed; Phase 2 (#7448) has the generator, the comparison tool and the preview-gated engine route —
-check the phase issues for current state. The owning design is `docs/engine/exal-trees.md`
+generator; tracking #7445, phases #7446-#7451). Phases 0 (#7446), 1 (#7447) and 2 (#7448, the owner's go recorded in PRD revision 29, 42dad6208)
+are closed — Phase 2 left the generator, the comparison tool and the preview-gated engine route;
+Phase 3 (#7449, foliage for every model, the held-out gate), 4 (#7450) and 5 (#7451) are open, as
+are #7459 and #7460 — check the phase issues for current state. The owning design is `docs/engine/exal-trees.md`
 (rewritten in Phase 0, still marked PROPOSED); §4.4, §4.5 and the §8.6 "as built in the engine" table
 record what the route does and does not do (exterior and interior cell loads grow off the main
 thread, the loose route inline; the resident cap, TREE-GEN-024, is built, fdd523661; return to
@@ -87,11 +107,11 @@ Read `.claude/commands/_audit-common.md` and `.claude/commands/_audit-severity.m
 ## Scope
 
 **Crate**: `crates/spt/src/` — `parser.rs`, `tag.rs`, `curve.rs`, `level.rs`, `version.rs`,
-`stream.rs`, `scene.rs`, `names.rs`, `textures.rs`, `generate/`, `import/{mod,generated}.rs`, feature-gated `recon/{mod,census,compare,coverage,fit,games,raster,silhouette,split,variants}.rs` (analysis only,
+`stream.rs`, `scene.rs`, `names.rs`, `textures.rs`, `review.rs` (ledger / manifest, no runtime caller), `generate/`, `import/{mod,generated}.rs`, feature-gated `recon/{mod,census,compare,coverage,fit,games,raster,score,silhouette,split,variants}.rs` (analysis only,
 no runtime caller). The reports `crates/spt/docs/{tag-census,coverage}.md` are generated by
 `examples/spt_census.rs`, `{billboard-census,species-split,foliage-census}.md` by
 `examples/spt_billboard_census.rs`, `comparison.md` and `readings.md` by
-`examples/spt_compare.rs` (all three examples read the games through `examples/common/corpus.rs`), and
+`examples/spt_compare.rs` (all three examples read the games through `examples/common/corpus.rs`; `examples/spt_review.rs` writes `review-ledger.tsv` and `original-manifest.tsv`, and `spt_compare --score held-out` appends `held-out-scores.tsv`), and
 `crates/spt/docs/tree-record-census.md` by `crates/plugin/examples/dump_tree_stats.rs` (do not
 hand-edit them). Public surface in `lib.rs` (`parse_spt`,
 `walk`, `import_spt_scene`, `SptImportParams`, `grow_variant`, `import_variant`, `import_generated`,
@@ -289,7 +309,12 @@ the attach, 811499b65, #5360; exits 0 on SKIP without data — run and reported 
 - **Generated route** (f7e819506, 900b7b313, e2bc837d8; `tree_geometry.rs`): with the setting off
   every placement is the placeholder (TREE-GEN-027). With it on, the seed comes from the placement's
   plugin and local object ID, never the load-order FormID (TREE-GEN-015; no `LoadOrderIdentity`, no
-  variant); a Fallback keeps the placeholder and is not regrown (TREE-GEN-010). A panic while a
+  variant); a Fallback keeps the placeholder and is not regrown (TREE-GEN-010). Each variant
+  key is grown once per dispatch: `grow_cell_variants` skips a key in the request's `cached_keys` or in
+  the dispatch's `batch_keys` memo (as models are, #3670) and records each key it grows — before
+  3d924405a (#7859) every cell of one `stream_initial_radius` batch regrew its variants (7,724 growths
+  for 160 variants on Oblivion tamriel); a placement whose payload was dropped still grows its own
+  (`grow_waiting`). A panic while a
   worker-pool job grows is staged as that key's failure, never regrown on the main thread (a309daf61,
   #7756); since `cb7775da3` the inline and loose routes grow through `grow_jobs` too, so every route
   has the `catch_unwind` guard (`exal-trees.md` §4.4). A budgeted interior load defers its
