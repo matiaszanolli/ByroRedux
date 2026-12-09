@@ -1,8 +1,10 @@
 # Portable Save References — Product Requirements
 
-**Status**: ACTIVE (2026-12-09). Revision 9 records the owner's approval of revisions 6 to 8: review round 2, and the #7950 gap and its fix. LMC Phase 7 has built most of this promise by another path, and Phases 0–2 are held for the owner's answer on the overlap (§9); the history is §12.
+**Status**: SUPERSEDED (2026-12-09). Revision 10 retires this PRD in favour of LMC-SAV-002 to -004, which built most of its promise (§3); what LMC lacked is carried as #7951 to #7953 (Q3). The text is kept as history; the history is §12.
 
-**Tracking**: #7258 (parent). Phases: #7255 (0), #7256 (1), #7257 (2).
+**Superseded by**: [Legacy Mod Compatibility § Saves and profile changes](legacy-mod-compatibility.md#510-saves-and-profile-changes-lmc-sav) (LMC-SAV-002 to -004)
+
+**Tracking**: #7258 (parent). Phases: #7255 (0), #7256 (1), #7257 (2). All closed on supersession (2026-12-09).
 
 **Scope**: Persisted references to plugin records across save-registered components, resources and nested state, including the live reload path after plugins are added, removed or reordered. Runtime consumers continue to use session keys. This does not promise migration from old save formats, nor does it change original-game save files.
 
@@ -141,7 +143,10 @@ Publish the changed-order result as a "Changed-order load" entry in each in-scop
 
 ## 9. Delivery sequence
 
-**Hold — overlap with LMC Phase 7 (raised 2026-12-09, the owner's to decide).** LMC-SAV-002 to -004 promise this PRD's identity contract and have built most of it (§3), and LMC-SAV-002 ("MUST NOT refuse a load solely for an absent plugin") contradicts Q2's refusal before teardown. Recommended: mark this PRD SUPERSEDED by LMC-SAV-002 to -004, as starfield-memory was, after carrying what LMC lacks into LMC as requirements or issues: PSR-LOAD-005's refusal where a drop would break the enclosing state's invariants (so LMC-SAV-002 gains a named exception, or the refusal is dropped), the field-by-field catalog (PSR-ID-001, PSR-ID-004) and the per-reference diagnostic (PSR-LOAD-004); then close #7255–#7257. Alternative: re-scope this PRD to that remainder and restate Q2 against LMC-SAV-002, so two PRDs keep sharing the save boundary and every later change to it is reconciled in both. The answer is recorded in §10 as Q3, **Decided**, in the revision that applies it: an ACTIVE PRD carries no open decision (README §3).
+**Superseded (2026-12-09, Q3).** The owner chose to supersede this PRD by LMC-SAV-002 to -004, which promise its identity contract and built most of it (§3). The phases below were not built under this PRD, and their issues are closed. What LMC lacked is filed under LMC Phase 7 (#6676):
+- #7951: the field-by-field catalog (PSR-ID-001, PSR-ID-004) and the save design's `stable_form_id` section;
+- #7952: the per-reference diagnostic (PSR-LOAD-004);
+- #7953: Q2's refusal before teardown (PSR-LOAD-005) against LMC-SAV-002, which is the owner's to decide.
 
 **Phase 0 — Catalog and design (no engine code).** Inventory all registry-reachable fields into the [portable save reference inventory](../engine/portable-save-reference-inventory.md), classify each by §3, classify missing-reference outcomes and pre-reload dependencies, and extend the save design with the conversion path's section, a guard and an implementation sequence. Exit: every registered field has a class and a disposition, and each unresolved policy is decided or explicitly tracked.
 
@@ -153,6 +158,7 @@ Publish the changed-order result as a "Changed-order load" entry in each in-scop
 
 1. **Q1 — Changed-order scope.** Recommended: make all persisted plugin-record references portable before using the current plugin set for live reload. Alternative: restore only actor values portably while leaving other fields vulnerable to slot aliasing. **Decided** (2026-11-15): the owner approved the recommended broader portability direction.
 2. **Q2 — Missing references.** Recommended: use a field-specific safe drop only where the catalog proves invariants hold; otherwise refuse before teardown. Alternative: drop every unresolved value, which can invalidate dependent state. **Decided** (2026-11-15): the owner approved the recommended policy; detailed dispositions are established in Phase 0.
+3. **Q3 — Overlap with LMC Phase 7.** Recommended: supersede this PRD by LMC-SAV-002 to -004, carrying what LMC lacks into LMC as requirements or issues. Alternative: re-scope this PRD to that remainder and restate Q2 against LMC-SAV-002, so two PRDs keep sharing the save boundary. **Decided** (2026-12-09): the owner chose supersession. The remainder is #7951 to #7953 (§9), and Q2's conflict with LMC-SAV-002 is #7953.
 
 ## 11. Document map
 
@@ -179,3 +185,4 @@ Publish the changed-order result as a "Changed-order load" entry in each in-scop
 | 7 | 2026-12-09 | §3 re-checked against #7819 (`72bca41f0`): in a session with no load order yet, the steps after the reload now read through the reload's load order, but the ledgers restored before it still read with none, uncounted; recorded in §3, PSR-LOAD-002 and PSR-LOAD-007 added to its "Not built" list for that case, the gap added to the §9 hold's list of what LMC lacks, and filed as #7950. No requirement changed | claude: revise |
 | 8 | 2026-12-09 | #7950 fixed (`aa6a7dae0`): in a session with no load order yet, the ledgers restored before the reload now read through the load order the reload installs; §3 records it and its test, and PSR-LOAD-002 and PSR-LOAD-007 leave its "Not built" list; the gap leaves the §9 hold's list of what LMC lacks, whose slice 3 text is accurate again. No requirement changed | claude: revise |
 | 9 | 2026-12-09 | Owner approved revisions 6 to 8: the review round 2 corrections, and §3 as re-checked against #7819 and #7950. The §9 hold is not decided by this approval and stays open | owner: approved |
+| 10 | 2026-12-09 | ACTIVE → SUPERSEDED: the owner decided the §9 hold as Q3, supersession by LMC-SAV-002 to -004; what LMC lacked filed as #7951 to #7953 under LMC Phase 7 (#6676); #7255 to #7258 closed | — |
