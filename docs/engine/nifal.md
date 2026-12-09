@@ -1034,6 +1034,26 @@ Deliberate exception to "everything is decided in `translate_material`":
   0.062). The REFR placement scale is not applied to the UV density. All of
   that is to be settled before the setting leaves prototype.
 
+### Legacy specular mask — roles written AFTER the boundary (default on, #7787)
+
+`legacy_mask::bind_legacy_mask_maps` is the second post-boundary writer, and unlike
+synthetic height it is **on by default**. A Fallout 3 / New Vegas material on route
+`legacy_no_signal` (no environment map, glossiness or specular colour of its own) with
+no roughness, metalness or height map bound gets a roughness and a metalness map
+derived from its normal map's alpha, the specular mask. The rules, the derivation and
+the cost are in [material-abstraction.md](material-abstraction.md#legacy-specular-mask-maps).
+
+The same exception to "everything is decided in `translate_material`" as above:
+
+- It runs in `scene/mesh_entity.rs::spawn_mesh_entity` *after* `translate_material`,
+  because the verdict needs the decoded normal map. It writes
+  `MaterialTextureHandles.textures.roughness` / `.metalness` and stamps both sources
+  `MaterialTextureSource::DerivedSpecularMask`. The canonical `Material` keeps the
+  route's scalar pair (0.85 / 0); the renderer reads the maps over it.
+- The derivation is a worker-pool job (kind `legacy_mask`): until it reports, the
+  entity carries `PendingLegacyMask` and draws with the scalar pair, and
+  `poll_legacy_mask` binds the maps afterwards.
+
 ### Passthroughs — parked / dropped inventory (surveyed 2026-06-02)
 
 The 2026-06-02 coverage sweep traced every `ImportedScene`/`ImportedNode`/`ImportedMesh`
