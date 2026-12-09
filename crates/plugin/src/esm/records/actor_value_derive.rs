@@ -2063,6 +2063,7 @@ mod tests {
                 form_id: 0x4000,
                 editor_id: "LvlRadscorpion".to_owned(),
                 chance_none: 0,
+                chance_none_global: None,
                 flags: 0,
                 entries: vec![LeveledEntry {
                     level: 1,

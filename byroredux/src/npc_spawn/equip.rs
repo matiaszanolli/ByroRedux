@@ -369,6 +369,8 @@ pub(super) fn build_npc_equip_state<'a>(
             actor_level.max(0) as u16,
             index,
             entry.condition,
+            // Spawn-time expansion has no world: a list's `LVLG` reads the value the load order ships (#7830).
+            &|_| None,
             &mut loot_buf,
         );
         expanded.extend(loot_buf.drain(..).map(|(form_id, count, condition)| ExpandedEquip {

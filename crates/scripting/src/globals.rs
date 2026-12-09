@@ -76,6 +76,12 @@ impl Globals {
 
 impl Resource for Globals {}
 
+/// The live value of GLOB `form_id` in `world`, `None` when there is no table or it lacks the GLOB. The loot walker
+/// reads a leveled list's `LVLG` chance-none global through this (#7830).
+pub fn live_value(world: &byroredux_core::ecs::World, form_id: u32) -> Option<f32> {
+    world.try_resource::<Globals>()?.get(form_id)
+}
+
 /// The game clock's globals: the CS documents `GetCurrentTime` ("the same value can be accessed by
 /// referring to the special global variable Gamehour"), so a script that reads `GameHour` must see the
 /// game clock, not the value the record authors — and `GameDaysPassed`, "the amount of days passed in

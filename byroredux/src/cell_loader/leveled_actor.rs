@@ -164,7 +164,7 @@ mod tests {
         let entry = |level, form_id| LeveledEntry { level, form_id, count: 1, condition: None };
         index.leveled_creatures.insert(
             LIST,
-            LeveledList { creature_template: None, form_id: LIST, editor_id: String::new(), chance_none: 0, flags: 0, entries: vec![entry(1, RAT), entry(10, BEAR)] },
+            LeveledList { creature_template: None, form_id: LIST, editor_id: String::new(), chance_none: 0, chance_none_global: None, flags: 0, entries: vec![entry(1, RAT), entry(10, BEAR)] },
         );
         let mut world = World::new();
         world.insert_resource(LeveledActorPicks::default());
@@ -208,7 +208,7 @@ mod tests {
         let entry = |level, form_id, count| LeveledEntry { level, form_id, count, condition: None };
         index.leveled_creatures.insert(
             LIST,
-            LeveledList { creature_template: Some(TEMPLATE), form_id: LIST, editor_id: String::new(), chance_none: 0, flags: 0, entries: vec![entry(1, RAT, 1), entry(10, DEER, 3)] },
+            LeveledList { creature_template: Some(TEMPLATE), form_id: LIST, editor_id: String::new(), chance_none: 0, chance_none_global: None, flags: 0, entries: vec![entry(1, RAT, 1), entry(10, DEER, 3)] },
         );
         let mut world = World::new();
         world.insert_resource(LeveledActorPicks::default());

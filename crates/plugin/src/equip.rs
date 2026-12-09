@@ -1330,6 +1330,14 @@ fn expand_leveled_list(
     }
 }
 
+/// `globals`, falling back to the value `index` ships for a GLOB it does not resolve.
+fn with_shipped_globals<'a>(
+    index: &'a EsmIndex,
+    globals: &'a dyn Fn(u32) -> Option<f32>,
+) -> impl Fn(u32) -> Option<f32> + 'a {
+    move |global| globals(global).or_else(|| index.globals.get(&global).map(|record| record.value.as_f32()))
+}
+
 /// Resolve container loot into `(form_id, count)` stacks. Uses the equipment
 /// resolver's stable highest-eligible selection (or every eligible Use All
 /// entry), while preserving nested LVLO quantities and non-equipment leaves
@@ -1337,15 +1345,20 @@ fn expand_leveled_list(
 /// per item. Unknown terminal IDs are retained, like direct CONT contents.
 ///
 /// This is deterministic bootstrap loot: partial chance-none probabilities
-/// are not rolled yet; an authored 100% chance-none list is always empty.
+/// are not rolled yet; a chance-none of 100 is always empty. `globals` gives a
+/// GLOB's live value: a list's `LVLG` global replaces its `LVLD` (the Scrounger
+/// and Fortune Finder perks work only through these, #7830), and a global it
+/// does not resolve falls back to the value the load order ships.
 pub fn expand_leveled_loot(
     form_id: u32,
     count: u32,
     level: u16,
     index: &EsmIndex,
+    globals: &dyn Fn(u32) -> Option<f32>,
     out: &mut Vec<(u32, u32)>,
 ) {
-    expand_leveled_items(form_id, count, level, &index.leveled_items, out);
+    let shipped = with_shipped_globals(index, globals);
+    expand_leveled_items(form_id, count, level, &index.leveled_items, &shipped, out);
 }
 
 /// [`expand_leveled_loot`] over the leveled item lists alone, for a caller that
@@ -1356,9 +1369,10 @@ pub fn expand_leveled_items(
     count: u32,
     level: u16,
     lists: &std::collections::HashMap<u32, crate::esm::records::LeveledList>,
+    globals: &dyn Fn(u32) -> Option<f32>,
     out: &mut Vec<(u32, u32)>,
 ) {
-    walk_leveled_items(form_id, count, level, lists, None, &mut |form, count, _| out.push((form, count)));
+    walk_leveled_items(form_id, count, level, lists, None, globals, &mut |form, count, _| out.push((form, count)));
 }
 
 /// Expand authored container or actor loot with its Fallout item condition.
@@ -1368,9 +1382,11 @@ pub fn expand_conditioned_loot(
     level: u16,
     index: &EsmIndex,
     condition: Option<f32>,
+    globals: &dyn Fn(u32) -> Option<f32>,
     out: &mut Vec<(u32, u32, Option<f32>)>,
 ) {
-    walk_leveled_items(form_id, count, level, &index.leveled_items, condition, &mut |form, count, condition| {
+    let shipped = with_shipped_globals(index, globals);
+    walk_leveled_items(form_id, count, level, &index.leveled_items, condition, &shipped, &mut |form, count, condition| {
         out.push((form, count, condition));
     });
 }
@@ -1381,6 +1397,7 @@ fn walk_leveled_items(
     level: u16,
     lists: &std::collections::HashMap<u32, crate::esm::records::LeveledList>,
     condition: Option<f32>,
+    globals: &dyn Fn(u32) -> Option<f32>,
     out: &mut impl FnMut(u32, u32, Option<f32>),
 ) {
     fn walk(
@@ -1389,6 +1406,7 @@ fn walk_leveled_items(
         level: u16,
         lists: &std::collections::HashMap<u32, crate::esm::records::LeveledList>,
         condition: Option<f32>,
+        globals: &dyn Fn(u32) -> Option<f32>,
         out: &mut impl FnMut(u32, u32, Option<f32>),
         path: &mut Vec<u32>,
     ) {
@@ -1399,7 +1417,7 @@ fn walk_leveled_items(
             out(form_id, count, condition);
             return;
         };
-        if list.chance_none >= 100
+        if list.effective_chance_none(globals) >= 100
             || path.len() >= LVLI_MAX_DEPTH as usize
             || path.contains(&form_id)
         {
@@ -1415,6 +1433,7 @@ fn walk_leveled_items(
                     level,
                     lists,
                     entry.condition.or(condition),
+                    globals,
                     out,
                     path,
                 );
@@ -1426,13 +1445,14 @@ fn walk_leveled_items(
                 level,
                 lists,
                 entry.condition.or(condition),
+                globals,
                 out,
                 path,
             );
         }
         path.pop();
     }
-    walk(form_id, count, level, lists, condition, out, &mut Vec::new());
+    walk(form_id, count, level, lists, condition, globals, out, &mut Vec::new());
 }
 
 #[cfg(test)]
@@ -1979,6 +1999,7 @@ mod tests {
                 form_id: fid,
                 editor_id: String::new(),
                 chance_none: 0,
+                chance_none_global: None,
                 flags,
                 entries: entries
                     .into_iter()
@@ -1999,7 +2020,7 @@ mod tests {
         add_lvli(&mut index, 1, 0x04, vec![(1, 2, 3), (1, 30, 5)]);
         add_lvli(&mut index, 2, 0, vec![(1, 10, 2), (5, 20, 4), (20, 40, 1)]);
         let mut out = Vec::new();
-        expand_leveled_loot(1, 2, 5, &index, &mut out);
+        expand_leveled_loot(1, 2, 5, &index, &|_| None, &mut out);
         assert_eq!(out, vec![(20, 24), (30, 10)]);
     }
 
@@ -2015,10 +2036,48 @@ mod tests {
         add_lvli(&mut index, 4, 0, vec![(1, 5, 1)]);
         index.leveled_items.get_mut(&4).unwrap().chance_none = 100;
         let mut out = Vec::new();
-        expand_leveled_loot(1, 1, 5, &index, &mut out);
+        expand_leveled_loot(1, 1, 5, &index, &|_| None, &mut out);
         assert!(out.is_empty());
-        expand_leveled_loot(99, 0, 5, &index, &mut out);
+        expand_leveled_loot(99, 0, 5, &index, &|_| None, &mut out);
         assert!(out.is_empty());
+    }
+
+    /// #7830 — a Scrounger list ships `LVLD` 0 with a global at 100 (never): it must be empty until the perk's script
+    /// sets the global lower, and a Fortune Finder list (`LVLD` 100, global 100) must fill once it does.
+    #[test]
+    fn a_chance_none_global_decides_whether_a_list_yields() {
+        const GLOBAL: u32 = 0x77;
+        let mut index = empty_index();
+        add_lvli(&mut index, 1, 0, vec![(1, 20, 4)]);
+        add_lvli(&mut index, 2, 0, vec![(1, 30, 1)]);
+        for (list, authored) in [(1, 0), (2, 100)] {
+            let list = index.leveled_items.get_mut(&list).unwrap();
+            list.chance_none = authored;
+            list.chance_none_global = Some(GLOBAL);
+        }
+        index.globals.insert(
+            GLOBAL,
+            crate::esm::records::GlobalRecord {
+                form_id: GLOBAL,
+                editor_id: "ScroungerOdds".into(),
+                value: crate::esm::records::SettingValue::Float(100.0),
+            },
+        );
+        let yields = |list: u32, live: Option<f32>| {
+            let mut out = Vec::new();
+            expand_leveled_loot(list, 1, 5, &index, &|id| live.filter(|_| id == GLOBAL), &mut out);
+            !out.is_empty()
+        };
+        // The shipped 100 empties both, whatever the authored `LVLD` says.
+        assert!(!yields(1, None) && !yields(2, None));
+        // The perk's script sets the odds to 25: the walker rolls no partial chance, so both produce.
+        assert!(yields(1, Some(25.0)) && yields(2, Some(25.0)));
+        // A script putting it back to 100 empties them again.
+        assert!(!yields(1, Some(100.0)));
+        // A conditioned expansion reads the same global.
+        let mut rows = Vec::new();
+        expand_conditioned_loot(2, 1, 5, &index, None, &|_| Some(25.0), &mut rows);
+        assert_eq!(rows, vec![(30, 1, None)]);
     }
 
     #[test]
@@ -2026,7 +2085,7 @@ mod tests {
         let mut index = empty_index();
         add_lvli(&mut index, 1, 0x02, vec![(1, 2, u16::MAX)]);
         let mut out = Vec::new();
-        expand_leveled_loot(1, u32::MAX, 1, &index, &mut out);
+        expand_leveled_loot(1, u32::MAX, 1, &index, &|_| None, &mut out);
         assert_eq!(out, vec![(2, u32::MAX)]);
     }
 
@@ -2534,6 +2593,7 @@ mod tests {
                 form_id: 0x0010_0021,
                 editor_id: String::new(),
                 chance_none: 0,
+                chance_none_global: None,
                 flags: 0,
                 entries: vec![
                     crate::esm::records::container::LeveledEntry {
@@ -2581,6 +2641,7 @@ mod tests {
                 form_id: 0x0010_0071,
                 editor_id: String::new(),
                 chance_none: 0,
+                chance_none_global: None,
                 flags: 0,
                 entries: vec![LeveledEntry { level: 1, form_id: 0x0010_0072, count: 1, condition: None }],
             },
@@ -2621,6 +2682,7 @@ mod tests {
                 form_id: 0x0010_0081,
                 editor_id: String::new(),
                 chance_none: 0,
+                chance_none_global: None,
                 flags: 0,
                 entries: vec![LeveledEntry { level: 3, form_id: 0x0010_0082, count: 1, condition: None }],
             },

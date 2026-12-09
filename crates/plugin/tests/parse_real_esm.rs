@@ -463,6 +463,44 @@ fn fnv_karma_good_global_decodes_float_payload_before_narrowing() {
     assert_eq!(karma.value.as_f32(), 250.0);
 }
 
+/// #7830 — 37 shipped lists name a chance-none global that replaces their `LVLD`; the Scrounger and Fortune Finder
+/// perks work only by setting one. `Ammo10mmScrounger` authors `LVLD` 0 and ships its global at 100, so at the shipped
+/// value it is empty, and it fills once the perk's script sets the global lower.
+#[test]
+#[ignore = "needs FNV game data on disk"]
+fn fnv_scrounger_ammo_is_empty_until_its_chance_none_global_is_lowered() {
+    let Some(data) = data_dir(test_paths::FNV_ENV, test_paths::FNV_DEFAULT) else {
+        eprintln!("[FNV/LVLI] skipping: game data unavailable");
+        return;
+    };
+    let bytes = std::fs::read(data.join("FalloutNV.esm")).expect("read FalloutNV.esm");
+    let index = parse_esm(&bytes).expect("parse FalloutNV.esm");
+    let with_global = index.leveled_items.values().filter(|list| list.chance_none_global.is_some()).count();
+    assert_eq!(with_global, 37, "FNV LVLI lists naming a chance-none global");
+    let list = index
+        .leveled_items
+        .values()
+        .find(|list| list.editor_id == "Ammo10mmScrounger")
+        .expect("Ammo10mmScrounger");
+    assert_eq!(list.chance_none, 0, "authored LVLD");
+    let global = list.chance_none_global.expect("LVLG");
+    assert_eq!(index.globals[&global].editor_id, "ScroungerOdds");
+    let yield_at = |live: Option<f32>| {
+        let mut out = Vec::new();
+        byroredux_plugin::equip::expand_leveled_loot(
+            list.form_id,
+            1,
+            1,
+            &index,
+            &|id| live.filter(|_| id == global),
+            &mut out,
+        );
+        out
+    };
+    assert!(yield_at(None).is_empty(), "empty at the shipped odds");
+    assert!(!yield_at(Some(25.0)).is_empty(), "the perk's odds fill it");
+}
+
 /// CRFT-DATA-002 — FNV's `RCPE` keeps every authored output and quantity, and the fixture recipes sit in the
 /// categories `ShowRecipeMenu` names (corpus §2; the census reads the same bytes in Python).
 #[test]

@@ -4128,6 +4128,7 @@ fn prebaked_equip_state_reads_outfit_and_level_from_tplt_terminals() {
             form_id: LVL_GEAR,
             editor_id: String::new(),
             chance_none: 0,
+            chance_none_global: None,
             flags: 0,
             entries: vec![LeveledEntry {
                 level: 10,
@@ -4189,6 +4190,7 @@ fn cnto_leveled_counts_match_the_container_path() {
             form_id: LVL_A,
             editor_id: String::new(),
             chance_none: 0,
+            chance_none_global: None,
             flags: 0,
             entries: vec![LeveledEntry {
                 level: 1,
@@ -4205,6 +4207,7 @@ fn cnto_leveled_counts_match_the_container_path() {
             form_id: LVL_B,
             editor_id: String::new(),
             chance_none: 0,
+            chance_none_global: None,
             flags: 0,
             entries: vec![LeveledEntry {
                 level: 1,
@@ -4228,7 +4231,7 @@ fn cnto_leveled_counts_match_the_container_path() {
     // Container side: the exact expansion `attach_container_inventory`
     // runs for a CONT whose contents carry the same (LVL_A, 2) entry.
     let mut container_rows: Vec<(u32, u32)> = Vec::new();
-    byroredux_plugin::equip::expand_leveled_loot(LVL_A, 2, 10, &index, &mut container_rows);
+    byroredux_plugin::equip::expand_leveled_loot(LVL_A, 2, 10, &index, &|_| None, &mut container_rows);
     container_rows.sort_unstable();
 
     assert_eq!(

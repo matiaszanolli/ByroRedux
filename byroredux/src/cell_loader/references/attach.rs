@@ -341,6 +341,7 @@ pub(crate) fn authored_container_inventory(
             level,
             index,
             entry.condition,
+            &|global| byroredux_scripting::globals::live_value(world, global),
             &mut resolved,
         );
         for (form_id, count, condition) in resolved.drain(..) {
@@ -1516,6 +1517,7 @@ mod container_inventory_tests {
                 form_id: 2,
                 editor_id: String::new(),
                 chance_none: 0,
+                chance_none_global: None,
                 flags: 0,
                 entries: vec![
                     LeveledEntry {

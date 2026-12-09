@@ -8,6 +8,7 @@ fn list(id: u32, entries: &[(u16, u32)]) -> LeveledList {
         form_id: id,
         editor_id: String::new(),
         chance_none: 0,
+        chance_none_global: None,
         flags: 0,
         entries: entries
             .iter()

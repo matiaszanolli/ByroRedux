@@ -80,6 +80,9 @@ pub struct LeveledList {
     pub editor_id: String,
     /// 0–100 chance the entire list rolls "nothing".
     pub chance_none: u8,
+    /// `LVLG`: the GLOB whose value replaces [`Self::chance_none`] (xEdit "Chance None Global"; the Scrounger and
+    /// Fortune Finder perks work only by setting one, #7830). Remapped into global FormID space.
+    pub chance_none_global: Option<u32>,
     /// TES5 LVLF flags (bit 0: calculate from all levels, bit 1: calculate
     /// for each item, bit 2: use all eligible entries).
     pub flags: u8,
@@ -88,6 +91,17 @@ pub struct LeveledList {
     /// those of every actor the list generates (CS wiki *Leveled Creature*,
     /// #7935). `None` on other games and other list types.
     pub creature_template: Option<u32>,
+}
+
+impl LeveledList {
+    /// The chance the list rolls "nothing" now: the value of its `LVLG` global when it names one that `global`
+    /// resolves (clamped to 0–100), else the authored `LVLD`.
+    pub fn effective_chance_none(&self, global: &dyn Fn(u32) -> Option<f32>) -> u8 {
+        match self.chance_none_global.and_then(global) {
+            Some(value) if value.is_finite() => value.clamp(0.0, 100.0).round() as u8,
+            _ => self.chance_none,
+        }
+    }
 }
 
 /// `remap` promotes every embedded FormID (`CNTO.item_form_id`, `SNAM`,
@@ -209,6 +223,7 @@ pub fn parse_leveled_list_for_game(
         form_id,
         editor_id: String::new(),
         chance_none: 0,
+        chance_none_global: None,
         flags: 0,
         entries: Vec::new(),
         creature_template: None,
@@ -241,6 +256,10 @@ pub fn parse_leveled_list_for_game(
                 lvld_all_levels_bit |= chance & 0x80 != 0;
             }
             b"LVLF" if !sub.data.is_empty() => record.flags = sub.data[0],
+            b"LVLG" if sub.data.len() == 4 => {
+                record.chance_none_global =
+                    Some(remap_fid(SubReader::new(&sub.data).u32_or_default(), remap)).filter(|&id| id != 0);
+            }
             b"TNAM" if game == GameKind::Oblivion && sub.data.len() == 4 => {
                 record.creature_template = Some(remap_fid(SubReader::new(&sub.data).u32_or_default(), remap)).filter(|&id| id != 0);
             }
@@ -618,6 +637,27 @@ mod tests {
 
         assert_eq!(r.entries[0].form_id, master_ref);
         assert_eq!(r.entries[1].form_id, (2u32 << 24) | 0x0000_1234);
+    }
+
+    /// #7830 — `LVLG` names the GLOB that replaces `LVLD`; it is remapped like every other embedded FormID, and the
+    /// global's value, not the authored byte, is the chance once it resolves.
+    #[test]
+    fn a_chance_none_global_replaces_the_authored_chance() {
+        let remap = crate::esm::reader::FormIdRemap::regular(2, vec![0]);
+        let subs = vec![
+            sub(b"LVLD", [0u8]),
+            sub(b"LVLG", ((1u32 << 24) | 0x0000_0777).to_le_bytes()),
+        ];
+        let list = parse_leveled_list(0x000A_0003, &subs, &Some(remap));
+        assert_eq!(list.chance_none, 0);
+        assert_eq!(list.chance_none_global, Some((2u32 << 24) | 0x0000_0777));
+
+        let global = list.chance_none_global.unwrap();
+        assert_eq!(list.effective_chance_none(&|id| (id == global).then_some(100.0)), 100);
+        assert_eq!(list.effective_chance_none(&|id| (id == global).then_some(25.0)), 25);
+        assert_eq!(list.effective_chance_none(&|id| (id == global).then_some(250.0)), 100, "clamped");
+        assert_eq!(list.effective_chance_none(&|_| None), 0, "an unresolved global keeps the authored chance");
+        assert_eq!(parse_leveled_list(1, &[sub(b"LVLD", [40u8])], &None).effective_chance_none(&|_| Some(100.0)), 40);
     }
 
     /// #7935 — `LVLC` `TNAM` is Oblivion's creature template.

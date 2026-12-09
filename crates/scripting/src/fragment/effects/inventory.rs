@@ -478,7 +478,7 @@ pub fn add_items(world: &World, container: EntityId, item_form_id: u32, count: u
     if let Some(lists) = lists.filter(|lists| lists.contains_key(&item_form_id)) {
         let level = world.get::<byroredux_core::character::CharacterLevel>(container).map_or(1, |level| level.level.max(1));
         let mut items = Vec::new();
-        byroredux_plugin::equip::expand_leveled_items(item_form_id, count, level, &lists, &mut items);
+        byroredux_plugin::equip::expand_leveled_items(item_form_id, count, level, &lists, &|global| crate::globals::live_value(world, global), &mut items);
         for (item, count) in items {
             add_items(world, container, item, count);
         }
@@ -553,6 +553,7 @@ mod leveled_add_tests {
             ],
             editor_id: "CondNV9mmPistolLoot".into(),
             chance_none: 0,
+            chance_none_global: None,
             flags: 0,
         };
         world.insert_resource(LeveledItemLists(std::sync::Arc::new([(LIST, list)].into_iter().collect())));

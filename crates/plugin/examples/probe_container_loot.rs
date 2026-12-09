@@ -32,6 +32,7 @@ fn main() -> anyhow::Result<()> {
                         entry.count as u32,
                         level,
                         &index,
+                        &|_| None,
                         &mut resolved,
                     );
                     for &(form_id, count) in &resolved {

@@ -1123,7 +1123,7 @@ pub(crate) fn add_to_corpse(world: &World, victim: EntityId, lists: &[u32], inde
         .map_or(1, |level| level.level.max(1));
     let mut items: Vec<(u32, u32)> = Vec::new();
     for &list in lists {
-        byroredux_plugin::equip::expand_leveled_loot(list, 1, level, index, &mut items);
+        byroredux_plugin::equip::expand_leveled_loot(list, 1, level, index, &|global| byroredux_scripting::globals::live_value(world, global), &mut items);
     }
     if items.is_empty() {
         return;

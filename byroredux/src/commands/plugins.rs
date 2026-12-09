@@ -645,6 +645,7 @@ mod tests {
             form_id: LIST,
             editor_id: "LItemSwords".into(),
             chance_none: 0,
+            chance_none_global: None,
             flags: 0,
             entries: forms.iter().map(|&form_id| LeveledEntry { level: 1, form_id, count: 1, condition: None }).collect(),
         };

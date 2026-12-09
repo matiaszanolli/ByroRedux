@@ -11,7 +11,7 @@ fn entry(form_id: u32, level: u16, count: u16) -> LeveledEntry {
 }
 
 fn list(entries: &[LeveledEntry]) -> LeveledList {
-    LeveledList { creature_template: None, form_id: LIST, editor_id: "LItemSwords".into(), chance_none: 0, flags: 0, entries: entries.to_vec() }
+    LeveledList { creature_template: None, form_id: LIST, editor_id: "LItemSwords".into(), chance_none: 0, chance_none_global: None, flags: 0, entries: entries.to_vec() }
 }
 
 /// A plugin carrying `list` as its record of form `LIST`, declaring the plugins at `masters` as its masters.

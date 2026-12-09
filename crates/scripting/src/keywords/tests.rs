@@ -105,6 +105,7 @@ fn templated_shells_have_their_templates_keywords_and_race() {
             form_id: LVLN,
             editor_id: String::new(),
             chance_none: 0,
+            chance_none_global: None,
             flags: 0,
             entries: vec![LeveledEntry { level: 1, form_id: HORSE, count: 1, condition: None }],
         },

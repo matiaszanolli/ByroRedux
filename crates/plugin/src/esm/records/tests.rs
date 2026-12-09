@@ -470,7 +470,7 @@ fn skyrim_scroll_dispatch_preserves_inventory_model_and_remapped_effects() {
     );
     assert!(!index.spells.contains_key(&0x0200_0010));
     let mut loot = Vec::new();
-    crate::equip::expand_leveled_loot(0x0200_0010, 3, 1, &index, &mut loot);
+    crate::equip::expand_leveled_loot(0x0200_0010, 3, 1, &index, &|_| None, &mut loot);
     assert_eq!(loot, vec![(0x0200_0010, 3)]);
 }
 
@@ -553,7 +553,7 @@ fn oblivion_apparatus_reaches_inventory_and_keeps_world_and_legacy_indexes() {
     );
     assert!(index.apparatuses.contains_key(&id));
     let mut loot = Vec::new();
-    crate::equip::expand_leveled_loot(id, 2, 1, &index, &mut loot);
+    crate::equip::expand_leveled_loot(id, 2, 1, &index, &|_| None, &mut loot);
     assert_eq!(loot, vec![(id, 2)]);
 }
 
