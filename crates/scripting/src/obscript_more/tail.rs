@@ -557,8 +557,9 @@ fn cmd_10fc(world: &World, _fallout: bool, cmd: u16, args: &[ObScriptValue], _ct
     done(format!("{cmd:#06x} {}", num(args, 0)))
 }
 
-// CS *IsPCAMurderer*: "1 if the player has ever murdered an NPC" — no crime system flags a murder,
-// so only a script's `SetPCFactionMurder` does.
+// CS *IsPCAMurderer*: "1 if the player has ever murdered an NPC" — any faction's Murder flag, set
+// by the player's kill of a faction member (the engine's `crime::report_strike`) or by a script's
+// `SetPCFactionMurder` (#7866).
 fn is_pca_murderer(world: &World, _fallout: bool, _cmd: u16, _args: &[ObScriptValue], _ctx: &Context) -> Action {
     flag(ledger(world, |l| l.any_flag(crate::obscript_ledger::FactionFlag::Murder)).unwrap_or(false))
 }

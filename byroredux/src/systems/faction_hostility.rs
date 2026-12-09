@@ -38,16 +38,18 @@
 //!   any faction pair between them is Friend or Ally. Otherwise any Enemy
 //!   pair makes the target an Enemy, and anything else is Neutral. How the
 //!   original engine combines conflicting memberships is undocumented.
-//! - **Detection is a sight test.** A target counts once it is within range
-//!   and in line of sight through solid geometry. The detection meter
-//!   (sound, light, sneak skill, view cone) is not modelled.
+//! - **Contact goes through [`crate::detection::detects`].** Toward the player
+//!   it is the detection tick's level (Seen), which weighs the game's
+//!   detection terms (sound, light, sneak skill, view cone; SNK-USE-002);
+//!   toward anyone else it is the actor-to-actor sight test, range and line
+//!   of sight through solid geometry (#7866).
 //! - **Evaluation runs every [`EVALUATION_PERIOD_SECS`]**, not per frame,
 //!   and the nearest visible target is chosen.
 //! - **A faction rank below zero is not membership.** Bethesda content uses
 //!   rank -1 to take an actor out of a faction.
 //! - **Ambient combat ends when contact is lost** (#4816). Each evaluation
 //!   re-checks every combat this system started against the same range and
-//!   sight test that started it; after [`DISENGAGE_GRACE_SECS`] without
+//!   contact test that started it; after [`DISENGAGE_GRACE_SECS`] without
 //!   contact the combat is dropped and the actor's package resumes. Neither
 //!   `Skyrim.esm` nor `FalloutNV.esm` authors a lose-target time (FNV's
 //!   `iCombatTargetLostRemoveSearchCount` counts searches, and the search
