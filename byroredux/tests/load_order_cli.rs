@@ -36,7 +36,11 @@ fn relative_mo2_sources_import_and_persist_the_same_absolute_roots() {
     write_fnv_plugin(&base, &[]);
     write_fnv_plugin(&root.join("Patch.esp"), &["FalloutNV.esm"]);
     let request = temp.path().join("boot.toml");
-    BootRequest::for_profile("fnv").save(&request).unwrap();
+    // A request for this Data directory: with no --game, #7881 keeps an existing profile request only when the
+    // profile resolves to the import's own Data, which no installed or absent game does for a temp directory.
+    let mut existing = BootRequest::for_profile("fnv");
+    existing.game.data_dir = base.parent().unwrap().to_str().unwrap().to_owned();
+    existing.save(&request).unwrap();
 
     for (cwd, source) in [
         (&profiles, Path::new("Default")),
