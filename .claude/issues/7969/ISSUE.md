@@ -1,0 +1,29 @@
+# #7969: TD1-2026-12-09-01: `byroredux/src/combat.rs` crossed 2000 production lines (1969 to 2044); it is six responsibilities in one file
+
+Labels: low, gameplay, combat, tech-debt, bug
+
+From `docs/audits/AUDIT_TECH_DEBT_2026-12-09.md` (audit HEAD b83efe25f; checked again at origin/main bb9a258f6 before filing: unchanged files carry over, changed files were re-read).
+
+- **Severity**: LOW
+- **Dimension**: 1 Complexity
+- **Location**: `byroredux/src/combat.rs:1-2043` (production; tests follow at `:2044-4656`)
+- **Status**: NEW (searched open and closed issues for `combat`, `split`, `2000`; the only hit near it is #7509, a closed doc finding)
+- **Age**: 1969 at 325a9f05f, 2044 now (+75 in five commits over 2026-12-08/09): ed8e66a66 (#7809 death item), 0462d9532 (#7943), 5e2842103 (#7853), 4d8be3be9 (#7803 murder rule), 152513b7f (#7830 LVLG chance-none). 112 commits since 2026-09-01.
+- **Effort**: medium
+- **Description**: The file holds, in this order: (a) the player attack frontend (`combat_input_system` `:190`, ready/holster, `actor_in_reach`, `fire_player_gun`, `record_miss` `:2024`); (b) the armor, block and fall rules and their installers (`:538-763`); (c) the HitEvent consumer and the damage formula (`combat_damage_system` `:766`, `attack_damage` `:1435`, charal bonus, reach and cooldown, `sneak_strike`, `apply_health_damage`, the Damage Threshold rules `:1338-1433`); (d) death consequences (`PendingDeathReconciliations` `:121-187`, `reconcile_new_death` / `reconcile_dead_actor` `:1698-1833`, `PendingDeathItem`, `add_to_corpse`, `add_death_leveled_lists`, `scripted_kill_system`, `reconcile_pending_dead_actors_system`); (e) experience and skill progression (`ExperienceRules`, `award_kill_experience` `:1147`, `grant_experience` `:1219`, `ChargenWatch`, `XpModifierRules`, `scripted_experience_system`, `scripted_skill_system`, `skill_use_system`); (f) the shared state types (`CombatState`, `MeleeState`, constants, `:1-118`). Group (e) has nothing to do with combat input, and the recent growth landed in (c) and (d).
+- **Evidence**: `prod_loc` gives 2044 (1969 at base): 1405 code lines, 533 comment lines, 105 blank. The call graph inside the production region runs one way: input calls the damage formula (`attack_damage` `:961`, `sneak_strike` `:330`, `note_attack_noise` `:279`); `combat_damage_system` calls defense (`:806`, `:825`, `:827`), `note_player_damage` `:868`, `record_killing_blow` `:893`, `reconcile_new_death` `:906`, `award_kill_experience` `:907` and `add_death_leveled_lists` `:908`; experience calls only `grant_experience`; death calls `take_death_item` `:1702`. No edge points back up, so a split needs no cycle-breaking. The test half is 2612 lines (70 tests in `mod tests` plus three small modules) and sorts by the same six groups.
+- **Impact**: A change to the XP rules, the death teardown or the block model shares a 4656-line file and a merge conflict surface with the attack input. The file drew 112 commits in 100 days.
+- **Suggested Fix**: split on responsibility, in a `combat/` directory (precedent: #7489 `interaction.rs` to `input_actions.rs`, #6357 `npc_spawn/`):
+  - `combat/mod.rs` hub (about 120 lines): module doc, the constants, `CombatTraceEntry`, `CombatState`, `MeleeState`, the `mod` lines and `pub(crate) use <child>::*` globs (not item lists, so the hub stays under the 20 `pub use` limit).
+  - `combat/input.rs` (about 370): `combat_input_system`, `toggle_ready_weapon`, `holster_weapon`, `draw_weapon`, `ReachMiss`, `actor_in_reach`, `fire_player_gun`, `record_miss`, and the `attack_edge_fixture` tests.
+  - `combat/damage.rs` (about 460): `combat_damage_system`, `resolve_actor_root`, `attack_damage*`, the melee helpers, `sneak_strike`, `note_attack_noise`, `attack_cooldown_seconds`, `apply_health_damage`, `record_killing_blow`.
+  - `combat/defense.rs` (about 330): `WeaponDefense`, `weapon_defense`, the block functions, the three `install_*_model` functions, `DamageThresholdRules` and its functions.
+  - `combat/death.rs` (about 400): the reconciliation queue, `reconcile_*`, `PendingDeathItem`, `add_to_corpse`, `add_death_leveled_lists`, `scripted_kill_system`.
+  - `combat/experience.rs` (about 450): `ExperienceRules`, `PlayerDamageDealt`, `award_kill_experience`, `grant_experience`, `ChargenWatch`, `XpModifierRules`, the scripted XP and skill systems.
+  - Hazards (all text readers of `combat.rs`; the file-split memory applies): `include_str!("combat.rs")` at `combat.rs:2048` (reads `reconcile_dead_actor`, so it moves to `death.rs`), `:4612` (installer docs, so `defense.rs` plus `experience.rs`) and `:4649` (the producer guard, so `input.rs`); `byroredux/src/ragdoll_pose_tests.rs:334` (`reconcile_dead_actor`, so `death.rs`); `byroredux/src/boot/schedule/mod.rs:908` `COMBAT_SRC`, followed for nine names at `:1097-1369` (needs a `concat!` of the children or one constant per child); `crates/scripting/src/perk_entry_points/tests.rs:1251` (lists `combat.rs` for the dialect-hook scan, needs every child); the perk catalog `site:` strings `crates/scripting/src/perk_entry_points/catalog.rs:88,101,102,113,148,150` (`every_consumed_hook_names_a_function_that_calls_a_composer` at `tests.rs:1032` reads those paths as files, so each moves to its child path), and the string assertion at `byroredux/src/commands/perk.rs:184`. About 35 other files name `crate::combat::`; the glob re-exports keep those unchanged. `boot/mod.rs:791` names `crate::combat::scripted_experience_system` and works through the re-export.
+- **Related**: #7489 (precedent), #7517 (the `prod_loc` helper), #7803, #7809, #7830, #7853 (the growth).
+
+## Completeness Checks
+- [ ] **SIBLING**: Same pattern checked in related files
+- [ ] **LOCK_ORDER**: If a RwLock scope changes, TypeId-sorted acquisition is preserved
+- [ ] **TESTS**: A regression test pins this specific fix
