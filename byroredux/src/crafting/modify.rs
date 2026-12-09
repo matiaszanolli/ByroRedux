@@ -12,8 +12,9 @@
 //! swap and returns the replaced mod's loose item when the record authors one; a mod is never removed without a
 //! replacement; only the selected copy changes, and a stack is split first.
 //!
-//! Modelled stat effect: a weapon's `Attack Damage` ([`weapon_damage`], corpus §6, #7788). Not modelled: any
-//! other property an `OMOD` changes (an armor's rating, weight, the rest of a weapon's) and the template
+//! Modelled stat effects: a weapon's `Attack Damage` ([`weapon_damage`], corpus §6, #7788) and an armor's weight
+//! ([`armor_weight`], #7658). Not modelled: any other property an `OMOD` changes (an armor's rating, the rest of
+//! a weapon's) and the template
 //! modifications a base record starts with (`OBTE`); a stock modification is therefore not known to be replaced. The attachment of a mod's model is [Hand Equipment](../../../docs/engine/hand-equipment.md)'s.
 
 use super::{CraftingBook, Moddable};

@@ -1,4 +1,4 @@
-//! Crafting at a workbench — Skyrim `COBJ` recipes (M43).
+//! Crafting at a workbench — Skyrim and Fallout 4 `COBJ` recipes (M43).
 //!
 //! A recipe (`COBJ`) names the item it creates (`CNAM`), how many (`NAM1`), the
 //! ingredients (`CNTO`), the bench keyword it is crafted at (`BNAM`) and the
@@ -36,8 +36,11 @@
 //! **Fallout 3** has no recipe record: its workbench is a script, read into the same catalog and run
 //! through the same transaction ([`schematics`]).
 //!
-//! Not modelled: the crafting animation, and Fallout 4's component-based `COBJ` (`FVPA`), a different recipe
-//! format that reads as no ingredients and so offers nothing.
+//! **Fallout 4**'s `COBJ` authors its ingredients as components (`FVPA`), which `parse_cobj` reads; the catalog
+//! turns each component into the scrap item that yields it (`component_scrap_items`). A modification recipe names
+//! no bench and is offered on the selected copy instead ([`modify`]).
+//!
+//! Not modelled: the crafting animation.
 
 pub(crate) mod modify;
 pub(crate) mod report;
