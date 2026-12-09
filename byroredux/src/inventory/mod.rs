@@ -11,7 +11,7 @@ use byroredux_core::ecs::components::{
 use byroredux_core::ecs::resources::ItemInstancePool;
 use byroredux_core::ecs::sparse_set::SparseSetStorage;
 use byroredux_core::ecs::storage::Component;
-use byroredux_core::ecs::{Resource, World};
+use byroredux_core::ecs::{EntityId, Resource, World};
 use byroredux_plugin::esm::records::{EsmIndex, ItemKind};
 use byroredux_sdk::inventory::{ItemCategory, ItemMetadata};
 use rustc_hash::FxHashMap;
@@ -47,6 +47,19 @@ pub(crate) fn materialize_fallout_conditions(world: &World, mut inventory: Inven
         apply_fallout_condition(world, &mut inventory.items[index.0 as usize], condition);
     }
     inventory
+}
+
+/// Give `root` the inventory an actor build produced (#7824). A root a script enabled in a loaded cell may
+/// already hold an `Inventory`: the items a script added while the actor was still disabled, which the build
+/// would otherwise overwrite. They go on top of the built rows, which keep their indices (`add` never moves a
+/// row), so the `EquipmentSlots` the build made still point at the right stacks.
+pub(crate) fn insert_built_inventory(world: &mut World, root: EntityId, mut built: Inventory) {
+    if let Some(scripted) = world.get_mut::<Inventory>(root).map(std::mem::take) {
+        for stack in scripted.items.into_iter().filter(|stack| stack.count > 0 || stack.instance.is_some()) {
+            built.add(stack);
+        }
+    }
+    world.insert(root, built);
 }
 
 /// Every production file of this module, for the source-shape scans that used to `include_str!` the

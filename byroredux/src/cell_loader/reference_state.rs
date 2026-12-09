@@ -92,6 +92,11 @@ struct ReferenceState {
     /// cell exit. Required: pre-v115 saves are rejected.
     weapon_drawn: bool,
     ignore_crime: bool,
+    /// #7824 — the row was parked from a root that still withheld its content (a disabled reference). Its
+    /// inventory and values are what scripts added to that bare root, not the reference's whole state:
+    /// [`restore`] lays them over the authored ones instead of replacing them. Required: pre-v161 saves are
+    /// rejected.
+    additions_only: bool,
 }
 
 impl ReferenceState {
@@ -114,6 +119,7 @@ impl ReferenceState {
             magic_effects: None,
             weapon_drawn: false,
             ignore_crime: false,
+            additions_only: false,
         }
     }
 }
@@ -206,6 +212,7 @@ struct SavedReferenceState {
     magic_effects: Option<byroredux_scripting::actor_value_save::SavedActiveMagicEffects>,
     weapon_drawn: bool,
     ignore_crime: bool,
+    additions_only: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -279,7 +286,7 @@ pub(crate) fn save_parked(world: &World, store: &PersistentReferenceStates) -> R
             bleedout: state.bleedout, dismember: state.dismember, script_package: state.script_package,
             dead: state.dead, corpse_pose: state.corpse_pose, picked_up: state.picked_up,
             magic_effects: state.magic_effects.as_ref().map(|v| codec::save_active_effects(world, 0, v)).transpose()?,
-            weapon_drawn: state.weapon_drawn, ignore_crime: state.ignore_crime,
+            weapon_drawn: state.weapon_drawn, ignore_crime: state.ignore_crime, additions_only: state.additions_only,
         }));
     }
     rows.sort_by_key(|(pair, _)| (pair.plugin, pair.local.0));
@@ -321,7 +328,7 @@ pub(crate) fn load_parked(world: &World, saved: SavedPersistentReferenceStates) 
             dismember: state.dismember, script_package: state.script_package, dead: state.dead,
             corpse_pose: state.corpse_pose, picked_up: state.picked_up,
             magic_effects,
-            weapon_drawn: state.weapon_drawn, ignore_crime: state.ignore_crime,
+            weapon_drawn: state.weapon_drawn, ignore_crime: state.ignore_crime, additions_only: state.additions_only,
         });
     }
     Ok(PersistentReferenceStates { rows, scripts: saved.scripts.into_iter().collect() })
@@ -431,6 +438,12 @@ pub(crate) fn capture(world: &mut World, victims: &[EntityId]) {
             state.magic_effects = effects_q.get(*entity).cloned();
         }
     }
+    // #7824 — a root that still withholds its content holds only what scripts added to it.
+    if let Some(withheld_q) = world.query::<crate::components::PlacementContentWithheld>() {
+        for (entity, _, state) in &mut rows {
+            state.additions_only = withheld_q.get(*entity).is_some();
+        }
+    }
     if let Some(drawn_q) = world.query::<byroredux_scripting::obscript_state::WeaponDrawn>() {
         for (entity, _, state) in &mut rows {
             state.weapon_drawn = drawn_q.get(*entity).is_some();
@@ -454,12 +467,20 @@ pub(crate) fn capture(world: &mut World, victims: &[EntityId]) {
             *items = inventory_q.get(*entity).map(|inv| inv.items.clone());
         }
     }
+    // #7824 — values a script wrote to a still-disabled reference are state worth parking by themselves.
+    let mut scripted_values = vec![false; rows.len()];
+    if let Some(values_q) = world.query::<ActorValues>() {
+        for ((entity, _, state), held) in rows.iter().zip(&mut scripted_values) {
+            *held = state.additions_only && values_q.get(*entity).is_some();
+        }
+    }
     // Instance payloads resolve after the `Inventory` guard is gone.
     {
         let instances = world.try_resource::<ItemInstancePool>();
         let mut kept = Vec::with_capacity(rows.len());
-        for ((entity, pair, mut state), items) in rows.into_iter().zip(live_items) {
+        for (((entity, pair, mut state), items), scripted) in rows.into_iter().zip(live_items).zip(scripted_values) {
             if items.is_none()
+                && !scripted
                 && !state.dead
                 && !state.picked_up
                 && state.bleedout.is_none()
@@ -681,9 +702,13 @@ pub(crate) fn restore(world: &mut World, entity: EntityId) -> bool {
         return false;
     };
     if let Some(stacks) = state.inventory {
-        // Free the freshly authored inventory being replaced, not the stored
-        // payloads. They have no live arena IDs until allocation below.
-        super::unload::release_victim_item_instances(world, &[entity]);
+        // #7824 — what a script added to a still-disabled reference goes on top of the authored inventory;
+        // only a whole parked inventory replaces it.
+        if !state.additions_only {
+            // Free the freshly authored inventory being replaced, not the stored
+            // payloads. They have no live arena IDs until allocation below.
+            super::unload::release_victim_item_instances(world, &[entity]);
+        }
         world.init_resource::<ItemInstancePool>();
         let items = {
             let mut pool = world.resource_mut::<ItemInstancePool>();
@@ -696,18 +721,32 @@ pub(crate) fn restore(world: &mut World, entity: EntityId) -> bool {
                 })
                 .collect()
         };
-        world.insert(entity, Inventory { items });
+        let items: Vec<ItemStack> = items;
+        if state.additions_only {
+            // Rows are appended or merged into a plain row of the same form, never moved, so the authored
+            // `EquipmentSlots` indices stay valid.
+            let mut authored = world.get_mut::<Inventory>(entity).map(std::mem::take).unwrap_or_default();
+            for stack in items {
+                authored.add(stack);
+            }
+            world.insert(entity, authored);
+        } else {
+            world.insert(entity, Inventory { items });
+        }
     }
     if let Some(equipment) = state.equipment {
         world.insert(entity, equipment);
     }
     if let Some(weapon) = state.weapon {
         world.insert(entity, weapon);
-    } else {
+    } else if !state.additions_only {
         world.remove::<EquippedWeapon>(entity);
     }
     if let Some(values) = state.actor_values {
-        world.insert(entity, values);
+        match world.get_mut::<ActorValues>(entity) {
+            Some(authored) if state.additions_only => authored.overlay(values),
+            _ => world.insert(entity, values),
+        }
     }
     // #6085 — as one unit with the values: the list owns the pending revert
     // of every Recover effect the parked values already carry.
@@ -1310,6 +1349,8 @@ pub(crate) fn park_unresolved_snapshot_rows(
                     magic_effects: effects.remove(&old),
                     weapon_drawn: weapon_drawn.contains_key(&old),
                     ignore_crime: ignore_crime.contains_key(&old),
+                    // The marker is not saved, so a saved row cannot say whether it was ever built.
+                    additions_only: false,
                 },
             ));
         }
@@ -1370,6 +1411,7 @@ pub(crate) fn mark_picked_up(world: &World, entity: EntityId) {
                     magic_effects: None,
                     weapon_drawn: false,
                     ignore_crime: false,
+                    additions_only: false,
                 },
             );
         }
@@ -3133,6 +3175,7 @@ mod tests {
             magic_effects,
             weapon_drawn,
             ignore_crime,
+            additions_only,
         } = row;
         assert!(inventory.as_ref().is_some_and(|items| items.len() == 1), "{via}: inventory");
         assert!(equipment.is_some(), "{via}: equipment");
@@ -3154,6 +3197,7 @@ mod tests {
         assert!(magic_effects.as_ref().is_some_and(|e| e.0.len() == 1), "{via}: magic_effects");
         assert!(*weapon_drawn, "{via}: weapon_drawn");
         assert!(*ignore_crime, "{via}: ignore_crime");
+        assert!(!*additions_only, "{via}: a built actor's row is its whole state");
     }
 
     fn assert_script_row_is_complete(row: &ScriptState, via: &str) {
@@ -3215,6 +3259,87 @@ mod tests {
         assert!(world.has::<ScriptVariables>(object), "variables");
         assert!(world.has::<ScriptTimer>(object), "timer");
         assert!(world.has::<RumbleOnActivate>(object), "rumble");
+    }
+
+    /// #7824 — a disabled actor's root holds only what scripts added to it. Parked at unload, that is laid over
+    /// the authored state when the actor is built, not put in its place; a built actor's whole row still replaces.
+    #[test]
+    fn a_disabled_actors_parked_additions_go_on_top_of_its_authored_state() {
+        use crate::components::PlacementContentWithheld;
+        const HEALTH: u32 = 0x2D4;
+        const SWORD: u32 = 0xAAAA;
+        const ARMOR: u32 = 0xBBBB;
+        const KEY: u32 = 0xBEEF;
+        let authored = |world: &mut World, actor: EntityId| {
+            world.insert(actor, Inventory { items: vec![ItemStack::new(SWORD, 1), ItemStack::new(ARMOR, 1)] });
+            let mut slots = EquipmentSlots::default();
+            slots.occupants[3] = Some(InventoryIndex(1));
+            world.insert(actor, slots);
+            world.insert(
+                actor,
+                EquippedWeapon { inventory_index: InventoryIndex(0), base_form_id: SWORD, damage: 7.0, reach: 1.0, speed: 1.0 },
+            );
+            world.insert(actor, ActorValues::from_pairs([(HEALTH, 100.0)]));
+        };
+        let scripted = |world: &mut World, actor: EntityId| {
+            world.insert(actor, Inventory { items: vec![ItemStack::new(KEY, 2)] });
+            let mut damaged = ActorValues::new();
+            damaged.apply_damage(HEALTH, 40.0);
+            world.insert(actor, damaged);
+        };
+        let mut world = world();
+        register_parked_components(&mut world);
+        world.register::<Inventory>();
+        world.register::<PlacementContentWithheld>();
+
+        // A reference still disabled when its cell unloads, and a built one carrying the same rows.
+        let disabled = reference(&mut world, "Fixture.esm", 0x20);
+        world.insert(disabled, PlacementContentWithheld);
+        scripted(&mut world, disabled);
+        let built = reference(&mut world, "Fixture.esm", 0x21);
+        scripted(&mut world, built);
+        evict(&mut world, &[disabled, built]);
+
+        // The cell reloads and both actors are built with their authored state.
+        let disabled = reference(&mut world, "Fixture.esm", 0x20);
+        authored(&mut world, disabled);
+        assert!(restore(&mut world, disabled));
+        let inventory = world.get::<Inventory>(disabled).unwrap();
+        assert_eq!((inventory.count_of(KEY), inventory.count_of(SWORD), inventory.count_of(ARMOR)), (2, 1, 1));
+        assert_eq!(inventory.get(InventoryIndex(1)).map(|stack| stack.base_form_id), Some(ARMOR), "the authored rows did not move");
+        drop(inventory);
+        assert_eq!(world.get::<EquippedWeapon>(disabled).map(|weapon| weapon.inventory_index), Some(InventoryIndex(0)));
+        assert_eq!(world.get::<EquipmentSlots>(disabled).unwrap().occupants[3], Some(InventoryIndex(1)));
+        let values = world.get::<ActorValues>(disabled).unwrap();
+        assert_eq!((values.get(HEALTH).unwrap().base, values.current(HEALTH)), (100.0, 60.0));
+        drop(values);
+        let issues = byroredux_save::validate::validate_world(&world);
+        assert!(issues.is_empty(), "{issues:?}");
+
+        // The control: a row parked from a built actor is its whole state and replaces the authored one.
+        let built = reference(&mut world, "Fixture.esm", 0x21);
+        authored(&mut world, built);
+        assert!(restore(&mut world, built));
+        assert_eq!(world.get::<Inventory>(built).unwrap().items.iter().map(|stack| stack.base_form_id).collect::<Vec<_>>(), vec![KEY]);
+        assert!(!world.has::<EquippedWeapon>(built));
+        assert_eq!(world.get::<ActorValues>(built).unwrap().current(HEALTH), -40.0);
+    }
+
+    /// #7824 — the flag survives a save: the row of a still-disabled reference is read back as additions.
+    #[test]
+    fn the_additions_flag_survives_the_saved_wire_shape() {
+        let mut world = world();
+        let pair = FormIdPair { plugin: PluginId::from_filename("Fixture.esm"), local: LocalFormId(0x20) };
+        let mut state = ReferenceState::blank();
+        state.inventory = Some(vec![StoredStack { base_form_id: 0xBEEF, count: 2, instance: None }]);
+        state.additions_only = true;
+        let mut store = PersistentReferenceStates::default();
+        store.rows.insert(pair, state);
+        let saved = save_parked(&world, &store).unwrap();
+        let wire = serde_json::to_value(&saved).unwrap();
+        let loaded = load_parked(&world, serde_json::from_value(wire).unwrap()).unwrap();
+        assert!(loaded.rows[&pair].additions_only);
+        world.insert_resource(loaded);
     }
 
     /// The save-reload ring: `park_unresolved_snapshot_rows` builds, from the

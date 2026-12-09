@@ -1468,6 +1468,9 @@ fn every_delta_column_is_parked_or_explicitly_not() {
         "ReferenceState.corpse_pose",
         // The pickup tombstone; the live marker is `PickedUp`, not a column.
         "ReferenceState.picked_up",
+        // #7824 — how [`restore`] reads the row (laid over the authored state or replacing it); the live
+        // marker is `PlacementContentWithheld`, which is re-stamped every cell load.
+        "ReferenceState.additions_only",
     ];
     /// Columns deliberately not parked, each with its reason. A row may not
     /// read `UNAUDITED` (#6294): park the column or write the real reason.

@@ -85,6 +85,52 @@ fn oblivion_offset_creature_uses_the_live_player_level_for_stats_and_level() {
     assert_eq!(world.get::<ActorValues>(actor).unwrap().current(marksman), 35.0);
 }
 
+/// #7824 — a script that damaged an actor's values while it was still disabled wrote them onto a bare root; the
+/// build of the enabled actor stamps the authored values and keeps the script's layers on top.
+#[test]
+fn a_script_write_made_while_the_actor_was_disabled_survives_its_value_stamp() {
+    use byroredux_core::character::{CharacterLevel, CharacterRulesProfile};
+    use byroredux_plugin::esm::reader::GlobalSlot;
+    use byroredux_plugin::esm::records::actor::{OblivionActorPools, OblivionCreatureStats};
+    let mut index = EsmIndex { game: GameKind::Oblivion, character_rules: CharacterRulesProfile::OBLIVION, ..Default::default() };
+    index.install_oblivion_actor_values(GlobalSlot::Regular(2)).unwrap();
+    let creature = NpcRecord { is_creature: true, acbs_flags: 0x80, level: 2, calc_min: 1,
+        oblivion_pools: Some(OblivionActorPools { magicka: 8, fatigue: 9, calc_max: 20 }),
+        oblivion_creature_stats: Some(OblivionCreatureStats { creature_type: 0, combat: 30, magic: 20, stealth: 10, soul: 0, health: 30, damage: 7, attributes: [40; 8] }),
+        ..Default::default() };
+    let mut world = World::new();
+    world.register::<ActorValues>();
+    world.register::<ActorVitals>();
+    world.register::<CharacterLevel>();
+    let player = world.spawn();
+    world.insert(player, CharacterLevel { level: 8, xp: 0 });
+    world.insert_resource(crate::components::PlayerEntity(Some(player)));
+    let health = index.actor_value_form_id("Health").unwrap();
+    let magicka = index.actor_value_form_id("Magicka").unwrap();
+    let resolved = ResolvedNpc::resolve(&creature, &index);
+
+    let build = |world: &mut World, scripted: Option<ActorValues>| {
+        let actor = world.spawn();
+        if let Some(scripted) = scripted {
+            world.insert(actor, scripted);
+        }
+        stamp_actor_values(world, actor, &resolved, &index);
+        actor
+    };
+    // The control: the authored values alone.
+    let plain = build(&mut world, None);
+    assert_eq!(world.get::<ActorValues>(plain).unwrap().current(health), 300.0);
+
+    let mut scripted = ActorValues::new();
+    scripted.apply_damage(health, 40.0);
+    scripted.set_base(magicka, 55.0);
+    let enabled = build(&mut world, Some(scripted));
+    let values = world.get::<ActorValues>(enabled).unwrap();
+    assert_eq!(values.get(health).unwrap().base, 300.0, "the authored base is still under the damage");
+    assert_eq!(values.current(health), 260.0, "the script's damage");
+    assert_eq!(values.current(magicka), 55.0, "a base the script set wins over the authored 80");
+}
+
 #[test]
 fn oblivion_stamps_every_stored_and_knight_actor_value() {
     use byroredux_core::character::CharacterRulesProfile;

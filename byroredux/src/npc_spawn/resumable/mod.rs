@@ -1251,6 +1251,48 @@ mod tests {
         assert_ne!(build(&mut world, placed_at), root, "the next build spawns its own");
     }
 
+    /// #7824 — the items a script added to an actor while it was still disabled are on it after its build:
+    /// the authored inventory and the equipped weapon's row are intact, and the world still validates.
+    #[test]
+    fn an_enabled_actors_build_keeps_the_items_a_script_added_while_it_was_disabled() {
+        use crate::cell_loader::enabled::{hand_root_to_actor_build, spawn_withheld_actor, RealizingPlacementRoots};
+        use byroredux_core::ecs::components::{EquippedWeapon, FormIdComponent, ItemStack};
+        use byroredux_plugin::esm::records::{common::CommonItemFields, ItemKind, ItemRecord, NpcInventoryEntry};
+        const ACHR: u32 = 0x0014_0CAE;
+        const SWORD: u32 = 0x0001_CB64;
+        const KEY: u32 = 0x0002_BEEF;
+        let mut index = EsmIndex { game: GameKind::Skyrim, ..Default::default() };
+        index.items.insert(SWORD, ItemRecord { form_id: SWORD, common: CommonItemFields::default(), kind: ItemKind::weapon_stub(9, 0) });
+        let npc = NpcRecord {
+            form_id: 4,
+            inventory: vec![NpcInventoryEntry { item_form_id: SWORD, count: 1, condition: None }],
+            ..Default::default()
+        };
+        let mut world = World::new();
+        world.insert_resource(byroredux_core::form_id::FormIdPool::new());
+        let placed = byroredux_plugin::esm::cell::PlacedRef::at(ACHR, 4, [0.0; 3], [0.0; 3]);
+        let root = spawn_withheld_actor(&mut world, &placed, &Default::default(), Vec3::ZERO, Quat::IDENTITY, 1.0);
+        // What `AddItem` does to a root with no inventory: a bare one holding only the added stack.
+        let mut scripted = Inventory::new();
+        scripted.add(ItemStack::new(KEY, 2));
+        world.insert(root, scripted);
+        let fid = world.get::<FormIdComponent>(root).expect("the reference identity").0;
+        world.insert_resource(RealizingPlacementRoots::new([(fid, root)]));
+        hand_root_to_actor_build(&world, ACHR);
+
+        let built = prepare_prebaked_state(&mut world, &npc, GameKind::Skyrim, "Skyrim.esm", Vec3::ZERO, Quat::IDENTITY, 1.0, &index, false)
+            .placement_root;
+        assert_eq!(built, root);
+        let inventory = world.get::<Inventory>(root).expect("the built inventory");
+        assert_eq!(inventory.count_of(KEY), 2, "the script's items");
+        assert_eq!(inventory.count_of(SWORD), 1, "the authored items");
+        let wielded = world.get::<EquippedWeapon>(root).expect("the authored weapon is wielded").inventory_index;
+        assert_eq!(inventory.get(wielded).map(|stack| stack.base_form_id), Some(SWORD), "its row did not move");
+        drop(inventory);
+        let issues = byroredux_save::validate::validate_world(&world);
+        assert!(issues.is_empty(), "{issues:?}");
+    }
+
     /// #6113 - the facegeom / facetint ids and the PNAM head-part list belong to
     /// the "Use Traits" terminal, not the placed shell: the CK bakes facegeom for
     /// the record that owns the face, and the shell's own PNAM list is ignored by

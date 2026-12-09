@@ -112,7 +112,13 @@ pub(super) fn stamp_actor_values(
 ) {
     let player_level = player_level_for_spawn(world, index);
     let pairs = byroredux_plugin::esm::records::derive_resolved_actor_values_with_player_level(resolved, index, player_level);
+    // #7824 — the root of an actor a script enabled in a loaded cell may already carry values: what the script
+    // wrote while the actor was still disabled. They go on top of the authored ones, not in place of them.
+    let scripted = world.get_mut::<byroredux_core::ecs::components::ActorValues>(placement_root).map(std::mem::take);
     if pairs.is_empty() {
+        if let Some(scripted) = scripted {
+            world.insert(placement_root, scripted);
+        }
         return;
     }
     let health = index
@@ -121,6 +127,9 @@ pub(super) fn stamp_actor_values(
     let mut values = byroredux_core::ecs::components::ActorValues::from_pairs(pairs);
     for (key, alias) in byroredux_plugin::esm::records::creature_skill_aliases(resolved, index) {
         if !values.set_alias(key, alias) { log::warn!("cannot install actor-value alias {key:#010x}: source missing or chained"); }
+    }
+    if let Some(scripted) = scripted {
+        values.overlay(scripted);
     }
     world.insert(placement_root, values);
     if let Some(health) = health {

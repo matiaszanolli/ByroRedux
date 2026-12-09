@@ -288,6 +288,34 @@ impl ActorValues {
         e.damage = (e.damage - amount).max(0.0);
     }
 
+    /// Lay `scripted` over these values: what a script wrote to an actor while it had no values of its own
+    /// (a still-disabled one, whose bare `ActorValues` holds only the layers the script touched, #7824).
+    /// A base the script set replaces this one; the offset layers (permanent, temporary, stored, damage) add
+    /// to it, so the authored base stays under them. Goes through the setters, so an alias resolves as it
+    /// does for any write.
+    pub fn overlay(&mut self, scripted: ActorValues) {
+        for (key, layers) in scripted.values {
+            if layers.base_authored {
+                self.set_base(key, layers.base);
+            }
+            if layers.set_override != 0.0 {
+                self.set_override(key, layers.set_override);
+            }
+            if layers.stored != 0.0 {
+                self.add_stored(key, layers.stored);
+            }
+            if layers.permanent_mod != 0.0 {
+                self.mod_permanent(key, layers.permanent_mod);
+            }
+            if layers.temporary_mod != 0.0 {
+                self.mod_temporary(key, layers.temporary_mod);
+            }
+            if layers.damage != 0.0 {
+                self.apply_damage(key, layers.damage);
+            }
+        }
+    }
+
     /// Number of distinct actor values carried.
     pub fn len(&self) -> usize {
         self.values.len() + self.aliases.len()
@@ -341,6 +369,26 @@ mod tests {
         assert_eq!(values.current(3), 35.0);
         assert_eq!(values.len(), 4);
         assert!(!values.set_alias(5, ActorValueAlias { current: 3, base: 2 }));
+    }
+
+    /// #7824 — a script's writes on an actor that had no values yet sit on top of the authored ones: the
+    /// offsets add to the authored base, and a base the script set wins.
+    #[test]
+    fn a_scripted_overlay_adds_its_offsets_to_the_authored_base() {
+        let mut authored = ActorValues::from_pairs([(AV_HEALTH, 100.0), (AV_SNEAK, 30.0)]);
+        let mut scripted = ActorValues::new();
+        scripted.mod_permanent(AV_HEALTH, 15.0);
+        scripted.apply_damage(AV_HEALTH, 40.0);
+        scripted.set_base(AV_SNEAK, 55.0);
+        authored.overlay(scripted);
+        assert_eq!(authored.get(AV_HEALTH).unwrap().base, 100.0);
+        assert_eq!(authored.current(AV_HEALTH), 100.0 + 15.0 - 40.0);
+        assert_eq!(authored.current(AV_SNEAK), 55.0);
+        // An entry the script only touched without effect (a restore with no damage) adds nothing.
+        let mut empty = ActorValues::new();
+        empty.restore(AV_SNEAK, 5.0);
+        authored.overlay(empty);
+        assert_eq!(authored.len(), 2);
     }
 
     /// #7044 — the stored layer is part of the ceiling and independent of every other writer.

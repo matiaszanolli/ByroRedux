@@ -1119,7 +1119,7 @@ fn advance_finalize(
                 state.inventory.take().unwrap_or_default(),
                 std::mem::take(&mut state.conditions),
             );
-            world.insert(state.placement_root, inventory);
+            crate::inventory::insert_built_inventory(world, state.placement_root, inventory);
             let equipment_slots = state.equipment_slots.take().unwrap_or_default();
             world.insert(state.placement_root, equipment_slots);
             if let Some(weapon) = state.equipped_weapon.take() {

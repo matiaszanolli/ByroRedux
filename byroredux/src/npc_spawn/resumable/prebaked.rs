@@ -215,7 +215,7 @@ pub(super) fn prepare_prebaked_state(
     // instances.
     if !player_body {
         let inventory = crate::inventory::materialize_fallout_conditions(world, equip.inventory, equip.conditions);
-        world.insert(placement_root, inventory);
+        crate::inventory::insert_built_inventory(world, placement_root, inventory);
         world.insert(placement_root, equip.equipment_slots);
         if let Some(weapon) = equip.equipped_weapon {
             world.insert(placement_root, weapon);

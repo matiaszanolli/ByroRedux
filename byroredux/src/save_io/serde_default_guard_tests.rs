@@ -931,7 +931,8 @@ fn saved_type_shape_changes_require_format_major_bump() {
     // #7811 — refreshed WITH a major bump (v158 -> v159): the new saved `LeveledActorPicks`.
     // #7805 — v160 is a semantic bump with no shape change: level-up points moved from a skill's `base`
     // (now re-derived from SPECIAL) to its `stored` layer.
-    const BASELINE_MAJOR: u16 = 160;
+    // #7824 — refreshed WITH a major bump (v160 -> v161): `SavedReferenceState` gained the required `additions_only`.
+    const BASELINE_MAJOR: u16 = 161;
     // #4465 — refreshed WITH a major bump (v24 -> v25). `ReferenceState`
     // gained the required `picked_up` tombstone field (the durable half of
     // the P3 `PickedUp` marker, carried through the registered
@@ -1439,7 +1440,7 @@ fn saved_type_shape_changes_require_format_major_bump() {
     // `#[serde(skip, default)]` process-local list like its `started` sibling, so no saved shape changed.
     // The fingerprint hashes the declaration's text, skipped fields included; removing that one field
     // from the hashed text gives back the previous value exactly.
-    const BASELINE_SHAPE_FINGERPRINT: u64 = 0xcfa5_39b3_d772_b486;
+    const BASELINE_SHAPE_FINGERPRINT: u64 = 0xd7c2_285b_61fa_8f14;
     // #6715 — refreshed WITHOUT a major bump: `CurrentCellContext` and
     // `CurrentExteriorContext` moved from `cell_loader/transition.rs` to
     // `components/indices.rs`, and each shape string is keyed by its file path.

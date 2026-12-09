@@ -746,7 +746,11 @@ pub const FORMAT_MAGIC: &[u8; 8] = b"BYRSAVE\0";
 /// v159 -> v160 (#7805): the Fallout 3 / New Vegas player's skill base is now re-derived from SPECIAL every
 /// frame, and level-up points live in the `stored` layer. A v159 save holds them in `base`, where the first
 /// refresh would erase them.
-pub const FORMAT_MAJOR: u16 = 160;
+///
+/// v160 -> v161 (#7824): each parked `ReferenceState` row gained `additions_only`, a required field marking a row
+/// parked from a still-disabled reference, whose inventory and values are what scripts added to it and are
+/// laid over the authored ones on respawn instead of replacing them. A v160 row cannot say which kind it is.
+pub const FORMAT_MAJOR: u16 = 161;
 /// Additive-format version. Bumped when fields are added compatibly.
 pub const FORMAT_MINOR: u16 = 0;
 
