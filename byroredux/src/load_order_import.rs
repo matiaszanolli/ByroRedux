@@ -64,7 +64,8 @@ pub(crate) fn run(args: &[String]) -> anyhow::Result<()> {
         // `--game` was consumed by the profile expander; read it from the command line as typed.
         let typed: Vec<String> = std::env::args().collect();
         let key = parse_string_arg(&typed, "--game");
-        write_request(Path::new(&path), &imported, &given, &profile_name(&sources), key.as_deref(), &data_dir)?;
+        let profile_dir = |profile: &str| profile_data_dir(profile, parse_string_arg(&typed, "--games-root").as_deref());
+        write_request(Path::new(&path), &imported, &given, &profile_name(&sources), key.as_deref(), &data_dir, &profile_dir)?;
         println!("load-order import: wrote [mods] to {path}; launch with --boot {path}");
     }
     Ok(())
@@ -97,7 +98,8 @@ fn report_lines(imported: &ImportedProfile) -> Vec<String> {
 /// request names the game by the `--game` key the command line gave. An existing request for another game or install
 /// is refused (#7597): its `[game]` and `[action]` would carry over, and the profile written beside them would pair
 /// this game's plugins with the other game's session, which boot then refuses. `game_key` is that `--game` key and
-/// `data_dir` the Data directory the import ran for; `name` is [`profile_name`].
+/// `data_dir` the Data directory the import ran for; `name` is [`profile_name`]. With no `--game` (the game named by
+/// `--esm`), an existing profile request is kept only when `profile_dir` resolves its profile to `data_dir` (#7881).
 fn write_request(
     path: &Path,
     imported: &ImportedProfile,
@@ -105,6 +107,7 @@ fn write_request(
     name: &str,
     game_key: Option<&str>,
     data_dir: &Path,
+    profile_dir: &dyn Fn(&str) -> Option<PathBuf>,
 ) -> anyhow::Result<()> {
     let mut request = if path.exists() {
         let existing = BootRequest::load(path)
@@ -116,6 +119,21 @@ fn write_request(
                 path.display()
             );
         }
+        // `other_install` takes a profile request as matching when no key is given; the profile's own Data directory
+        // tells instead.
+        if game_key.is_none() && !existing.is_self_contained() {
+            let theirs = existing.game.profile.trim();
+            let canonical = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+            if profile_dir(theirs).is_none_or(|dir| canonical(&dir) != canonical(data_dir)) {
+                anyhow::bail!(
+                    "{WRITE_FLAG} {}: the existing boot request is for profile '{theirs}', whose Data directory is not \
+                     {}; writing would keep its [game] and [action] beside this profile. Give --game <key> for this \
+                     game, write to another path, or delete the file",
+                    path.display(),
+                    data_dir.display()
+                );
+            }
+        }
         existing
     } else {
         let key = game_key
@@ -125,6 +143,15 @@ fn write_request(
     request.mods = mods_spec(imported, sources, name);
     request.save(path).with_context(|| format!("{WRITE_FLAG} {}", path.display()))?;
     Ok(())
+}
+
+/// The Data directory profile `key` resolves to, as `--game` would resolve it (`games_root` is a typed
+/// `--games-root`). `None` for a key the registry does not hold.
+fn profile_data_dir(key: &str, games_root: Option<&str>) -> Option<PathBuf> {
+    let registry = crate::game_profiles::load_default();
+    let entry = registry.get(key).or_else(|| registry.get(&key.to_ascii_lowercase()))?;
+    let dir = crate::game_profiles::resolve_profile_root(entry, &crate::game_profiles::resolve_games_root(games_root));
+    (!dir.as_os_str().is_empty()).then_some(dir)
 }
 
 /// The profile's name (LMC-SET-004): the folder of the MO2 profile among the sources, taken from the path
@@ -157,6 +184,11 @@ mod tests {
     use super::*;
     use byroredux_plugin::load_order_import::{ImportedPlugin, ImportedRoot};
 
+    /// A profile registry that holds nothing.
+    fn no_profiles(_: &str) -> Option<PathBuf> {
+        None
+    }
+
     fn imported() -> ImportedProfile {
         ImportedProfile {
             plugins: vec![
@@ -185,7 +217,7 @@ mod tests {
         let existing = BootRequest::for_profile("fnv")
             .with_action(byroredux_boot_request::Action::Cell { edid: "GSProspectorSaloonInterior".into() });
         existing.save(&path).unwrap();
-        write_request(&path, &imported(), &["/mo2/profiles/Default".to_owned()], "Default", Some("fnv"), Path::new("/fnv/Data"))
+        write_request(&path, &imported(), &["/mo2/profiles/Default".to_owned()], "Default", Some("fnv"), Path::new("/fnv/Data"), &no_profiles)
             .unwrap();
         let written = BootRequest::load(&path).unwrap();
         assert_eq!(written.action, existing.action);
@@ -238,18 +270,42 @@ mod tests {
         skyrim.save(&path).unwrap();
         let before = std::fs::read(&path).unwrap();
         let sources = ["/mo2/profiles/Default".to_owned()];
-        let error = write_request(&path, &imported(), &sources, "Default", Some("fnv"), Path::new("/fnv/Data")).unwrap_err();
+        let error = write_request(&path, &imported(), &sources, "Default", Some("fnv"), Path::new("/fnv/Data"), &no_profiles).unwrap_err();
         assert!(error.to_string().contains("profile 'skyrim_se'"), "{error:#}");
         assert_eq!(std::fs::read(&path).unwrap(), before, "a refused write leaves the file alone");
-        write_request(&path, &imported(), &sources, "Default", Some("SKYRIM_SE"), Path::new("/skyrim/Data")).unwrap();
+        write_request(&path, &imported(), &sources, "Default", Some("SKYRIM_SE"), Path::new("/skyrim/Data"), &no_profiles).unwrap();
         assert_eq!(BootRequest::load(&path).unwrap().action, skyrim.action);
 
         // A self-contained request names its install by Data directory.
         let mut contained = BootRequest::for_profile("fnv");
         contained.game.data_dir = tmp.path().join("Other/Data").to_string_lossy().into_owned();
         contained.save(&path).unwrap();
-        let error = write_request(&path, &imported(), &sources, "Default", Some("fnv"), &tmp.path().join("Mine/Data")).unwrap_err();
+        let error = write_request(&path, &imported(), &sources, "Default", Some("fnv"), &tmp.path().join("Mine/Data"), &no_profiles).unwrap_err();
         assert!(error.to_string().contains("the install at"), "{error:#}");
-        write_request(&path, &imported(), &sources, "Default", Some("fnv"), &tmp.path().join("Other/Data")).unwrap();
+        write_request(&path, &imported(), &sources, "Default", Some("fnv"), &tmp.path().join("Other/Data"), &no_profiles).unwrap();
+    }
+
+    /// #7881 — with no `--game` (the game named by `--esm`), an existing profile request is kept only when its
+    /// profile resolves to the Data directory the import ran for; one that resolves elsewhere, or not at all, is
+    /// refused and left as it was.
+    #[test]
+    fn with_no_game_key_the_stored_profile_must_resolve_to_this_data_dir() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("boot.toml");
+        let skyrim = BootRequest::for_profile("skyrim_se")
+            .with_action(byroredux_boot_request::Action::Cell { edid: "WhiterunDragonsreach".into() });
+        skyrim.save(&path).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let sources = ["/mo2/profiles/Default".to_owned()];
+        let registry = |key: &str| (key == "skyrim_se").then(|| PathBuf::from("/skyrim/Data"));
+
+        let error = write_request(&path, &imported(), &sources, "Default", None, Path::new("/fnv/Data"), &registry).unwrap_err();
+        assert!(error.to_string().contains("profile 'skyrim_se'") && error.to_string().contains("--game"), "{error:#}");
+        let error = write_request(&path, &imported(), &sources, "Default", None, Path::new("/skyrim/Data"), &no_profiles).unwrap_err();
+        assert!(error.to_string().contains("profile 'skyrim_se'"), "an unresolvable profile is refused: {error:#}");
+        assert_eq!(std::fs::read(&path).unwrap(), before, "a refused write leaves the file alone");
+
+        write_request(&path, &imported(), &sources, "Default", None, Path::new("/skyrim/Data"), &registry).unwrap();
+        assert_eq!(BootRequest::load(&path).unwrap().action, skyrim.action);
     }
 }
