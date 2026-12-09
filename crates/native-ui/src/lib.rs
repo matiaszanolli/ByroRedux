@@ -21,7 +21,7 @@ mod mcm_tests;
 mod page_strings_tests;
 
 pub use chargen::ChargenDraft;
-pub use mcm::{format_slider_value, scancode as directinput_scancode, McmDraft};
+pub use mcm::{format_slider_value, McmDraft};
 pub use game_menu::{draw_game_menu, GameMenuPage, GameMenuState};
 pub use hud::{draw_hud, draw_loading_tip, draw_player_message};
 pub use setting_control::draw_setting_control;

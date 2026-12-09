@@ -426,7 +426,7 @@ fn pressed_scancode(event: &egui::Event) -> Option<u32> {
 }
 
 /// DirectInput's scancode of an egui key.
-pub fn scancode(key: egui::Key) -> Option<u32> {
+fn scancode(key: egui::Key) -> Option<u32> {
     use egui::Key::*;
     Some(match key {
         Escape => 0x01,
