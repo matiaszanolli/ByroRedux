@@ -159,6 +159,8 @@ fn spawn_template(
         collision_fallback: MissingCollisionFallback::None,
         collision_authoring: cached.collision_authoring,
         spawned_nif_lights: 0,
+        // Ground-cover vegetation has no window cards.
+        interior: false,
     };
     let prepared = prepare_mesh_uploads(ctx, &pc, &cached, &resolved);
     // Templates never enter the TLAS (the tier is receive-only), so the BLAS

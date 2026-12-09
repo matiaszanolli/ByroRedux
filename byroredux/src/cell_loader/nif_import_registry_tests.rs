@@ -1220,3 +1220,110 @@ fn fnv_nellis_hangar_architecture_is_never_replaced() {
     }
     assert!(replaced.is_empty(), "hangar architecture replaced: {replaced:#?}");
 }
+
+/// #7948 — the window daylight-card match over a title's whole mesh archive, and where the matched
+/// models are placed: `card` lines name each model and how many of its shapes are daylight cards; `placed`
+/// lines count the model's placements in interior cells and in exterior cells. Asserts nothing.
+///
+/// `BYROREDUX_CARD_ESM=<master.esm> BYROREDUX_BEAM_ARCHIVE=<mesh archives, comma-separated>
+/// cargo test -p byroredux --bin byroredux --release -- --ignored --nocapture window_daylight_card_census`
+#[test]
+#[ignore = "needs game data: BYROREDUX_CARD_ESM and BYROREDUX_BEAM_ARCHIVE"]
+fn window_daylight_card_census() {
+    use std::collections::BTreeMap;
+    let archives = std::env::var("BYROREDUX_BEAM_ARCHIVE").expect("set BYROREDUX_BEAM_ARCHIVE");
+    let mut models: BTreeMap<String, usize> = BTreeMap::new();
+    for archive in archives.split(',').map(str::trim).filter(|a| !a.is_empty()) {
+        let bsa = byroredux_bsa::BsaArchive::open(archive).expect("bsa");
+        for path in bsa.list_files() {
+            let lower = path.replace('/', "\\").to_ascii_lowercase();
+            if !lower.ends_with(".nif") {
+                continue;
+            }
+            let Ok(bytes) = bsa.extract(path) else { continue };
+            let Ok(scene) = byroredux_nif::parse_nif(&bytes) else { continue };
+            let mut pool = byroredux_core::string::StringPool::new();
+            let meshes = byroredux_nif::import::import_nif(&scene, &mut pool);
+            let cards = window_daylight_cards(&meshes, &pool);
+            if cards > 0 {
+                println!("card|{lower}|{cards}");
+                models.insert(lower.trim_start_matches("meshes\\").to_string(), cards);
+            }
+        }
+    }
+    println!("card models: {}", models.len());
+    let Ok(esm) = std::env::var("BYROREDUX_CARD_ESM") else {
+        return;
+    };
+    let index = byroredux_plugin::esm::parse_esm(&std::fs::read(&esm).expect("read esm")).expect("parse esm");
+    let mut placed: BTreeMap<String, [usize; 2]> = BTreeMap::new();
+    let exteriors = index.cells.exterior_cells.values().flat_map(|cells| cells.values());
+    for cell in index.cells.cells.values().chain(exteriors) {
+        for reference in &cell.references {
+            let Some(base) = index.cells.statics.get(&reference.base_form_id) else {
+                continue;
+            };
+            let model = base.model_path.replace('/', "\\").to_ascii_lowercase();
+            if models.contains_key(&model) {
+                placed.entry(model).or_default()[usize::from(!cell.is_interior)] += 1;
+            }
+        }
+    }
+    for (model, [interior, exterior]) in &placed {
+        println!("placed|{model}|interior={interior}|exterior={exterior}");
+    }
+}
+
+/// #7948 — on the shipped New Vegas meshes, the interior window models each have exactly one daylight
+/// card, and windows that carry their view some other way have none: the vault's (a painted glass
+/// texture, no card) and the Nellis hangar's shell (a daylight backdrop of its own, matched by name).
+///
+/// `cargo test -p byroredux --bin byroredux -- --ignored fnv_window_daylight_cards_are_the_window_models`
+#[test]
+#[ignore = "needs installed Fallout: New Vegas meshes (BYROREDUX_FNV_DATA)"]
+fn fnv_window_daylight_cards_are_the_window_models() {
+    use byroredux_plugin::esm::test_paths;
+    let archive = test_paths::fnv_data_dir().join("Fallout - Meshes.bsa");
+    if !archive.is_file() {
+        test_paths::require_or_skip(&archive.display().to_string());
+        return;
+    }
+    let extract = open_mesh_archives(&archive.to_string_lossy());
+    let mut pool = byroredux_core::string::StringPool::new();
+    let mut cards_of = |model: &str| {
+        let bytes = extract(model).unwrap_or_else(|e| panic!("{model}: {e}"));
+        let scene = byroredux_nif::parse_nif(&bytes).unwrap_or_else(|e| panic!("{model}: {e}"));
+        let meshes = byroredux_nif::import::import_nif_scene(&scene, &mut pool).meshes;
+        window_daylight_cards(&meshes, &pool)
+    };
+    for model in [
+        r"meshes\dungeons\nv_goodsprings\nvgsrmwindowseparate.nif",
+        r"meshes\dungeons\nv_ushome\ushomrmwindow01.nif",
+        r"meshes\architecture\goodsprings\nv_genstorewindow.nif",
+        r"meshes\dungeons\nv_goodsprings\nvgsrmwallglass.nif",
+    ] {
+        assert_eq!(cards_of(model), 1, "{model}");
+    }
+    for model in [
+        r"meshes\dungeons\vault\room\vrmwallwindow01.nif",
+        r"meshes\architecture\nellis afb\nvnellishangarinteriorlight.nif",
+    ] {
+        assert_eq!(cards_of(model), 0, "{model}");
+    }
+}
+
+/// The cards [`crate::fog::is_window_daylight_card`] matches in one model's meshes.
+fn window_daylight_cards(
+    meshes: &[byroredux_nif::import::ImportedMesh],
+    pool: &byroredux_core::string::StringPool,
+) -> usize {
+    (0..meshes.len())
+        .filter(|&i| {
+            let texture = meshes[i].material.textures.base_color.and_then(|s| pool.resolve(s));
+            let panes = (0..meshes.len())
+                .filter(|&j| j != i && meshes[j].material.has_alpha)
+                .map(|j| (&meshes[j], &meshes[j]));
+            crate::fog::is_window_daylight_card(texture, &meshes[i].material, &meshes[i], &meshes[i], panes)
+        })
+        .count()
+}

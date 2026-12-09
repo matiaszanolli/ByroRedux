@@ -1442,6 +1442,21 @@ void main() {
         return;
     }
 
+    // #7948 — a daylight backdrop stands for the outdoors: an interior
+    // window's white daylight card, or the shell wrapped around a room. It
+    // shows the outdoor sky along the view ray (the baked portal-palette cube
+    // the window portal below reads), not its own white. Ahead of the unlit
+    // branch, whose kind these surfaces have; same outputs as that branch.
+    if ((mat.materialFlags & MAT_FLAG_DAYLIGHT_BACKDROP) != 0u && !viewRestirRaw) {
+        vec3 outdoors = exteriorSkyRadianceOr(-V, exteriorSkyTint.rgb);
+        outColor = vec4(outdoors, 1.0);
+        outRawIndirect = vec4(0.0);
+        outAlbedo = vec4(outdoors, 0.0);
+        outFsrReactive = 0.0;
+        outTransparencyAndSun.r = 0.0;
+        return;
+    }
+
     // ── FO3/FNV BSShaderNoLightingProperty — fullbright / unlit ──────
     //
     // `MATERIAL_KIND_NO_LIGHTING` (102) is the original engine's "no
@@ -1945,6 +1960,24 @@ void main() {
     // clutter-layer glass always uses object IOR/refraction.
     bool isWindow = isGlass && isArchitecturalGlass
         && texColor.a < 0.5 && texColor.a > 0.02;
+    // #7948 — a pane whose view ray next meets a daylight backdrop (an
+    // interior window's white daylight card, or a shell standing for the
+    // outdoors) is dirt over the sky that backdrop draws, not a lens or a
+    // portal: shade it as the ordinary lit, blended surface it is, so its
+    // texture alpha is the dirt's coverage over that sky.
+    if (isGlass && isArchitecturalGlass && isAlphaBlend && rtEnabled) {
+        CoveredHit behind;
+        traceClosestCoveredHit(
+            offsetRayOriginForDirection(fragWorldPos, N_bias, -V),
+            -V, 4.0 * WINDOW_CARD_PANE_DEPTH_BU, fragInstanceIndex, behind);
+        if (behind.instanceIdx >= 0
+            && (materials[instances[behind.instanceIdx].materialId].materialFlags
+                & MAT_FLAG_DAYLIGHT_BACKDROP) != 0u) {
+            isGlass = false;
+            isThinGlass = false;
+            isWindow = false;
+        }
+    }
 
     // BGEM v21+ glass controls. The format defaults (blur
     // DEFAULT_GLASS_BLUR_SCALE * 1.0, refraction

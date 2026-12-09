@@ -806,11 +806,21 @@ mod tests {
         assert!(water_main[..sky_sample]
             .rfind("if (jitter.w > 0.5) {")
             .is_some());
-        // The one intentionally ungated triangle.frag call is the window-
-        // portal escape: that ray has crossed out of an interior and must see
-        // the outdoor sky. The remaining glass/environment sites are exterior
-        // only, and the count catches new consumers that lack a guard.
-        assert_eq!(triangle.matches("exteriorSkyRadianceOr(").count(), 5);
+        // Two triangle.frag calls are intentionally ungated: the window-
+        // portal escape, whose ray has crossed out of an interior and must see
+        // the outdoor sky, and a daylight backdrop (#7948), a surface that
+        // stands for the outdoors. The remaining glass/environment sites are
+        // exterior only, and the count catches new consumers that lack a guard.
+        assert_eq!(triangle.matches("exteriorSkyRadianceOr(").count(), 6);
+        let backdrop = triangle
+            .split_once("if ((mat.materialFlags & MAT_FLAG_DAYLIGHT_BACKDROP) != 0u && !viewRestirRaw) {")
+            .expect("the backdrop sky is gated on its material flag")
+            .1;
+        assert!(backdrop
+            .split_once("return;")
+            .unwrap()
+            .0
+            .contains("exteriorSkyRadianceOr(-V, exteriorSkyTint.rgb)"));
         // M-LIGHT RLT-IBL-004 (rev 49): the traced sky-specular occlusion's
         // sky lookup runs only on an exterior sky probe.
         let occlusion = triangle
@@ -2440,8 +2450,12 @@ mod tests {
             executable.contains("bool isGlass = mat.materialKind == MATERIAL_KIND_GLASS;"),
             "glass classification must key only on the canonical material kind"
         );
+        // #7948 — the one demotion keys on what is behind the pane (a
+        // daylight backdrop), never on roughness or LOD.
+        let backdrop_pane = "& MAT_FLAG_DAYLIGHT_BACKDROP) != 0u) {\nisGlass = false;";
+        assert_eq!(executable.matches("isGlass = false").count(), 1);
         assert!(
-            !executable.contains("isGlass = false") && !executable.contains("roughness < 0.35"),
+            executable.contains(backdrop_pane) && !executable.contains("roughness < 0.35"),
             "roughness/LOD must not demote glass into an opaque shading family"
         );
         assert!(

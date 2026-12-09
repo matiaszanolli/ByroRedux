@@ -12,6 +12,7 @@ use byroredux_core::ecs::{
 };
 use byroredux_core::math::{Quat, Vec3};
 use byroredux_nif::import::{ImportedMaterial, ImportedMesh};
+use byroredux_renderer::shader_constants::WINDOW_CARD_PANE_DEPTH_BU;
 
 /// Bethesda world units per metre. Positions remain in Bethesda units in the
 /// renderer and TLAS; physical medium coefficients are stored per metre.
@@ -1341,6 +1342,120 @@ pub(crate) fn daylight_backdrop_material_flags(
     } else {
         0
     }
+}
+
+/// #7948 — Fallout 3 and New Vegas interior windows put a flat, opaque, white
+/// emissive card a few units behind the glass to stand for the daylight
+/// outside: two triangles, untextured or textured plain white, with a blended
+/// pane in front of it in the same model. True for such a card. In an
+/// interior the cell loader gives it the daylight-backdrop flag
+/// ([`daylight_backdrop_material_flags`]): it is drawn as the outdoor sky, and
+/// its pane is drawn over that sky at the pane's texture alpha. The card stays
+/// the occluder: the models are often solid behind it.
+///
+/// `texture_path` is the card's resolved base texture; `card` carries the
+/// card's transform and `geometry` its vertices (they differ only for an FO4
+/// precombine alias). `panes` are the model's blended shapes, each as its
+/// transform mesh and its vertex mesh.
+pub(crate) fn is_window_daylight_card<'a>(
+    texture_path: Option<&str>,
+    material: &ImportedMaterial,
+    card: &ImportedMesh,
+    geometry: &ImportedMesh,
+    panes: impl IntoIterator<Item = (&'a ImportedMesh, &'a ImportedMesh)>,
+) -> bool {
+    window_daylight_card_match(texture_path, material, card, geometry, panes).is_some()
+}
+
+fn window_daylight_card_match<'a>(
+    texture_path: Option<&str>,
+    material: &ImportedMaterial,
+    card: &ImportedMesh,
+    geometry: &ImportedMesh,
+    panes: impl IntoIterator<Item = (&'a ImportedMesh, &'a ImportedMesh)>,
+) -> Option<()> {
+    let white_texture = texture_path.is_none_or(|path| {
+        let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+        name.eq_ignore_ascii_case("white.dds") || name.eq_ignore_ascii_case("fxwhite.dds")
+    });
+    if !white_texture
+        || material.has_alpha
+        || material.alpha_test
+        || material.is_decal
+        || material.textures.emissive.is_some()
+        // NaN-safe: a NaN emission fails the match.
+        || material.emissive_mult.is_nan()
+        || material.emissive_mult <= 0.0
+        || material.emissive_color.iter().any(|&c| c.is_nan() || c < 0.99)
+        || geometry.indices.len() != 6
+        || !(3..=6).contains(&geometry.positions.len())
+    {
+        return None;
+    }
+    let points: Vec<Vec3> = geometry.positions.iter().map(|&p| Vec3::from_array(p)).collect();
+    if !points.iter().all(|p| p.is_finite()) {
+        return None;
+    }
+    let triangle = geometry.indices[..3]
+        .iter()
+        .map(|&i| points.get(i as usize).copied())
+        .collect::<Option<Vec<_>>>()?;
+    let edges = [triangle[1] - triangle[0], triangle[2] - triangle[1], triangle[0] - triangle[2]];
+    let normal = edges[0].cross(edges[1]).try_normalize()?;
+    let longest = edges
+        .iter()
+        .copied()
+        .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))?;
+    let u = (longest - normal * longest.dot(normal)).try_normalize()?;
+    let v = normal.cross(u);
+    let plane = triangle[0].dot(normal);
+    if points.iter().any(|p| (p.dot(normal) - plane).abs() > 0.5) {
+        return None;
+    }
+    let (mut lo, mut hi) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
+    for p in &points {
+        let local = Vec3::new(p.dot(u), p.dot(v), p.dot(normal));
+        lo = lo.min(local);
+        hi = hi.max(local);
+    }
+    let half = (hi - lo) * 0.5;
+    if half.x < 8.0 || half.y < 8.0 {
+        return None;
+    }
+    let mid = (hi + lo) * 0.5;
+    let center = u * mid.x + v * mid.y + normal * plane;
+
+    // A pane must lie close to the card's plane and overlap its rectangle:
+    // that is what makes the card the view through a window rather than a
+    // lamp's glow quad beside a blended shade.
+    let to_model = |mesh: &ImportedMesh, p: Vec3| {
+        Vec3::from_array(mesh.translation)
+            + Quat::from_array(mesh.rotation) * (p * mesh.scale)
+    };
+    let card_rotation = Quat::from_array(card.rotation);
+    if !card_rotation.is_finite() || card.scale.is_nan() || card.scale <= 0.0 {
+        return None;
+    }
+    let to_card = |p: Vec3| {
+        card_rotation.inverse() * (p - Vec3::from_array(card.translation)) / card.scale
+    };
+    let card_area = 4.0 * half.x * half.y;
+    let has_pane = panes.into_iter().any(|(pane, pane_geometry)| {
+        let (mut plo, mut phi) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
+        for &p in &pane_geometry.positions {
+            let local = to_card(to_model(pane, Vec3::from_array(p))) - center;
+            let local = Vec3::new(local.dot(u), local.dot(v), local.dot(normal));
+            if !local.is_finite() || local.z.abs() > WINDOW_CARD_PANE_DEPTH_BU {
+                return false;
+            }
+            plo = plo.min(local);
+            phi = phi.max(local);
+        }
+        let overlap_x = (phi.x.min(half.x) - plo.x.max(-half.x)).max(0.0);
+        let overlap_y = (phi.y.min(half.y) - plo.y.max(-half.y)).max(0.0);
+        !pane_geometry.positions.is_empty() && overlap_x * overlap_y >= 0.25 * card_area
+    });
+    has_pane.then_some(())
 }
 
 /// FNV's SuperWide effect is a broad, faded mesh placed chiefly beside LIGH
@@ -2944,6 +3059,89 @@ mod exterior_haze_floor_tests {
         );
         for bad in ["", "x", "-1", "0.5", "0.001,99", "0.001,2,3", "nan"] {
             assert_eq!(ExteriorHazeFloor::from_env_value(bad), None, "{bad:?}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod window_daylight_card_tests {
+    use super::*;
+
+    /// A quad in the model's XZ plane at depth `y`: `w` wide, `h` tall.
+    fn quad(y: f32, x0: f32, w: f32, h: f32) -> ImportedMesh {
+        ImportedMesh::from_geometry(
+            vec![[x0, y, 0.0], [x0 + w, y, 0.0], [x0 + w, y, h], [x0, y, h]],
+            vec![[1.0; 4]; 4],
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            vec![0, 1, 2, 0, 2, 3],
+        )
+    }
+
+    /// The shipped shape: an untextured, opaque, white emissive card.
+    fn card() -> ImportedMesh {
+        let mut card = quad(0.0, 0.0, 60.0, 80.0);
+        card.material.emissive_color = [1.0; 3];
+        card.material.emissive_mult = 10.0;
+        card
+    }
+
+    /// A blended pane `y` units in front of the card, covering it.
+    fn pane(y: f32) -> ImportedMesh {
+        let mut pane = quad(y, 0.0, 60.0, 80.0);
+        pane.material.has_alpha = true;
+        pane
+    }
+
+    fn matches(texture: Option<&str>, card: &ImportedMesh, panes: &[ImportedMesh]) -> bool {
+        is_window_daylight_card(texture, &card.material, card, card, panes.iter().map(|p| (p, p)))
+    }
+
+    #[test]
+    fn a_white_emissive_card_behind_its_pane_is_a_window_card() {
+        assert!(matches(None, &card(), &[pane(-3.0)]));
+        assert!(matches(Some(r"textures\white.dds"), &card(), &[pane(-3.0)]));
+        assert!(matches(Some(r"Textures\Effects\FXWhite.dds"), &card(), &[pane(3.0)]));
+        // The pane may sit in its own node: the match compares model space.
+        let mut moved = quad(0.0, 0.0, 60.0, 80.0);
+        moved.material.has_alpha = true;
+        moved.translation = [0.0, -3.0, 0.0];
+        assert!(matches(None, &card(), &[moved]));
+    }
+
+    #[test]
+    fn a_card_without_a_pane_over_it_is_not_a_window_card() {
+        // No pane: a lamp's glow quad, a sign's backing.
+        assert!(!matches(None, &card(), &[]));
+        // A pane beyond the sash depth.
+        assert!(!matches(None, &card(), &[pane(-(WINDOW_CARD_PANE_DEPTH_BU + 1.0))]));
+        // A pane beside the card, not over it.
+        let mut beside = quad(-3.0, 100.0, 60.0, 80.0);
+        beside.material.has_alpha = true;
+        assert!(!matches(None, &card(), &[beside]));
+    }
+
+    #[test]
+    fn only_a_plain_white_flat_card_matches() {
+        let panes = [pane(-3.0)];
+        assert!(!matches(Some(r"textures\architecture\wall01.dds"), &card(), &panes));
+        for change in [
+            (|c: &mut ImportedMesh| c.material.has_alpha = true) as fn(&mut ImportedMesh),
+            |c| c.material.alpha_test = true,
+            |c| c.material.is_decal = true,
+            |c| c.material.emissive_mult = 0.0,
+            |c| c.material.emissive_color = [1.0, 0.8, 0.5],
+            // Not flat.
+            |c| c.positions[2][1] = 4.0,
+            // Too small to be a window.
+            |c| c.positions.iter_mut().for_each(|p| *p = [p[0] * 0.1, p[1], p[2] * 0.1]),
+            // More than two triangles.
+            |c| c.indices.extend([0, 1, 2]),
+        ] {
+            let mut changed = card();
+            change(&mut changed);
+            assert!(!matches(None, &changed, &panes));
         }
     }
 }

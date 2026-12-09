@@ -610,6 +610,9 @@ pub(super) struct PlacementCtx<'a> {
     /// stand-in body or an overlay ([`render_geometry_can_collide`]).
     pub(super) collision_authoring: byroredux_nif::import::collision::CollisionAuthoringSummary,
     pub(super) spawned_nif_lights: usize,
+    /// The placement is in an interior cell: an interior window's daylight
+    /// card draws as the outdoor sky (#7948, [`daylight_backdrop_flags`]).
+    pub(super) interior: bool,
 }
 
 /// Replace one authored alpha-over fog/smoke mesh with an analytic local
@@ -700,6 +703,38 @@ fn spawn_fog_mesh_instance(
     if let Some(symbol) = paths.name_sym {
         world.insert(entity, Name(symbol));
     }
+}
+
+/// The daylight-backdrop material flag for one placed shape, or 0: the
+/// Nellis hangar shell ([`crate::fog::daylight_backdrop_material_flags`]) and,
+/// in an interior, a window's white daylight card
+/// ([`crate::fog::is_window_daylight_card`], #7948). Placed outdoors, the
+/// card keeps its look: from outside it is what the window shows.
+fn daylight_backdrop_flags(
+    interior: bool,
+    model_path: Option<&str>,
+    cached: &CachedNifImport,
+    mesh_index: usize,
+    paths: &ResolvedMeshPaths,
+) -> u32 {
+    let mesh = &cached.meshes[mesh_index];
+    let panes = (0..cached.meshes.len())
+        .filter(|&i| i != mesh_index && cached.meshes[i].material.has_alpha)
+        .map(|i| (&cached.meshes[i], cached.geometry_source(i)));
+    let window_card = interior
+        && crate::fog::is_window_daylight_card(
+            paths.textures.base_color.as_deref(),
+            paths.material(mesh),
+            mesh,
+            cached.geometry_source(mesh_index),
+            panes,
+        );
+    crate::fog::daylight_backdrop_material_flags(model_path, mesh)
+        | if window_card {
+            byroredux_renderer::vulkan::material::material_flag::DAYLIGHT_BACKDROP
+        } else {
+            0
+        }
 }
 
 #[derive(Clone)]
@@ -1141,6 +1176,8 @@ pub(super) fn spawn_mesh_instance(
         collision_fallback,
         collision_authoring,
         spawned_nif_lights,
+        // Read through `pc` for `daylight_backdrop_flags`.
+        interior: _,
     } = *pc;
     let (mesh_handle, fresh_for_rt) = match prepared {
         PreparedMeshUpload::Fog(fog_volume) => {
@@ -1171,7 +1208,7 @@ pub(super) fn spawn_mesh_instance(
         .filter(|o| o.model_space_normals)
         .map(|_| byroredux_renderer::vulkan::material::material_flag::MODEL_SPACE_NORMALS)
         .unwrap_or(0)
-        | crate::fog::daylight_backdrop_material_flags(pc.mesh_cache_key, mesh);
+        | daylight_backdrop_flags(pc.interior, pc.mesh_cache_key, cached, mesh_index, paths);
 
     // #544 — mesh entities now sit in the NIF-local frame and
     // descend from the placement root. The transform-propagation
@@ -2761,5 +2798,40 @@ mod tests {
             "an incidental target/source string collision must not chain \
              into a swap the shape's own authored material never matched"
         );
+    }
+
+    /// #7948 — an interior window's daylight card gets the daylight-backdrop
+    /// flag; the same model placed outdoors, and its pane, do not.
+    #[test]
+    fn only_an_interior_window_card_is_a_daylight_backdrop() {
+        use byroredux_renderer::vulkan::material::material_flag::DAYLIGHT_BACKDROP;
+        let quad = |y: f32| {
+            ImportedMesh::from_geometry(
+                vec![[0.0, y, 0.0], [60.0, y, 0.0], [60.0, y, 80.0], [0.0, y, 80.0]],
+                vec![[1.0; 4]; 4],
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                vec![0, 1, 2, 0, 2, 3],
+            )
+        };
+        let mut card = quad(0.0);
+        card.material.emissive_color = [1.0; 3];
+        card.material.emissive_mult = 10.0;
+        let mut pane = quad(-3.0);
+        pane.material.has_alpha = true;
+        let cached = crate::cell_loader::precombined::geometry_only_cached(vec![card, pane], vec![0, 1]);
+        let paths = ResolvedMeshPaths {
+            textures: Default::default(),
+            sources: Default::default(),
+            material_path: None,
+            name_sym: None,
+            source_base_color: None,
+            swapped_material: None,
+        };
+        let model = Some(r"meshes\architecture\window.nif");
+        assert_eq!(daylight_backdrop_flags(true, model, &cached, 0, &paths), DAYLIGHT_BACKDROP);
+        assert_eq!(daylight_backdrop_flags(false, model, &cached, 0, &paths), 0);
+        assert_eq!(daylight_backdrop_flags(true, model, &cached, 1, &paths), 0);
     }
 }

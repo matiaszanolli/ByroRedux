@@ -214,6 +214,7 @@ pub(crate) fn realize_enabled_placements(
         &index,
         &index.races,
         index.game,
+        super::references::loaded_cell_is_interior(world),
         world,
         ctx,
         tex_provider,

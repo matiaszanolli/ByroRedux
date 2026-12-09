@@ -45,7 +45,10 @@ on the files named below before trusting a detail here.
   hangars' sun instead follows their own openings, because
   `NVNellisHangarInteriorLight.nif`, an unlit box standing for the daylight
   outside, is marked `MAT_FLAG_DAYLIGHT_BACKDROP`
-  ([record](interior-shaft-openings.md#nellis-hangars-sun-through-modeled-openings-2026-12-08)). FO4's
+  ([record](interior-shaft-openings.md#nellis-hangars-sun-through-modeled-openings-2026-12-08)).
+  FO3/FNV interior window daylight cards carry the same flag and draw as the
+  outdoor sky
+  ([record](interior-shaft-openings.md#fo3fnv-window-daylight-cards-2026-12-08-7948)). FO4's
   `WindowLightBeam.nif` remains an **unmarked** scattering box: its 264-vertex,
   zero-thickness painted card spans the effect, not a proven opening plane.
 

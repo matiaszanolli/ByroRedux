@@ -519,6 +519,7 @@ pub(super) fn spawn_synth_child(
         game,
         tex_provider,
         load_order,
+        interior,
     } = cell;
     // M47.2 — invisible trigger volume. A REFR carrying an `XPRM`
     // box/sphere primitive and an attached script is a Bethesda
@@ -962,6 +963,7 @@ pub(super) fn spawn_synth_child(
         // SCOL/PKIN-expansion child carries it.
         is_primary_synth.then_some(placed_ref.lock).flatten(),
         mat_provider,
+        interior,
         placement_disabled,
     );
     if !placement_disabled {

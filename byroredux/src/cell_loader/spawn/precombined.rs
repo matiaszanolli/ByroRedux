@@ -90,6 +90,8 @@ impl PrecombinedPlacement {
             collision_fallback: MissingCollisionFallback::ArchitectureTriMesh,
             collision_authoring: self.cached.collision_authoring,
             spawned_nif_lights: 0,
+            // FO4 bakes; the window cards are Fallout 3 / New Vegas content.
+            interior: false,
         };
         while self.next_mesh < self.cached.meshes.len() {
             if budget.should_yield() {

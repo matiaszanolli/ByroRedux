@@ -212,6 +212,8 @@ What replaced them:
   (`Box01:15`, the unlit box around the shell). In a cell holding one, the
   froxel sun follows the alpha-aware ray: window cut-outs and holes pass it,
   the box does not block it, and that sun earns the interior shaft dust.
+  Since #7948 the box also draws as the baked outdoor sky rather than its own
+  white ([window cards](#fo3fnv-window-daylight-cards-2026-12-08-7948)).
 
 Measured on `NellisHangar1`, `volumetric_radiance`, 1280x720, `time.pause`,
 `exposure fixed 1.0`, share of pixels more than 3 levels brighter than at hour
@@ -226,6 +228,44 @@ Measured on `NellisHangar1`, `volumetric_radiance`, 1280x720, `time.pause`,
 The volumetric pass median stayed at 0.4 ms. The A9 content gate scores noon
 only, from poses near the spawn when a cell has no volume, and the three
 hangars fail it: their earlier pass came from the marked-plane exception.
+
+## FO3/FNV window daylight cards, 2026-12-08 (#7948)
+
+Many Fallout 3 and New Vegas interior windows put a flat, opaque, white
+emissive card a few units behind the pane to stand for the daylight outside.
+A model can be solid behind its card (the Prospector saloon's: hiding the
+card exposes boards), and a marked `SkyAperture` plane on the card painted
+sky over the frame and wall around the window (composite accepts a surface within
+`FOG_APERTURE_RIM_PLANE_TOLERANCE_BU` of the plane, and the card sits closer
+than that to its frame).
+
+What the engine does instead:
+
+- `fog::is_window_daylight_card` matches the card: two triangles, flat,
+  untextured or `white.dds` / `fxwhite.dds`, opaque, white emissive, at least
+  16 units on a side, with a blended pane of the same model within
+  `WINDOW_CARD_PANE_DEPTH_BU` (64) of its plane covering a quarter of it.
+- In an interior placement only, the spawn site gives it
+  `MAT_FLAG_DAYLIGHT_BACKDROP` (`mesh_instance.rs::daylight_backdrop_flags`).
+  `jtownlodge_window` (25 placements) and 14 of `nv_genstorewindow`'s 133 are
+  exterior; those keep the white card.
+- `triangle.frag` draws a backdrop surface as the baked outdoor sky cube along
+  the view ray, ahead of the unlit branch. The card stays in the depth buffer
+  and the TLAS, so it still occludes what the model has behind it.
+- A blended architectural-glass pane whose view ray next hits a backdrop
+  surface is shaded as a plain lit blend, not as glass or a window portal, so
+  its texture alpha is the dirt's coverage over the sky.
+
+Matched models, from `window_daylight_card_census`: 15 in New Vegas
+(`dungeons\nv_goodsprings`, `dungeons\nv_ushome`, `nv_genstorewindow`,
+`jtownlodge_window`, `subrmwindowseperate01_glows`) and 2 in Fallout 3, which
+`Fallout3.esm` never places. The vault's `vrmwallwindow01` (a painted glass
+texture, no card) and the Nellis shell do not match
+(`fnv_window_daylight_cards_are_the_window_models`).
+
+Checked on `GSProspectorSaloonInterior` at noon, `cam.pos 45 3576 741`,
+yaw 160 / 180 / 200: the window shows the sky with the pane's cracks and edge
+dirt over it; frame, wall and room lighting match the base build.
 
 ## Nellis hangar aperture geometry, 2026-11-29
 

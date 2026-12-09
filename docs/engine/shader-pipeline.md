@@ -1007,8 +1007,9 @@ Four inject inputs carry more than their binding type suggests:
   medium still sees the outdoor sun (`post_passes.rs::volumetric_sun`).
 - **`render_origin.w` is the sky-access mode** (`VOLUMETRIC_SKY_*`,
   `post_passes.rs::volumetric_open_sky_flag`): 1 for an exterior or a Show Sky
-  interior, 0 for a sealed interior, 2 for an interior wrapped in a
-  daylight-backdrop shell (`MAT_FLAG_DAYLIGHT_BACKDROP`). It selects the sun
+  interior, 0 for a sealed interior, 2 for an interior holding a daylight
+  backdrop (`MAT_FLAG_DAYLIGHT_BACKDROP`: a shell wrapped around the room, or
+  a FO3/FNV window's daylight card, #7948). It selects the sun
   shadow-ray strategy: open sky keeps the single opaque-mask query (no hit =
   lit); a sealed interior needs a bounded architectural-glass hit or a clear
   ray through an authored aperture; a backdrop interior follows the

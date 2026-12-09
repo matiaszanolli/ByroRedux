@@ -2425,6 +2425,13 @@ pub const FOG_APERTURE_RIM_PROBE_RADIUS_BU: f32 = 192.0;
 pub const FOG_APERTURE_RIM_NORMAL_DOT_MIN: f32 = 0.9;
 /// Maximum displacement of a rim hit from the first hit's plane.
 pub const FOG_APERTURE_RIM_PLANE_TOLERANCE_BU: f32 = 24.0;
+/// #7948 — how far in front of or behind an interior window's daylight card
+/// its pane may sit (game units). The shipped New Vegas and Fallout 3 panes
+/// are a few units from their card; the margin keeps a thick sash in range.
+/// The spawn-time card match (`byroredux/src/fog.rs`) and the pane's
+/// through-ray in `triangle.frag` (four times this, for oblique views) both
+/// read it.
+pub const WINDOW_CARD_PANE_DEPTH_BU: f32 = 64.0;
 
 // Canonical local-medium profiles. Source-format/game interpretation ends at
 // the FogVolume -> GpuFogVolume boundary; both Rust and GLSL consume these
@@ -3722,6 +3729,7 @@ pub const SHADER_DEFINES: &[HeaderLine] = &[
     shader_define!(Float FOG_APERTURE_RIM_PROBE_RADIUS_BU),
     shader_define!(Float FOG_APERTURE_RIM_NORMAL_DOT_MIN),
     shader_define!(Float FOG_APERTURE_RIM_PLANE_TOLERANCE_BU),
+    shader_define!(Float WINDOW_CARD_PANE_DEPTH_BU),
     shader_define!(Float FOG_VOLUME_PROFILE_HOMOGENEOUS),
     shader_define!(Float FOG_VOLUME_PROFILE_SMOKE),
     shader_define!(Float FOG_VOLUME_PROFILE_FLAME),

@@ -273,6 +273,8 @@ pub(super) fn load_references(
     record_index: &byroredux_plugin::esm::records::EsmIndex,
     races: &HashMap<u32, byroredux_plugin::esm::records::RaceRecord>,
     game: byroredux_plugin::esm::reader::GameKind,
+    // #7948 — the references are an interior cell's (`PlacementCtx::interior`).
+    interior: bool,
     world: &mut World,
     ctx: &mut VulkanContext,
     tex_provider: &TextureProvider,
@@ -296,6 +298,7 @@ pub(super) fn load_references(
         record_index,
         races,
         game,
+        interior,
         world,
         ctx,
         tex_provider,
@@ -313,6 +316,15 @@ pub(super) fn load_references(
     }
 }
 
+/// Whether the loaded cell that created or newly enabled references spawn
+/// into is an interior, for [`load_references`]' `interior` argument. The
+/// cell's lighting is installed before any of its references spawn.
+pub(super) fn loaded_cell_is_interior(world: &World) -> bool {
+    world
+        .try_resource::<crate::components::CellLightingRes>()
+        .is_some_and(|lighting| lighting.is_interior)
+}
+
 /// Advance the shared reference loader until the cooperative deadline expires.
 ///
 /// A normal synthetic placement is the atomic progress unit. SCOL/PKIN
@@ -327,6 +339,8 @@ pub(super) fn load_references_budgeted(
     record_index: &byroredux_plugin::esm::records::EsmIndex,
     races: &HashMap<u32, byroredux_plugin::esm::records::RaceRecord>,
     game: byroredux_plugin::esm::reader::GameKind,
+    // #7948 — the references are an interior cell's (`PlacementCtx::interior`).
+    interior: bool,
     world: &mut World,
     ctx: &mut VulkanContext,
     tex_provider: &TextureProvider,
@@ -543,6 +557,7 @@ pub(super) fn load_references_budgeted(
         game,
         tex_provider,
         load_order,
+        interior,
     };
     while job.next_ref < refs.len() {
         if budget.should_yield() {
@@ -1240,6 +1255,7 @@ struct CellLoadCtx<'a> {
     game: byroredux_plugin::esm::reader::GameKind,
     tex_provider: &'a TextureProvider,
     load_order: &'a LoadOrder,
+    interior: bool,
 }
 
 /// #2147 / #2392 — drop seat reservations whose furniture or claiming actor

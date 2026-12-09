@@ -123,6 +123,7 @@ impl PersistentCellApplyJob {
                 &wctx.record_index,
                 &wctx.record_index.races,
                 wctx.record_index.game,
+                false,
                 world,
                 ctx,
                 tex_provider,

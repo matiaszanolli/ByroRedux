@@ -1103,7 +1103,12 @@ The material slice was executed this session as the template. Mechanics:
      feature-bit packer called inside `translate_material` (it moved out of
      `cell_loader` beside the translator in #6712); it runs for both cell and
      loose-NIF lowering. Placement-only bits
-     arrive separately through `extra_material_flags`, and the fourth union
+     arrive separately through `extra_material_flags`. One is the daylight-backdrop
+     bit (`MAT_FLAG_DAYLIGHT_BACKDROP`): the Nellis hangar shell, and in an
+     interior a FO3/FNV window's white daylight card (#7948). The card match
+     reads geometry, so it runs at the cell spawn site
+     (`cell_loader/spawn/mesh_instance.rs::daylight_backdrop_flags`), not in the
+     translator. The fourth union
      contributor — the `_msn`-name classifier — is a name-keyed rule inside
      `translate_material` itself (see the lowering step 2 note above), not a
      bit any caller passes in.

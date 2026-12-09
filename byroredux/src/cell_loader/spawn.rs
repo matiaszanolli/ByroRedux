@@ -747,6 +747,9 @@ pub(super) fn spawn_placed_instances(
     // shape's BGSM/BGEM chain. `None` on the precombined path (no REFR
     // overlay, so the per-shape swap is always a no-op there too).
     mat_provider: Option<&mut MaterialProvider>,
+    // #7948 — the placement is in an interior cell (`PlacementCtx::interior`).
+    // `false` on the precombined path: FO4 bakes carry no window cards.
+    interior: bool,
     // #3278 / #4813 — the caller's per-REFR `reference_is_disabled` answer
     // (scripted `Disable()` or the authored "Initially Disabled" flag).
     // Passed in rather than re-derived here: only the primary synth child
@@ -908,6 +911,7 @@ pub(super) fn spawn_placed_instances(
         collision_fallback,
         collision_authoring: cached.collision_authoring,
         spawned_nif_lights,
+        interior,
     };
     let prepared_meshes = prepare_mesh_uploads(ctx, &pc, cached, &resolved_paths);
     // M47.2 — an animated prop (behavior graph) keeps the NiNodes its clips move.

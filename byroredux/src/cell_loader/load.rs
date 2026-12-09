@@ -726,6 +726,7 @@ impl InteriorCellApplyJob {
             &self.index,
             &self.index.races,
             self.index.game,
+            true,
             world,
             ctx,
             tex_provider,
