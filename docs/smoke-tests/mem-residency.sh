@@ -17,6 +17,9 @@
 #   BYRO_DEBUG_PORT       default 19881
 #   BYROREDUX_GAMES_ROOT  the Steam `common` directory (the engine reads it too)
 #   BYROREDUX_SMOKE_TIMEOUT  seconds to reach bench-hold (default 900)
+#   BYROREDUX_MEM_SCREENSHOT  1: take a `screenshot` at bench-hold and keep it as
+#                         <scene>.<run>.png, for A7's image parity (the delta
+#                         between two control runs is the noise floor)
 #   BYROREDUX_MEM_ARGS    extra engine arguments after the scene's, e.g.
 #                         "--radius 4" for a `dhat-heap` exterior (recorded in
 #                         results.tsv's header)
@@ -207,6 +210,14 @@ for scene in "${SCENES[@]}"; do
             "$(grep -m1 -o 'spawn-probe: .*' "$log" || echo 'spawn-probe: absent')" \
             "$(grep -m1 -o 'phys.shapes: .*' "$OUT/$scene.$run.phys-shapes.log" || echo 'phys.shapes: absent')" \
             >>"$COLLISION"
+        if [[ "${BYROREDUX_MEM_SCREENSHOT:-0}" == 1 ]]; then
+            # The engine writes under its working directory's screenshots/.
+            shot="mem-residency-$$-$scene-$run.png"
+            printf 'screenshot %s\n.quit\n' "$shot" | BYRO_DEBUG_PORT="$PORT" timeout 60 "$DBG" \
+                >"$OUT/$scene.$run.screenshot.log" 2>&1 || true
+            mv "$ROOT_DIR/screenshots/$shot" "$OUT/$scene.$run.png" 2>/dev/null \
+                || echo "smoke[$GATE]: no screenshot for $scene run $run (log: $OUT/$scene.$run.screenshot.log)" >&2
+        fi
         stop_engine
         if grep -q '^bench: dhat heap profile written' "$log"; then
             mv "$ROOT_DIR/dhat-heap.json" "$OUT/$scene.$run.dhat-heap.json"

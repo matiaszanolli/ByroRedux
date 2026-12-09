@@ -130,14 +130,26 @@ impl CompactionPlan {
 /// One bounded unit of a chunked rebuild, executed per `advance` call. The
 /// vertex phase runs to completion first, then index — never interleaved
 /// (see [`plan_rebuild_steps`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum RebuildStep {
-    /// Copy `len` vertices from the bound buffer at `src` into the new one at `dst`.
-    DeviceVertices { src: usize, dst: usize, len: usize },
+    /// Copy these vertex runs from the bound buffer into the new one: one
+    /// `vkCmdCopyBuffer` of several regions, at most one chunk in all.
+    DeviceVertices(Vec<Run>),
     /// Upload `tail_vertices[start..end]` to the new buffer.
     HostVertices { start: usize, end: usize },
-    DeviceIndices { src: usize, dst: usize, len: usize },
+    DeviceIndices(Vec<Run>),
     HostIndices { start: usize, end: usize },
+}
+
+/// The `vkCmdCopyBuffer` regions of `runs`, whose elements are `element` bytes.
+fn byte_regions(runs: &[Run], element: usize) -> Vec<vk::BufferCopy> {
+    runs.iter()
+        .map(|run| vk::BufferCopy {
+            src_offset: (run.src * element) as vk::DeviceSize,
+            dst_offset: (run.dst * element) as vk::DeviceSize,
+            size: (run.len * element) as vk::DeviceSize,
+        })
+        .collect()
 }
 
 /// Cut `len` elements into `[start, end)` pieces of at most `chunk` (and at
@@ -165,29 +177,41 @@ fn plan_rebuild_steps(
     index_chunk_elems: usize,
 ) -> VecDeque<RebuildStep> {
     let mut steps = VecDeque::new();
-    for run in vertex_runs {
-        for piece in chunk_ranges(run.len, vertex_chunk_elems) {
-            steps.push_back(RebuildStep::DeviceVertices {
-                src: run.src + piece.start,
-                dst: run.dst + piece.start,
-                len: piece.len(),
-            });
-        }
-    }
+    steps.extend(pack_runs(vertex_runs, vertex_chunk_elems).into_iter().map(RebuildStep::DeviceVertices));
     for piece in chunk_ranges(tail_vertices, vertex_chunk_elems) {
         steps.push_back(RebuildStep::HostVertices { start: piece.start, end: piece.end });
     }
-    for run in index_runs {
-        for piece in chunk_ranges(run.len, index_chunk_elems) {
-            steps.push_back(RebuildStep::DeviceIndices {
-                src: run.src + piece.start,
-                dst: run.dst + piece.start,
-                len: piece.len(),
-            });
-        }
-    }
+    steps.extend(pack_runs(index_runs, index_chunk_elems).into_iter().map(RebuildStep::DeviceIndices));
     for piece in chunk_ranges(tail_indices, index_chunk_elems) {
         steps.push_back(RebuildStep::HostIndices { start: piece.start, end: piece.end });
+    }
+    steps
+}
+
+/// Pack `runs` into steps of at most `chunk` elements in all, cutting a run
+/// where a step fills. The count of steps is the bytes moved over the chunk
+/// size, not the number of runs: a compaction that leaves many small
+/// survivor runs must not cost a frame, and a fence wait, per run.
+fn pack_runs(runs: &[Run], chunk: usize) -> Vec<Vec<Run>> {
+    let chunk = chunk.max(1);
+    let mut steps = Vec::new();
+    let mut step = Vec::new();
+    let mut room = chunk;
+    for run in runs {
+        let mut done = 0;
+        while done < run.len {
+            let take = (run.len - done).min(room);
+            step.push(Run { src: run.src + done, dst: run.dst + done, len: take });
+            done += take;
+            room -= take;
+            if room == 0 {
+                steps.push(std::mem::take(&mut step));
+                room = chunk;
+            }
+        }
+    }
+    if !step.is_empty() {
+        steps.push(step);
     }
     steps
 }
@@ -922,37 +946,25 @@ impl MeshRegistry {
         const INDEX_BYTES: usize = std::mem::size_of::<u32>();
 
         if let Some(job) = self.geometry_rebuild.as_ref()
-            && let Some(step) = job.steps.front().copied()
+            && let Some(step) = job.steps.front().cloned()
         {
             // (device bytes, host bytes) this step moves, once it has run.
             let (device_moved, host_moved) = match step {
-                RebuildStep::DeviceVertices { src, dst, len } => {
+                RebuildStep::DeviceVertices(runs) => {
                     let old = self
                         .global_vertex_buffer
                         .as_ref()
                         .context("a device copy needs the bound vertex buffer")?;
-                    job.new_vertex_buffer.copy_range_from(
-                        ctx,
-                        old,
-                        (src * VERTEX_BYTES) as vk::DeviceSize,
-                        (dst * VERTEX_BYTES) as vk::DeviceSize,
-                        (len * VERTEX_BYTES) as vk::DeviceSize,
-                    )?;
-                    ((len * VERTEX_BYTES) as u64, 0)
+                    job.new_vertex_buffer.copy_ranges_from(ctx, old, &byte_regions(&runs, VERTEX_BYTES))?;
+                    (runs.iter().map(|r| (r.len * VERTEX_BYTES) as u64).sum(), 0)
                 }
-                RebuildStep::DeviceIndices { src, dst, len } => {
+                RebuildStep::DeviceIndices(runs) => {
                     let old = self
                         .global_index_buffer
                         .as_ref()
                         .context("a device copy needs the bound index buffer")?;
-                    job.new_index_buffer.copy_range_from(
-                        ctx,
-                        old,
-                        (src * INDEX_BYTES) as vk::DeviceSize,
-                        (dst * INDEX_BYTES) as vk::DeviceSize,
-                        (len * INDEX_BYTES) as vk::DeviceSize,
-                    )?;
-                    ((len * INDEX_BYTES) as u64, 0)
+                    job.new_index_buffer.copy_ranges_from(ctx, old, &byte_regions(&runs, INDEX_BYTES))?;
+                    (runs.iter().map(|r| (r.len * INDEX_BYTES) as u64).sum(), 0)
                 }
                 RebuildStep::HostVertices { start, end } => {
                     // The tail's compacted layout starts at the device-resident
@@ -1827,9 +1839,9 @@ mod geometry_rebuild_step_tests {
         assert_eq!(
             Vec::from(steps),
             [
-                RebuildStep::DeviceVertices { src: 0, dst: 0, len: 30 },
+                RebuildStep::DeviceVertices(vec![run(0, 0, 30)]),
                 RebuildStep::HostVertices { start: 0, end: 20 },
-                RebuildStep::DeviceIndices { src: 0, dst: 0, len: 60 },
+                RebuildStep::DeviceIndices(vec![run(0, 0, 60)]),
                 RebuildStep::HostIndices { start: 0, end: 10 },
             ]
         );
@@ -1843,26 +1855,26 @@ mod geometry_rebuild_step_tests {
         assert_eq!(
             Vec::from(steps),
             [
-                RebuildStep::DeviceVertices { src: 100, dst: 40, len: 40 },
-                RebuildStep::DeviceVertices { src: 140, dst: 80, len: 40 },
-                RebuildStep::DeviceVertices { src: 180, dst: 120, len: 10 },
+                RebuildStep::DeviceVertices(vec![run(100, 40, 40)]),
+                RebuildStep::DeviceVertices(vec![run(140, 80, 40)]),
+                RebuildStep::DeviceVertices(vec![run(180, 120, 10)]),
             ],
             "80 + 40 overruns the 90-vertex run; the last piece must clamp to exactly 90"
         );
     }
 
     /// A compaction's survivors are several runs; each keeps its own
-    /// destination, and the host tail is cut into chunks behind them.
+    /// destination and they share steps while a step has room, and the host
+    /// tail is cut into chunks behind them.
     #[test]
     fn compacted_runs_keep_their_destinations_and_the_tail_is_chunked() {
         let steps = plan_rebuild_steps(&[run(10, 0, 5), run(40, 5, 5)], &[], 7, 0, 4, 4);
         assert_eq!(
             Vec::from(steps),
             [
-                RebuildStep::DeviceVertices { src: 10, dst: 0, len: 4 },
-                RebuildStep::DeviceVertices { src: 14, dst: 4, len: 1 },
-                RebuildStep::DeviceVertices { src: 40, dst: 5, len: 4 },
-                RebuildStep::DeviceVertices { src: 44, dst: 9, len: 1 },
+                RebuildStep::DeviceVertices(vec![run(10, 0, 4)]),
+                RebuildStep::DeviceVertices(vec![run(14, 4, 1), run(40, 5, 3)]),
+                RebuildStep::DeviceVertices(vec![run(43, 8, 2)]),
                 RebuildStep::HostVertices { start: 0, end: 4 },
                 RebuildStep::HostVertices { start: 4, end: 7 },
             ]
@@ -1879,8 +1891,10 @@ mod geometry_rebuild_step_tests {
             let mut covered = vec![0u8; 22 + 6];
             for step in plan_rebuild_steps(&runs, &[], 6, 0, chunk, chunk) {
                 match step {
-                    RebuildStep::DeviceVertices { dst, len, .. } => {
-                        covered[dst..dst + len].iter_mut().for_each(|c| *c += 1)
+                    RebuildStep::DeviceVertices(runs) => {
+                        for Run { dst, len, .. } in runs {
+                            covered[dst..dst + len].iter_mut().for_each(|c| *c += 1)
+                        }
                     }
                     RebuildStep::HostVertices { start, end } => {
                         covered[22 + start..22 + end].iter_mut().for_each(|c| *c += 1)
@@ -1890,6 +1904,25 @@ mod geometry_rebuild_step_tests {
             }
             assert!(covered.iter().all(|&c| c == 1), "chunk {chunk}: {covered:?}");
         }
+    }
+
+    /// A compaction that leaves many small survivor runs costs steps by the
+    /// bytes moved, not by the runs: 200 one-element runs under a 64-element
+    /// chunk are four steps, each within the chunk. One step per run would
+    /// cost a frame and a fence wait for every survivor, and stretch a
+    /// rebuild by the run count.
+    #[test]
+    fn many_small_runs_share_steps() {
+        let runs: Vec<Run> = (0..200).map(|i| run(i * 3, i, 1)).collect();
+        let steps = plan_rebuild_steps(&runs, &[], 0, 0, 64, 64);
+        let sizes: Vec<usize> = steps
+            .iter()
+            .map(|step| match step {
+                RebuildStep::DeviceVertices(runs) => runs.iter().map(|r| r.len).sum(),
+                other => panic!("only vertex runs were asked for: {other:?}"),
+            })
+            .collect();
+        assert_eq!(sizes, [64, 64, 64, 8]);
     }
 
     /// A zero-sized chunk budget (degenerate `GEOMETRY_REBUILD_CHUNK_BYTES`

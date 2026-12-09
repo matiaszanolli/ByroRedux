@@ -731,9 +731,9 @@ Selected fields (full layout in
 | 296 | `tint_map_index` | Supplemental role — bindless index (0 = none) plus a bit-31 channel selector — see below |
 | 300 | `inner_layer_map_index` | Supplemental role |
 | 304 | `specular_map_index` | Supplemental role |
-| 308 | `lighting_map_index` | Supplemental role — imported/uploaded but deliberately **unsampled** pending coordinate semantics |
-| 312 | `flow_map_index` | Supplemental role — deliberately **unsampled** |
-| 316 | `wrinkle_map_index` | Supplemental role — deliberately **unsampled** pending actor-control semantics |
+| 308 | `lighting_map_index` | Supplemental role — imported but deliberately **unsampled** pending coordinate semantics, so a spawn resolves no texture for it (MRS-TEX-001) |
+| 312 | `flow_map_index` | Supplemental role — **unsampled** by `triangle.frag`; resolved only for mesh water, whose `water.frag` samples it |
+| 316 | `wrinkle_map_index` | Supplemental role — deliberately **unsampled** pending actor-control semantics, so a spawn resolves no texture for it (MRS-TEX-001) |
 | 320 | `reflectance_map_index` | Supplemental role |
 | 324 | `emittance_gradient_map_index` | Supplemental role |
 | 328–340 | `decal_map_0..3_index` | Four decal role indices (4 × u32) |

@@ -56,7 +56,7 @@ persistent, other) and the locator's own bytes to the line (MRS-G-007).
 | Collision (9) | `CollisionCensus` (`memory_report/collision.rs`): the geometry only a placement holds (`CollisionShape::visit_heap`, each shared buffer once, and not the buffers the NIF import cache holds, which its row counts) plus `PhysicsWorld::shape_census()`, the parry shapes' vertices, indices, BVH nodes, pseudo-normals and topology, each shared shape once. A convex hull's edge and adjacency tables are not reachable and not counted. `phys.shapes` prints the census |
 | Upload queue (10) | `TextureRegistry::pending_dds_upload_bytes()` now; `peak_upload_queue_mib` is its high water since start (MRS-UPL-002) |
 | Clips (11), material index (13) | `AnimationClipRegistry::heap_bytes()`; `MaterialIndex::heap_bytes()` of each resident Starfield component database, each `Arc` once |
-| Dead texture roles (12) | **VRAM**, not RAM, and left out of the host sum: `TextureRegistry::texture_bytes` of every texture whose every binding is a dead role (`memory_report/dead_textures.rs`): `lighting` and `wrinkle` always (#2712), `flow` off mesh water, `greyscale_lut` without the palette flags, `environment` when the material's `env_map_scale` is 0 (except MultiLayerParallax and EyeEnvmap, whose strength comes from elsewhere), `emissive` when the material authors no emission (a black colour or a zero multiplier) and no `AnimatedEmissiveColor`, `AnimatedShaderColor` or `AnimatedShaderFloat` is on the entity: every read of the map is a product with the material's colour and multiplier (`triangle.frag`, `rayHitEmission`), and Starfield's parked emissive settings leave the colour black. The rule reads the values at the report's instant, so an enchantment glow written later (`magic_shader.rs`) makes the map live. `tex.missing` lists unresolved textures in these roles apart from its count. Needs the device, so the console `mem` prints `?` |
+| Dead texture roles (12) | **VRAM**, not RAM, and left out of the host sum: `TextureRegistry::texture_bytes` of every texture whose every binding is a dead role (`memory_report/dead_textures.rs`). Since Phase 5 a spawn resolves none of the four static ones (`lighting`, `wrinkle`, `flow` off mesh water, `greyscale_lut` without the palette flags: `map_secondary_texture_handles` asks the same `role_is_sampled` table, test `dead_roles_are_not_resolved`), and a Starfield material's emissive map is not bound while its settings are parked (MRS-TEX-002), so the row counts what a later write can still make live and what another path binds. The rule: `lighting` and `wrinkle` always (#2712), `flow` off mesh water, `greyscale_lut` without the palette flags, `environment` when the material's `env_map_scale` is 0 (except MultiLayerParallax and EyeEnvmap, whose strength comes from elsewhere), `emissive` when the material authors no emission (a black colour or a zero multiplier) and no `AnimatedEmissiveColor`, `AnimatedShaderColor` or `AnimatedShaderFloat` is on the entity: every read of the map is a product with the material's colour and multiplier (`triangle.frag`, `rayHitEmission`), and Starfield's parked emissive settings leave the colour black. The rule reads the values at the report's instant, so an enchantment glow written later (`magic_shader.rs`) makes the map live. `tex.missing` lists unresolved textures in these roles apart from its count. Needs the device, so the console `mem` prints `?` |
 | Other (14) | `OtherParts` (`memory_report/other.rs`): ECS storage arrays by capacity (`World::storage_heap_bytes`), the NIF import and scene import caches (`heap_bytes()` on the imported types), the sound and voice caches' `bytes_estimate()`, and the opened archives' file tables. `mem` and the bench print the parts as a `mem.other:` line. `StringPool::heap_bytes`, a lower bound (the interned text plus an end offset and a symbol per entry; the allocator's slack and the dedup table's control bytes are not reachable); and the mesh and static BLAS slot tables (`MeshRegistry::slot_table_bytes`, `AccelerationManager::blas_slot_table_bytes`: spine by capacity plus a box per live entry), read from the last ownership sample, which is why the console has them. UI allocations (Ruffle, egui) are not reachable and stay unattributed |
 
 `unattributed = rss − (Σ host owners + alloc_free)`, signed, and
@@ -1742,10 +1742,16 @@ synchronous and a flush only runs from the frame driver
 
 **Growth and compaction are device copies** (MRS-GEO-002). A rebuild
 allocates the new buffers and fills them with `vkCmdCopyBuffer`: each surviving
-device-resident range copied from the bound buffer (`GpuBuffer::copy_range_from`;
+device-resident range copied from the bound buffer (`GpuBuffer::copy_ranges_from`;
 the global buffers carry `TRANSFER_SRC`), then the host tail uploaded behind
 them. `plan_rebuild_steps` orders the work as a queue of steps of at most
-`GEOMETRY_REBUILD_CHUNK_BYTES`, one per frame as before. A compaction is the
+`GEOMETRY_REBUILD_CHUNK_BYTES`, one per frame as before. A step packs as many
+surviving runs as fit the chunk into one `vkCmdCopyBuffer` of several regions
+(`pack_runs`), so the number of steps follows the bytes moved and not the
+number of runs: cut one step per run, a compaction that left many small
+survivors held the rebuild, and the streaming settle behind it, for a frame per
+run (the FO4 soak's baseline sample caught the world 1,417 TLAS instances short
+until this was fixed). A compaction is the
 same rebuild with fewer, adjacent survivors joined into one run
 (`compute_compaction_plan`), its offsets published at the swap (#3372). The
 plan changes nothing; the host tail rearranges only when it is committed, so a
@@ -1791,6 +1797,104 @@ scene print the same list.
 
 **Not affected:** meshes with dedicated vertex and index buffers keep them; UI
 meshes never entered the pools.
+
+### Phase 5 exit measurement (2026-12-09)
+
+Release builds in two clean worktrees of one commit (`8dd168b0f`): the control as
+is, the change with the geometry pool, dead-role and run-packing edits applied.
+`mem-residency.sh` with `BYROREDUX_MEM_SCREENSHOT=1`, ray quality tier 3, texture
+streaming off; control twice or more, change once or more per scene. RSS in MiB.
+The Q1 budgets are not set yet, so A1 and A3 read as numbers, not as a pass.
+
+| Scene | Peak RSS, control (runs) → change (runs) | RSS after load, control → change | Host geometry pools | Dead roles | Process VRAM, control → change |
+|---|---|---|---:|---:|---|
+| FNV `GSProspectorSaloonInterior` | 1 581–1 716 (4) → 1 697–1 840 (3) | 1 579–1 707 (3 clean) → 1 692–1 828 (3) | 32.8 → 0.0 | 1.2 → 1.2 | 1 421 → 1 421 |
+| Skyrim SE `WhiterunBanneredMare` | 1 689–1 690 (2) → 1 657 (1) | 1 689–1 690 → 1 657 | 59.6 → 0.0 | 0.0 → 0.0 | 1 474 → 1 474 |
+| FO4 `MedTekResearch01` | 2 067–2 085 (2) → 2 031 (1) | 2 067–2 085 → 2 031 | 65.6 → 0.0 | 6.7 → 5.3 | 1 952 → 1 952 |
+| FNV `WastelandNV` 0,0 | 4 561–4 583 (2) → 4 069 (1) | 4 500–4 522 → 3 923 | 954.2 → 0.0 | 6.7 → 6.7 | 5 607–5 623 → 5 639 |
+| Oblivion `AnvilHeinrichOakenHallsHouse` | 1 554–1 555 (2) → 1 531 (1) | 1 554–1 555 → 1 531 | 32.8 → 0.0 | 0.0 → 0.0 | 908 → 908 |
+| FO3 `MegatonPlayerHouse` | 1 499–1 685 (4) → 1 493–1 659 (3) | 1 499–1 685 → 1 493–1 659 | 32.8 → 0.0 | 0.4 → 0.4 | 920 → 920 |
+
+- **The pools are gone.** Host geometry pool bytes read 0.0 on all six scenes
+  (MRS-G-002, A2). On the exterior the drop is the 954.2 MiB the pools held; RSS
+  after load falls 577–599 MiB and the peak 492–514 MiB. VRAM, entity and
+  texture counts are equal; FO4's texture count is 3 lower (937 → 934) from the
+  dead roles.
+- **The small scenes show no RSS gain, and FNV's interior reads higher.** Their
+  pools were 33–66 MiB, inside the run-to-run spread of 80–130 MiB. FNV
+  interior is about 130 MiB above the control on the peak (change mean 1 765,
+  control 1 631). The owner is the allocator: `alloc_free_mib` is 364–500 in
+  the change against 227–346 in the control, while `alloc_in_use_mib` is equal or
+  lower. The tail is freed after the flush and glibc keeps the freed memory
+  (owner row 1; the return is off by default, MRS-ALC-001). A scene whose pool is
+  under about 100 MiB therefore gains nothing until the allocator return is on.
+- **Dead roles are worth little where measured.** The row falls only on FO4
+  (6.7 → 5.3 MiB): what remains is `environment` at zero strength and `emissive`
+  with no authored emission, both of which a later write can make live and so
+  stay resolved. No Starfield scene was run (wave 2).
+- **A7, image parity.** Pixel RMSE of the change against the control, set
+  against the delta between two control runs: FNV interior 0.0001–0.0021 against
+  0.0016–0.0023; Skyrim 0.0118–0.0135 against 0.0137; FO4 0.0068–0.0100 against
+  0.0110; FNV exterior 0.075–0.102 against 0.105; FO3 0.020–0.098 against
+  0.049–0.097 (four controls). Oblivion and Skyrim, whose first pair sat at the
+  control's edge, were repeated with two more runs of each build: Oblivion
+  0.023–0.046 against 0.013–0.042 (three controls), Skyrim 0.015–0.019 against
+  0.015–0.020. The change is inside the control spread on every scene. On the boundary route each change frame equals a
+  control frame exactly (RMSE 0.0222 and 0.0258 against the first control, the
+  two values the controls themselves show), and the read-back switch run is the
+  same frame again.
+- **A13, rebuild.** `m-exteriors.sh fnv boundary`, three control and three change
+  runs interleaved: `frame_p50` 17.0–17.4 against 17.0–17.3 ms, `frame_p95`
+  20.4–20.6 against 20.6–20.9 ms, full-detail settle (`full_max_ms`) 261–295
+  against 251–290, mean rebuild cost per frame (`geom_rebuild`) 0.20–0.21
+  against 0.43–0.50 ms. The log shows `path=device_copy` with
+  `readback_bytes=0` and `host_bytes_held=0` in the normal runs, and
+  `path=readback` with `readback_bytes=335 688 476` and `host_bytes_held` equal to
+  the rebuilt pool with `BYROREDUX_GEOMETRY_REBUILD_READBACK=1` (MRS-GEO-002,
+  -003). The engine prints p50, p95 and the maximum, so MRS-GEO-005 is read on
+  p95. The census on A2's scene prints the same 27 `geometry-census` lines as
+  the control (MRS-GEO-007).
+- **A14.** Peak queued upload bytes are equal to the control on every scene
+  (128–144 MiB, `MAX_UPLOAD_BATCH_BYTES` plus one texture); no archetype clip
+  build ran on the frame thread in any scene.
+- **A8, unload returns memory.** `m-exteriors.sh fnv soak`: the change passes
+  (`PASS ownership reclaimed over 5 cycles`) and so does a clean control; the
+  first control run was starved of the machine (p50 1 001 ms) and leaked two
+  classes, which is not a result. `fo4 soak`: the only failing class on the
+  change is `physics_bodies` (+40 over five cycles), which fails the same way on
+  three control runs; `geometry_pool_bytes` reads 0 each cycle.
+- **A real regression found and fixed on the way.** The first change build cut
+  one rebuild step per surviving run, so a compaction with many small survivors
+  held the rebuild, and the streaming settle behind it, for a frame per run: the
+  FO4 soak's baseline sample caught the world 1 417 TLAS instances short on
+  three runs of three, and the boundary settle was 40 ms slower. Steps are now
+  packed to the chunk size (`pack_runs`, `GpuBuffer::copy_ranges_from`; test
+  `many_small_runs_share_steps`); both read as the control afterwards.
+- **A15, the soak.** `p5-soak.sh fnv` with texture streaming off passes on the
+  change: 153 cycles in 30 minutes, Q8 ratio 0.963 (bound 1.10), peak RSS+swap
+  3 385 MiB. The streaming-on arm is not measured: both attempts ran while other
+  work held the machine (cycles of 270–400 s, swap above 1 GiB) and reached 24
+  cycles of the 30 Q8 needs. The peak is above the control's: over the cycles
+  both runs reached, the change's quiet run climbs to 3.0–3.3 GiB by cycle 10,
+  while three control runs stay at 2.4–2.85 GiB. At cycle 10 the two `mem:`
+  lines show where it sits: `alloc_in_use_mib` 1 355 against 1 374,
+  `alloc_free_mib` 1 371 against 1 174, `unattributed_mib` 1 100 against 548.
+  The live heap is equal; the change holds more freed heap. The geometry tails
+  are allocated and freed on every load, where the control kept its pools, and
+  glibc keeps what is freed (owner row 1). A change run with
+  `BYROREDUX_ALLOC_RETURN=1` to confirm it was swapped out by the same load
+  (RSS 950 MiB, 620 MiB in swap) and settles nothing.
+
+**Shortfalls and owners.** Phase 5's exit holds with these published:
+
+| Scene | Shortfall | Owner |
+|---|---|---|
+| FNV `GSProspectorSaloonInterior` | Peak RSS about 130 MiB above the control; freed heap, live heap equal | Allocator return, MRS-ALC-001/002 (off by default) |
+| FNV soak (A15), streaming off | Plateau 0.3–0.5 GiB above the control; freed heap, live heap equal | Allocator return, MRS-ALC-001/002; re-run A15 with it on, on a quiet machine |
+| FNV soak (A15), streaming on | Not measured: too few cycles under host load | Re-run on a quiet machine |
+| FO4 `MedTekResearch01` soak (A8) | `physics_bodies` grows by 40 over five cycles | Pre-existing: fails the same way on the control |
+| All scenes (A1, A3) | Read as numbers, not pass or fail | Q1 budgets, not set |
+| Starfield | No scene run; the emissive slot is parked, so its role reads dead | Wave 2 |
 
 ---
 

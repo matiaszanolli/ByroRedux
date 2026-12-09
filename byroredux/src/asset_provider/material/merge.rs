@@ -255,9 +255,10 @@ fn fill_database_map(
 /// canonical `ImportedMaterial` payload. Pure role translation at the
 /// NIFAL boundary: no game branch, no render-time fallback.
 ///
-/// **Texture slots** (measured census, 2026-09-30): 0=color, 1=normal,
-/// 7=emissive land in their canonical `MaterialTextureSet` roles through
-/// the same NIF-first [`fill`] precedence the BGSM/BGEM arms use, slot 2
+/// **Texture slots** (measured census, 2026-09-30): 0=color and 1=normal
+/// land in their canonical `MaterialTextureSet` roles through
+/// the same NIF-first [`fill`] precedence the BGSM/BGEM arms use (slot 7,
+/// emissive, is parked with the emissive colour, MRS-TEX-002), slot 2
 /// (opacity) through [`super::opacity::apply_cdb_opacity`]'s one-layer rule,
 /// slots 3/4 (roughness, metalness) through
 /// [`super::pbr::apply_cdb_pbr`]'s, and slot 5 (occlusion) through
@@ -339,13 +340,12 @@ fn apply_cdb_material(
                 pool,
                 texture_exists,
             ),
-            byroredux_sfmaterial::SLOT_EMISSIVE => fill(
-                &mut material.textures.emissive,
-                path,
-                touched,
-                pool,
-                texture_exists,
-            ),
+            // Slot 7 (emissive) is parked with the emissive colour, below:
+            // the shader multiplies the map by an emissive colour and
+            // multiplier that stay zero until the luminance mapping lands, so
+            // binding it would upload a texture nothing samples (MRS-TEX-001,
+            // -002). Un-parking the colour binds the map in the same change.
+            //
             // Roughness, metalness, occlusion and opacity are not taken from
             // this merged walk: each comes from one layer (SMM-SRC-010,
             // SMM-OPA-005). Parked slots (height/transmissive):
@@ -480,8 +480,9 @@ fn apply_cdb_material(
     // `EmissiveSource`) per nifal.md §4's Starfield row, plus the dropped
     // `AdaptiveEmittance` / `ExposureOffset` and the dominant
     // `BSMaterial::LayeredEmissivityComponent` capture. Until then a
-    // Starfield emissive map renders zero-weighted — which is also today's
-    // live behaviour, since the arm fires on 0 referenced materials.
+    // Starfield emissive map is not bound at all (MRS-TEX-002, Q6): it was
+    // zero-weighted, an upload no shader read. Un-parking binds it with the
+    // colour — the slot-7 arm above is the other half.
     let _ = (
         cdb_mat.emissive_enabled,
         cdb_mat.emissive_tint,
@@ -2282,9 +2283,14 @@ mod cdb_flat_color_tests {
     /// `LuminousEmittance` is a physical luminance (100-5,199 where
     /// enabled), 100x-10,000x the 0.05-10 emissive scales of the other
     /// games, and no mapping has been measured, so NOTHING is forwarded —
-    /// not the raw nits into `emissive_mult`, not the tag. The emissive map
-    /// stays bound (zero-weighted) and the material is not marked touched
-    /// by this arm.
+    /// not the raw nits into `emissive_mult`, not the tag.
+    ///
+    /// MRS-TEX-002 (Q6) — and no emissive map is bound either: the shader
+    /// multiplies it by the parked colour and multiplier, so it was an
+    /// upload nothing sampled. This test used to assert the map stayed
+    /// bound (zero-weighted); the decision reverses that. It is the
+    /// Starfield case of `dead_roles_are_not_resolved`
+    /// (`asset_provider/texture.rs`).
     #[test]
     fn cdb_emissive_settings_are_parked_not_forwarded_raw() {
         for enabled in [Some(true), Some(false), None] {
@@ -2307,7 +2313,10 @@ mod cdb_flat_color_tests {
                 &mut touched,
                 &|_| true,
             );
-            assert!(material.textures.emissive.is_some(), "the map stays bound");
+            assert!(
+                material.textures.emissive.is_none(),
+                "the emissive map is not bound while its colour is parked (enabled={enabled:?})"
+            );
             assert_eq!(material.emissive_color, [0.0; 3], "enabled={enabled:?}");
             assert_eq!(material.emissive_mult, 0.0, "enabled={enabled:?}");
             assert_eq!(

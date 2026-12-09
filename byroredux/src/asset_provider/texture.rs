@@ -4,6 +4,7 @@ use byroredux_audio::SoundFailures;
 use byroredux_core::settings::builtin::TextureStreamingMode;
 use byroredux_nif::import::{MaterialTextureSet, MeshResolver};
 use super::constant_texture::{constant_texture_dds, constant_texture_value};
+use crate::memory_report::dead_textures::{role_is_sampled, RoleGates};
 use byroredux_renderer::{TextureColorSpace, VulkanContext};
 
 /// Provides file data by searching BSA/BA2 archives.
@@ -970,15 +971,19 @@ fn resolve_texture_view_with_clamp(
 /// handle 0; an authored-but-missing secondary texture also collapses to 0 so
 /// the shader treats that optional contribution as absent instead of sampling
 /// the diagnostic magenta fallback.
+///
+/// A role no shader samples under `gates` is not resolved at all
+/// (MRS-TEX-001; see `map_secondary_texture_handles`).
 pub(crate) fn resolve_material_texture_handles_with_clamp(
     ctx: &mut VulkanContext,
     tex_provider: &TextureProvider,
     textures: &MaterialTextureSet<Option<String>>,
     base_handle: u32,
     clamp_mode: u8,
+    gates: RoleGates,
 ) -> MaterialTextureSet<u32> {
     let fallback = ctx.texture_registry.fallback();
-    map_secondary_texture_handles(textures, base_handle, |path, cubemap, color_space| {
+    map_secondary_texture_handles(textures, base_handle, gates, |path, cubemap, color_space| {
         let handle = if cubemap {
             resolve_environment_texture_with_clamp(ctx, tex_provider, Some(path), clamp_mode)
         } else {
@@ -1006,21 +1011,23 @@ pub(crate) fn resolve_material_texture_handles_with_clamp(
 /// (`scene/mesh_entity.rs`), so a new presence lane lands on NIF-loaded and
 /// REFR-overlaid meshes together — the divergence this closes was the audit's
 /// finding.
+///
+/// The clamp mode, the parallax values and the [`RoleGates`] deciding which
+/// roles a shader samples (MRS-TEX-001) all come from the canonical `material`.
 pub(crate) fn build_material_texture_handles(
     ctx: &mut VulkanContext,
     tex_provider: &TextureProvider,
     textures: &MaterialTextureSet<Option<String>>,
     base_handle: u32,
-    clamp_mode: u8,
-    parallax_height_scale: f32,
-    parallax_max_passes: f32,
+    material: &byroredux_core::ecs::components::material::Material,
 ) -> crate::components::MaterialTextureHandles {
     let texture_handles = resolve_material_texture_handles_with_clamp(
         ctx,
         tex_provider,
         textures,
         base_handle,
-        clamp_mode,
+        material.texture_clamp_mode,
+        RoleGates::of(Some(material), material.is_water_shader, false),
     );
     let normal_has_alpha = texture_handles.normal != 0
         && ctx.texture_registry.handle_has_alpha(texture_handles.normal);
@@ -1032,14 +1039,15 @@ pub(crate) fn build_material_texture_handles(
         textures: texture_handles,
         normal_has_alpha,
         tint_has_alpha,
-        parallax_height_scale,
-        parallax_max_passes,
+        parallax_height_scale: material.parallax_height_scale,
+        parallax_max_passes: material.parallax_max_passes,
     }
 }
 
 fn map_secondary_texture_handles(
     textures: &MaterialTextureSet<Option<String>>,
     base_handle: u32,
+    gates: RoleGates,
     mut resolve: impl FnMut(&str, bool, TextureColorSpace) -> u32,
 ) -> MaterialTextureSet<u32> {
     let srgb = TextureColorSpace::Srgb;
@@ -1054,6 +1062,24 @@ fn map_secondary_texture_handles(
             .map(|path| resolve(path, false, color_space))
             .unwrap_or(0)
     };
+    // MRS-TEX-001 — a role no shader samples is never handed to `resolve`.
+    // The rule is `role_is_sampled`'s, the table behind the owner-12 telemetry
+    // (`memory_report/dead_textures.rs`), so what the report calls dead and
+    // what a spawn does not upload cannot drift apart. Only the four roles
+    // below are gated: `environment` and `emissive` read values a later write
+    // can change (an enchantment glow, an animated colour), so they stay
+    // resolved and the report counts them.
+    let mut live = |role: &str, path: &Option<String>, color_space| {
+        if role_is_sampled(role, gates) {
+            slot(path, color_space)
+        } else {
+            0
+        }
+    };
+    let lighting = live("lighting", &textures.lighting, linear);
+    let flow = live("flow", &textures.flow, linear);
+    let wrinkle = live("wrinkle", &textures.wrinkle, linear);
+    let greyscale_lut = live("greyscale_lut", &textures.greyscale_lut, srgb);
 
     MaterialTextureSet {
         base_color: base_handle,
@@ -1075,10 +1101,10 @@ fn map_secondary_texture_handles(
         specular: slot(&textures.specular, linear),
         lighting_mask: slot(&textures.lighting_mask, linear),
         back_lighting: slot(&textures.back_lighting, srgb),
-        lighting: slot(&textures.lighting, linear),
-        flow: slot(&textures.flow, linear),
-        wrinkle: slot(&textures.wrinkle, linear),
-        greyscale_lut: slot(&textures.greyscale_lut, srgb),
+        lighting,
+        flow,
+        wrinkle,
+        greyscale_lut,
         reflectance: slot(&textures.reflectance, linear),
         emittance_gradient: slot(&textures.emittance_gradient, srgb),
         glass_roughness_scratch: slot(&textures.glass_roughness_scratch, linear),
@@ -1372,7 +1398,7 @@ mod tests {
 
     use super::{
         flip_role_texture_profile, map_secondary_texture_handles, missing_archive_errors,
-        FOOTSTEP_CANDIDATES, WATER_SPLASH_CANDIDATES,
+        RoleGates, FOOTSTEP_CANDIDATES, WATER_SPLASH_CANDIDATES,
     };
     use byroredux_core::ecs::components::FlipTextureRole;
     use byroredux_nif::import::MaterialTextureSet;
@@ -1411,7 +1437,7 @@ mod tests {
                 FlipTextureRole::BaseColor => unreachable!("handled below"),
             }
             let mut static_profile = None;
-            let resolved = map_secondary_texture_handles(&textures, 7, |_, cubemap, cs| {
+            let resolved = map_secondary_texture_handles(&textures, 7, RoleGates::default(), |_, cubemap, cs| {
                 assert!(!cubemap, "no flip role is an environment cubemap");
                 static_profile = Some(cs);
                 9
@@ -1578,17 +1604,26 @@ mod tests {
 
         let mut seen = Vec::new();
         let mut next_handle = 1u32;
-        let handles =
-            map_secondary_texture_handles(&textures, 777, |path, cubemap, color_space| {
+        // Mesh water and the palette bit make `flow` and the greyscale lookup
+        // live; `lighting` and `wrinkle` are dead under any gates
+        // (MRS-TEX-001), so the walk covers every secondary role but those two.
+        let gates = RoleGates { mesh_water: true, palette: true, ..RoleGates::default() };
+        let dead = ["lighting", "wrinkle"];
+        let handles = map_secondary_texture_handles(
+            &textures,
+            777,
+            gates,
+            |path, cubemap, color_space| {
                 seen.push((path.to_string(), cubemap, color_space));
                 let handle = next_handle;
                 next_handle += 1;
                 handle
-            });
+            },
+        );
 
         assert_eq!(handles.base_color, 777);
         assert!(!seen.iter().any(|(path, _, _)| path == "base"));
-        assert_eq!(seen.len(), textures.secondary_values().count());
+        assert_eq!(seen.len(), textures.secondary_values().count() - dead.len());
         assert_eq!(
             seen.iter()
                 .filter(|(_, cubemap, _)| *cubemap)
@@ -1654,12 +1689,138 @@ mod tests {
             assert_eq!((cubemap, color_space), (&want_cubemap, &want_space));
         }
         for (name, _, _) in expected {
+            if dead.contains(name) {
+                assert!(
+                    !seen.iter().any(|(path, _, _)| path == *name),
+                    "dead role {name} was resolved (MRS-TEX-001)"
+                );
+                continue;
+            }
             assert!(
                 seen.iter().any(|(path, _, _)| path == *name),
                 "pinned role {name} was never walked"
             );
         }
-        assert!(handles.secondary_values().all(|&handle| handle != 0));
+        let zero = [handles.lighting, handles.wrinkle];
+        assert_eq!(zero, [0; 2]);
+        assert_eq!(
+            handles.secondary_values().filter(|&&handle| handle == 0).count(),
+            dead.len()
+        );
+    }
+
+    /// MRS-TEX-001 — no texture role is resolved, and so none is uploaded,
+    /// that no shader reads under the material's flags. Both halves are pinned
+    /// so one cannot move without the other: the resolver half drives
+    /// `map_secondary_texture_handles` with every role authored; the shader
+    /// half reads the GLSL for the lanes #2712 left unsampled and for the
+    /// greyscale lookup's flag gate. Starfield's emissive map is the same
+    /// rule on the `.mat` side (`cdb_emissive_settings_are_parked_not_forwarded_raw`,
+    /// `material/merge.rs`).
+    #[test]
+    fn dead_roles_are_not_resolved() {
+        let some = |name: &str| Some(name.to_string());
+        let textures = MaterialTextureSet {
+            lighting: some("lighting"),
+            flow: some("flow"),
+            wrinkle: some("wrinkle"),
+            greyscale_lut: some("greyscale_lut"),
+            normal: some("normal"),
+            ..Default::default()
+        };
+        let resolved_under = |gates: RoleGates| {
+            let mut seen = Vec::new();
+            let handles = map_secondary_texture_handles(&textures, 1, gates, |path, _, _| {
+                seen.push(path.to_string());
+                5
+            });
+            (seen, handles)
+        };
+        let every_gate = [
+            RoleGates::default(),
+            RoleGates { palette: true, ..RoleGates::default() },
+            RoleGates { mesh_water: true, ..RoleGates::default() },
+            RoleGates { mesh_water: true, palette: true, environment_off: true, emissive_off: true },
+        ];
+
+        // Lighting and wrinkle: sampled by no shader (#2712), so not resolved
+        // under any gate.
+        for gates in every_gate {
+            let (seen, handles) = resolved_under(gates);
+            for dead in ["lighting", "wrinkle"] {
+                assert!(!seen.iter().any(|p| p == dead), "{dead} resolved under {gates:?}");
+            }
+            assert_eq!([handles.lighting, handles.wrinkle], [0; 2]);
+            assert_eq!(handles.normal, 5, "a role a shader reads is still resolved");
+        }
+        // Flow: `water.frag` samples it for mesh water, `triangle.frag` never.
+        let (seen, handles) = resolved_under(RoleGates::default());
+        assert!(!seen.iter().any(|p| p == "flow") && handles.flow == 0);
+        let (seen, handles) = resolved_under(RoleGates { mesh_water: true, ..RoleGates::default() });
+        assert!(seen.iter().any(|p| p == "flow") && handles.flow == 5);
+        // The greyscale lookup: only under a palette bit.
+        let (seen, handles) = resolved_under(RoleGates::default());
+        assert!(!seen.iter().any(|p| p == "greyscale_lut") && handles.greyscale_lut == 0);
+        let (seen, handles) = resolved_under(RoleGates { palette: true, ..RoleGates::default() });
+        assert!(seen.iter().any(|p| p == "greyscale_lut") && handles.greyscale_lut == 5);
+
+        // The shader half. A role this file calls dead must have no sampler
+        // read, and the greyscale read must sit under the palette flags.
+        let shaders = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../crates/renderer/shaders");
+        let mut sources = Vec::new();
+        let mut dirs = vec![shaders];
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(&dir).expect("the shader directory") {
+                let path = entry.expect("a directory entry").path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else if path.extension().is_some_and(|e| e != "spv")
+                    && let Ok(text) = std::fs::read_to_string(&path)
+                {
+                    sources.push((path, text));
+                }
+            }
+        }
+        assert!(sources.len() > 10, "the scan found the shaders");
+        let code_lines = |text: &str| -> Vec<String> {
+            text.lines()
+                .map(|line| line.split("//").next().unwrap_or("").to_string())
+                .collect()
+        };
+        for (path, text) in &sources {
+            let lines = code_lines(text);
+            for member in [".lightingMapIndex", ".flowMapIndex", ".wrinkleMapIndex"] {
+                assert!(
+                    !lines.iter().any(|l| l.contains(member)),
+                    "{} reads `{member}`, which `role_is_read_by_a_shader` reports dead: \
+                     un-park it there in the same change (MRS-TEX-001)",
+                    path.display()
+                );
+            }
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            let reads: Vec<usize> = lines
+                .iter()
+                .enumerate()
+                .filter(|(_, l)| l.contains(".greyscaleLutIndex)]"))
+                .map(|(i, _)| i)
+                .collect();
+            if name != "triangle.frag" {
+                assert!(reads.is_empty(), "{name} samples the greyscale lookup");
+                continue;
+            }
+            assert_eq!(reads.len(), 2, "the two palette remaps are the only readers");
+            for at in reads {
+                let gate = lines[at.saturating_sub(8)..at]
+                    .iter()
+                    .any(|l| l.contains("MAT_FLAG_EFFECT_PALETTE_COLOR"));
+                assert!(
+                    gate,
+                    "triangle.frag line {} samples the greyscale lookup outside the palette flags",
+                    at + 1
+                );
+            }
+        }
     }
 
     /// REN-6-2026-09-20-02 (#4529) — the channel-presence lanes are derived here,

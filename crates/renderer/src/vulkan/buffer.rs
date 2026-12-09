@@ -1734,21 +1734,21 @@ impl GpuBuffer {
         Ok(())
     }
 
-    /// Copy `size` bytes from `src` at `src_offset` into `self` at
-    /// `dst_offset`, device to device, as one submit + fence-wait. No host
-    /// memory is touched: this is how the global geometry buffers grow and
-    /// compact without a host copy of what they already hold (MRS-GEO-002).
+    /// Copy `regions` from `src` into `self`, device to device, as one submit
+    /// and one fence wait. No host memory is touched: this is how the global geometry
+    /// buffers grow and compact without a host copy of what they already hold
+    /// (MRS-GEO-002). Several regions share the one command, so a compaction's
+    /// many small survivor runs cost one wait per chunk, not one per run.
     ///
-    /// `src` must carry `TRANSFER_SRC` and `self` `TRANSFER_DST`; the offsets
-    /// and `size` must be 4-byte aligned and inside both buffers. `src` is only
-    /// read, so draws that still use it are unaffected.
-    pub fn copy_range_from(
+    /// `src` must carry `TRANSFER_SRC` and `self` `TRANSFER_DST`; every offset
+    /// and size must be 4-byte aligned and inside both buffers, and the
+    /// regions must not overlap one another in `self`. `src` is only read, so
+    /// draws that still use it are unaffected.
+    pub fn copy_ranges_from(
         &self,
         ctx: GpuUploadCtx,
         src: &GpuBuffer,
-        src_offset: vk::DeviceSize,
-        dst_offset: vk::DeviceSize,
-        size: vk::DeviceSize,
+        regions: &[vk::BufferCopy],
     ) -> Result<()> {
         let GpuUploadCtx {
             device,
@@ -1756,26 +1756,30 @@ impl GpuBuffer {
             queue,
             command_pool,
         } = ctx;
-        anyhow::ensure!(
-            src_offset + size <= src.size && dst_offset + size <= self.size,
-            "device copy of {size} bytes ({src_offset} -> {dst_offset}) leaves a {} / {} byte buffer",
-            src.size,
-            self.size,
-        );
-        let copy_region = vk::BufferCopy {
-            src_offset,
-            dst_offset,
-            size,
-        };
+        for region in regions {
+            anyhow::ensure!(
+                region.src_offset + region.size <= src.size
+                    && region.dst_offset + region.size <= self.size,
+                "device copy of {} bytes ({} -> {}) leaves a {} / {} byte buffer",
+                region.size,
+                region.src_offset,
+                region.dst_offset,
+                src.size,
+                self.size,
+            );
+        }
+        if regions.is_empty() {
+            return Ok(());
+        }
         with_one_time_commands(device, queue, command_pool, |cmd| {
             // SAFETY: `cmd` is in the recording state for the duration of the
             // `with_one_time_commands` closure; `src.buffer` and `self.buffer`
             // are live, distinct buffers (the caller never copies a buffer
-            // onto itself) with TRANSFER_SRC / TRANSFER_DST usage; the region
+            // onto itself) with TRANSFER_SRC / TRANSFER_DST usage; every region
             // was bounds-checked against both sizes above; `src` is only read
             // and nothing else writes `self` until the fence wait returns.
             unsafe {
-                device.cmd_copy_buffer(cmd, src.buffer, self.buffer, &[copy_region]);
+                device.cmd_copy_buffer(cmd, src.buffer, self.buffer, regions);
             }
             Ok(())
         })

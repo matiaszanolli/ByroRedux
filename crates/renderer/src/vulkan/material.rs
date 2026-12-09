@@ -318,16 +318,18 @@ pub struct GpuMaterial {
     //
     // Nine of the twelve are sampled by `triangle.frag`. Three —
     // `lighting_map_index`, `flow_map_index`, `wrinkle_map_index` — are
-    // **imported, uploaded, hashed and mirrored in GLSL but deliberately
-    // unsampled**, pending the semantics each one needs (see their own
-    // notes below). #2712 moved that deferral out of a one-off audit
+    // **imported, hashed and mirrored in GLSL but deliberately unsampled**,
+    // pending the semantics each one needs (see their own notes below).
+    // Since the Memory Residency work (MRS-TEX-001) a spawn resolves no
+    // texture for `lighting` and `wrinkle`, and for `flow` only on mesh water
+    // (`water.frag` samples it), so these lanes are 0 in a material. #2712 moved that deferral out of a one-off audit
     // report and into the code: it had already failed to propagate once,
     // with a sibling audit tabulating all three as fully wired lanes.
     //
     // Cost of the deferral, so it stays a decision rather than a
-    // surprise: one otherwise-unused DDS upload per authored lane, and a
-    // dedup-key lane (`hash_gpu_material_fields`) that can split two
-    // materials rendering byte-identically. No visual effect.
+    // surprise: a dedup-key lane (`hash_gpu_material_fields`) that can split
+    // two materials rendering byte-identically. No visual effect. The DDS
+    // upload per authored lane it used to cost is gone (MRS-TEX-001).
     pub tint_map_index: u32,        // offset 296
     pub inner_layer_map_index: u32, // offset 300
     pub specular_map_index: u32,    // offset 304

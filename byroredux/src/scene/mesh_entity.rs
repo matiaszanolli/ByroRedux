@@ -171,17 +171,15 @@ pub(crate) fn spawn_mesh_entity(
     // Resolve every secondary semantic role with the SAME authored clamp mode as
     // base colour, and derive the channel-presence flags, through the one shared
     // producer (#4529).
-    // #3073 (NIFAL-D1) — read the already-resolved canonical parallax values
-    // instead of re-deriving `.unwrap_or(0.04)` / `.unwrap_or(4.0)` from the raw
-    // material tier.
+    // #3073 (NIFAL-D1) — it reads the already-resolved canonical parallax values
+    // from `material` instead of re-deriving `.unwrap_or(0.04)` / `.unwrap_or(4.0)`
+    // from the raw material tier, and the MRS-TEX-001 role gates with them.
     let mut texture_handles = build_material_texture_handles(
         ctx,
         tex_provider,
         &textures,
         tex_handle,
-        material.texture_clamp_mode,
-        material.parallax_height_scale,
-        material.parallax_max_passes,
+        &material,
     );
     // Prototype: a tiling wall or rock face that authors no height map gets one
     // integrated from its normal map. Off unless `render.static_parallax_depth_m`

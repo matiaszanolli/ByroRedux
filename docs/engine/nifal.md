@@ -831,7 +831,7 @@ source at all and stay parked until one is found.
 `byroredux_sfmaterial` but **parked** at the canonical boundary (#5283
 first forwarded it raw into `emissive_mult`; #5503 parked it — Starfield's
 physical luminance has no measured mapping, see §4's Starfield note, so a
-Starfield emissive map stays bound to a zero-weight role); `UseSSS` stays parked until a
+Starfield emissive map is not bound while the settings are parked, MRS-TEX-002); `UseSSS` stays parked until a
 subsurface-colour source exists — the gate alone bought visibility rays
 for a zero term (#5196). **`ObjectInfo.Parent` inheritance (#5502):**
 `MaterialIndex` records each object's `Parent` and `lookup` resolves the
