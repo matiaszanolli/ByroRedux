@@ -15,6 +15,7 @@ use crate::components::{
     CellLightingRes, CloudSimState, GameTimeRes, PrecipitationMotion, SkyParamsRes, WeatherDataRes,
     WeatherSkyState, WeatherSurfaceState, WeatherTransitionRes,
 };
+use crate::helpers::lerp_f32;
 
 /// South-tilt of the sun arc (engine +Z = Bethesda −Y = south). The arc is
 /// otherwise a pure east → zenith → west semicircle; this tilts it slightly
@@ -83,11 +84,6 @@ pub(crate) fn compute_sun_arc(hour: f32, tod_hours: [f32; 4]) -> ([f32; 3], f32)
     };
 
     (sun_dir, sun_intensity)
-}
-
-#[inline]
-fn lerp1(a: f32, b: f32, t: f32) -> f32 {
-    a + (b - a) * t
 }
 
 /// Sunrise/sunset/etc. breakpoints used when no climate record drives
@@ -317,10 +313,10 @@ pub(crate) fn sample_weather_sky(
         let alpha_a = weather.cloud_layer_alphas[layer][a];
         let alpha_b = weather.cloud_layer_alphas[layer][b];
         sampled.cloud_tints[layer] = [
-            lerp1(ca[0], cb[0], t),
-            lerp1(ca[1], cb[1], t),
-            lerp1(ca[2], cb[2], t),
-            lerp1(alpha_a, alpha_b, t),
+            lerp_f32(ca[0], cb[0], t),
+            lerp_f32(ca[1], cb[1], t),
+            lerp_f32(ca[2], cb[2], t),
+            lerp_f32(alpha_a, alpha_b, t),
         ];
     }
     sampled.stars_color = crate::helpers::lerp_f32x3(
@@ -335,7 +331,7 @@ fn lerp_weather_sky(a: WeatherSkyState, b: WeatherSkyState, t: f32) -> WeatherSk
     let mut cloud_tints = [[0.0; 4]; 4];
     for (layer, tints) in cloud_tints.iter_mut().enumerate() {
         for (channel, tint) in tints.iter_mut().enumerate() {
-            *tint = lerp1(
+            *tint = lerp_f32(
                 a.cloud_tints[layer][channel],
                 b.cloud_tints[layer][channel],
                 t,
@@ -343,24 +339,24 @@ fn lerp_weather_sky(a: WeatherSkyState, b: WeatherSkyState, t: f32) -> WeatherSk
         }
     }
     let direction = [
-        lerp1(a.wind_direction[0], b.wind_direction[0], t),
-        lerp1(a.wind_direction[1], b.wind_direction[1], t),
+        lerp_f32(a.wind_direction[0], b.wind_direction[0], t),
+        lerp_f32(a.wind_direction[1], b.wind_direction[1], t),
     ];
     let length = (direction[0] * direction[0] + direction[1] * direction[1]).sqrt();
     WeatherSkyState {
-        cloud_coverage: lerp1(a.cloud_coverage, b.cloud_coverage, t),
+        cloud_coverage: lerp_f32(a.cloud_coverage, b.cloud_coverage, t),
         cloud_tints,
         precipitation: [
-            lerp1(a.precipitation[0], b.precipitation[0], t),
-            lerp1(a.precipitation[1], b.precipitation[1], t),
+            lerp_f32(a.precipitation[0], b.precipitation[0], t),
+            lerp_f32(a.precipitation[1], b.precipitation[1], t),
         ],
-        thunder_frequency: lerp1(a.thunder_frequency, b.thunder_frequency, t),
+        thunder_frequency: lerp_f32(a.thunder_frequency, b.thunder_frequency, t),
         lightning_color: crate::helpers::lerp_f32x3(a.lightning_color, b.lightning_color, t),
         stars_color: crate::helpers::lerp_f32x3(a.stars_color, b.stars_color, t),
         sunlight_color: crate::helpers::lerp_f32x3(a.sunlight_color, b.sunlight_color, t),
-        sun_glare: lerp1(a.sun_glare, b.sun_glare, t),
-        moon_glare: lerp1(a.moon_glare, b.moon_glare, t),
-        aurora_intensity: lerp1(a.aurora_intensity, b.aurora_intensity, t),
+        sun_glare: lerp_f32(a.sun_glare, b.sun_glare, t),
+        moon_glare: lerp_f32(a.moon_glare, b.moon_glare, t),
+        aurora_intensity: lerp_f32(a.aurora_intensity, b.aurora_intensity, t),
         aurora_follows_sun: if t < 0.5 {
             a.aurora_follows_sun
         } else {
@@ -376,7 +372,7 @@ fn lerp_weather_sky(a: WeatherSkyState, b: WeatherSkyState, t: f32) -> WeatherSk
         } else {
             b.wind_direction_authored
         },
-        wind_speed: lerp1(a.wind_speed, b.wind_speed, t),
+        wind_speed: lerp_f32(a.wind_speed, b.wind_speed, t),
     }
 }
 
@@ -441,8 +437,8 @@ fn lerp_cloud_velocities(a: [[f32; 2]; 4], b: [[f32; 2]; 4], t: f32) -> [[f32; 2
     let mut result = [[0.0; 2]; 4];
     for layer in 0..4 {
         result[layer] = [
-            lerp1(a[layer][0], b[layer][0], t),
-            lerp1(a[layer][1], b[layer][1], t),
+            lerp_f32(a[layer][0], b[layer][0], t),
+            lerp_f32(a[layer][1], b[layer][1], t),
         ];
     }
     result
@@ -909,8 +905,8 @@ pub(crate) fn weather_system(world: &World, dt: f32) {
             crate::helpers::lerp_f32x3(ambient, target_ambient, transition_t),
             crate::helpers::lerp_f32x3(sunlight, target_sunlight, transition_t),
             crate::helpers::lerp_f32x3(fog_col, target_fog_col, transition_t),
-            lerp1(fog_near, target_fog_near, transition_t),
-            lerp1(fog_far, target_fog_far, transition_t),
+            lerp_f32(fog_near, target_fog_near, transition_t),
+            lerp_f32(fog_far, target_fog_far, transition_t),
             fog_medium.lerp(target_fog_medium, transition_t),
             dalc_cube,
             lerp_weather_sky(weather_source, target_weather, transition_t),
@@ -938,10 +934,10 @@ pub(crate) fn weather_system(world: &World, dt: f32) {
             // sorted, and the arc math keeps its single normalization
             // authority.
             [
-                lerp1(wd.tod_hours[0], target.tod_hours[0], transition_t),
-                lerp1(wd.tod_hours[1], target.tod_hours[1], transition_t),
-                lerp1(wd.tod_hours[2], target.tod_hours[2], transition_t),
-                lerp1(wd.tod_hours[3], target.tod_hours[3], transition_t),
+                lerp_f32(wd.tod_hours[0], target.tod_hours[0], transition_t),
+                lerp_f32(wd.tod_hours[1], target.tod_hours[1], transition_t),
+                lerp_f32(wd.tod_hours[2], target.tod_hours[2], transition_t),
+                lerp_f32(wd.tod_hours[3], target.tod_hours[3], transition_t),
             ],
         )
     } else {

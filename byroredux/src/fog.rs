@@ -14,6 +14,8 @@ use byroredux_core::math::{Quat, Vec3};
 use byroredux_nif::import::{ImportedMaterial, ImportedMesh};
 use byroredux_renderer::shader_constants::WINDOW_CARD_PANE_DEPTH_BU;
 
+use crate::helpers::lerp_f32;
+
 /// Bethesda world units per metre. Positions remain in Bethesda units in the
 /// renderer and TLAS; physical medium coefficients are stored per metre.
 pub(crate) const WORLD_UNITS_PER_METER: f32 = byroredux_core::lighting::BETHESDA_UNITS_PER_METER;
@@ -310,14 +312,14 @@ impl FogMedium {
     pub(crate) fn lerp(self, other: Self, t: f32) -> Self {
         let t = t.clamp(0.0, 1.0);
         Self {
-            extinction_per_meter: lerp(self.extinction_per_meter, other.extinction_per_meter, t),
-            single_scatter_albedo: lerp(self.single_scatter_albedo, other.single_scatter_albedo, t),
-            coverage: lerp(self.coverage, other.coverage, t),
+            extinction_per_meter: lerp_f32(self.extinction_per_meter, other.extinction_per_meter, t),
+            single_scatter_albedo: lerp_f32(self.single_scatter_albedo, other.single_scatter_albedo, t),
+            coverage: lerp_f32(self.coverage, other.coverage, t),
             // #3956 — day/night height profiles interpolate with everything
             // else, so the TOD blend `weather_system` already runs over
             // `fog_media[0]`/`[1]` carries the authored altitude too, with no
             // second interpolator to keep in step.
-            scale_height_meters: lerp(self.scale_height_meters, other.scale_height_meters, t),
+            scale_height_meters: lerp_f32(self.scale_height_meters, other.scale_height_meters, t),
         }
     }
 }
@@ -326,10 +328,6 @@ impl Default for FogMedium {
     fn default() -> Self {
         Self::DISABLED
     }
-}
-
-fn lerp(a: f32, b: f32, t: f32) -> f32 {
-    a + (b - a) * t
 }
 
 /// Select the legacy particle preset from both host and texture semantics.
