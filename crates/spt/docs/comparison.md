@@ -97,3 +97,17 @@ report: it is too few models for self-recognition.
 | `wastelandshrub01` | Fallout 3, Fallout: New Vegas | WastelandShrub01 | 0.074 | 1 of 144 | 1 | wastelandshrub (1) | 72 | 3.5 % | 72 |
 | `whiteoak01` | Fallout 3 | WhiteOak01 | 0.307 | 61 of 144 | 60 | whiteoak (2) | 72 | 3.5 % | 48 |
 | `whiteoak01` | Fallout: New Vegas | WhiteOak01 | 0.307 | 61 of 144 | 60 | whiteoak (2) | 72 | 3.5 % | 48 |
+
+## Exemptions
+
+The owner-approved list (TREE-VER-009). Each: the reference image is a painted picture, not a render of the geometry: excused from the height check (TREE-GEN-008) and left out of the recognition score. Every other check
+and owner review still apply.
+
+| Model | Reference image |
+|---|---|
+| `shrubms14boxwood` | dark flat blobs, nearly solid |
+| `treems14canvasfreesu` | blank canvas in a tree's shape |
+| `treems14willowoakforest01su` | brush-textured shape |
+| `treems14willowoakforestsu` | brush-textured shape |
+| `treems14willowoakfreesu` | brush-textured shape, nearly solid |
+| `treems14willowoakyoungsu` | flat blobs |

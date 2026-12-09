@@ -463,3 +463,34 @@ fn a_model_passes_only_if_every_variant_does_and_the_report_says_why_not() {
         assert!(text.contains(line), "missing `{line}` in\n{text}");
     }
 }
+
+/// TREE-VER-009: the list the tools read is the list the owner approved, each
+/// model with its reason, and the report names them.
+#[test]
+fn the_exemption_list_is_the_approved_one_and_the_report_names_each_with_its_reason() {
+    const PRD: &str = include_str!("../../../../../docs/prd/speedtree-geometry.md");
+    let start = PRD.find("- **TREE-VER-009.**").expect("the requirement");
+    let text = &PRD[start..];
+    let text = &text[..text[3..].find("\n- **").map_or(text.len(), |i| i + 3)];
+    let named: std::collections::BTreeSet<&str> = text
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .filter(|w| w.starts_with("shrub") || w.starts_with("tree"))
+        .collect();
+    let listed: std::collections::BTreeSet<&str> = EXEMPTIONS.iter().map(|e| e.model).collect();
+    assert_eq!(listed, named, "the exemption list differs from TREE-VER-009");
+    assert_eq!(listed.len(), EXEMPTIONS.len(), "a model is listed twice");
+    assert!(EXEMPTIONS.iter().all(|e| !e.image.is_empty()));
+    assert!(is_exempt("treems14canvasfreesu") && !is_exempt("whiteoak01"));
+
+    let text = render_report(&[], &[]);
+    assert!(text.contains(EXEMPTION_REASON), "{text}");
+    for e in EXEMPTIONS {
+        assert!(
+            text.contains(&format!("| `{}` | {} |", e.model, e.image)),
+            "{} missing in\n{text}",
+            e.model
+        );
+    }
+}

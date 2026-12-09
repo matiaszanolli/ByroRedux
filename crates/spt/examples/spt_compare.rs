@@ -35,9 +35,9 @@ use byroredux_bsa::BsaArchive;
 use byroredux_menuxml::tex::Rgba8;
 use byroredux_spt::generate::{Choices, Outcome, Tree};
 use byroredux_spt::recon::compare::{
-    Candidate, Checks, EXEMPT, Frame, Judged, ModelReport, RENDER_SIZE, RankReport, Reference,
-    SCORING_SEEDS, Textures, VariantReport, fitted_view, fitted_window, generated_spread, measures,
-    rank, reference_view, render_report, shape,
+    Candidate, Checks, Frame, Judged, ModelReport, RENDER_SIZE, RankReport, Reference,
+    SCORING_SEEDS, Textures, VariantReport, fitted_view, fitted_window, generated_spread,
+    is_exempt, measures, rank, reference_view, render_report, shape,
 };
 use byroredux_spt::recon::fit::{self, Subject};
 use byroredux_spt::recon::games::{GAMES, steam_root};
@@ -167,7 +167,7 @@ fn references(sources: &[Source], split: &BTreeMap<&str, Listing>) -> References
             };
             let at = out.distinct.iter().position(|(i, _)| *i == identity);
             let at = at.unwrap_or_else(|| {
-                let candidate = (!EXEMPT.contains(&model.as_str())).then(|| {
+                let candidate = (!is_exempt(model)).then(|| {
                     let silhouette = silhouette_of(&path, &decode(&path, &identity.image));
                     out.candidates.push(Candidate {
                         group: listing(split, model).group,
@@ -274,7 +274,7 @@ fn compare_model(
     let image = decode(&path, &bytes);
     let reference = Reference::new(silhouette_of(&path, &image));
     let definition = source.definition(model);
-    let exempt = EXEMPT.contains(&model);
+    let exempt = is_exempt(model);
     let exists = |path: &str| source.exists(path);
     let (mut variants, mut rows) = (Vec::new(), Vec::new());
     for record in &source.models[model] {

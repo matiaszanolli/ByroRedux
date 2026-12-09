@@ -37,16 +37,53 @@ const MAX_GROUND_DEPTH: f32 = 0.03;
 const MAX_GROUND_GAP: f32 = 0.01;
 const MAX_AXIS_ERROR: f32 = 0.02;
 const MIN_COVER_RATIO: f32 = 0.5;
-/// The models whose reference images are paintings (TREE-VER-009): excused
-/// from the height check and left out of the recognition score.
-pub const EXEMPT: [&str; 6] = [
-    "shrubms14boxwood",
-    "treems14canvasfreesu",
-    "treems14willowoakforest01su",
-    "treems14willowoakforestsu",
-    "treems14willowoakfreesu",
-    "treems14willowoakyoungsu",
+/// One model on the owner-approved exemption list (TREE-VER-009).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Exemption {
+    pub model: &'static str,
+    /// What the reference image shows instead of a render of the geometry.
+    pub image: &'static str,
+}
+
+/// Why every listed model is exempt, and what from.
+pub const EXEMPTION_REASON: &str = "the reference image is a painted picture, not a render of \
+     the geometry: excused from the height check (TREE-GEN-008) and left out of the \
+     recognition score";
+
+/// The owner-approved exemption list (TREE-VER-009; PRD revisions 15 and 16,
+/// [findings V15](../../docs/phase0-findings.md)). The reference images were
+/// viewed on 2026-11-28, before any tree was generated.
+pub const EXEMPTIONS: [Exemption; 6] = [
+    Exemption {
+        model: "shrubms14boxwood",
+        image: "dark flat blobs, nearly solid",
+    },
+    Exemption {
+        model: "treems14canvasfreesu",
+        image: "blank canvas in a tree's shape",
+    },
+    Exemption {
+        model: "treems14willowoakforest01su",
+        image: "brush-textured shape",
+    },
+    Exemption {
+        model: "treems14willowoakforestsu",
+        image: "brush-textured shape",
+    },
+    Exemption {
+        model: "treems14willowoakfreesu",
+        image: "brush-textured shape, nearly solid",
+    },
+    Exemption {
+        model: "treems14willowoakyoungsu",
+        image: "flat blobs",
+    },
 ];
+
+/// Whether `model` (a file stem, lower case) is on the exemption list.
+pub fn is_exempt(model: &str) -> bool {
+    EXEMPTIONS.iter().any(|e| e.model == model)
+}
 
 /// The decoded textures a variant is drawn with.
 #[derive(Debug, Clone, Copy, Default)]
@@ -730,6 +767,18 @@ pub fn render_report(models: &[ModelReport], ranks: &[RankReport]) -> String {
             }
             cells
         }),
+    );
+    let _ = writeln!(
+        o,
+        "\n## Exemptions\n\nThe owner-approved list (TREE-VER-009). Each: {EXEMPTION_REASON}. Every \
+         other check\nand owner review still apply.\n"
+    );
+    table(
+        o,
+        &["Model", "Reference image"],
+        EXEMPTIONS
+            .iter()
+            .map(|e| vec![format!("`{}`", e.model), e.image.to_owned()]),
     );
     out
 }

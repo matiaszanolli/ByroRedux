@@ -163,9 +163,15 @@ mod tests {
             let seed = pick(0x10_0000 + local);
             counts[seeds.iter().position(|&s| s == seed).expect("one of ours")] += 1;
         }
-        assert!(counts.iter().all(|&n| (60..=140).contains(&n)), "{counts:?}");
+        assert!(
+            counts.iter().all(|&n| (60..=140).contains(&n)),
+            "{counts:?}"
+        );
         // The plugin is part of the identity.
-        assert!((0..32u32).any(|local| placement_seed(&seeds, 1, local) != placement_seed(&seeds, 2, local)));
+        assert!(
+            (0..32u32)
+                .any(|local| placement_seed(&seeds, 1, local) != placement_seed(&seeds, 2, local))
+        );
     }
 
     #[test]
@@ -173,6 +179,72 @@ mod tests {
         // Pinned: a changed hash would regrow every tree of an existing save.
         assert_eq!(placement_seed(&[11, 22, 33, 44], 0x00, 0x00_1234), Some(11));
         assert_eq!(placement_seed(&[11, 22, 33, 44], 0x03, 0x00_9ABC), Some(33));
+    }
+
+    fn synthetic(exists: &dyn Fn(&str) -> bool) -> Prepared {
+        let bytes = crate::generate::tests::Synth::tree().bytes();
+        Prepared::new(&bytes, Some("leaves.dds"), None, exists).expect("it reads")
+    }
+
+    /// TREE-GEN-009: two of a record's seeds give two vertex buffers; a record
+    /// with none grows from the definition's main seed (tag 2005).
+    #[test]
+    fn each_seed_is_its_own_variant_and_a_record_with_none_takes_the_main_seed() {
+        let prepared = synthetic(&|_| true);
+        assert_eq!(prepared.seeds(&[5, 9, 5]), [5, 9]);
+        let (a, b) = (
+            prepared.grow(5).expect("grows"),
+            prepared.grow(9).expect("grows"),
+        );
+        assert_ne!(a.bark.positions, b.bark.positions);
+        assert_ne!(a.leaves.positions, b.leaves.positions);
+
+        assert_eq!(prepared.read.main_seed, 1234);
+        assert_eq!(prepared.seeds(&[]), [1234]);
+        let unseeded = crate::import::grow_prepared(prepared.clone(), None).expect("grows");
+        assert_eq!(unseeded.seed, 1234, "the engine's route grows the main seed");
+    }
+
+    /// TREE-GEN-017: a texture that does not resolve is reported by every path
+    /// tried: the bark as the reason a variant is Partial, foliage and fronds
+    /// as parts left out (TREE-GEN-031).
+    #[test]
+    fn a_texture_that_does_not_resolve_is_reported_by_path() {
+        let prepared = synthetic(&|_| false);
+        let result = prepared.grow(5);
+        assert_eq!(
+            super::super::Outcome::of(&result),
+            super::super::Outcome::Partial
+        );
+        let reasons = prepared.reasons(&result);
+        assert_eq!(reasons.len(), 1, "{reasons:?}");
+        assert!(reasons[0].contains("does not resolve"), "{reasons:?}");
+        let bark = &prepared.textures.bark.tried;
+        assert!(!bark.is_empty());
+        for path in bark {
+            assert!(
+                reasons[0].contains(path.as_str()),
+                "{path} not in {reasons:?}"
+            );
+        }
+
+        let tree = result.expect("a Partial variant has geometry");
+        let left_out = prepared.left_out(&tree);
+        let foliage = left_out
+            .iter()
+            .find(|(part, _)| *part == Part::Foliage)
+            .expect("foliage is left out");
+        assert!(
+            foliage.1.iter().any(|p| p.ends_with("leaves.dds")),
+            "{foliage:?}"
+        );
+        assert_eq!(foliage.1, prepared.textures.foliage.tried);
+
+        // With everything resolving, nothing is reported.
+        let whole = synthetic(&|_| true);
+        let result = whole.grow(5);
+        assert!(whole.reasons(&result).is_empty());
+        assert!(whole.left_out(&result.expect("grows")).is_empty());
     }
 
     #[test]
