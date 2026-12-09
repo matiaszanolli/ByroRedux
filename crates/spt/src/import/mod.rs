@@ -111,7 +111,8 @@ pub struct SptImportParams<'a> {
     /// precedence, so BNAM wins every vanilla Oblivion tree. Whether
     /// Oblivion *should* size from BNAM or MODB is an open format
     /// question (BNAM-chosen height is ~41% of the MODB-derived height on
-    /// the measured corpus) — not resolved by this comment; see #3740.
+    /// the measured corpus) — not resolved by this comment; #7459 tracks it
+    /// (TREE-GEN-008).
     pub bound_radius: Option<f32>,
     /// BNAM billboard width/height. Present on 100% of vanilla
     /// `.spt`-bearing TREE records across Oblivion, FO3 and FNV — not

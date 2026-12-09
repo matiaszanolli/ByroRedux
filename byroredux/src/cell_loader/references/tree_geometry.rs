@@ -431,8 +431,10 @@ pub(super) struct SptNotFound;
 /// The cached model of one `.spt` placement whose key is not cached yet: the
 /// variant a worker staged, else one grown on the pool now (TREE-GEN-014),
 /// else the placeholder billboard (a variant that ends as a Fallback,
-/// TREE-GEN-010, or no preview). `Ok(None)` is a definition that does not
-/// parse, cached negatively like any other model.
+/// TREE-GEN-010, or no preview). A definition that does not parse still
+/// draws the placeholder (`parse_and_import_spt` returns `Some` for every
+/// input, #3078), so the answer is never `Ok(None)` in practice;
+/// `Err(SptNotFound)` is a path no archive holds.
 pub(super) fn import_spt_placement(
     world: &World,
     tex_provider: &crate::asset_provider::TextureProvider,

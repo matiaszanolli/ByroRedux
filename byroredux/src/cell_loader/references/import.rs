@@ -453,16 +453,15 @@ pub(crate) fn read_spt(spt_data: &[u8], label: &str) -> byroredux_spt::SptScene 
 /// cache + spawn paths consume `.spt` REFRs without a parallel
 /// dispatch tree.
 ///
-/// Today (Phase 1.4 + 1.5) the SPT importer ships the **placeholder
-/// fallback** — a single yaw-billboard quad textured with the tree's
-/// whole-plant billboard image, else the leaf sheet (`TreeRecord` ICON,
-/// then `.spt` tag 4003). `.spt` carries no baked geometry to decode
-/// (#3808, `crates/spt/docs/format-notes.md` 2026-09-07): it is a
-/// procedural tree definition. Real branch / leaf meshes would come from one
-/// of `docs/engine/exal-trees.md` §3's re-scoped directions (generate them
-/// from the parameters, or source tree geometry outside `.spt`), and
-/// `byroredux_spt::import_spt_scene` can start producing them without any
-/// signature change here.
+/// This is the **placeholder fallback** — a single yaw-billboard quad
+/// textured with the tree's whole-plant billboard image, else the leaf
+/// sheet (`TreeRecord` ICON, then `.spt` tag 4003). `.spt` carries no baked
+/// geometry to decode (#3808, `crates/spt/docs/format-notes.md`
+/// 2026-09-07): it is a procedural tree definition. Real branch and leaf
+/// meshes are grown from its parameters on the generated route
+/// (`tree_geometry::import_spt_placement`, `byroredux_spt::import_generated`,
+/// `docs/engine/exal-trees.md`); a placement comes here when that route is
+/// off or its variant ends as a Fallback.
 ///
 /// Parse failures degrade to the placeholder (with a warning) so a malformed
 /// `.spt` never removes its REFR from the world; the cache still prevents

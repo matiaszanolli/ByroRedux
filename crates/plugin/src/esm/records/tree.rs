@@ -172,8 +172,9 @@ pub struct TreeRecord {
     /// ignores them; the tree generator is their consumer (TREE PRD
     /// Phase 2).
     pub seeds: Vec<u32>,
-    /// CNAM — `None` when absent or not the 32-byte layout. No importer
-    /// reads it yet.
+    /// CNAM — `None` when absent or not the 32-byte layout. The generated
+    /// tree route reads it (`tree_geometry::leaf_shape`); the placeholder
+    /// import does not.
     pub tree_data: Option<TreeData>,
     /// BNAM — billboard width / height. Present on vanilla Oblivion too
     /// (100% of `.spt`-bearing records across all three games); `None`

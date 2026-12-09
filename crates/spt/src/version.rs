@@ -2,9 +2,10 @@
 //!
 //! Three known wire variants ship in Bethesda games:
 //!
-//! - **SpeedTree 4.x** — Oblivion (2006). Distinct enough from 5.x
-//!   that it likely needs its own parser; the recon harness will
-//!   confirm.
+//! - **SpeedTree 4.x** — Oblivion (2006). Despite the version gap, one
+//!   TLV walker and one magic read every vanilla `.spt` of the three
+//!   games (159 files walk to their last byte, `exal-trees.md`), so no
+//!   per-game parser exists or is needed.
 //! - **SpeedTree 5.x (FO3 era)** — Fallout 3 (2008).
 //! - **SpeedTree 5.x (FNV era)** — Fallout New Vegas (2010). Likely
 //!   identical to FO3 on the wire (both ship the same SpeedTree
@@ -24,7 +25,8 @@
 /// On-wire SpeedTree binary variant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SpeedTreeVariant {
-    /// SpeedTree 4.x — Oblivion. Distinct header layout from 5.x.
+    /// SpeedTree 4.x — Oblivion. Same magic and walker as 5.x; the tag is
+    /// the game context, not a separate layout.
     V4Oblivion,
     /// SpeedTree 5.x as it ships in Fallout 3.
     V5Fo3,
