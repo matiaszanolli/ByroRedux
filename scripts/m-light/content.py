@@ -9,8 +9,12 @@ luminance relative to the anchor tile's mean, and the 95th percentile of the
 per-pixel relative change inside the tile, so a brightening and a darkening
 in one region cannot cancel.
 
+The capture is compared with the anchor of its own sampling seed (`--seed`,
+the `--rt-test-seed-offset` it ran with; default 0), so a seed difference is
+never measured as content change: the floor below already holds it.
+
 A tile passes when both changes are within the scene's tolerance — that
-tile's two-capture floor (anchor seed 0 against seed 1) plus the per-scene
+tile's two-capture floor (the other seed's anchor against this one) plus the per-scene
 margin from the anchor manifest — or when it lies inside a declared region
 (RLT-CNT-002) and changed in the declared direction by no more than the
 declared size plus its tolerance. A declared region that did not change is
@@ -22,6 +26,11 @@ read from the `manifest.txt` beside the file (scripts/m-light/streaming.py; the
 baselines runner writes it); a capture or anchor directory that records none is
 refused too, since it cannot be checked.
 
+It also refuses a capture whose recorded frame window (the renderer frames it ran)
+differs from its anchor's: the sampling seed follows the frame counter, so such a
+pair ran other seeds. A side recorded before the window was is compared, and the
+summary says its frames were unchecked.
+
 Declaration file (TSV, one entry per line, `#` comments):
     scene  tiles  direction  expected  tolerance  note
 where `tiles` is `x0-x1,y0-y1` in tile indices (inclusive), `direction` is
@@ -29,12 +38,13 @@ where `tiles` is `x0-x1,y0-y1` in tile indices (inclusive), `direction` is
 changes (0.05 = 5 %).
 
     content.py compare --anchors DIR --capture FILE --scene NAME \\
-        [--declarations FILE] [--margin 0.01]
+        [--seed 0|1] [--declarations FILE] [--margin 0.01]
 """
 
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -122,13 +132,58 @@ def streaming_refusal(anchors: Path, capture: Path) -> str | None:
     return None
 
 
+def frame_check(anchors: Path, capture: Path, anchor_name: str) -> tuple[str | None, str]:
+    """(refusal or None, note) for the capture's frame window against its anchor's.
+
+    The sampling seed is the renderer's frame counter, so a capture that ran
+    over other frames ran other seeds, and its difference from the anchor is not
+    content change. A side that records no window (taken before the record) is
+    reported unchecked, not refused.
+    """
+    anchor_window = streaming.recorded(anchors, streaming.frames_key(Path(anchor_name)))
+    capture_window = streaming.recorded(capture.parent, streaming.frames_key(capture))
+    if anchor_window is None or capture_window is None:
+        missing = " and ".join(name for name, w in (("anchor", anchor_window), ("capture", capture_window))
+                               if w is None)
+        return None, f"frames unchecked ({missing} records none)"
+    if anchor_window != capture_window:
+        return (f"the capture ran renderer frames {capture_window} and its anchor {anchor_window}, so they "
+                f"used other seeds; rerun the capture so both settle on the same frames"), ""
+    return None, f"frames {capture_window}"
+
+
+SEEDS = (0, 1)
+
+
+def seed_refusal(capture: Path, seed: int) -> str | None:
+    """Why `capture` may not stand for seed `seed`, or None. A file named like an
+    anchor (`<scene>_s<n>.exr`) says its own seed; any other name says nothing."""
+    named = re.search(r"_s(\d+)\.exr$", capture.name)
+    if named and int(named.group(1)) != seed:
+        return (f"{capture.name} is a seed {named.group(1)} capture; pass --seed {named.group(1)} "
+                f"so it is compared with the anchor of the same seed")
+    return None
+
+
 def compare(args: argparse.Namespace) -> int:
     why = streaming_refusal(args.anchors, args.capture)
     if why:
         print(f"content: {args.scene}: refused: {why} (RLT-CNT-005)")
         return 2
-    anchor = luminance(args.anchors / f"{args.scene}_s0.exr")
-    anchor_b = luminance(args.anchors / f"{args.scene}_s1.exr")
+    seed = getattr(args, "seed", 0)
+    if seed not in SEEDS:
+        raise SystemExit(f"content: --seed must be one of {SEEDS}, not {seed}")
+    why = seed_refusal(args.capture, seed)
+    if why:
+        print(f"content: {args.scene}: refused: {why}")
+        return 2
+    why, frames_note = frame_check(args.anchors, args.capture, f"{args.scene}_s{seed}.exr")
+    if why:
+        print(f"content: {args.scene}: refused: {why}")
+        return 2
+    # The anchor of the capture's own seed; the other seed's anchor sets the floor.
+    anchor = luminance(args.anchors / f"{args.scene}_s{seed}.exr")
+    anchor_b = luminance(args.anchors / f"{args.scene}_s{1 - seed}.exr")
     capture = luminance(args.capture)
     if anchor_b.shape != anchor.shape:
         raise SystemExit(f"content: anchor resolutions differ: {anchor.shape} and {anchor_b.shape}")
@@ -158,7 +213,8 @@ def compare(args: argparse.Namespace) -> int:
         if not ok:
             failures.append((tx, ty, mean_change, p95, tol_mean, tol_p95))
     print(f"content: {args.scene}: {tiles} tiles, {len(failures)} outside tolerance and declarations "
-          f"(margin {args.margin}, tile {TILE}, {streaming.KEY} {streaming.recorded(args.anchors)})")
+          f"(seed {seed}, margin {args.margin}, tile {TILE}, "
+          f"{streaming.KEY} {streaming.recorded(args.anchors)}, {frames_note})")
     for tx, ty, m, p, tm, tp in failures[:40]:
         print(f"  FAIL tile ({tx},{ty}): mean {m:+.4f} (tol {tm:.4f}), p95 {p:.4f} (tol {tp:.4f})")
     for d in declarations:
@@ -175,6 +231,8 @@ def main() -> int:
     cmp.add_argument("--anchors", type=Path, required=True)
     cmp.add_argument("--capture", type=Path, required=True)
     cmp.add_argument("--scene", required=True)
+    cmp.add_argument("--seed", type=int, default=0,
+                     help="the capture's --rt-test-seed-offset; it is compared with that seed's anchor")
     cmp.add_argument("--declarations", type=Path)
     cmp.add_argument("--margin", type=float, default=0.01,
                      help="per-scene margin over the two-capture floor (RLT-CNT-001)")

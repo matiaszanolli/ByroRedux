@@ -10,10 +10,20 @@ differs from its anchor's.
 A directory of captures records the value in `manifest.txt` beside them, as
 one `texture_streaming=<value>` line. A capture made by hand is recorded by
 writing that line next to it.
+
+The same manifest records each capture's frame window, one
+`frames.<capture stem>=<first>-<last>` line: the renderer frames of the run's
+`rt-integrity:` lines, which the bench prints from its last counted frame until
+exit, so they bracket the capture. The sampling seed is the renderer's frame
+counter plus `--rt-test-seed-offset`. A capture held back by pending worker-pool
+jobs therefore starts on a later frame and runs other seeds. Two captures of
+one seed are comparable only over the same window, and A11 refuses a pair
+whose recorded windows differ.
 """
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 SETTING_ID = "render.texture_streaming"
@@ -32,30 +42,42 @@ def settings_toml(value: str) -> str:
     return f'version = 1\n\n[settings]\n"{SETTING_ID}" = "{value}"\n'
 
 
-def recorded(directory: Path) -> str | None:
-    """The value `directory/manifest.txt` records, or None when it records none."""
+def recorded(directory: Path, key: str = KEY) -> str | None:
+    """The value `directory/manifest.txt` records under `key`, or None when it records none."""
     path = directory / MANIFEST
     if not path.is_file():
         return None
     for line in path.read_text().splitlines():
-        key, sep, value = line.partition("=")
-        if sep and key.strip() == KEY:
+        name, sep, value = line.partition("=")
+        if sep and name.strip() == key:
             return value.strip()
     return None
 
 
-def record(directory: Path, value: str) -> None:
-    """Record `value` in `directory/manifest.txt`, keeping its other lines.
+def record(directory: Path, value: str, key: str = KEY, replace: bool = False) -> None:
+    """Record `value` under `key` in `directory/manifest.txt`, keeping its other lines.
 
-    Refuses when the directory already records another value: its captures
-    would then mix two settings under one record.
+    Unless `replace`, refuses when the directory already records another value:
+    its captures would then mix two settings under one record. A frame window
+    describes one run, so a rerun into the same directory replaces it.
     """
-    before = recorded(directory)
-    if before is not None and before != value:
-        raise SystemExit(f"{directory / MANIFEST} records {KEY}={before}; this run pins {value}. "
+    before = recorded(directory, key)
+    if not replace and before is not None and before != value:
+        raise SystemExit(f"{directory / MANIFEST} records {key}={before}; this run pins {value}. "
                          "Use another output directory")
     path = directory / MANIFEST
     lines = path.read_text().splitlines() if path.is_file() else []
-    lines = [l for l in lines if l.partition("=")[0].strip() != KEY] + [f"{KEY}={value}"]
+    lines = [l for l in lines if l.partition("=")[0].strip() != key] + [f"{key}={value}"]
     directory.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines) + "\n")
+
+
+def frames_key(capture: Path) -> str:
+    """The manifest key of `capture`'s frame window."""
+    return f"frames.{capture.stem}"
+
+
+def frame_window(log_text: str) -> str | None:
+    """`<first>-<last>` renderer frame of a bench run's `rt-integrity:` lines, or None."""
+    frames = re.findall(r"^rt-integrity: frame=(\d+)", log_text, re.M)
+    return f"{frames[0]}-{frames[-1]}" if frames else None

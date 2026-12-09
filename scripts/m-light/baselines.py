@@ -246,16 +246,25 @@ def material_report(dump: Path, scene: str) -> list[list[str]]:
 
 def capture_anchor_pair(engine: Engine, scene: str, out: Path, tier: int, pos: str, fwd: str,
                         frames: int) -> list[Path]:
-    """Two seeded linear captures of `final` at a pinned pose (the A11 anchor)."""
+    """Two seeded linear captures of `final` at a pinned pose (the A11 anchor).
+
+    Each capture's frame window is recorded beside it (`streaming.frame_window`),
+    so A11 can refuse a pair that ran different seeds.
+    """
     anchors = []
     for seed in (0, 1):
         exr = out / "anchors" / f"{scene}_s{seed}.exr"
         exr.parent.mkdir(parents=True, exist_ok=True)
-        engine.run(scene, f"anchor_s{seed}", [
+        _, log_path = engine.run(scene, f"anchor_s{seed}", [
             "--upscaler", "taa", "--rt-test-no-jitter", "--rt-test-ray-quality-tier", str(tier),
             "--rt-test-seed-offset", str(seed), "--camera-pos", pos, "--camera-forward", fwd,
             "--bench-frames", "30", "--bench-mode", "renderer-static",
             "--linear-capture", str(exr), "--linear-capture-frames", str(frames)])
+        window = streaming.frame_window(log_path.read_text(errors="replace"))
+        if window is None:
+            raise SystemExit(f"m-light-baselines: {scene}/anchor_s{seed} printed no rt-integrity line, "
+                             f"so its frame window is unknown; see {log_path}")
+        streaming.record(exr.parent, window, key=streaming.frames_key(exr), replace=True)
         anchors.append(exr)
     return anchors
 
