@@ -4588,6 +4588,17 @@ fn phase2_gi_energy_contracts() {
     ] {
         assert!(frag.contains(line), "RLT-GI-004: `{line}` missing");
     }
+    // #7816 — the traced weight says whether a path was traced, never what it returned: a path
+    // that found only occlusion is black, and weighting by luminance gave it the whole sky.
+    assert!(
+        !frag.contains("tracedDiffuseWeight = pathLuminance"),
+        "RLT-GI-004: the traced weight must not depend on the sample's value"
+    );
+    assert_eq!(
+        frag.matches("tracedDiffuseWeight = 1.0;").count(),
+        2,
+        "RLT-GI-004: a cache hit and a cache miss both traced a path"
+    );
     assert!(!frag.contains("+ indirect) * combinedAO"), "RLT-GI-004: traced share x SSAO is back");
     assert!(!frag.contains("indirect * combinedAO"), "RLT-GI-004: traced share x SSAO is back");
 

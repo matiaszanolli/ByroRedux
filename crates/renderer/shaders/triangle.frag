@@ -5193,7 +5193,11 @@ void main() {
                 atomicAdd(rayBudget.rtCacheResolved, 1u);
             } else {
                 indirect = boundedPathSample;
-                tracedDiffuseWeight = pathLuminance(boundedPathSample) > 0.0 ? 1.0 : 0.0;
+                // A path was traced, so this share resolved its own occlusion even when it
+                // returned black: `pathHitRadiance` has no ambient term and a path also ends
+                // black on a rejected BSDF sample or low throughput. Weighting by the sample's
+                // value would hand every occluded pixel the whole unoccluded sky (#7816).
+                tracedDiffuseWeight = 1.0;
                 atomicAdd(rayBudget.rtCacheMisses, 1u);
             }
     }
