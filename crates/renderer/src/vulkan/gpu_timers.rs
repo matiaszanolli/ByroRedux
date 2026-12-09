@@ -238,8 +238,8 @@ const Q_FAR_SUN_START: u32 = 62;
 const Q_FAR_SUN_END: u32 = 63;
 /// RCG-PERF-001 — the radiance cache's update paths (the sparse paths traced from visible surface points
 /// each frame whose hits feed the cache) and its resolve pass (the fold of this frame's accumulation into
-/// the entries, with stale-entry eviction). Two sibling brackets, never nested. Nothing records them until
-/// the cache's passes exist; the bench line prints them as inactive until then.
+/// the entries, with stale-entry eviction). Two sibling brackets, never nested, recorded every frame by
+/// `RadianceCachePipeline::dispatch`.
 const Q_CACHE_UPDATE_START: u32 = 64;
 const Q_CACHE_UPDATE_END: u32 = 65;
 const Q_CACHE_RESOLVE_START: u32 = 66;

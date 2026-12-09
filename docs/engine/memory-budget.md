@@ -2099,22 +2099,21 @@ authoritative rather than re-derived.
 
 ---
 
-## Radiance Cache (RCG-MEM-001, not allocated yet)
+## Radiance Cache (RCG-MEM-001)
 
 The world-space hash-grid radiance cache of the [Radiance Cache and GI Coverage PRD](../prd/radiance-cache-gi-coverage.md).
-**At HEAD on 2026-11-19 nothing is allocated for it**: no cache buffer, pass or constant exists in the tree
-(Phase 1, #7072, is building the plumbing around the include the owner is writing). This section holds the
-rules the allocation must meet and the place its figures go, so the row exists before the memory does
-(RLT-GI-008, RCG-MEM-001). No figure is estimated here on purpose; see the note under
-[Not yet ledgered](#not-yet-ledgered).
+`RadianceCachePipeline` (`crates/renderer/src/vulkan/radiance_cache.rs`) allocates one device-local SSBO at
+renderer init and dispatches its update and resolve passes every frame (#7072, scaffold: the update pass writes
+a test pattern until the traced update lands). One copy is shared across frames in flight: the passes are
+ordered on the graphics queue, so there is no per-frame duplicate.
 
 | Item | Rule |
 |---|---|
 | Size | Fixed at renderer init and independent of the framebuffer and of the exterior grid radius (RCG-MEM-003): the cache is world-space, so the 1..=12 radius clamp changes how much of it is occupied, not how much is allocated |
-| Byte math | Resident bytes = entries × the bytes one entry takes across all the cache's buffers (key, accumulation, resolved), times the number of copies (one if the passes are ordered on the queue, two if it is double-buffered per frame in flight). The entry size, the entry count and the copy count are set with the include; this row then names the function that computes them and a `memory_budget_ledgers_…` test pins the figure, as the sky and ground-cover owners do |
+| Byte math | `cache_buffer_size_bytes()`: a 32 B header (six `u32`s rounded up to the entry alignment) plus `CACHE_ENTRY_COUNT` = 2^20 entries × `CACHE_ENTRY_STRIDE` = 64 B, one copy: **64 MiB** (67.1 MB). The GLSL entry is 48 B under std430, so the stride over-allocates by a quarter (#7893). Plus an 8 B host-visible telemetry readback |
 | Scale, not this engine's figure | NVIDIA's published description of a cache of this kind quotes 40 bytes per entry (8 + 16 + 16) and 2^22 entries, 160 MiB ([SHaRC Integration guide](https://github.com/NVIDIA-RTX/SHARC/blob/main/docs/Integration.md), "Memory Usage") |
 | Overflow | A full table degrades to cache misses for that frame and never to wrong radiance or a device fault (RCG-MEM-002). The pass reports occupancy, evictions and overflowed inserts through `gi.cache` (RCG-DBG-003) |
-| Ceiling | Together with every row below it, inside the 6 GB RT-minimum and 4 GB whole-renderer design targets; the estimated totals below do **not** include this owner yet |
+| Ceiling | Together with every row below it, inside the 6 GB RT-minimum and 4 GB whole-renderer design targets; the estimated totals below include it |
 
 ---
 
@@ -2141,7 +2140,7 @@ rules the allocation must meet and the place its figures go, so the row exists b
 | Vertex / index pools (one global geometry SSBO generation) | ~208 MB | ~840 MB cap (`VERTEX_POOL_HARD_CAP` 7 M × 104 B + `INDEX_POOL_HARD_CAP` 28 M × 4 B, see [Mesh Registry](#mesh-registry)) |
 | Global geometry SSBO rebuild (#3298 / #3443) | — (idle) | +1× projected — the replacement generation, allocated while the old one still serves draws, so up to ~840 MB at the pool caps (~1.7 GB with the old one). Admitted only while device-local usage stays at or under 80% of the live `VK_EXT_memory_budget` budget, and under 256 MiB without a reading; see [the rebuild section](#global-geometry-ssbo-rebuild-3298--3463). Plus up to 128 MiB retained mesh-side staging (one 64 MiB vertex-chunk entry + one 64 MiB index-chunk entry, #3298's chunked path) |
 | Sky bake + cloud noise + ground cover (fixed size, see [Sky and Ground Cover](#sky-and-ground-cover-fixed-size)) | ~163 MB | ~163 MB |
-| Radiance cache (world-space hash grid, fixed size, RCG-MEM-001; see [its section](#radiance-cache-rcg-mem-001-not-allocated-yet)) | — (not allocated yet) | — (not allocated yet); not in the totals below |
+| Radiance cache (world-space hash grid, fixed size, RCG-MEM-001; see [its section](#radiance-cache-rcg-mem-001)) | ~67 MB | ~67 MB |
 | Scaleform UI (Ruffle wgpu device + target + readback + engine image) | ~25 MB (one menu) | ~33 MB during a resize (one deferred-destroy copy of the engine image) + a second logical device |
 | MenuXml HUD overlay texture (1 × swapchain extent, RGBA8, see [its section](#menuxml-hud-overlay-texture-1--swapchain-extent-4892)) | ~8.3 MB (1080p) | ~33 MB (4K) |
 | Dynamic RGBA staging arenas (2 slots × one dirty full-viewport overlay, see [its section](#dynamic-rgba-staging-arenas-dynamicrgbauploads-e2f99ad55)) | ~16.6 MB (1080p) | ~66 MB (4K) |
@@ -2150,7 +2149,7 @@ rules the allocation must meet and the place its figures go, so the row exists b
 | BLAS structures | ~300 MB | ~1 GB (heavy scene) |
 | TLAS + scratch | ~50 MB | ~256 MB |
 | Pipeline cache blob | < 10 MB | — |
-| **Estimated total** | **~2.30 GB** | **~5.28 GB at native 4K** — #6837 added the local-grid row above (+117 / +316 MB, from ~2.18 / ~4.96 GB) and bills it to the BLAS reservation. #6035 corrected the ReSTIR row to its 44 B/px slot (+49 / +199 MB) and added the shadow-filter row (+100 / +398 MB). every resolution-scaled row at 4K, the fixed-size rows and the scene-SSBO peak, plus the content rows (vertex / index pools, textures, BLAS, TLAS) at their *typical* figures: a typical FNV interior rendered at 4K, not every cap at once. Neither total counts the geometry-rebuild transient or the Scaleform rows. So the pools row's cap correction (~1.66 GB → ~480 MB, #4961; later ~840 MB, below) moved neither total. Includes the fixed volumetric medium/aperture index budget (~6.5 MB). #4300 corrected the scene-SSBO row to its section's own sum (~155 / ~243 MB, from a flat ~223 MB) and added the ~20 MB fixed-size sky / ground-cover row. #3993 added the previously-unledgered composite/depth (~83 MB / ~332 MB) and cluster light-index (~14 MB) rows, and the 4K native peak crosses the < 4 GB target as a result. It was only ever inside that target here by omission; FSR Quality, the shipped default, brings it back well under — see the per-preset table in the Volumetrics section. The MenuXml HUD overlay row (~25 / ~100 MB, REN-D5-2026-09-20-04) was added 2026-09-20 and moved both totals by its own amount. #4892 then collapsed that overlay to one texture (−16.6 / −66.4 MB) and ledgered the dynamic-RGBA staging arenas (+16.6 / +66.4 MB), so neither total moved. #4413 corrected the fixed-size sky / ground-cover row from ~20 MB to its section's own sum (~79 MB): the blade arena had grown to 64 MiB in `7996edf61` without it, and the authored-model tier adds 8.3 MiB. While a worldspace has authored cover the scene-SSBO row also grows by the tier's 14 MiB instance tail |
+| **Estimated total** | **~2.37 GB** | **~5.35 GB at native 4K** — #7894 added the radiance-cache row (+67 / +67 MB, from ~2.30 / ~5.28 GB): it was allocated with #7072 while this table still said it was not. #6837 added the local-grid row above (+117 / +316 MB, from ~2.18 / ~4.96 GB) and bills it to the BLAS reservation. #6035 corrected the ReSTIR row to its 44 B/px slot (+49 / +199 MB) and added the shadow-filter row (+100 / +398 MB). every resolution-scaled row at 4K, the fixed-size rows and the scene-SSBO peak, plus the content rows (vertex / index pools, textures, BLAS, TLAS) at their *typical* figures: a typical FNV interior rendered at 4K, not every cap at once. Neither total counts the geometry-rebuild transient or the Scaleform rows. So the pools row's cap correction (~1.66 GB → ~480 MB, #4961; later ~840 MB, below) moved neither total. Includes the fixed volumetric medium/aperture index budget (~6.5 MB). #4300 corrected the scene-SSBO row to its section's own sum (~155 / ~243 MB, from a flat ~223 MB) and added the ~20 MB fixed-size sky / ground-cover row. #3993 added the previously-unledgered composite/depth (~83 MB / ~332 MB) and cluster light-index (~14 MB) rows, and the 4K native peak crosses the < 4 GB target as a result. It was only ever inside that target here by omission; FSR Quality, the shipped default, brings it back well under — see the per-preset table in the Volumetrics section. The MenuXml HUD overlay row (~25 / ~100 MB, REN-D5-2026-09-20-04) was added 2026-09-20 and moved both totals by its own amount. #4892 then collapsed that overlay to one texture (−16.6 / −66.4 MB) and ledgered the dynamic-RGBA staging arenas (+16.6 / +66.4 MB), so neither total moved. #4413 corrected the fixed-size sky / ground-cover row from ~20 MB to its section's own sum (~79 MB): the blade arena had grown to 64 MiB in `7996edf61` without it, and the authored-model tier adds 8.3 MiB. While a worldspace has authored cover the scene-SSBO row also grows by the tier's 14 MiB instance tail |
 
 The 6 GB RT-minimum and 4 GB whole-renderer target remain design targets.
 Static BLAS residency is separately enforced at 1 GiB, so a Vulkan driver

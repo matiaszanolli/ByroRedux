@@ -1246,14 +1246,6 @@ impl MeshRegistry {
         Ok(id)
     }
 
-    /// Acquire a previously-cached scene mesh by `(model_path,
-    /// sub_mesh_index)`. Bumps the entry's refcount on hit, returning
-    /// the handle so the caller can attach it to a new placement
-    /// without re-uploading. Returns `None` when the key has never
-    /// been registered or the entry has already been freed (last
-    /// holder released it). Mirror of
-    /// [`crate::texture_registry::TextureRegistry::acquire_by_path`]
-    /// (#524). See #879 / CELL-PERF-01.
     /// Whether [`Self::acquire_cached`] would hit, without taking a reference.
     pub fn is_cached(&self, model_path: &str, sub_mesh_index: u32) -> bool {
         let key = mesh_cache_key(model_path, sub_mesh_index);
@@ -1263,6 +1255,14 @@ impl MeshRegistry {
             .is_some_and(|&rc| rc > 0)
     }
 
+    /// Acquire a previously-cached scene mesh by `(model_path,
+    /// sub_mesh_index)`. Bumps the entry's refcount on hit, returning
+    /// the handle so the caller can attach it to a new placement
+    /// without re-uploading. Returns `None` when the key has never
+    /// been registered or the entry has already been freed (last
+    /// holder released it). Mirror of
+    /// [`crate::texture_registry::TextureRegistry::acquire_by_path`]
+    /// (#524). See #879 / CELL-PERF-01.
     pub fn acquire_cached(&mut self, model_path: &str, sub_mesh_index: u32) -> Option<u32> {
         let key = mesh_cache_key(model_path, sub_mesh_index);
         let &handle = self.mesh_cache.get(&key)?;

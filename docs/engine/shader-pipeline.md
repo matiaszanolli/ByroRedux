@@ -58,6 +58,8 @@ renderer architecture (BLAS/TLAS, sync, swapchain, teardown ordering) see
 | `caustic_splat.comp` | Per-refractive-surface scatter of refracted-light contributions into caustic accumulator |
 | `volumetrics_inject.comp` | Inject the froxel medium: sun and clustered local lights (HG-phase scattered radiance), authored fog volumes, and combustion transport |
 | `volumetrics_integrate.comp` | Integrate transmittance over froxel grid |
+| `radiance_cache_update.comp` | RCG radiance cache update (scaffold, #7072): writes a test pattern into the world-space hash grid until the traced update lands |
+| `radiance_cache_resolve.comp` | RCG radiance cache resolve: folds the frame's accumulation into the entries, ages them and evicts stale ones; counts occupancy and evictions for `gi.cache` |
 
 All SPIR-V binaries are pre-compiled and embedded via `include_bytes!` in
 [`crates/renderer/src/vulkan/pipeline.rs`](../../crates/renderer/src/vulkan/pipeline.rs)
@@ -241,6 +243,20 @@ is not named here.
                            pass into a throwaway target) that reads this
                            frame's uploaded buffers and writes nothing any
                            other pass reads.
+5f radiance_cache_      ─  RCG radiance cache (`RadianceCachePipeline::dispatch`,
+   update.comp             recorded in `draw.rs` after `dispatch_skin_and_cluster`
+   radiance_cache_         and before `build_and_upload_instances`). Entry
+   resolve.comp            barrier COMPUTE|FRAGMENT|TRANSFER → TRANSFER orders
+                           the previous frame's accesses before the header is
+                           rewritten with `cmd_update_buffer`; then the update
+                           dispatch (`cache_update_ms` bracket), the resolve
+                           dispatch (`cache_resolve_ms`), and a copy of the
+                           occupancy / eviction counters into the 8 B
+                           telemetry readback. A COMPUTE / SHADER_WRITE →
+                           FRAGMENT / SHADER_READ barrier then publishes the
+                           cache to `triangle.frag` (set 2, binding 0). One
+                           SSBO shared across frames in flight (rider 17 in
+                           `sync.rs`).
 5a sky_cube.comp        ─  SKYAL sky bake (`SkyCubePipeline::record_bake`, in
    sky_prefilter.comp       `build_and_upload_instances`, only when the
    sky_irradiance.comp      pipeline exists): bakes this slot's cubemap from
@@ -930,6 +946,7 @@ pipeline. Defined in
 | 1 | 25 | `STORAGE_BUFFER` | `MovedSurfaceSet` — this build's moved stable surface IDs (`[0]` = count, `[1..]` = IDs capped at `RESTIR_MAX_MOVED_SURFACES`), rewritten every frame by `upload_moved_surface_ids` (#6250). The ReSTIR mover taint's prev-occluder arm matches last frame's recorded blocker (the low bits of `Reservoir::occluderAndShadowSequence`) against it, so a mover's first moving frame (and a teleport) taints the pixels it un-occludes instead of leaving them on the parked ~346-frame tail | triangle |
 | 1 | 26 | `STORAGE_BUFFER` (read-only) | `EnvBrdfLutBuffer` — the split-sum environment BRDF, (A, B) at a `ENV_BRDF_LUT_SIZE`² grid over (NdotV, roughness), integrated exactly by `scripts/gen_env_brdf_lut.py` and written once at scene-buffer creation (M-LIGHT RLT-IBL-003). Read through `envBRDFLut` (`include/env_brdf_lut.glsl`) by the environment specular term | triangle |
 | 1 | 27 | `STORAGE_BUFFER` (read-only) | `SkyAperturePlanes` — `uvec4` header (`x` = count) and up to `MAX_COMPOSITE_SKY_APERTURES` aperture source planes (`GpuSkyAperturePlane`: centre relative to the render origin, half extents, world-to-aperture rotation), the openings a GI path must cross to read the portal sky in a bounded-aperture interior (M-LIGHT RLT-IBL-006, `pathCrossesSkyAperture`). Written every frame by `upload_sky_apertures`; zero count elsewhere | triangle |
+| 2 | 0 | `STORAGE_BUFFER` | `RadianceCacheBuffer` — the RCG hash-grid cache SSBO (header + 2^20 entries, see [Memory Budget](memory-budget.md#radiance-cache-rcg-mem-001)), one per frame in flight pointing at the same buffer (`RadianceCachePipeline::triangle_cache_set`) | triangle.frag (`radiance_cache.glsl`) |
 | 2 | 0 | `STORAGE_IMAGE` (`R32_UINT`) | Water caustic accumulator | water.frag (atomic add) |
 | 2 | 1 | `STORAGE_BUFFER` (std430, growable) | Unsized `GpuWaterParams[]` table, 400 B per active water draw | water.vert, water.frag |
 
