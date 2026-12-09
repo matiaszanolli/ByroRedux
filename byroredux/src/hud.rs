@@ -212,6 +212,16 @@ impl HudGameProfile {
         }
     }
 
+    /// The menu documents the HUD reads: its own menu, and the sneak reticle Oblivion grafts under it (#7882 — a mod's
+    /// replacement of one is read even where the menu table opens no surface for it).
+    pub(crate) fn documents(&self) -> impl Iterator<Item = &'static str> {
+        let sneak = match self.sneak {
+            HudSneak::Eye { menu, .. } => Some(menu),
+            HudSneak::Text { .. } => None,
+        };
+        std::iter::once(self.menu_path).chain(sneak)
+    }
+
     /// The driven-bar count (2 Fallout, 3 Oblivion).
     fn bar_count(&self) -> usize {
         self.bars.len()

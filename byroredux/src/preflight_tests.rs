@@ -58,7 +58,7 @@ fn a_disabled_roots_files_are_not_loaded() {
         let mut this = modded.clone();
         this.disabled = disabled;
         let (mut scan, mut sources) = (RootScan::default(), BTreeMap::new());
-        scan_root(&this, 0, "fnv", ModCatalog::embedded(), &HashMap::new(), None, &mut scan, &mut sources);
+        scan_root(&this, 0, "fnv", ModCatalog::embedded(), &HashMap::new(), None, None, &mut scan, &mut sources);
         (scan, sources.len())
     };
     let d1 = |scan: &RootScan| -> Vec<String> {
@@ -102,7 +102,7 @@ fn a_mod_root_is_classified_file_by_file() {
 
     let mut scan = RootScan::default();
     let mut sources = BTreeMap::new();
-    scan_root(&mymod, 1, "fnv", ModCatalog::embedded(), &HashMap::new(), None, &mut scan, &mut sources);
+    scan_root(&mymod, 1, "fnv", ModCatalog::embedded(), &HashMap::new(), None, None, &mut scan, &mut sources);
 
     let counts: BTreeMap<&str, usize> = scan.mechanisms.iter().map(|(id, t)| (id.as_str(), t.count)).collect();
     assert_eq!(counts, BTreeMap::from([("A5", 1), ("A6", 1), ("N2", 1), ("T8", 1)]));
@@ -131,7 +131,7 @@ fn loose_conflicts_include_unclassified_assets_and_exclude_inactive_roots() {
             std::fs::write(path, b"").unwrap();
         }
         let mut scan = RootScan::default();
-        scan_root(root, position, "fo4", catalog, &HashMap::new(), None, &mut scan, &mut sources);
+        scan_root(root, position, "fo4", catalog, &HashMap::new(), None, None, &mut scan, &mut sources);
         assert!(scan.unclassified.iter().any(|file| file == "Materials/Shared.BGSM"));
     }
     assert_eq!(
@@ -148,7 +148,7 @@ fn preflight_reports_unreadable_plugins_and_withholds_a_complete_verdict() {
     root.profile_plugins = vec![(root.path.join("Missing.esp").to_string_lossy().into_owned(), true)];
     let catalog = ModCatalog::embedded();
     let mut scan = RootScan::default();
-    scan_root(&root, 0, "fnv", catalog, &HashMap::new(), None, &mut scan, &mut BTreeMap::new());
+    scan_root(&root, 0, "fnv", catalog, &HashMap::new(), None, None, &mut scan, &mut BTreeMap::new());
     assert!(scan.unclassified.is_empty());
     let scans = &[scan];
     let game_dir = GameDirScan::default();
@@ -237,7 +237,7 @@ fn a_replaced_archive_is_told_apart_from_an_unpaired_one() {
     let paired_position = HashMap::from([(opened.as_str(), 0)]);
 
     let mut scan = RootScan::default();
-    scan_root(&root_low, 1, "fnv", ModCatalog::embedded(), &paired_position, None, &mut scan, &mut BTreeMap::new());
+    scan_root(&root_low, 1, "fnv", ModCatalog::embedded(), &paired_position, None, None, &mut scan, &mut BTreeMap::new());
     // #7603 — neither archive opens, so neither counts as a working A2.
     assert!(!scan.mechanisms.contains_key("A2"), "{:?}", scan.mechanisms.keys().collect::<Vec<_>>());
     assert_eq!(scan.not_loaded["A2"].count, 2);
@@ -363,7 +363,7 @@ fn preflight_and_vm_answer_from_the_same_winning_scripts_per_mod() {
     let mut sources = BTreeMap::new();
     for (position, root) in roots.iter().enumerate() {
         let mut scan = RootScan::default();
-        scan_root(root, position, "skyrim", ModCatalog::embedded(), &paired, Some(&provider), &mut scan, &mut sources);
+        scan_root(root, position, "skyrim", ModCatalog::embedded(), &paired, Some(&provider), None, &mut scan, &mut sources);
         assert!(scan.unclassified.is_empty(), "{:?}", scan.unclassified);
         scans.push(scan);
     }
@@ -621,7 +621,7 @@ fn a_listed_archive_opens_and_is_not_reported_as_unpaired() {
     let mut root_low = root("low", false);
     root_low.path = low.clone();
     let mut scan = RootScan::default();
-    scan_root(&root_low, 1, "fnv", ModCatalog::embedded(), &position, None, &mut scan, &mut BTreeMap::new());
+    scan_root(&root_low, 1, "fnv", ModCatalog::embedded(), &position, None, None, &mut scan, &mut BTreeMap::new());
     let notes = scan.notes.join("\n");
     assert!(!notes.contains("Listed.bsa: no enabled plugin pairs"), "{notes}");
     assert!(scan.incomplete.examples.iter().any(|note| note.contains("Listed.bsa: cannot be read")));
@@ -672,4 +672,54 @@ fn the_report_marks_an_unmeasured_d1() {
     assert_eq!(mechanisms["R1"]["disposition"], "D1", "the disposition itself is unchanged");
     assert_eq!(mechanisms["R1"]["unmeasured"], true);
     assert_eq!(mechanisms["A4"]["unmeasured"], false);
+}
+
+/// #7882 — a menu replacement the engine never reads (a menu drawn on a native page, or one not opened at all) is counted
+/// as not loaded and named, not as working; one the engine renders, or the HUD reads outside the menu table, stays loaded.
+#[test]
+fn menu_replacements_the_engine_never_reads_count_as_not_loaded() {
+    let scan = |kind: GameKind, game: &str, files: &[&str]| {
+        let tmp = tempfile::tempdir().unwrap();
+        for path in files {
+            let path = tmp.path().join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"<menu/>").unwrap();
+        }
+        let mut ui = root("ui", false);
+        ui.path = tmp.path().to_path_buf();
+        let menus = MenuFiles::new(kind, true);
+        let mut scan = RootScan::default();
+        scan_root(&ui, 0, game, ModCatalog::embedded(), &HashMap::new(), None, Some(&menus), &mut scan, &mut BTreeMap::new());
+        scan
+    };
+
+    let fnv = scan(
+        GameKind::Fallout3NV,
+        "fnv",
+        &["menus/tutorial_menu.xml", "menus/chargen/race_sex_menu.xml", "menus/main/inventory_menu.xml", "menus/prefabs/meter.xml"],
+    );
+    // The inventory document is rendered; a prefab joins no menu and is not judged.
+    assert_eq!(fnv.mechanisms["U3"].count, 2);
+    assert_eq!(fnv.not_loaded["U3"].count, 2);
+    assert!(
+        fnv.notes.contains(&"menus/tutorial_menu.xml: the engine does not open this menu yet, so the replacement is never read".to_owned()),
+        "{:?}",
+        fnv.notes
+    );
+    assert!(
+        fnv.notes.contains(&"menus/chargen/race_sex_menu.xml: the engine draws this menu on its own page, so the replacement is never read".to_owned()),
+        "{:?}",
+        fnv.notes
+    );
+
+    // Oblivion's sneak reticle has no menu surface, but the HUD grafts it in.
+    let oblivion = scan(GameKind::Oblivion, "oblivion", &["menus/main/hud_reticle.xml", "menus/main/magic_menu.xml"]);
+    assert_eq!(oblivion.mechanisms["U3"].count, 1);
+    assert_eq!(oblivion.mechanisms["U3"].examples, vec!["menus/main/hud_reticle.xml"]);
+    assert_eq!(oblivion.not_loaded["U3"].count, 1);
+
+    // A Skyrim movie the engine opens and feeds is read; one it draws natively is not.
+    let skyrim = scan(GameKind::Skyrim, "skyrim", &["interface/inventorymenu.swf", "interface/bookmenu.swf"]);
+    assert_eq!(skyrim.mechanisms["U1"].count, 1);
+    assert_eq!(skyrim.not_loaded["U1"].count, 1);
 }

@@ -629,7 +629,7 @@ disposition = "D1"
 per_game = { starfield = "D5" }
 games = ["skyrim", "fo4", "starfield"]
 paths = ["interface/**/*.swf"]
-reason = "A mod's movie resolves over the vanilla interface archive through every mod tier: loose interface files per root, then plugin-paired archives (#7336). Its host methods are served within the M48 catalogs; an unmapped method is an attributed diagnostic. Only a menu the engine opens a surface for runs a replacement (most Skyrim menus have none yet: #7042, #6668). Starfield: not built, its HUD host contract needs a separate design (ui.md)."
+reason = "A mod's movie resolves over the vanilla interface archive through every mod tier: loose interface files per root, then plugin-paired archives (#7336). Its host methods are served within the M48 catalogs; an unmapped method is an attributed diagnostic. Only a menu the engine opens a surface for runs a replacement (most Skyrim menus have none yet: #7042, #6668); the preflight counts a replacement of any other menu as not loaded and names it (#7882). Starfield: not built, its HUD host contract needs a separate design (ui.md)."
 citations = ["docs/prd/legacy-mod-compatibility.md §5.6", "byroredux/src/asset_provider/layered.rs"]
 version = 3
 
@@ -654,7 +654,7 @@ examples = "DarNified UI, Vanilla UI Plus, oHUD, UIO"
 disposition = "D1"
 games = ["oblivion", "fo3", "fnv"]
 paths = ["menus/**/*.xml"]
-reason = "crates/menuxml reads them, including <include> prefabs; a mod's menus, prefabs, fonts and HUD textures resolve over the vanilla Misc and texture archives through every mod tier (#7336). Only the documents the engine renders are read (HUD, reticle, meters, inventory, container, quantity, barter, loading, message, sleep/wait, level-up, dialogue, pause, VATS, game-gated); a replacement for any other menu XML is never opened and gets no diagnostic yet."
+reason = "crates/menuxml reads them, including <include> prefabs; a mod's menus, prefabs, fonts and HUD textures resolve over the vanilla Misc and texture archives through every mod tier (#7336). Only the documents the engine renders are read (HUD, reticle, meters, inventory, container, quantity, barter, loading, message, sleep/wait, level-up, dialogue, pause, VATS, game-gated); a replacement for any other menu XML is never opened, and the preflight counts it as not loaded and names it (#7882)."
 citations = ["docs/prd/legacy-mod-compatibility.md §3.1 U3", "byroredux/src/asset_provider/layered.rs"]
 version = 3
 

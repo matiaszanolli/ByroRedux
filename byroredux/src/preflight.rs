@@ -58,6 +58,53 @@ fn catalog_game(kind: GameKind, base_master: &Path) -> Option<&'static str> {
     })
 }
 
+/// #7882 — which menu files the engine reads: the movie or document of a menu it opens a surface for. A file the
+/// game's menu table joins to a menu the engine draws on a native page, or does not open, is never read, so a
+/// replacement of it has no effect.
+pub(crate) struct MenuFiles {
+    registry: byroredux_core::ecs::resources::MenuRegistry,
+    barter: bool,
+    fallout4: bool,
+    /// The documents the MenuXml HUD reads outside the menu table, lower-case with `\\` separators.
+    hud_documents: Vec<String>,
+}
+
+impl MenuFiles {
+    pub(crate) fn new(kind: GameKind, barter: bool) -> Self {
+        Self {
+            registry: byroredux_core::ecs::resources::MenuRegistry::new(crate::menu_stack::menu_game(kind)),
+            barter,
+            fallout4: kind == GameKind::Fallout4,
+            hud_documents: match kind {
+                GameKind::Oblivion => Some(crate::hud::HudGameProfile::oblivion()),
+                GameKind::Fallout3NV => Some(crate::hud::HudGameProfile::fallout_nv()),
+                _ => None,
+            }
+            .into_iter()
+            .flat_map(|profile| profile.documents().map(normalize_menu_path).collect::<Vec<_>>())
+            .collect(),
+        }
+    }
+
+    /// Why the engine never reads `relative`, a mod's menu movie or document; `None` when it does, or when the menu
+    /// table joins no menu to the file (a prefab, an include, a file of a menu not inventoried).
+    fn unread(&self, relative: &str) -> Option<&'static str> {
+        if self.hud_documents.contains(&normalize_menu_path(relative)) {
+            return None;
+        }
+        let def = self.registry.table().by_document(relative)?;
+        match crate::menu_drivers::menu_surface(&self.registry, def, self.barter, self.fallout4) {
+            surface if surface.reads_document() => None,
+            crate::menu_drivers::MenuSurfaceKind::Native => Some("the engine draws this menu on its own page"),
+            _ => Some("the engine does not open this menu yet"),
+        }
+    }
+}
+
+fn normalize_menu_path(path: &str) -> String {
+    path.replace('/', "\\").to_ascii_lowercase()
+}
+
 /// One classified item counted under its mechanism.
 #[derive(Default)]
 struct Tally {
@@ -304,6 +351,7 @@ pub(crate) fn run(plugin_paths: &[String], args: &[String]) -> anyhow::Result<()
 
     // #7620 — use the runtime provider for the root's scripts and for the script-name lookups those scripts make.
     let script_provider = crate::asset_provider::build_script_provider(args);
+    let menus = MenuFiles::new(kind, crate::barter::BarterRules::from_index(&index).is_some());
 
     let mut scans = Vec::new();
     let mut sources: BTreeMap<String, Sources> = BTreeMap::new();
@@ -322,7 +370,7 @@ pub(crate) fn run(plugin_paths: &[String], args: &[String]) -> anyhow::Result<()
                 root.archives.len()
             ));
         } else {
-            scan_root(root, position, game, catalog, &paired_position, Some(&script_provider), &mut scan, &mut sources);
+            scan_root(root, position, game, catalog, &paired_position, Some(&script_provider), Some(&menus), &mut scan, &mut sources);
             if scan.obscript_scripts > 0 {
                 scan.notes.push(
                     "ObScript calls are counted by command name against the catalogued extender families: a command of \
@@ -385,6 +433,7 @@ fn scan_root(
     catalog: &ModCatalog,
     paired_position: &HashMap<&str, usize>,
     scripts: Option<&ScriptProvider>,
+    menus: Option<&MenuFiles>,
     scan: &mut RootScan,
     sources: &mut BTreeMap<String, Sources>,
 ) {
@@ -445,7 +494,20 @@ fn scan_root(
                 }
             }
             _ => {
-                scan.classify_in_root(root.disabled, catalog.classify_path(game, &lower), relative.clone(), game);
+                let classified = catalog.classify_path(game, &lower);
+                // #7882 — a menu replacement (U1 movie, U3 document) the engine never reads counts as not loaded.
+                let unread = match classified {
+                    Classified::Mechanism(mechanism) if matches!(mechanism.id.as_str(), "U1" | "U3") && !root.disabled => {
+                        menus.and_then(|menus| menus.unread(&lower))
+                    }
+                    _ => None,
+                };
+                if let Some(reason) = unread {
+                    scan.classify_unloaded(classified, relative.clone(), game);
+                    scan.notes.push(format!("{relative}: {reason}, so the replacement is never read"));
+                    continue;
+                }
+                scan.classify_in_root(root.disabled, classified, relative.clone(), game);
                 if !root.disabled && is_loose_asset_path(&relative) {
                     let from = sources.entry(asset_key(&relative)).or_default();
                     if !from.contains(&(position, None)) {

@@ -115,7 +115,7 @@ impl FalloutTrade {
 impl Resource for BarterRules {}
 
 impl BarterRules {
-    fn from_index(index: &EsmIndex) -> Option<Self> {
+    pub(crate) fn from_index(index: &EsmIndex) -> Option<Self> {
         // #5921 / #7550 — the price path and its numbers are the character profile's row: executable
         // defaults, overridden by the masters' GMSTs. Nothing here asks which game is loaded.
         let model = index
