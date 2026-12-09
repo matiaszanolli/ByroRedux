@@ -108,25 +108,41 @@ pub(crate) fn merged_translation_table(
     (!sources.is_empty()).then_some((sources, table))
 }
 
+/// What an installed table was built from: the language's spellings and the enabled plugins. Every
+/// movie of a session reads the same interface sources, so these name the table.
+type TableKey = (Vec<String>, Vec<String>);
+
+/// The merged table for `spellings` and `plugins`, unless `installed` already names them. The key is
+/// compared before any file is read, so a movie load with an unchanged language and plugin set reads
+/// and parses nothing (#7934). A provider with no table at all records nothing.
+fn build_if_changed(
+    installed: &Mutex<Option<TableKey>>,
+    provider: &dyn ScaleformResourceProvider,
+    spellings: &[String],
+    plugins: &[String],
+) -> Option<(Vec<String>, HashMap<String, String>)> {
+    let mut current = installed.lock().unwrap_or_else(|e| e.into_inner());
+    if current.as_ref().is_some_and(|(languages, mods)| languages == spellings && mods == plugins) {
+        return None;
+    }
+    let built = merged_translation_table(provider, spellings, plugins)?;
+    *current = Some((spellings.to_vec(), plugins.to_vec()));
+    Some(built)
+}
+
 /// Give Ruffle's `$`-key pass the active language's merged table ([`merged_translation_table`]
 /// over the session's [`set_translation_plugins`]). Loaded once per language and plugin set; a
 /// provider with no table at all leaves the installed one in place.
 pub(crate) fn install_translations(provider: &dyn ScaleformResourceProvider, spellings: &[String]) {
-    static INSTALLED: OnceLock<Mutex<Option<String>>> = OnceLock::new();
-    let installed = INSTALLED.get_or_init(Default::default);
+    static INSTALLED: OnceLock<Mutex<Option<TableKey>>> = OnceLock::new();
     let plugins = translation_plugins().read().map(|plugins| plugins.clone()).unwrap_or_default();
-    let Some((sources, table)) = merged_translation_table(provider, spellings, &plugins) else {
+    let Some((sources, table)) = build_if_changed(INSTALLED.get_or_init(Default::default), provider, spellings, &plugins)
+    else {
         return;
     };
-    let key = sources.join("|");
-    let mut current = installed.lock().unwrap_or_else(|e| e.into_inner());
-    if current.as_deref() == Some(key.as_str()) {
-        return;
-    }
     log::info!("Scaleform translation table {}: {} key(s) from {} file(s)", sources[0], table.len(), sources.len());
     let table = Arc::new(table);
     ruffle_core::byro_translation::set_text_translator(Some(Arc::new(move |key: &str| table.get(key).cloned())));
-    *current = Some(key);
 }
 
 /// Install the active language's table from `provider` for a surface with no movie of its own (the
@@ -248,5 +264,35 @@ mod tests {
         assert_eq!(table["$Map"], "Map", "a mod cannot replace the game's key");
         assert_eq!(table["$SKI"], "SkyUI", "the earlier plugin's entry wins");
         assert_eq!(table["$Later"], "L");
+    }
+
+    /// #7934 — a second install for the same language and plugins reads no file; a changed plugin
+    /// list rebuilds, and a provider with no table leaves the recorded one alone.
+    #[test]
+    fn an_unchanged_language_and_plugin_set_reads_no_file() {
+        struct Counting(Vec<(&'static str, Vec<u8>)>, std::sync::atomic::AtomicUsize);
+        impl ScaleformResourceProvider for Counting {
+            fn load(&self, path: &str) -> std::io::Result<Option<Vec<u8>>> {
+                self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                Ok(self.0.iter().find(|(p, _)| *p == path).map(|(_, b)| b.clone()))
+            }
+        }
+        let reads = |provider: &Counting| provider.1.load(std::sync::atomic::Ordering::Relaxed);
+        let files = Counting(vec![("interface\\translate_english.txt", utf16le("$Map\tMap\r\n"))], Default::default());
+        let english = ["english".to_owned()];
+        let installed = Mutex::new(None);
+
+        assert!(build_if_changed(&installed, &files, &english, &["Skyrim.esm".to_owned()]).is_some());
+        let after_first = reads(&files);
+        assert!(after_first > 0);
+        assert!(build_if_changed(&installed, &files, &english, &["Skyrim.esm".to_owned()]).is_none());
+        assert_eq!(reads(&files), after_first, "the key is compared before any file is read");
+
+        let more = ["Skyrim.esm".to_owned(), "SkyUI_SE.esp".to_owned()];
+        assert!(build_if_changed(&installed, &files, &english, &more).is_some(), "a new plugin set rebuilds");
+
+        let empty = Counting(Vec::new(), Default::default());
+        assert!(build_if_changed(&installed, &empty, &["french".to_owned()], &more).is_none());
+        assert!(build_if_changed(&installed, &files, &english, &more).is_none(), "an empty provider recorded nothing");
     }
 }
