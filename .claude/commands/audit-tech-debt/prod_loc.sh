@@ -43,6 +43,7 @@ prod_loc() {
         *byroredux/src/acquisition_scan.rs|*crates/plugin/src/esm/records/test_support.rs) echo 0; return ;;
         *crates/renderer/src/source_scan.rs|*crates/physics/src/source_scan.rs) echo 0; return ;;
         *crates/pex/src/test_support.rs|*crates/scripting/src/obscript_schematics/fixture.rs) echo 0; return ;;
+        *crates/renderer/src/vulkan/cloud_noise/metrics.rs) echo 0; return ;;
     esac
     awk '
         # Code-only copy of a line. Carries block-comment depth (blk) and
@@ -248,6 +249,8 @@ RS
     _prod_loc_expect_listed crates/pex/src/test_support.rs crates/pex/src/lib.rs test_support
     _prod_loc_expect_listed crates/scripting/src/obscript_schematics/fixture.rs \
         crates/scripting/src/obscript_schematics.rs fixture
+    _prod_loc_expect_listed crates/renderer/src/vulkan/cloud_noise/metrics.rs \
+        crates/renderer/src/vulkan/cloud_noise.rs metrics
     rm -rf "$dir"
     [ "$fail" = 0 ] && echo "prod_loc self-test: ok"
     return $fail
