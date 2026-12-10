@@ -171,7 +171,7 @@ What the engine does today with a legacy plugin set (`--master …` `--esm`), th
    removes one tag from every record of the type, parses again and compares the two indexes with `structural_digest`
    (the order-independent digest the load-order tests use). A tag whose removal changes the index, or fails the parse, is
    decoded. A tag judged on the payloads sampled can only err toward "not decoded", which keeps bytes the parsers also read.
-   `cargo run --release -p byroredux-plugin --example inspect -- decoded-subrecords > crates/plugin/data/decoded_subrecords.toml`
+   `cargo run --release -p byroredux-plugin --example plugin_inspect -- decoded-subrecords > crates/plugin/data/decoded_subrecords.toml`
    rewrites the file from the vanilla plugins in `decode_probe::TABLE_SOURCES` (about three minutes); the ignored tests in
    `crates/plugin/tests/decoded_table_real_data.rs` re-derive each section and fail when the parsers and the file disagree,
    in the direction that loses data first. A game or record type with no entry decodes nothing, so everything of it is kept.

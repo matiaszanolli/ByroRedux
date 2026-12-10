@@ -866,7 +866,7 @@ The function rows come from this run's own scanner, run on both revisions. They 
   rename exists in either `Cargo.toml`.
 - **Impact**: Today a warning; one cargo release from a workspace-wide build error.
 - **Suggested Fix**: Name them `hkx_inspect` and `plugin_inspect` (via `[[example]] name`/`path` or by renaming the files) and
-  update the `cargo run --example inspect` mentions in docs.
+  update the `cargo run --example plugin_inspect` and `cargo run --example hkx_inspect` mentions in docs.
 
 ### Dimension 9: Test hygiene
 

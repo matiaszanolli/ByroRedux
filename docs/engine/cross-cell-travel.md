@@ -216,7 +216,7 @@ covered by the same rule.
 
 ## 8. Phase 0 census
 
-`cargo run --release -p byroredux-plugin --example inspect -- cross-space-census <game> <ESM>`
+`cargo run --release -p byroredux-plugin --example plugin_inspect -- cross-space-census <game> <ESM>`
 (the census is an `inspect` subcommand, not the separate example #6851 named:
 #5856 folds one-off probes into `inspect`). Shipped masters, 2026-11-13. An
 actor's packages are its `PKID` list with the `DPLT` default list beneath it,

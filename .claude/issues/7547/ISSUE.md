@@ -23,7 +23,7 @@ Only the rows above were compared by hand. Other record types and other games' s
 Per the module doc of `crates/plugin/tests/decoded_table_real_data.rs`, a decoded sub-record missing from the table is still kept as opaque bytes and reported as "not decoded". Nothing is lost, but the report is wrong. The `decode-table` gate in `.github/workflows/real-data-gates.yml` is expected to fail (not run; it is an ignored real-data test).
 
 ## Suggested Fix
-Regenerate with `cargo run --release -p byroredux-plugin --example inspect -- decoded-subrecords > crates/plugin/data/decoded_subrecords.toml`, then run the gate.
+Regenerate with `cargo run --release -p byroredux-plugin --example plugin_inspect -- decoded-subrecords > crates/plugin/data/decoded_subrecords.toml`, then run the gate.
 
 _Found during the 2026-11-30 audit-skill sync. Confirmed by reading the code at `76c1dd816`; not reproduced in a running engine, and no tests were run for this finding._
 

@@ -3,12 +3,12 @@
 //! censuses stay as their own examples).
 //!
 //! ```text
-//! cargo run -p byroredux-hkx --example inspect -- classes <file.hkx>
-//! cargo run -p byroredux-hkx --example inspect -- objects <file.hkx> <class> [bytes-per-object]
-//! cargo run -p byroredux-hkx --example inspect -- clip <file.hkx>
-//! cargo run -p byroredux-hkx --example inspect -- skeleton <skeleton.hkx> [max-bones]
-//! cargo run -p byroredux-hkx --example inspect -- skeletons <file.hkx>
-//! cargo run -p byroredux-hkx --example inspect -- start-clip <archive.ba2> <behavior path>
+//! cargo run -p byroredux-hkx --example hkx_inspect -- classes <file.hkx>
+//! cargo run -p byroredux-hkx --example hkx_inspect -- objects <file.hkx> <class> [bytes-per-object]
+//! cargo run -p byroredux-hkx --example hkx_inspect -- clip <file.hkx>
+//! cargo run -p byroredux-hkx --example hkx_inspect -- skeleton <skeleton.hkx> [max-bones]
+//! cargo run -p byroredux-hkx --example hkx_inspect -- skeletons <file.hkx>
+//! cargo run -p byroredux-hkx --example hkx_inspect -- start-clip <archive.ba2> <behavior path>
 //! ```
 
 use byroredux_bsa::Ba2Archive;

@@ -118,8 +118,8 @@ pub struct GameRelease {
 
 impl GameProfileEntry {
     /// True when the profile carries a non-empty root that
-    /// actually exists on disk — the UI uses this gate to grey-
-    /// out load actions against unconfigured profiles.
+    /// actually exists on disk — checked by `game-detect` to filter
+    /// unconfigured profiles from load actions.
     pub fn is_usable(&self) -> bool {
         !self.root.is_empty() && Path::new(&self.root).exists()
     }

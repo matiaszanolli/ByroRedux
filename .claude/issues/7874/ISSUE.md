@@ -13,7 +13,7 @@ Labels: low, esm-plugin, game:fo4, bug, test-gap
 - **Description**: the `[fallout4]` section says `"MATT" = []`, but Fallout 4 `MATT MNAM` has been decoded since 216260424 (Refs #6048), after the table's last regeneration (a1c54f0b9).
 - **Evidence**: `decode_probe::derive_section` run for all six sections at HEAD: this is the only difference, and no listed tag is undecoded anywhere. The ignored test `the_fallout4_section_is_current` (`crates/plugin/tests/decoded_table_real_data.rs:61`) therefore fails at HEAD.
 - **Impact**: the safe direction (the bytes are also kept as opaque). Only the ignored real-data gate sees it, which is why it keeps recurring.
-- **Suggested Fix**: regenerate with `cargo run --release -p byroredux-plugin --example inspect -- decoded-subrecords`.
+- **Suggested Fix**: regenerate with `cargo run --release -p byroredux-plugin --example plugin_inspect -- decoded-subrecords`.
 
 ## Completeness Checks
 - [ ] **SIBLING**: Same pattern checked in related files

@@ -391,7 +391,7 @@ pub const TABLE_HEADER: &str = "\
 # GENERATED, not edited: `esm::decode_probe` removes each sub-record tag from sampled real records, re-parses, and keeps
 # the tags whose removal changes the parsed index. Regenerate the file with
 #
-#   cargo run --release -p byroredux-plugin --example inspect -- decoded-subrecords > crates/plugin/data/decoded_subrecords.toml
+#   cargo run --release -p byroredux-plugin --example plugin_inspect -- decoded-subrecords > crates/plugin/data/decoded_subrecords.toml
 #
 # from the plugins in `decode_probe::TABLE_SOURCES` (the vanilla plugins of each game). `fallout3nv` is the union of
 # Fallout 3 and New Vegas (one GameKind). A record type with an empty list was probed and decodes nothing the sampled

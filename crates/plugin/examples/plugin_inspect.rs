@@ -3,14 +3,14 @@
 //! stay as their own examples).
 //!
 //! ```text
-//! cargo run --release -p byroredux-plugin --example inspect -- base-model <ESM> <form hex>...
-//! cargo run --release -p byroredux-plugin --example inspect -- cell-refs-by-base <ESM> <cell editor id> <base hex>...
-//! cargo run --release -p byroredux-plugin --example inspect -- sound-names <ESM> < names.txt
-//! cargo run --release -p byroredux-plugin --example inspect -- script-cells <ESM> <script>...
-//! cargo run --release -p byroredux-plugin --example inspect -- quest-dialogue <ESM> <quest|grep:text|speaker:npc>
-//! cargo run --release -p byroredux-plugin --example inspect -- wthr-dump <oblivion|fo3nv|skyrim|fo4|fo76|starfield> <ESM>
-//! cargo run --release -p byroredux-plugin --example inspect -- cross-space-census <game> <ESM> [<actor REFR hex> <PACK hex>]
-//! cargo run --release -p byroredux-plugin --example inspect -- decoded-subrecords [<section>] > crates/plugin/data/decoded_subrecords.toml
+//! cargo run --release -p byroredux-plugin --example plugin_inspect -- base-model <ESM> <form hex>...
+//! cargo run --release -p byroredux-plugin --example plugin_inspect -- cell-refs-by-base <ESM> <cell editor id> <base hex>...
+//! cargo run --release -p byroredux-plugin --example plugin_inspect -- sound-names <ESM> < names.txt
+//! cargo run --release -p byroredux-plugin --example plugin_inspect -- script-cells <ESM> <script>...
+//! cargo run --release -p byroredux-plugin --example plugin_inspect -- quest-dialogue <ESM> <quest|grep:text|speaker:npc>
+//! cargo run --release -p byroredux-plugin --example plugin_inspect -- wthr-dump <oblivion|fo3nv|skyrim|fo4|fo76|starfield> <ESM>
+//! cargo run --release -p byroredux-plugin --example plugin_inspect -- cross-space-census <game> <ESM> [<actor REFR hex> <PACK hex>]
+//! cargo run --release -p byroredux-plugin --example plugin_inspect -- decoded-subrecords [<section>] > crates/plugin/data/decoded_subrecords.toml
 //! ```
 //!
 //! `<game>` is `oblivion`, `fo3` / `fnv` (or `fo3nv`), `skyrim`, `fo4`, `fo76` or `starfield`.

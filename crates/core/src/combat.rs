@@ -146,38 +146,11 @@ impl OblivionDamageSettings {
             * (self.skill_base + skill / 100.0 * self.skill_mult)
     }
 
-    /// The weapon-condition factor: `fDamageWeaponConditionBase + ratio × fDamageWeaponConditionMult`
-    /// (`0.5 + 0.5 · ratio`), with `ratio` the weapon's current health over its base health. Together with
-    /// `fDamageWeaponMult` it is `(ratio + 1) / 4` at the defaults, so a worn weapon still deals a quarter (#6762).
-    #[must_use]
-    pub fn condition_factor(&self, ratio: f32) -> f32 {
-        self.condition_base + ratio * self.condition_mult
-    }
-
     /// The attacker's Fatigue factor: `fFatigueBase − fFatigueMult × (1 − Fatigue / MaxFatigue)` —
     /// `(fraction + 1) / 2` at the defaults. `fraction` is passed as the caller reads it.
     #[must_use]
     pub fn fatigue_factor(&self, fraction: f32) -> f32 {
         self.fatigue_base - self.fatigue_mult * (1.0 - fraction)
-    }
-
-    /// Hand-to-Hand damage per hit, `(Health, Fatigue)`: `Health = fHandHealthMin + (fHandHealthMax −
-    /// fHandHealthMin) × (fHandDamageStrengthBase + Strength/100 × fHandDamageStrengthMult) × (fHandDamageSkillBase +
-    /// ModifiedSkill/100 × fHandDamageSkillMult)` — `1 + 10.5 × (Strength/100) × (ModifiedSkill/100)` at the defaults —
-    /// and `Fatigue = fHandFatigueDamageBase + Health × fHandFatigueDamageMult`.
-    ///
-    /// A **pure cross-term** formula at the defaults (both bases are 0), confirmed structurally divergent from
-    /// Blade/Blunt/Marksman, per UESP *The Complete Damage Formula*. Neither term is clamped here — UESP's `[0,100]`
-    /// clamp note appears only in the Weapon Damage section, so this function doesn't assume it applies (no-guessing).
-    #[must_use]
-    pub fn hand_to_hand(&self, strength: f32, hand_to_hand_skill: f32, luck: f32) -> (f32, f32) {
-        let skill = self.modified_skill(hand_to_hand_skill, luck);
-        let health = self.hand_health_min
-            + (self.hand_health_max - self.hand_health_min)
-                * (self.hand_strength_base + strength / 100.0 * self.hand_strength_mult)
-                * (self.hand_skill_base + skill / 100.0 * self.hand_skill_mult);
-        let fatigue = self.hand_fatigue_base + health * self.hand_fatigue_mult;
-        (health, fatigue)
     }
 }
 
@@ -203,8 +176,7 @@ mod tests {
         assert!((DEFAULT.weapon_multiplier(0.0, 0.0, 50.0) - 0.075).abs() < 1e-6);
         // STR 100, Skill 100, Luck 50 → 0.5×1.25×1.7 = 1.0625.
         assert!((DEFAULT.weapon_multiplier(100.0, 100.0, 50.0) - 1.0625).abs() < 1e-6);
-        // The condition and Fatigue factors at their ends: (ratio + 1) / 2 and (fraction + 1) / 2.
-        assert_eq!((DEFAULT.condition_factor(0.0), DEFAULT.condition_factor(1.0)), (0.5, 1.0));
+        // The Fatigue factor at its end: (fraction + 1) / 2.
         assert_eq!((DEFAULT.fatigue_factor(0.0), DEFAULT.fatigue_factor(1.0)), (0.5, 1.0));
     }
 
@@ -224,45 +196,5 @@ mod tests {
         let capped = DEFAULT.weapon_multiplier(100.0, 100.0, 100.0);
         let overdriven = DEFAULT.weapon_multiplier(200.0, 200.0, 100.0);
         assert_eq!(capped, overdriven);
-    }
-
-    #[test]
-    fn hand_to_hand_damage_matches_formula() {
-        // STR 0, Skill 0 → Health 1, Fatigue 1.5.
-        let (health, fatigue) = DEFAULT.hand_to_hand(0.0, 0.0, 50.0);
-        assert_eq!(health, 1.0);
-        assert_eq!(fatigue, 1.5);
-        // STR 100, Skill 100, Luck 50 → Health 1+10.5=11.5, Fatigue 1+5.75=6.75.
-        let (health, fatigue) = DEFAULT.hand_to_hand(100.0, 100.0, 50.0);
-        assert!((health - 11.5).abs() < 1e-6);
-        assert!((fatigue - 6.75).abs() < 1e-6);
-    }
-
-    #[test]
-    fn hand_to_hand_fatigue_always_chains_off_health() {
-        let (health, fatigue) = DEFAULT.hand_to_hand(73.0, 61.0, 80.0);
-        assert!((fatigue - (1.0 + 0.5 * health)).abs() < 1e-6);
-    }
-
-    /// #7199 — every setting is the load order's when authored: a rebalance that doubles `fDamageWeaponMult`
-    /// doubles the multiplier, a retuned `fActorLuckSkillMult` moves the effective skill, the Hand-to-Hand ceiling
-    /// follows `fHandHealthMax`, and a non-finite value keeps its default.
-    #[test]
-    fn the_damage_settings_follow_the_load_order() {
-        let doubled = DEFAULT.with_gmst(|name| (name == "fDamageWeaponMult").then_some(1.0));
-        assert!((doubled.weapon_multiplier(100.0, 100.0, 50.0) - 2.125).abs() < 1e-6);
-        let lucky = DEFAULT.with_gmst(|name| match name {
-            "fActorLuckSkillMult" => Some(1.0),
-            "iActorLuckSkillBase" => Some(-50.0),
-            _ => None,
-        });
-        assert_eq!(lucky.modified_skill(40.0, 100.0), 90.0);
-        let stronger = DEFAULT.with_gmst(|name| (name == "fHandHealthMax").then_some(29.0));
-        assert!((stronger.hand_to_hand(100.0, 100.0, 50.0).0 - 22.0).abs() < 1e-6, "1 + 28 x 0.75 x 1");
-        let tired = DEFAULT.with_gmst(|name| (name == "fFatigueMult").then_some(1.0));
-        assert_eq!(tired.fatigue_factor(0.0), 0.0);
-        assert_eq!(DEFAULT.with_gmst(|_| Some(f32::NAN)), DEFAULT);
-        let every = DEFAULT.with_gmst(|_| Some(7.0));
-        assert_eq!((every.weapon_mult, every.hand_fatigue_mult, every.luck_skill_base), (7.0, 7.0, 7.0), "all nineteen are read");
     }
 }

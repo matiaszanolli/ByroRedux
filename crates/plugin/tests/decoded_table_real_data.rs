@@ -33,7 +33,7 @@ fn check(section: &str, game: GameKind) {
             lost.push(format!("{} {}", encode_tag(record_type), encode_tag(tag)));
         }
     }
-    let how = "regenerate the file: cargo run --release -p byroredux-plugin --example inspect -- decoded-subrecords > crates/plugin/data/decoded_subrecords.toml";
+    let how = "regenerate the file: cargo run --release -p byroredux-plugin --example plugin_inspect -- decoded-subrecords > crates/plugin/data/decoded_subrecords.toml";
     assert!(lost.is_empty(), "[{section}] the table lists sub-records no parser decodes any more, so they would be dropped, not kept: {lost:?} — {how}");
     assert!(stale.is_empty(), "[{section}] the parsers now decode sub-records the table does not list: {stale:?} — {how}");
 }
