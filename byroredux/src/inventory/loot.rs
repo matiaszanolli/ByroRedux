@@ -236,6 +236,27 @@ pub(crate) fn non_playable_item(index: &EsmIndex, form: u32) -> bool {
     index.items.get(&form).is_some_and(|item| item.common.non_playable)
 }
 
+/// Take the playable rows out of `items`, zeroing each in place so every row
+/// keeps its position (the source's `EquipmentSlots` index into them), and
+/// return them with the positions emptied, for releasing source equipment. A
+/// row `non_playable` names, or one already empty, stays as it was. Split out
+/// of `transfer_loot`'s `LootSelection::All` arm (#7971).
+fn take_playable_rows(
+    items: &mut [ItemStack],
+    non_playable: &dyn Fn(u32) -> bool,
+) -> (Vec<ItemStack>, Vec<(InventoryIndex, u32)>) {
+    let mut emptied = Vec::new();
+    let mut taken = Vec::with_capacity(items.len());
+    for (position, row) in items.iter_mut().enumerate() {
+        if non_playable(row.base_form_id) || (row.count == 0 && row.instance.is_none()) {
+            continue;
+        }
+        emptied.push((InventoryIndex(position as u32), row.base_form_id));
+        taken.push(std::mem::replace(row, ItemStack::new(row.base_form_id, 0)));
+    }
+    (taken, emptied)
+}
+
 /// Check that `Inventory::add` can merge this plain stack without saturating.
 pub(crate) fn can_receive_stack(inventory: &Inventory, stack: ItemStack, count: u32) -> Option<()> {
     if stack.instance.is_none()
@@ -313,18 +334,10 @@ pub(crate) fn transfer_loot(
                 if stacks.iter().any(|stack| stack.count > 0 && non_playable(stack.base_form_id)) {
                     // Rows keep their positions, since the source's `EquipmentSlots` index into them: a taken
                     // row is zeroed in place (#7231), a non-playable one stays as it was.
-                    let mut emptied = Vec::new();
-                    let mut taken = Vec::with_capacity(stacks.len());
-                    for (position, row) in stacks.iter_mut().enumerate() {
-                        if non_playable(row.base_form_id) || (row.count == 0 && row.instance.is_none()) {
-                            continue;
-                        }
-                        emptied.push((InventoryIndex(position as u32), row.base_form_id));
-                        taken.push(std::mem::replace(row, ItemStack::new(row.base_form_id, 0)));
-                    }
+                    let (new_stacks, new_emptied) = take_playable_rows(&mut stacks, &non_playable);
                     source_inventory.items = stacks;
-                    emptied_rows = Some(emptied);
-                    stacks = taken;
+                    stacks = new_stacks;
+                    emptied_rows = Some(new_emptied);
                 }
                 outcome.item_count = stacks.iter().map(|stack| u64::from(stack.count)).sum();
                 // #7231 — a row zeroed in place (a spent, sold or removed stack keeps its position) moved nothing: it
