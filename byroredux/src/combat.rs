@@ -2232,6 +2232,7 @@ mod tests {
     use byroredux_core::ecs::components::InventoryIndex;
     use byroredux_core::ecs::components::{FollowBehavior, FollowState};
     use byroredux_scripting::EvaluatePackageRequest;
+    use std::sync::Arc;
 
     /// #4452 — the melee-damage helper honours DerivedScope's consumer
     /// contract (same both-fields check as `GetActorValue`): only an
@@ -2430,7 +2431,7 @@ mod tests {
             },
         });
         world.insert_resource(byroredux_scripting::ActorValueNames::from_index(&index));
-        world.insert_resource(crate::components::LoadedCellIndex(std::sync::Arc::new(index)));
+        world.insert_resource(crate::components::LoadedCellIndex::from_arc(std::sync::Arc::new(index)));
         world.get_mut::<byroredux_scripting::HitEvent>(actor).unwrap().physical =
             Some(byroredux_scripting::events::PhysicalHit::from_attacker(17.0));
         let mut catalog = HandCatalog::default();
@@ -2533,7 +2534,7 @@ mod tests {
             index.items.insert(CUIRASS, armor(CUIRASS, 1000));
             index.items.insert(GREAVES, armor(GREAVES, 550));
             world.insert_resource(byroredux_scripting::ActorValueNames::from_index(&index));
-            world.insert_resource(crate::components::LoadedCellIndex(std::sync::Arc::new(index)));
+            world.insert_resource(crate::components::LoadedCellIndex::from_arc(std::sync::Arc::new(index)));
             world.insert_resource(ArmorRatingModel::OBLIVION);
             world.register::<EquipmentSlots>();
             world.register::<Inventory>();
@@ -2595,7 +2596,7 @@ mod tests {
                 index.actor_values.insert(form, AvifRecord { form_id: form, editor_id: format!("AV{name}"), ..Default::default() });
             }
             world.insert_resource(byroredux_scripting::ActorValueNames::from_index(&index));
-            world.insert_resource(crate::components::LoadedCellIndex(std::sync::Arc::new(index)));
+            world.insert_resource(crate::components::LoadedCellIndex::from_arc(std::sync::Arc::new(index)));
             world.insert_resource(ArmorRatingModel::OBLIVION);
             world.get_mut::<ActorValues>(target).unwrap().set_base(RESIST, 50.0);
             world.insert(aggressor, ActorValues::from_pairs([(HAND_TO_HAND, hand_to_hand)]));
@@ -2927,7 +2928,7 @@ mod tests {
             },
         );
         byroredux_scripting::perk_entry_points::install_perk_entry_points(&mut world, &index);
-        world.insert_resource(crate::components::LoadedCellIndex(std::sync::Arc::new(index)));
+        world.insert_resource(crate::components::LoadedCellIndex::from_arc(std::sync::Arc::new(index)));
         world.insert(victim, Inventory::new());
 
         add_death_leveled_lists(&world, killer, victim);
@@ -2949,7 +2950,7 @@ mod tests {
         const MEAT: u32 = 0x0010_0002;
         let mut world = World::new();
         world.register::<Inventory>();
-        world.insert_resource(crate::components::LoadedCellIndex(Default::default()));
+        world.insert_resource(crate::components::LoadedCellIndex::from_arc(Arc::new(Default::default())));
         let (killed, rebuilt) = (world.spawn(), world.spawn());
         for actor in [killed, rebuilt] {
             world.insert(actor, PendingDeathItem(MEAT));
@@ -3574,7 +3575,7 @@ mod tests {
         let mut world = World::new();
         world.register::<ActorValues>();
         world.register::<EquippedWeapon>();
-        world.insert_resource(crate::components::LoadedCellIndex(std::sync::Arc::new(index)));
+        world.insert_resource(crate::components::LoadedCellIndex::from_arc(std::sync::Arc::new(index)));
         let mut rs = CharacterRuleset::new(LevelingModel::FNV);
         rs.push_derived(MELEE_DAMAGE, DerivedStatFormula::affine(DerivedInput::actor_value(STRENGTH), 0.5, 0.0));
         world.insert_resource(rs);
@@ -3773,7 +3774,7 @@ mod tests {
         let mut world = World::new();
         world.register::<ActorValues>();
         world.register::<EquippedWeapon>();
-        world.insert_resource(crate::components::LoadedCellIndex(std::sync::Arc::new(index)));
+        world.insert_resource(crate::components::LoadedCellIndex::from_arc(std::sync::Arc::new(index)));
         let swing = |world: &mut World, weapon: u32, left: f32, right: f32| {
             let actor = world.spawn();
             world.insert(actor, ActorValues::from_pairs([(LEFT_ARM, left), (RIGHT_ARM, right)]));
@@ -3900,7 +3901,7 @@ mod tests {
         let world_with = |index: EsmIndex| {
             let mut world = World::new();
             world.register::<EquippedWeapon>();
-            world.insert_resource(crate::components::LoadedCellIndex(std::sync::Arc::new(index)));
+            world.insert_resource(crate::components::LoadedCellIndex::from_arc(std::sync::Arc::new(index)));
             let unarmed = world.spawn();
             let armed = world.spawn();
             world.insert(
@@ -4366,7 +4367,7 @@ mod tests {
         for (oblivion_type, swings) in [(5u8, 0u64), (3, 1)] {
             let (mut world, aggressor) = attack_edge_fixture(PlayerMode::Character);
             world.insert_resource(byroredux_core::character::BowModel::OBLIVION);
-            world.insert_resource(crate::components::LoadedCellIndex(std::sync::Arc::new(weapon_of(oblivion_type))));
+            world.insert_resource(crate::components::LoadedCellIndex::from_arc(std::sync::Arc::new(weapon_of(oblivion_type))));
             world.insert(
                 aggressor,
                 EquippedWeapon { inventory_index: InventoryIndex(0), base_form_id: WEAPON, damage: 8.0, reach: 0.0, speed: 0.0 },
