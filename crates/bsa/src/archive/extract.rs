@@ -6,6 +6,7 @@
 //! versions — the version branch is the codec dispatch only.
 
 use super::{normalize_path, BsaArchive, BSA_V_SKYRIM_SE};
+use crate::dds_format::dxgi_block_geometry;
 use crate::read_at::ReadAt;
 use crate::safety::{checked_chunk_size, checked_chunk_size_usize};
 use std::io;
@@ -331,7 +332,7 @@ fn dds_floor(header: &[u8], file_len: usize) -> Option<DdsFloor> {
         {
             return None;
         }
-        (DDS_DX10_HEADER_LEN, dxgi_block(u32_at(128)?)?)
+        (DDS_DX10_HEADER_LEN, dxgi_block_geometry(u32_at(128)?)?)
     } else if pf_flags & DDPF_FOURCC != 0 {
         (DDS_HEADER_LEN, fourcc_block(fourcc)?)
     } else {
@@ -362,29 +363,14 @@ fn dds_floor(header: &[u8], file_len: usize) -> Option<DdsFloor> {
     (header_len.checked_add(end)? <= file_len).then_some(DdsFloor { header_len, payload: start..end })
 }
 
-use crate::dds_format::dxgi_block_geometry;
-
 /// Block geometry of a legacy FourCC format, as (texels per block edge,
 /// bytes per block).
-/// Kept alongside `dxgi_block_geometry` (issue #7975) for backward
-/// compatibility with callers that still reference the raw FourCC match.
-pub fn fourcc_block(fourcc: &[u8]) -> Option<(u32, u32)> {
-    // FourCC codes are legacy; map to block geometry via DXGI lookup.
+fn fourcc_block(fourcc: &[u8]) -> Option<(u32, u32)> {
     match fourcc {
-        b"DXT1" | b"ATI1" | b"BC4U" | b"BC4S" => dxgi_block_geometry(71),
-        b"DXT2" | b"DXT3" | b"DXT4" | b"DXT5" | b"ATI2" | b"BC5U" | b"BC5S" => {
-            dxgi_block_geometry(75)
-        }
+        b"DXT1" | b"ATI1" | b"BC4U" | b"BC4S" => Some((4, 8)),
+        b"DXT2" | b"DXT3" | b"DXT4" | b"DXT5" | b"ATI2" | b"BC5U" | b"BC5S" => Some((4, 16)),
         _ => None,
     }
-}
-
-/// Block geometry of a DXGI format, as (texels per block edge, bytes per
-/// block); `None` for a format the floor read does not size.
-///
-/// Uses `byroredux_bsa::dds_format::dxgi_block_geometry` (issue #7975).
-pub fn dxgi_block(format: u32) -> Option<(u32, u32)> {
-    dxgi_block_geometry(format)
 }
 
 /// Level count of a full chain down to 1x1.

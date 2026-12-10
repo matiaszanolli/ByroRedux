@@ -45,7 +45,6 @@
 
 use byroredux_bsa::BsaArchive;
 use byroredux_menuxml::tex::Rgba8;
-use byroredux_spt::examples::common::corpus::{definition as compare_definition, texture_exists as compare_exists};
 use byroredux_spt::generate::{Choices, Outcome, Tree};
 use byroredux_spt::recon::compare::{
     Candidate, Checks, Frame, Judged, ModelReport, RENDER_SIZE, RankReport, Reference,
@@ -100,8 +99,7 @@ struct Source {
 
 impl Source {
     fn exists(&self, path: &str) -> bool {
-        let path = format!("textures\\{}", path.to_ascii_lowercase());
-        self.textures.iter().any(|a| a.contains(&path))
+        corpus::texture_exists(&self.textures, path)
     }
 
     /// A resolved texture path, decoded once.
@@ -119,14 +117,10 @@ impl Source {
     }
 
     fn definition(&self, model: &str) -> Vec<u8> {
-        compare_definition(&self.meshes, model)
+        corpus::definition(&self.meshes, model)
     }
 
-    fn exists(&self, path: &str) -> bool {
-        compare_exists(&self.textures, path)
-    }
-
-    fn texture(&self, found: Option<&String>) -> Option<Rc<Texture>> {
+    fn billboard(&self, model: &str) -> (String, Vec<u8>) {
         let path = billboard_path(model);
         let bytes = extract_from(&self.textures, &path);
         (path, bytes)

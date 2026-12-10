@@ -1351,52 +1351,28 @@ fn pitch_or_linear_size_for(
     height: u32,
     total_bytes: usize,
 ) -> (u32, u32) {
-    // Block-compressed and uncompressed DXGI block geometry, shared with
-    // the BSA floor reader (issue #7975).  Formats not recognised here
-    // fall through to the legacy total-bytes fallback.
-    let block_bytes = dxgi_block_geometry(dxgi_format as u32)
-        .map(|(_, bytes)| bytes);
-    let bpp = block_bytes.unwrap_or(0);
-
-    // Block-compressed formats we encounter in Bethesda BA2s. Block
-    // sizes are per 4×4 texel block.
-    if let Some(bb) = block_bytes {
-        // #4656 — widen before multiplying. Both dimensions are file-controlled
-        // u16s: 16384 blocks a side × 16 bytes/block is exactly 2^32, so a
-        // crafted 65535² BC7 record overflowed `u32` here — a debug-build panic
-        // on the main thread at extract time, a silent wrap in release. The DDS
-        // field is only 32 bits wide, so saturate: a size that cannot be
-        // represented is reported as the largest one that can (loaders that
-        // read this legacy field at all only size a buffer from it; the
-        // engine's own `dds.rs` recomputes mip sizes and ignores it).
-        let bw = u64::from(width.div_ceil(4).max(1));
-        let bh = u64::from(height.div_ceil(4).max(1));
-        let linear_size = u32::try_from(bw * bh * u64::from(bb)).unwrap_or(u32::MAX);
-        return (linear_size, DDSD_LINEARSIZE);
-    }
-
-    // Uncompressed DXGI formats observed in Bethesda BA2 DX10
-    // archives. Bytes-per-pixel per Microsoft's DXGI_FORMAT enum:
-    //   28 = R8G8B8A8_UNORM       (4 bpp)
-    //   29 = R8G8B8A8_UNORM_SRGB  (4 bpp)
-    //   87 = B8G8R8A8_UNORM       (4 bpp) — FO4 normal maps
-    //   88 = B8G8R8X8_UNORM       (4 bpp) — BGRX, UFO4P + mods (#1596)
-    //   91 = B8G8R8A8_UNORM_SRGB  (4 bpp)
-    //   56 = R16_UNORM            (2 bpp) — height / mask textures
-    //   61 = R8_UNORM             (1 bpp) — mono masks
-    //   10 = R16G16B16A16_FLOAT   (8 bpp) — cubemaps + the LTC area-light
-    //                                       LUT (#2628 / SF-D1-02)
-    //   11 = R16G16B16A16_UNORM   (8 bpp) — gas-giant gradient textures
-    //   31 = R8G8B8A8_SNORM       (4 bpp) — chargen face normal maps
-    // For uncompressed, the pitch is the byte length of one row of
-    // pixels (`width * bpp`) — NOT the total buffer size.
-    let bpp = dxgi_block_geometry(dxgi_format as u32)
-        .map(|(_, bytes)| bytes)
-        .unwrap_or(0);
-
-    if bpp != 0 {
-        // Cannot overflow: `width` came from a u16 and `b` is at most 8.
-        return (width * bpp, DDSD_PITCH);
+    // The block geometry is shared with the BSA floor reader (#7975). A block
+    // edge of one texel means uncompressed; the header field differs.
+    match dxgi_block_geometry(u32::from(dxgi_format)) {
+        // For uncompressed, the pitch is the byte length of one row of
+        // pixels — NOT the total buffer size. Cannot overflow: `width` came
+        // from a u16 and a texel is at most 8 bytes.
+        Some((1, bytes_per_pixel)) => return (width * bytes_per_pixel, DDSD_PITCH),
+        Some((edge, block_bytes)) => {
+            // #4656 — widen before multiplying. Both dimensions are file-controlled
+            // u16s: 16384 blocks a side × 16 bytes/block is exactly 2^32, so a
+            // crafted 65535² BC7 record overflowed `u32` here — a debug-build panic
+            // on the main thread at extract time, a silent wrap in release. The DDS
+            // field is only 32 bits wide, so saturate: a size that cannot be
+            // represented is reported as the largest one that can (loaders that
+            // read this legacy field at all only size a buffer from it; the
+            // engine's own `dds.rs` recomputes mip sizes and ignores it).
+            let bw = u64::from(width.div_ceil(edge).max(1));
+            let bh = u64::from(height.div_ceil(edge).max(1));
+            let linear_size = u32::try_from(bw * bh * u64::from(block_bytes)).unwrap_or(u32::MAX);
+            return (linear_size, DDSD_LINEARSIZE);
+        }
+        None => {}
     }
 
     // Unknown format — report the entire pixel payload with

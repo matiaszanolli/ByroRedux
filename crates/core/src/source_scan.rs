@@ -160,103 +160,177 @@ pub fn strip_comments(src: &str) -> String {
     out
 }
 
-/// Skip past a comment or literal starting at byte index `i`, returning the
-/// index of the first byte after the construct. Used by blank-pass scanners
-/// that need to keep offsets aligned.
-#[must_use]
-pub fn skip_literal_or_comment(bytes: &[u8], i: usize) -> Option<usize> {
-    if i >= bytes.len() {
-        return None;
-    }
-    let c = bytes[i];
-    // Line comment `//`
-    if c == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
-        let mut j = i + 2;
-        while j < bytes.len() && bytes[j] != b'\n' {
-            j += 1;
-        }
-        return Some(j);
-    }
-    // Block comment `/* ... */`
-    if c == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
-        let mut depth = 1usize;
-        let mut j = i + 2;
-        while j < bytes.len() && depth > 0 {
-            if bytes[j] == b'*' && j + 1 < bytes.len() && bytes[j + 1] == b'/' {
-                depth -= 1;
-                j += 2;
-            } else {
-                j += 1;
-            }
-        }
-        return Some(j);
-    }
-    // String literal `..."`
-    if c == b'"' {
-        let mut j = i + 1;
-        while j < bytes.len() && bytes[j] != b'"' {
-            j += if j + 1 < bytes.len() && bytes[j] == b'\\' { 2 } else { 1 };
-        }
-        return Some(j + 1);
-    }
-    // Char literal `'...'` — discriminate from lifetimes (`'a`)
-    if c == b'\'' {
-        // Need at least 2 more bytes for the content + closing quote
-        if i + 2 >= bytes.len() {
-            return None;
-        }
-        let second = bytes.get(i + 1);
-        let third = bytes.get(i + 2);
-        // If the second byte is a backslash, it's an escaped char literal
-        // that closes after the escaped character.
-        if second == Some(&b'\\') && third.is_some() {
-            // Find the closing quote: after the backslash and the escaped char
-            let mut j = i + 3; // skip '\'' + '\\' + escaped_char
-            while j < bytes.len() && bytes[j] != b'\'' {
-                j += if j + 1 < bytes.len() && bytes[j] == b'\\' { 2 } else { 1 };
-            }
-            return Some(j + 1);
-        }
-        // If the second byte is alphanumeric, it's a lifetime `'a`, not a char literal
-        if second.map_or(false, |b| b.is_ascii_alphanumeric()) {
-            return None;
-        }
-        // Otherwise it's a regular char literal `'\''` or `'\n'` etc.
-        // Find the closing quote
-        let mut j = i + 1;
-        while j < bytes.len() && bytes[j] != b'\'' {
-            j += 1;
-        }
-        return Some(j + 1);
-    }
-    None
-}
-
-/// Remove Rust source code while preserving comments and string/char literals,
-/// so that line-number / byte-offset mapping stays intact.  The opposite
-/// operation of [`strip_comments`]: every token that is not a comment or
-/// literal becomes a space, while comments and literals are kept verbatim.
-///
-/// This is used by the "blank comments and literals" scanners (issue #7974)
-/// that need to blank out executable code while keeping every other byte
-/// in place so source-level offsets remain valid.
+/// Blank out comment text and string / char literals, keeping code and every
+/// newline, so a violation found in the result reports its source line. The
+/// reverse of [`strip_comments`]'s contract: here literals go too, because a
+/// guard's own needle strings must not satisfy it. Handles raw strings and
+/// nested block comments. Deliberately over-eager on exotic literals:
+/// over-blanking can only miss a needle in code that was never valid Rust.
+/// A non-ASCII character that is blanked becomes one space, so byte offsets
+/// are not preserved — line numbers are.
 #[must_use]
 pub fn blank_comments_and_literals(src: &str) -> String {
-    let b = src.as_bytes();
+    #[derive(PartialEq, Clone, Copy)]
+    enum State {
+        Code,
+        Line,
+        Block(usize),
+        Str,
+        Char,
+        Raw(usize),
+    }
+
+    let chars: Vec<(usize, char)> = src.char_indices().collect();
     let mut out = String::with_capacity(src.len());
+    let mut state = State::Code;
     let mut i = 0;
-    while i < b.len() {
-        let skip = skip_literal_or_comment(b, i);
-        match skip {
-            Some(j) => {
-                // Preserve the comment or literal verbatim.
-                out.push_str(&src[i..j]);
-                i = j;
+
+    // The hash count of a raw string starting at `chars[i] == 'r'`.
+    fn raw_hash_count(chars: &[(usize, char)], i: usize) -> Option<usize> {
+        let mut j = i + 1;
+        let mut hashes = 0;
+        while chars.get(j).is_some_and(|&(_, c)| c == '#') {
+            hashes += 1;
+            j += 1;
+        }
+        (chars.get(j).is_some_and(|&(_, c)| c == '"')).then_some(hashes)
+    }
+    let prev_is_ident = |chars: &[(usize, char)], i: usize| {
+        i > 0
+            && (chars[i - 1].1.is_ascii_alphanumeric() || chars[i - 1].1 == '_')
+    };
+
+    while i < chars.len() {
+        let (_, c) = chars[i];
+        match state {
+            State::Code => {
+                if c == '/'
+                    && chars.get(i + 1).is_some_and(|&(_, n)| n == '/')
+                {
+                    state = State::Line;
+                    out.push_str("  ");
+                    i += 2;
+                } else if c == '/'
+                    && chars.get(i + 1).is_some_and(|&(_, n)| n == '*')
+                {
+                    state = State::Block(1);
+                    out.push_str("  ");
+                    i += 2;
+                } else if c == '"' {
+                    state = State::Str;
+                    out.push(' ');
+                    i += 1;
+                } else if c == '\'' {
+                    let n1 = chars.get(i + 1).map_or('\0', |&(_, n)| n);
+                    let n2 = chars.get(i + 2).map_or('\0', |&(_, n)| n);
+                    if n1 == '\\' || n2 == '\'' {
+                        // Char literal — blank through the closing tick.
+                        state = State::Char;
+                    }
+                    out.push(' ');
+                    i += 1;
+                } else if c == 'r'
+                    && !prev_is_ident(&chars, i)
+                    && raw_hash_count(&chars, i).is_some()
+                {
+                    let hashes = raw_hash_count(&chars, i).unwrap_or(0);
+                    state = State::Raw(hashes);
+                    out.push(' ');
+                    i += 1;
+                } else if c == 'b'
+                    && chars.get(i + 1).is_some_and(|&(_, n)| n == 'r')
+                    && raw_hash_count(&chars, i + 1).is_some()
+                {
+                    // `br#"…"#` byte raw string — skip the prefix, let the
+                    // Raw arm blank the contents.
+                    state = State::Raw(raw_hash_count(&chars, i + 1).unwrap_or(0));
+                    out.push_str("  ");
+                    i += 2;
+                } else {
+                    out.push(c);
+                    i += 1;
+                }
             }
-            None => {
-                // Not in a construct — emit a space to keep offsets.
-                out.push(' ');
+            State::Line => {
+                if c == '\n' {
+                    state = State::Code;
+                    out.push('\n');
+                } else {
+                    out.push(' ');
+                }
                 i += 1;
+            }
+            State::Block(depth) => {
+                if c == '/'
+                    && chars.get(i + 1).is_some_and(|&(_, n)| n == '*')
+                {
+                    state = State::Block(depth + 1);
+                    i += 1;
+                } else if c == '*'
+                    && chars.get(i + 1).is_some_and(|&(_, n)| n == '/')
+                {
+                    state = if depth == 1 {
+                        State::Code
+                    } else {
+                        State::Block(depth - 1)
+                    };
+                    i += 1;
+                } else if c == '\n' {
+                    out.push('\n');
+                }
+                i += 1;
+            }
+            State::Str => {
+                if c == '\\' {
+                    out.push_str("  ");
+                    i += 2;
+                } else if c == '"' {
+                    state = State::Code;
+                    out.push(' ');
+                    i += 1;
+                } else {
+                    if c == '\n' {
+                        out.push('\n');
+                    } else {
+                        out.push(' ');
+                    }
+                    i += 1;
+                }
+            }
+            State::Char => {
+                if c == '\\' {
+                    out.push_str("  ");
+                    i += 2;
+                } else if c == '\'' {
+                    state = State::Code;
+                    out.push(' ');
+                    i += 1;
+                } else {
+                    out.push(' ');
+                    i += 1;
+                }
+            }
+            State::Raw(hashes) => {
+                if c == '"' {
+                    let closes = chars
+                        .get(i + 1..i + 1 + hashes)
+                        .is_some_and(|tail| tail.iter().all(|&(_, ch)| ch == '#'));
+                    if closes {
+                        state = State::Code;
+                        out.push(' ');
+                        i += 1 + hashes;
+                    } else {
+                        out.push(' ');
+                        i += 1;
+                    }
+                } else {
+                    if c == '\n' {
+                        out.push('\n');
+                    } else {
+                        out.push(' ');
+                    }
+                    i += 1;
+                }
             }
         }
     }
@@ -673,6 +747,16 @@ mod tests {
     use super::*;
 
     /// #7178 — comments go, literals that look like comments or hold a quote stay whole.
+    #[test]
+    fn blank_comments_and_literals_keeps_code_and_lines_only() {
+        let src = "let a = \"needle // not a comment\"; // needle\n/* outer /* needle */ still */ b('n', r#\"needle \"quoted\"\"#);\nfn f<'a>(x: &'a u8) {}";
+        let out = blank_comments_and_literals(src);
+        assert!(!out.contains("needle") && !out.contains("still"));
+        assert!(out.contains("let a =") && out.contains("b(") && out.contains("fn f<"));
+        assert!(out.contains("a>(x: &"), "a lifetime does not swallow the code after it");
+        assert_eq!(out.lines().count(), src.lines().count());
+    }
+
     #[test]
     fn strip_comments_keeps_code_and_literals() {
         let src = "let a = x.f; // y.g\nlet s = \"// z.h\"; /* w.i /* nested */ still */ let c = '\"'; let e = '\\''; v.j // q\nlet r = r#\"/* k */\"#; let l: &'static str = \"\\\\\"; // m.n\nfn f<'a>(x: &'a u8) {}";

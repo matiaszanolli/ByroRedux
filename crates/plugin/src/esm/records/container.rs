@@ -94,35 +94,22 @@ pub struct LeveledList {
 }
 
 impl LeveledList {
-    /// The chance the list rolls "nothing" now: the value of its `LVLG` global when it names one that `globals`
+    /// The chance the list rolls "nothing" now: the value of its `LVLG` global when it names one that `global`
     /// resolves (clamped to 0–100), else the authored `LVLD`.
-    pub fn effective_chance_none(&self, globals: &dyn Fn(u32) -> Option<f32>) -> u8 {
-        match self.chance_none_global.and_then(globals) {
+    pub fn effective_chance_none(&self, global: &dyn Fn(u32) -> Option<f32>) -> u8 {
+        match self.chance_none_global.and_then(global) {
             Some(value) if value.is_finite() => value.clamp(0.0, 100.0).round() as u8,
             _ => self.chance_none,
         }
     }
 
-    /// Returns whether a roll decides "chance none" — i.e. the list yields
-    /// no actor/item.  Takes a random-roll closure so the caller controls
-    /// determinism; `pick_leveled_actor` passes a world-scoped roll, while
-    /// `walk_leveled_items` uses its own `>= 100` check through `effective_chance_none`.
+    /// Whether this visit yields nothing, by [`Self::effective_chance_none`].
+    /// `roll` is drawn only when that chance is above zero, so a list that
+    /// cannot yield nothing leaves a seeded pick's sequence alone.
     #[must_use]
     pub fn rolls_nothing(&self, globals: &dyn Fn(u32) -> Option<f32>, roll: &mut impl FnMut() -> u64) -> bool {
-        match self.chance_none_global.and_then(globals) {
-            Some(value) if value.is_finite() => {
-                let threshold = value.clamp(0.0, 100.0).round() as u64;
-                roll() % 100 < threshold
-            }
-            _ => {
-                // Fall back to the authored `chance_none` when no `LVLG`
-                // global is present.  This preserves the original behaviour:
-                /// - `chance_none == 0`  → never yield nothing (always produce a result)
-                /// - `chance_none > 0`   → yield nothing when `roll % 100 < chance_none`
-                let threshold = self.chance_none as u64;
-                roll() % 100 < threshold
-            }
-        }
+        let chance = self.effective_chance_none(globals);
+        chance > 0 && roll() % 100 < u64::from(chance)
     }
 }
 

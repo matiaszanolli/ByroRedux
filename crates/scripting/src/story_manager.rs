@@ -321,7 +321,9 @@ impl StoryManagerRng {
     /// dependency for the same reason the dialogue selector rolls its
     /// own: the selection quality a node-pool pick needs is minimal.
     pub fn next_u64(&mut self) -> u64 {
-        byroredux_core::hash::splitmix64(self.state)
+        let draw = byroredux_core::hash::splitmix64(self.state);
+        self.state = self.state.wrapping_add(byroredux_core::hash::SPLITMIX64_GAMMA);
+        draw
     }
 
     /// Uniform `f32` in `[0, 1]`, both ends reachable (24 random bits over

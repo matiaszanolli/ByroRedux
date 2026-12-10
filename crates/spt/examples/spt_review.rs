@@ -30,7 +30,6 @@
 
 use byroredux_bsa::BsaArchive;
 use byroredux_plugin::esm::records::TreeRecord;
-use byroredux_spt::examples::common::corpus::{definition as review_definition, texture_exists as review_exists};
 use byroredux_spt::recon::games::{GAMES, steam_root};
 use byroredux_spt::recon::score::ScoreRecord;
 use byroredux_spt::recon::variants::{Record, SpeciesSet, approved_split, hashes};
@@ -43,7 +42,7 @@ use std::path::PathBuf;
 
 #[path = "common/corpus.rs"]
 mod corpus;
-use corpus::{die, extract_from, open_all, speedtree_records, tree_record};
+use corpus::{die, open_all, speedtree_records, tree_record};
 
 fn docs(file: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -60,11 +59,11 @@ struct Source {
 
 impl Source {
     fn definition(&self, model: &str) -> Vec<u8> {
-        review_definition(&self.meshes, model)
+        corpus::definition(&self.meshes, model)
     }
 
     fn exists(&self, path: &str) -> bool {
-        review_exists(&self.textures, path)
+        corpus::texture_exists(&self.textures, path)
     }
 }
 

@@ -608,21 +608,20 @@ impl SaveRegistry {
 /// Minimal FNV-1a 64-bit hasher — deterministic across runs and builds
 /// (unlike `DefaultHasher`, whose `std` implementation is unspecified),
 /// which the on-disk schema fingerprint requires.
-/// Uses `byroredux_core::hash::fnv1a_64` (issue #7973).
 struct FnvHasher(u64);
 
 impl FnvHasher {
     fn new() -> Self {
-        Self(0)
+        Self(byroredux_core::hash::FNV1A_64_OFFSET)
     }
 }
 
 impl Hasher for FnvHasher {
     fn finish(&self) -> u64 {
-        byroredux_core::hash::fnv1a_64_free(self.0, &[])
+        self.0
     }
     fn write(&mut self, bytes: &[u8]) {
-        self.0 = byroredux_core::hash::fnv1a_64_free(self.0, bytes);
+        self.0 = byroredux_core::hash::fnv1a_64_extend(self.0, bytes.iter().copied());
     }
 }
 

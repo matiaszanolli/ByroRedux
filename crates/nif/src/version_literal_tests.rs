@@ -13,6 +13,7 @@
 //! versions), and rejects both needles. `version.rs` is exempt: it is the
 //! constants authority the rule routes through.
 
+use byroredux_core::source_scan::blank_comments_and_literals;
 use std::path::{Path, PathBuf};
 
 fn walk_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -42,7 +43,7 @@ fn walk_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
 /// every controller parser and 8 live version gates; texture.rs hid the
 /// `NiTextureEffect` parser; import/walk/mod.rs hid its name resolvers).
 /// Braces inside literals are not a hazard here: the input is the output
-/// of [`strip_comments_and_strings`], which has already blanked comment
+/// of [`blank_comments_and_literals`], which has already blanked comment
 /// and literal contents — and the same stripping is what keeps a
 /// `#[cfg(test)]` *mention* in a comment or string from triggering a
 /// blank.
@@ -107,178 +108,6 @@ fn blank_test_gated_mods(code: &str) -> String {
     }
     out.extend_from_slice(&code.as_bytes()[copied..]);
     String::from_utf8(out).expect("blanking preserves UTF-8 boundaries")
-}
-
-/// Blank out comment text and string/char literal contents, preserving
-/// newlines and every other byte offset (violations report line numbers).
-/// Rough but deliberately over-eager on exotic literals: over-blanking can
-/// only miss a needle in code that was never valid Rust to begin with.
-fn strip_comments_and_strings(src: &str) -> String {
-    #[derive(PartialEq, Clone, Copy)]
-    enum State {
-        Code,
-        Line,
-        Block(usize),
-        Str,
-        Char,
-        Raw(usize),
-    }
-
-    let chars: Vec<(usize, char)> = src.char_indices().collect();
-    let mut out = String::with_capacity(src.len());
-    let mut state = State::Code;
-    let mut i = 0;
-
-    // The hash count of a raw string starting at `chars[i] == 'r'`.
-    fn raw_hash_count(chars: &[(usize, char)], i: usize) -> Option<usize> {
-        let mut j = i + 1;
-        let mut hashes = 0;
-        while chars.get(j).is_some_and(|&(_, c)| c == '#') {
-            hashes += 1;
-            j += 1;
-        }
-        (chars.get(j).is_some_and(|&(_, c)| c == '"')).then_some(hashes)
-    }
-    let prev_is_ident = |chars: &[(usize, char)], i: usize| {
-        i > 0
-            && (chars[i - 1].1.is_ascii_alphanumeric() || chars[i - 1].1 == '_')
-    };
-
-    while i < chars.len() {
-        let (_, c) = chars[i];
-        match state {
-            State::Code => {
-                if c == '/'
-                    && chars.get(i + 1).is_some_and(|&(_, n)| n == '/')
-                {
-                    state = State::Line;
-                    out.push_str("  ");
-                    i += 2;
-                } else if c == '/'
-                    && chars.get(i + 1).is_some_and(|&(_, n)| n == '*')
-                {
-                    state = State::Block(1);
-                    out.push_str("  ");
-                    i += 2;
-                } else if c == '"' {
-                    state = State::Str;
-                    out.push(' ');
-                    i += 1;
-                } else if c == '\'' {
-                    let n1 = chars.get(i + 1).map_or('\0', |&(_, n)| n);
-                    let n2 = chars.get(i + 2).map_or('\0', |&(_, n)| n);
-                    if n1 == '\\' || n2 == '\'' {
-                        // Char literal — blank through the closing tick.
-                        state = State::Char;
-                    }
-                    out.push(' ');
-                    i += 1;
-                } else if c == 'r'
-                    && !prev_is_ident(&chars, i)
-                    && raw_hash_count(&chars, i).is_some()
-                {
-                    let hashes = raw_hash_count(&chars, i).unwrap_or(0);
-                    state = State::Raw(hashes);
-                    out.push(' ');
-                    i += 1;
-                } else if c == 'b'
-                    && chars.get(i + 1).is_some_and(|&(_, n)| n == 'r')
-                    && raw_hash_count(&chars, i + 1).is_some()
-                {
-                    // `br#"…"#` byte raw string — skip the prefix, let the
-                    // Raw arm blank the contents.
-                    state = State::Raw(raw_hash_count(&chars, i + 1).unwrap_or(0));
-                    out.push_str("  ");
-                    i += 2;
-                } else {
-                    out.push(c);
-                    i += 1;
-                }
-            }
-            State::Line => {
-                if c == '\n' {
-                    state = State::Code;
-                    out.push('\n');
-                } else {
-                    out.push(' ');
-                }
-                i += 1;
-            }
-            State::Block(depth) => {
-                if c == '/'
-                    && chars.get(i + 1).is_some_and(|&(_, n)| n == '*')
-                {
-                    state = State::Block(depth + 1);
-                    i += 1;
-                } else if c == '*'
-                    && chars.get(i + 1).is_some_and(|&(_, n)| n == '/')
-                {
-                    state = if depth == 1 {
-                        State::Code
-                    } else {
-                        State::Block(depth - 1)
-                    };
-                    i += 1;
-                } else if c == '\n' {
-                    out.push('\n');
-                }
-                i += 1;
-            }
-            State::Str => {
-                if c == '\\' {
-                    out.push_str("  ");
-                    i += 2;
-                } else if c == '"' {
-                    state = State::Code;
-                    out.push(' ');
-                    i += 1;
-                } else {
-                    if c == '\n' {
-                        out.push('\n');
-                    } else {
-                        out.push(' ');
-                    }
-                    i += 1;
-                }
-            }
-            State::Char => {
-                if c == '\\' {
-                    out.push_str("  ");
-                    i += 2;
-                } else if c == '\'' {
-                    state = State::Code;
-                    out.push(' ');
-                    i += 1;
-                } else {
-                    out.push(' ');
-                    i += 1;
-                }
-            }
-            State::Raw(hashes) => {
-                if c == '"' {
-                    let closes = chars
-                        .get(i + 1..i + 1 + hashes)
-                        .is_some_and(|tail| tail.iter().all(|&(_, ch)| ch == '#'));
-                    if closes {
-                        state = State::Code;
-                        out.push(' ');
-                        i += 1 + hashes;
-                    } else {
-                        out.push(' ');
-                        i += 1;
-                    }
-                } else {
-                    if c == '\n' {
-                        out.push('\n');
-                    } else {
-                        out.push(' ');
-                    }
-                    i += 1;
-                }
-            }
-        }
-    }
-    out
 }
 
 /// `NifVersion(0x…)` with a bare packed hex literal — the shape #1042
@@ -353,7 +182,7 @@ fn line_of(code: &str, offset: usize) -> usize {
 }
 
 fn violations_in(rel_path: &str, src: &str) -> Vec<String> {
-    let code = blank_test_gated_mods(&strip_comments_and_strings(src));
+    let code = blank_test_gated_mods(&blank_comments_and_literals(src));
     let mut out = Vec::new();
     for (needle, sites) in [
         ("NifVersion(0x…)", find_nif_version_hex_literals(&code)),
@@ -419,7 +248,7 @@ fn the_needles_flag_live_code_but_not_comment_or_constant_spellings() {
         "let modern = bsver == 10;",
         "bsver > 21",
     ] {
-        let stripped = strip_comments_and_strings(live);
+        let stripped = blank_comments_and_literals(live);
         assert!(
             !find_nif_version_hex_literals(&stripped).is_empty()
                 || !find_bare_bsver_comparisons(&stripped).is_empty(),
@@ -438,7 +267,7 @@ fn the_needles_flag_live_code_but_not_comment_or_constant_spellings() {
         "let raw = r#\"bsver >= 34 raw\"#;",
         "let byte_raw = br#\"NifVersion(0x04000002)\"#;",
     ] {
-        let stripped = strip_comments_and_strings(sanctioned);
+        let stripped = blank_comments_and_literals(sanctioned);
         assert!(
             find_nif_version_hex_literals(&stripped).is_empty()
                 && find_bare_bsver_comparisons(&stripped).is_empty(),
@@ -454,7 +283,7 @@ fn the_needles_flag_live_code_but_not_comment_or_constant_spellings() {
 fn test_gated_modules_are_blanked_without_hiding_what_surrounds_them() {
     // Trailing inline module (the old cut's exact case).
     let src = "fn a() {}\n\n#[cfg(test)]\nmod fixtures {\n    NifVersion(0x1401_0001);\n}\n";
-    let code = blank_test_gated_mods(&strip_comments_and_strings(src));
+    let code = blank_test_gated_mods(&blank_comments_and_literals(src));
     assert!(find_nif_version_hex_literals(&code).is_empty());
     assert!(code.contains("fn a() {}"));
 
@@ -462,7 +291,7 @@ fn test_gated_modules_are_blanked_without_hiding_what_surrounds_them() {
     // code after it stays scanned. The old first-occurrence cut never
     // scanned the second function.
     let src = "mod pre { }\n\n#[cfg(test)]\nmod fixtures;\n\nfn parser() {\n    let v = NifVersion(0x1401_0001);\n}\n\n#[cfg(test)]\nmod more_fixtures;\n";
-    let code = blank_test_gated_mods(&strip_comments_and_strings(src));
+    let code = blank_test_gated_mods(&blank_comments_and_literals(src));
     assert!(
         !find_nif_version_hex_literals(&code).is_empty(),
         "a bare literal after an early test-module declaration must be \
@@ -474,14 +303,14 @@ fn test_gated_modules_are_blanked_without_hiding_what_surrounds_them() {
     // and a mention inside a comment cannot trigger a blank: stripping
     // runs before the blanker.
     let src = "#[cfg(test)]\npub(super) use something;\n// mentions #[cfg(test)] mod here\nfn real() {}\n#[cfg(test)]\nmod tests {\n    NifVersion(0x1401_0001);\n}\n";
-    let code = blank_test_gated_mods(&strip_comments_and_strings(src));
+    let code = blank_test_gated_mods(&blank_comments_and_literals(src));
     assert!(code.contains("pub(super) use something;"));
     assert!(code.contains("fn real() {}"));
     assert!(find_nif_version_hex_literals(&code).is_empty());
 
     // Line numbers survive the blank: the guard reports `file:line`.
     let src = "fn a() {}\n#[cfg(test)]\nmod fixtures {\n    x();\n}\nfn b() {}\n";
-    let code = blank_test_gated_mods(&strip_comments_and_strings(src));
+    let code = blank_test_gated_mods(&blank_comments_and_literals(src));
     let line_of = |text: &str, needle: &str| {
         text.lines().position(|l| l.contains(needle)).unwrap() + 1
     };

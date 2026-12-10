@@ -1414,48 +1414,18 @@ pub(super) fn exterior_half_extent() -> f32 {
 }
 
 #[cfg(test)]
-    /// Blank out `//` line comments, `/* */` block comments, and string /
-
-    /// char literals, keeping everything else (newlines collapse to
-
-    /// spaces so formatting cannot hide token adjacency). Conservative by
-
-    /// design: unrecognised constructs stay in the scanned text, so the
-
-    /// only failure direction is a false positive, never a silent pass
-
-    /// (#4500).
-
-    /// Uses `byroredux_core::source_scan::blank_comments_and_literals`
-
-    /// (issue #7974).
-    /// Blank out `//` line comments, `/* */` block comments, and string /
-
-    /// char literals, keeping everything else (newlines collapse to
-
-    /// (#4500).
-
-    /// Uses `byroredux_core::source_scan::blank_comments_and_literals`
-
-    /// (issue #7974).
-
-    fn strip_comments_and_strings(src: &str) -> String {
-
-        byroredux_core::source_scan::blank_comments_and_literals(src)
-
-    }
-
-
 mod tests {
     use super::*;
     use byroredux_core::ecs::components::water::{WaterKind, WaterMaterial};
 
-    /// Blank out `//` line comments, `/* */` block comments, and string /
-    /// char literals, keeping everything else (newlines collapse to
-    /// spaces so formatting cannot hide token adjacency). Conservative by
-    /// design: unrecognised constructs stay in the scanned text, so the
-    /// only failure direction is a false positive, never a silent pass
-    /// (#4500).
+    /// [`blank_comments_and_literals`] on one line, so formatting cannot hide
+    /// token adjacency from the scans below (#4500).
+    ///
+    /// [`blank_comments_and_literals`]: byroredux_core::source_scan::blank_comments_and_literals
+    fn strip_comments_and_strings(src: &str) -> String {
+        byroredux_core::source_scan::blank_comments_and_literals(src).replace(['\n', '\r', '\t'], " ")
+    }
+
     fn mesh_plane(kind: WaterKind, shader_flags: u32) -> WaterPlane {
         WaterPlane {
             kind,

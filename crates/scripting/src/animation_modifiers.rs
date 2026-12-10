@@ -354,9 +354,7 @@ impl ModifierState {
 /// A deterministic draw in `[min, max]` for a random alarm: a hash of the modifier and how
 /// many draws it has made, so a replay sees the same times.
 fn draw_alarm(id: u32, draw: u32, min: f32, max: f32) -> f32 {
-    let x = byroredux_core::hash::splitmix64(
-        (u64::from(id) << 32 | u64::from(draw)).wrapping_add(0x9E37_79B9_7F4A_7C15),
-    );
+    let x = byroredux_core::hash::splitmix64(u64::from(id) << 32 | u64::from(draw));
     let fraction = (x >> 40) as f32 / (1u64 << 24) as f32;
     let (min, max) = if max >= min { (min, max) } else { (max, min) };
     min + (max - min) * fraction

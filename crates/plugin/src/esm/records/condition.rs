@@ -255,10 +255,11 @@ pub fn event_data_slot(id: u32) -> Option<EventDataSlot> {
 pub struct ConditionStringId(pub u64);
 
 impl ConditionStringId {
-    /// FNV-1a 64-bit fingerprint over ASCII-folded bytes.
-    /// Uses `byroredux_core::hash::fnv1a_64` (issue #7973).
     pub fn from_text(text: &str) -> Self {
-        Self(byroredux_core::hash::fnv1a_64(text.as_bytes()))
+        // FNV-1a over ASCII-folded bytes. Papyrus identifiers are
+        // case-insensitive; non-ASCII bytes pass through unchanged.
+        use byroredux_core::hash::{fnv1a_64_extend, FNV1A_64_OFFSET};
+        Self(fnv1a_64_extend(FNV1A_64_OFFSET, text.bytes().map(|b| b.to_ascii_lowercase())))
     }
 }
 
