@@ -1414,6 +1414,38 @@ pub(super) fn exterior_half_extent() -> f32 {
 }
 
 #[cfg(test)]
+    /// Blank out `//` line comments, `/* */` block comments, and string /
+
+    /// char literals, keeping everything else (newlines collapse to
+
+    /// spaces so formatting cannot hide token adjacency). Conservative by
+
+    /// design: unrecognised constructs stay in the scanned text, so the
+
+    /// only failure direction is a false positive, never a silent pass
+
+    /// (#4500).
+
+    /// Uses `byroredux_core::source_scan::blank_comments_and_literals`
+
+    /// (issue #7974).
+    /// Blank out `//` line comments, `/* */` block comments, and string /
+
+    /// char literals, keeping everything else (newlines collapse to
+
+    /// (#4500).
+
+    /// Uses `byroredux_core::source_scan::blank_comments_and_literals`
+
+    /// (issue #7974).
+
+    fn strip_comments_and_strings(src: &str) -> String {
+
+        byroredux_core::source_scan::blank_comments_and_literals(src)
+
+    }
+
+
 mod tests {
     use super::*;
     use byroredux_core::ecs::components::water::{WaterKind, WaterMaterial};
@@ -1424,96 +1456,6 @@ mod tests {
     /// design: unrecognised constructs stay in the scanned text, so the
     /// only failure direction is a false positive, never a silent pass
     /// (#4500).
-    fn strip_comments_and_strings(src: &str) -> String {
-        #[derive(Clone, Copy, PartialEq)]
-        enum St {
-            Code,
-            LineComment,
-            BlockComment,
-            Str,
-            Char,
-        }
-        let mut out = String::with_capacity(src.len());
-        let mut st = St::Code;
-        let bytes: Vec<char> = src.chars().collect();
-        let mut i = 0;
-        while i < bytes.len() {
-            let c = bytes[i];
-            let next = bytes.get(i + 1).copied();
-            match st {
-                St::Code => match (c, next) {
-                    ('/', Some('/')) => {
-                        st = St::LineComment;
-                        out.push(' ');
-                        i += 2;
-                    }
-                    ('/', Some('*')) => {
-                        st = St::BlockComment;
-                        out.push(' ');
-                        i += 2;
-                    }
-                    ('"', _) => {
-                        st = St::Str;
-                        out.push(' ');
-                        i += 1;
-                    }
-                    ('\'', _) => {
-                        // Discriminate char literals from lifetimes so a
-                        // `'a` can never swallow following code: a char
-                        // literal closes (or escapes) within two chars,
-                        // a lifetime keeps an identifier going.
-                        let j = bytes.get(i + 1).copied();
-                        let k = bytes.get(i + 2).copied();
-                        if j == Some('\\') || k == Some('\'') {
-                            st = St::Char;
-                            out.push(' ');
-                        } else if j.is_some_and(char::is_alphanumeric) {
-                            // Lifetime — keep it in the scanned text.
-                            out.push('\'');
-                        } else {
-                            st = St::Char;
-                            out.push(' ');
-                        }
-                        i += 1;
-                    }
-                    (c, _) => {
-                        out.push(if c.is_whitespace() { ' ' } else { c });
-                        i += 1;
-                    }
-                },
-                St::LineComment => {
-                    if c == '\n' {
-                        st = St::Code;
-                        out.push(' ');
-                    }
-                    i += 1;
-                }
-                St::BlockComment => {
-                    if c == '*' && next == Some('/') {
-                        st = St::Code;
-                        i += 2;
-                    } else {
-                        i += 1;
-                    }
-                }
-                St::Str | St::Char => {
-                    // Escapes: keep consuming until the closing quote;
-                    // `\` always skips the following char.
-                    if c == '\\' {
-                        i += 2;
-                    } else if (st == St::Str && c == '"') || (st == St::Char && c == '\'') {
-                        st = St::Code;
-                        out.push(' ');
-                        i += 1;
-                    } else {
-                        i += 1;
-                    }
-                }
-            }
-        }
-        out
-    }
-
     fn mesh_plane(kind: WaterKind, shader_flags: u32) -> WaterPlane {
         WaterPlane {
             kind,

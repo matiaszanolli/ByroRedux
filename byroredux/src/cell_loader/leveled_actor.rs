@@ -92,9 +92,9 @@ pub(crate) fn actor_spawn(world: &World, index: &EsmIndex, placed: &PlacedRef, b
             .clamp(i32::from(player.min(1)), i32::from(u16::MAX)) as u16;
         let mut state = u64::from(reference) << 32 | u64::from(base);
         let pick = pick_leveled_actor(base, level, index, &mut || {
-            state = crate::skill_use_emit::splitmix64(state);
+            state = byroredux_core::hash::splitmix64(state);
             state
-        });
+        }, &|_| None);
         let picked = pick.map_or(0, |(actor, _)| actor);
         if let Some(mut ledger) = world.try_resource_mut::<LeveledActorPicks>() {
             ledger.picks.insert((reference, base), picked);

@@ -26,6 +26,7 @@
 //! }
 //! ```
 
+pub mod dds_format;
 pub mod lod_family;
 mod archive;
 mod ba2;

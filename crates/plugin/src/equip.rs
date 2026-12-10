@@ -1119,12 +1119,14 @@ pub fn leveled_actor_template(list: u32, actor: u32, index: &EsmIndex) -> Option
 /// level after the reference's offset. Not applied: the list's marker script.
 ///
 /// Unlike [`expand_leveled_form_id`], which dresses actors deterministically,
-/// this rolls: `roll` supplies one uniform value per decision.
+/// this rolls: `roll` supplies one uniform value per decision, and `globals`
+/// allows reading the list's `LVLG` global for a chance-none check.
 pub fn pick_leveled_actor(
     form_id: u32,
     player_level: u16,
     index: &EsmIndex,
     roll: &mut impl FnMut() -> u64,
+    globals: &dyn Fn(u32) -> Option<f32>,
 ) -> Option<(u32, u16)> {
     let mut current = form_id;
     let mut count = 1u16;
@@ -1133,7 +1135,7 @@ pub fn pick_leveled_actor(
             return Some((current, count.min(MAX_LEVELED_ACTORS)));
         }
         let list = index.leveled_creatures.get(&current).or_else(|| index.leveled_npcs.get(&current))?;
-        if list.chance_none > 0 && roll() % 100 < u64::from(list.chance_none) {
+        if list.rolls_nothing(globals, roll) {
             return None;
         }
         let top = list.entries.iter().map(|entry| entry.level).filter(|&level| level <= player_level).max()?;

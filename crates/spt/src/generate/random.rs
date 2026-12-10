@@ -4,7 +4,7 @@
 //! seed, the path of child indices down to the branch, what the value is for
 //! and a step number. So adding or reordering work at one branch cannot
 //! change what any other draws, and the order of generation does not matter.
-//! The mixing function is SplitMix64's (**choice**).
+//! The mixing function is `byroredux_core::hash::splitmix64` (issue #7972).
 
 /// What a random value is used for. Each use draws its own sequence.
 #[derive(Debug, Clone, Copy)]
@@ -31,10 +31,7 @@ pub(super) enum Use {
 }
 
 fn mix(value: u64) -> u64 {
-    let mut z = value.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^ (z >> 31)
+    byroredux_core::hash::splitmix64(value)
 }
 
 /// The random values of one branch, or of the variant as a whole.

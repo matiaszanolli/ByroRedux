@@ -261,12 +261,10 @@ pub fn translate_decompiled_with_providers(
     })
 }
 
+/// FNV-1a 64-bit fingerprint for PEX files.
+/// Uses `byroredux_core::hash::fnv1a_64` (issue #7973).
 pub(crate) fn pex_fingerprint(bytes: &[u8]) -> u64 {
-    const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
-    const PRIME: u64 = 0x0000_0100_0000_01b3;
-    bytes.iter().fold(OFFSET, |hash, byte| {
-        (hash ^ u64::from(*byte)).wrapping_mul(PRIME)
-    })
+    byroredux_core::hash::fnv1a_64(bytes)
 }
 
 /// Run a decompile and flatten both failure modes — a returned `Err` and an

@@ -24,6 +24,7 @@ pub mod form_id;
 pub mod stable_form_id;
 pub mod imagespace;
 pub mod ini;
+pub mod hash;
 pub mod lighting;
 pub mod math;
 pub mod paths;

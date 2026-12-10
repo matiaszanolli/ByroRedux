@@ -58,14 +58,8 @@ pub(crate) fn weapon_skill(weapon_type: Option<u8>) -> Option<u32> {
     }
 }
 
-/// splitmix64: a deterministic roll source for a pick seeded by what it decides (a hit, a spawn point).
-pub(crate) fn splitmix64(mut seed: u64) -> u64 {
-    seed = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    let mut z = seed;
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^ (z >> 31)
-}
+/// Uses `byroredux_core::hash::splitmix64` — see issue #7972.
+pub(crate) use byroredux_core::hash::splitmix64;
 
 /// The skill (Light or Heavy Armor) of the piece a hit strikes on `wearer`, or `None` when
 /// [`ARMOR_HIT_ATTEMPTS`] rolls find every struck slot empty. `seed` makes the rolls deterministic per hit.

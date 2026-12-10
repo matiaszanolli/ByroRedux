@@ -57,6 +57,7 @@
 //! }
 //! ```
 
+use crate::dds_format::dxgi_block_geometry;
 use crate::read_at::{read_exact_for, ReadAt};
 use crate::safety::{
     capacity_hint, checked_chunk_size, checked_chunk_size_usize, checked_chunk_total,
@@ -1350,19 +1351,15 @@ fn pitch_or_linear_size_for(
     height: u32,
     total_bytes: usize,
 ) -> (u32, u32) {
+    // Block-compressed and uncompressed DXGI block geometry, shared with
+    // the BSA floor reader (issue #7975).  Formats not recognised here
+    // fall through to the legacy total-bytes fallback.
+    let block_bytes = dxgi_block_geometry(dxgi_format as u32)
+        .map(|(_, bytes)| bytes);
+    let bpp = block_bytes.unwrap_or(0);
+
     // Block-compressed formats we encounter in Bethesda BA2s. Block
     // sizes are per 4×4 texel block.
-    let block_bytes: Option<u32> = match dxgi_format {
-        71 | 72 => Some(8),  // BC1_UNORM / BC1_UNORM_SRGB
-        74 | 75 => Some(16), // BC2_UNORM / BC2_UNORM_SRGB
-        77 | 78 => Some(16), // BC3_UNORM / BC3_UNORM_SRGB
-        80 | 81 => Some(8),  // BC4_UNORM / BC4_SNORM
-        83 | 84 => Some(16), // BC5_UNORM / BC5_SNORM
-        95 | 96 => Some(16), // BC6H
-        98 | 99 => Some(16), // BC7_UNORM / BC7_UNORM_SRGB
-        _ => None,
-    };
-
     if let Some(bb) = block_bytes {
         // #4656 — widen before multiplying. Both dimensions are file-controlled
         // u16s: 16384 blocks a side × 16 bytes/block is exactly 2^32, so a
@@ -1393,17 +1390,13 @@ fn pitch_or_linear_size_for(
     //   31 = R8G8B8A8_SNORM       (4 bpp) — chargen face normal maps
     // For uncompressed, the pitch is the byte length of one row of
     // pixels (`width * bpp`) — NOT the total buffer size.
-    let bpp: Option<u32> = match dxgi_format {
-        28 | 29 | 87 | 88 | 91 => Some(4),
-        56 => Some(2),
-        61 => Some(1),
-        10 | 11 => Some(8),
-        31 => Some(4),
-        _ => None,
-    };
-    if let Some(b) = bpp {
+    let bpp = dxgi_block_geometry(dxgi_format as u32)
+        .map(|(_, bytes)| bytes)
+        .unwrap_or(0);
+
+    if bpp != 0 {
         // Cannot overflow: `width` came from a u16 and `b` is at most 8.
-        return (width * b, DDSD_PITCH);
+        return (width * bpp, DDSD_PITCH);
     }
 
     // Unknown format — report the entire pixel payload with

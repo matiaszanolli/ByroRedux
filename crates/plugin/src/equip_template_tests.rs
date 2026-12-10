@@ -308,7 +308,7 @@ fn a_placed_leveled_actor_pick_follows_the_list_rules() {
                 pick_leveled_actor(list, level, index, &mut || {
                     next += 1;
                     next
-                })
+                }, &|_| None)
                 .map(|(actor, _)| actor)
             })
             .collect()
@@ -327,8 +327,8 @@ fn a_placed_leveled_actor_pick_follows_the_list_rules() {
     rare.chance_none = 75;
     index.leveled_creatures.insert(102, rare);
     index.leveled_creatures.insert(103, list(103, &[(1, 102)]));
-    assert_eq!(pick_leveled_actor(103, 1, &index, &mut || 74), None);
-    assert_eq!(pick_leveled_actor(103, 1, &index, &mut || 75), Some((10, 1)));
+assert_eq!(pick_leveled_actor(103, 1, &index, &mut || 74, &|_| None), None);
+    assert_eq!(pick_leveled_actor(103, 1, &index, &mut || 75, &|_| None), Some((10, 1)));
 
     // #7935 — counts multiply down the nesting and are capped.
     let mut three = list(104, &[(1, 10)]);
@@ -337,9 +337,9 @@ fn a_placed_leveled_actor_pick_follows_the_list_rules() {
     let mut twice = list(105, &[(1, 104)]);
     twice.entries[0].count = 2;
     index.leveled_creatures.insert(105, twice);
-    assert_eq!(pick_leveled_actor(105, 1, &index, &mut || 0), Some((10, 6)));
+    assert_eq!(pick_leveled_actor(105, 1, &index, &mut || 0, &|_| None), Some((10, 6)));
     index.leveled_creatures.get_mut(&105).unwrap().entries[0].count = u16::MAX;
-    assert_eq!(pick_leveled_actor(105, 1, &index, &mut || 0), Some((10, MAX_LEVELED_ACTORS)));
+    assert_eq!(pick_leveled_actor(105, 1, &index, &mut || 0, &|_| None), Some((10, MAX_LEVELED_ACTORS)));
 
     // #7935 — the outermost authored template on the way to the actor.
     assert_eq!(leveled_actor_template(105, 10, &index), None);

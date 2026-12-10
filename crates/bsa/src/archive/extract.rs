@@ -362,28 +362,29 @@ fn dds_floor(header: &[u8], file_len: usize) -> Option<DdsFloor> {
     (header_len.checked_add(end)? <= file_len).then_some(DdsFloor { header_len, payload: start..end })
 }
 
+use crate::dds_format::dxgi_block_geometry;
+
 /// Block geometry of a legacy FourCC format, as (texels per block edge,
 /// bytes per block).
-fn fourcc_block(fourcc: &[u8]) -> Option<(u32, u32)> {
+/// Kept alongside `dxgi_block_geometry` (issue #7975) for backward
+/// compatibility with callers that still reference the raw FourCC match.
+pub fn fourcc_block(fourcc: &[u8]) -> Option<(u32, u32)> {
+    // FourCC codes are legacy; map to block geometry via DXGI lookup.
     match fourcc {
-        b"DXT1" | b"ATI1" | b"BC4U" | b"BC4S" => Some((4, 8)),
-        b"DXT2" | b"DXT3" | b"DXT4" | b"DXT5" | b"ATI2" | b"BC5U" | b"BC5S" => Some((4, 16)),
+        b"DXT1" | b"ATI1" | b"BC4U" | b"BC4S" => dxgi_block_geometry(71),
+        b"DXT2" | b"DXT3" | b"DXT4" | b"DXT5" | b"ATI2" | b"BC5U" | b"BC5S" => {
+            dxgi_block_geometry(75)
+        }
         _ => None,
     }
 }
 
 /// Block geometry of a DXGI format, as (texels per block edge, bytes per
 /// block); `None` for a format the floor read does not size.
-fn dxgi_block(format: u32) -> Option<(u32, u32)> {
-    match format {
-        // BC1, BC4.
-        70..=72 | 79..=81 => Some((4, 8)),
-        // BC2, BC3, BC5, BC6H, BC7.
-        73..=78 | 82..=84 | 94..=99 => Some((4, 16)),
-        // R8G8B8A8, B8G8R8A8, B8G8R8X8 (typeless, unorm, srgb).
-        27..=29 | 87 | 88 | 90..=93 => Some((1, 4)),
-        _ => None,
-    }
+///
+/// Uses `byroredux_bsa::dds_format::dxgi_block_geometry` (issue #7975).
+pub fn dxgi_block(format: u32) -> Option<(u32, u32)> {
+    dxgi_block_geometry(format)
 }
 
 /// Level count of a full chain down to 1x1.

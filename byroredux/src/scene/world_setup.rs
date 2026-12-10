@@ -49,10 +49,8 @@ fn init_cloud_sim(world: &mut World) {
 
 fn cloud_sim_from_seed(seed: u64) -> CloudSimState {
     // SplitMix64 distributes even adjacent capture seeds across the field.
-    fn mix(mut x: u64) -> u64 {
-        x = (x ^ (x >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-        x = (x ^ (x >> 27)).wrapping_mul(0x94d049bb133111eb);
-        x ^ (x >> 31)
+    fn mix(x: u64) -> u64 {
+        byroredux_core::hash::splitmix64_finalize(x)
     }
     let coordinate = |x: u64| {
         (mix(x) >> 11) as f64 / ((1u64 << 53) as f64)

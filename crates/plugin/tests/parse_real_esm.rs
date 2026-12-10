@@ -7474,7 +7474,7 @@ fn oblivion_placed_leveled_references_pick_actors() {
                 pick_leveled_actor(r.base_form_id, 1, &index, &mut || {
                     state = state.wrapping_mul(0x5851_F42D_4C95_7F2D).wrapping_add(1);
                     state >> 33
-                })
+                }, &|_| None)
                 .is_some_and(|(actor, _)| index.actor(actor).is_some())
             })
             .count();

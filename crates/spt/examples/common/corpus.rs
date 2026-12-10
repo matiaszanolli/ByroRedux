@@ -104,3 +104,14 @@ pub fn silhouette_of(path: &str, image: &Rgba8) -> Silhouette {
     Silhouette::from_alpha(image.width as usize, image.height as usize, &alpha)
         .unwrap_or_else(|| die(format!("{path}: nothing opaque")))
 }
+
+/// A resolved texture path, decoded once.
+pub fn texture_exists(archives: &[BsaArchive], path: &str) -> bool {
+    let path = format!("textures\\{}", path.to_ascii_lowercase());
+    archives.iter().any(|a| a.contains(&path))
+}
+
+/// A resolved texture path, decoded once.
+pub fn definition(archives: &[BsaArchive], model: &str) -> Vec<u8> {
+    extract_from(archives, &format!("trees\\{model}.spt"))
+}

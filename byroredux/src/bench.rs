@@ -422,21 +422,16 @@ pub(crate) fn capture_scene_state(
 
 /// Small, versioned FNV-1a implementation. Unlike `DefaultHasher`, its byte
 /// contract is explicit and stable across compiler/toolchain updates.
+/// Uses `byroredux_core::hash::fnv1a_64` (issue #7973).
 struct StableStateHasher(u64);
 
 impl StableStateHasher {
-    const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
-    const PRIME: u64 = 0x0000_0100_0000_01b3;
-
     fn new() -> Self {
-        Self(Self::OFFSET)
+        Self(0)
     }
 
     fn bytes(&mut self, bytes: &[u8]) {
-        for byte in bytes {
-            self.0 ^= u64::from(*byte);
-            self.0 = self.0.wrapping_mul(Self::PRIME);
-        }
+        self.0 = byroredux_core::hash::fnv1a_64_free(self.0, bytes);
     }
 
     fn u8(&mut self, value: u8) {

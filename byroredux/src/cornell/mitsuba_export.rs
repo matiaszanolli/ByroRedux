@@ -1070,13 +1070,9 @@ pub(crate) fn ply_bytes(source: &CornellMeshSource, with_uv: bool) -> Vec<u8> {
 
 /// FNV-1a 64: a stable content hash for PLY file names. Not cryptographic;
 /// the reference cache key (PTX-008) hashes the files themselves.
+/// Uses `byroredux_core::hash::fnv1a_64` (issue #7973).
 fn fnv1a64(bytes: &[u8]) -> u64 {
-    let mut hash = 0xcbf2_9ce4_8422_2325u64;
-    for b in bytes {
-        hash ^= u64::from(*b);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    hash
+    byroredux_core::hash::fnv1a_64(bytes)
 }
 
 #[cfg(test)]

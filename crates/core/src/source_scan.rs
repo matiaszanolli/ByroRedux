@@ -160,6 +160,109 @@ pub fn strip_comments(src: &str) -> String {
     out
 }
 
+/// Skip past a comment or literal starting at byte index `i`, returning the
+/// index of the first byte after the construct. Used by blank-pass scanners
+/// that need to keep offsets aligned.
+#[must_use]
+pub fn skip_literal_or_comment(bytes: &[u8], i: usize) -> Option<usize> {
+    if i >= bytes.len() {
+        return None;
+    }
+    let c = bytes[i];
+    // Line comment `//`
+    if c == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+        let mut j = i + 2;
+        while j < bytes.len() && bytes[j] != b'\n' {
+            j += 1;
+        }
+        return Some(j);
+    }
+    // Block comment `/* ... */`
+    if c == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
+        let mut depth = 1usize;
+        let mut j = i + 2;
+        while j < bytes.len() && depth > 0 {
+            if bytes[j] == b'*' && j + 1 < bytes.len() && bytes[j + 1] == b'/' {
+                depth -= 1;
+                j += 2;
+            } else {
+                j += 1;
+            }
+        }
+        return Some(j);
+    }
+    // String literal `..."`
+    if c == b'"' {
+        let mut j = i + 1;
+        while j < bytes.len() && bytes[j] != b'"' {
+            j += if j + 1 < bytes.len() && bytes[j] == b'\\' { 2 } else { 1 };
+        }
+        return Some(j + 1);
+    }
+    // Char literal `'...'` — discriminate from lifetimes (`'a`)
+    if c == b'\'' {
+        // Need at least 2 more bytes for the content + closing quote
+        if i + 2 >= bytes.len() {
+            return None;
+        }
+        let second = bytes.get(i + 1);
+        let third = bytes.get(i + 2);
+        // If the second byte is a backslash, it's an escaped char literal
+        // that closes after the escaped character.
+        if second == Some(&b'\\') && third.is_some() {
+            // Find the closing quote: after the backslash and the escaped char
+            let mut j = i + 3; // skip '\'' + '\\' + escaped_char
+            while j < bytes.len() && bytes[j] != b'\'' {
+                j += if j + 1 < bytes.len() && bytes[j] == b'\\' { 2 } else { 1 };
+            }
+            return Some(j + 1);
+        }
+        // If the second byte is alphanumeric, it's a lifetime `'a`, not a char literal
+        if second.map_or(false, |b| b.is_ascii_alphanumeric()) {
+            return None;
+        }
+        // Otherwise it's a regular char literal `'\''` or `'\n'` etc.
+        // Find the closing quote
+        let mut j = i + 1;
+        while j < bytes.len() && bytes[j] != b'\'' {
+            j += 1;
+        }
+        return Some(j + 1);
+    }
+    None
+}
+
+/// Remove Rust source code while preserving comments and string/char literals,
+/// so that line-number / byte-offset mapping stays intact.  The opposite
+/// operation of [`strip_comments`]: every token that is not a comment or
+/// literal becomes a space, while comments and literals are kept verbatim.
+///
+/// This is used by the "blank comments and literals" scanners (issue #7974)
+/// that need to blank out executable code while keeping every other byte
+/// in place so source-level offsets remain valid.
+#[must_use]
+pub fn blank_comments_and_literals(src: &str) -> String {
+    let b = src.as_bytes();
+    let mut out = String::with_capacity(src.len());
+    let mut i = 0;
+    while i < b.len() {
+        let skip = skip_literal_or_comment(b, i);
+        match skip {
+            Some(j) => {
+                // Preserve the comment or literal verbatim.
+                out.push_str(&src[i..j]);
+                i = j;
+            }
+            None => {
+                // Not in a construct — emit a space to keep offsets.
+                out.push(' ');
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
 /// A source file's production text with **every** `#[cfg(test)] mod` block
 /// removed by brace matching — for files whose test modules are interleaved
 /// with production code, where [`production_text`]'s first cut would

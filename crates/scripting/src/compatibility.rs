@@ -382,13 +382,9 @@ fn obscript_argument_count(command: &str) -> usize {
 }
 
 /// Stable fingerprint for preserved legacy script source/bytecode evidence.
+/// Uses `byroredux_core::hash::fnv1a_64` (issue #7973).
 pub fn legacy_script_fingerprint(bytes: &[u8]) -> u64 {
-    let mut hash = 0xcbf2_9ce4_8422_2325u64;
-    for byte in bytes {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    hash
+    byroredux_core::hash::fnv1a_64(bytes)
 }
 
 /// One extender-era call found directly in Papyrus source.

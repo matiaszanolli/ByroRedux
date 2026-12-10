@@ -690,11 +690,7 @@ pub(crate) fn legacy_script_principal(path: &str) -> PrincipalId {
     if slug.is_empty() {
         slug.push_str("archive");
     }
-    let hash = lowercase
-        .bytes()
-        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
-        });
+    let hash = byroredux_core::hash::fnv1a_64(lowercase.as_bytes());
     PrincipalId::new(format!("legacy.scripts.{slug}.{hash:016x}"))
         .expect("generated legacy script principal must satisfy the SDK identity grammar")
 }

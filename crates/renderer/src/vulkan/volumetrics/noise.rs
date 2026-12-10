@@ -140,6 +140,20 @@ fn smooth_unit(value: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// The exact three-octave Perlin sum from issue #7977, matching the fog
+/// generator's weights and seed.  Call from both `generate_density_noise`
+/// and `cloud_noise/generate.rs::base_texel` / `detail_texel`.
+pub(crate) fn perlin_fbm3(uvw: [f32; 3]) -> f32 {
+    tileable_perlin(uvw, 4, 0x243f_6a88) * 0.571_428_6
+        + tileable_perlin(uvw, 8, 0x85a3_08d3) * 0.285_714_3
+        + tileable_perlin(uvw, 16, 0x1319_8a2e) * 0.142_857_1
+}
+
+/// The billow (Worley "inverted") function from the same formula.
+pub(crate) fn billow_fbm(uvw: [f32; 3]) -> f32 {
+    1.0 - tileable_worley(uvw, 4, 0xa409_3822)
+}
+
 pub(super) fn generate_density_noise(size: u32, detail: bool) -> Vec<u8> {
     let mut texels = Vec::with_capacity(size as usize * size as usize * size as usize);
     for z in 0..size {
@@ -156,11 +170,9 @@ pub(super) fn generate_density_noise(size: u32, detail: bool) -> Vec<u8> {
                     let perlin16 = tileable_perlin(uvw, 16, 0x1656_67b1);
                     smooth_unit((cells8 * 0.50 + cells16 * 0.30 + perlin16 * 0.20 - 0.08) / 0.84)
                 } else {
-                    let perlin = tileable_perlin(uvw, 4, 0x243f_6a88) * 0.571_428_6
-                        + tileable_perlin(uvw, 8, 0x85a3_08d3) * 0.285_714_3
-                        + tileable_perlin(uvw, 16, 0x1319_8a2e) * 0.142_857_1;
-                    let billow = 1.0 - tileable_worley(uvw, 4, 0xa409_3822);
-                    smooth_unit((perlin * 0.68 + billow * 0.32 - 0.10) / 0.80)
+                    let p = perlin_fbm3(uvw);
+                    let b = billow_fbm(uvw);
+                    smooth_unit((p * 0.68 + b * 0.32 - 0.10) / 0.80)
                 };
                 texels.push((density * 255.0 + 0.5) as u8);
             }

@@ -132,9 +132,7 @@ pub fn placement_seed(record_seeds: &[u32], plugin: u128, local: u32) -> Option<
     // is not promised to stay the same.
     let plugin = (plugin >> 64) as u64 ^ plugin as u64;
     let mut z = (plugin.rotate_left(32) ^ u64::from(local)).wrapping_add(0x9E37_79B9_7F4A_7C15);
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^= z >> 31;
+    z = byroredux_core::hash::splitmix64_finalize(z);
     seeds.get((z % seeds.len() as u64) as usize).copied()
 }
 

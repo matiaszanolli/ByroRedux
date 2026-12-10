@@ -45,6 +45,7 @@
 
 use byroredux_bsa::BsaArchive;
 use byroredux_menuxml::tex::Rgba8;
+use byroredux_spt::examples::common::corpus::{definition as compare_definition, texture_exists as compare_exists};
 use byroredux_spt::generate::{Choices, Outcome, Tree};
 use byroredux_spt::recon::compare::{
     Candidate, Checks, Frame, Judged, ModelReport, RENDER_SIZE, RankReport, Reference,
@@ -118,10 +119,14 @@ impl Source {
     }
 
     fn definition(&self, model: &str) -> Vec<u8> {
-        extract_from(&self.meshes, &format!("trees\\{model}.spt"))
+        compare_definition(&self.meshes, model)
     }
 
-    fn billboard(&self, model: &str) -> (String, Vec<u8>) {
+    fn exists(&self, path: &str) -> bool {
+        compare_exists(&self.textures, path)
+    }
+
+    fn texture(&self, found: Option<&String>) -> Option<Rc<Texture>> {
         let path = billboard_path(model);
         let bytes = extract_from(&self.textures, &path);
         (path, bytes)

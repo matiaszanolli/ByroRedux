@@ -97,14 +97,9 @@ const WANDER_PAUSE_MIN: f32 = 3.0;
 const WANDER_PAUSE_MAX: f32 = 8.0;
 
 /// SplitMix64-style avalanche — same core as `npc_spawn/anim_clips.rs::idle_desync`,
-/// extracted as a standalone step since Wander needs more than the two
-/// fractions `idle_desync` packs from one seed (target angle, target
-/// distance, and pause duration each need their own draw).
+/// now shared via `byroredux_core::hash::splitmix64_finalize` (issue #7972).
 fn avalanche(seed: u64) -> u64 {
-    let mut z = seed;
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^ (z >> 31)
+    byroredux_core::hash::splitmix64_finalize(seed)
 }
 
 /// Deterministic per-(actor, pick, draw) seed. `draw_index` distinguishes
