@@ -1648,8 +1648,11 @@ state:
   subgraph entry's job (CK *Subgraphs*): it names the graph and an ordered list of animation folders,
   and the clip is the first folder holding the file, so a nervous woman idles in
   `...\MT\Nervous\Female\PoseA_Idle1.hkx` and a neutral man in `...\MT\Neutral\PoseA_Idle1.hkx`.
-  `populate_archetype_idles` resolves every third-person `MT` entry once per world (50 of the 556
-  entries of Fallout4.esm have an idle that resolves: the humanoid ones) into `ArchetypeIdleClips`;
+  `prepare_archetype_idles` only readies the [`ArchetypeIdleClips`] resource;
+  `archetype_idle_system` plus the frame's actor-graph step build one entry on
+  first need.  (Formerly `populate_archetype_idles` — that function was removed
+  in #7720, 2026-12-09; the "50 of the 556 entries" figure is no longer true of
+  the lazy path.)
   `archetype_idle_system` gives each actor with a skeleton and no animation the clip of the entry it
   selects, and when `AnimArchetypeOverrides` changes it re-selects, so `ChangeAnimArchetype` swaps the
   idle (`an_actor_idles_in_its_archetype_and_change_anim_archetype_swaps_it`). An actor something else

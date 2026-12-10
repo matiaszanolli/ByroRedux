@@ -131,18 +131,11 @@ See [ECS](ecs.md) for the component/storage model this populates into.
 ## 7. Per-frame scheduler tick
 
 The `Scheduler` is built once during `boot::run()`, in
-`byroredux/src/boot/schedule/mod.rs`, with per-stage registrations split
-one file per stage under `byroredux/src/boot/schedule/` (`early.rs`,
-`update.rs`, `post_update.rs`, `physics.rs`, `late.rs`) — richer than a flat
-"camera, animation, transform, spin, stats" list:
-
-- **Early**: `player_controller_system` (fly-cam vs. kinematic character
-  controller), `weather_system`, `timer_tick_system`.
-- **Update**: scripting/quest dispatchers, `make_animation_system()`,
-  `spin_system`, `animate_lights_system`.
-- **PostUpdate**: `make_transform_propagation_system()`, footstep,
-  particle, billboard, world-bound-propagation, submersion systems.
-- **Late**: ragdoll writeback, audio, `log_stats_system`, scripting event
+[`boot::schedule::mod::Scheduler`](../../crates/boot/src/schedule/mod.rs),
+with per-stage registrations split one file per stage under
+`crates/boot/schedule/` (`early.rs`,
+[`boot::schedule::update::mod::Scheduler`](../../crates/boot/src/schedule/update/mod.rs) plus
+a directory); `update.rs` does not exist as a separate file.
   cleanup.
 
 Driven from `App::about_to_wait` (`byroredux/src/app_events.rs`), which

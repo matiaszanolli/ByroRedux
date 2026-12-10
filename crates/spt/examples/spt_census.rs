@@ -85,7 +85,7 @@ fn game_variants(root: &str, game: &Game) -> Vec<Row> {
     let mut rows = Vec::new();
     for tree in records {
         let model = file_stem(&tree.model_path);
-        let definition = extract_from(&meshes, &format!("trees\\{model}.spt"));
+        let definition = corpus::definition(&meshes, model);
         let set = split
             .get(model.as_str())
             .unwrap_or_else(|| die(format!("{}: {model}: not in the species split", game.label)))

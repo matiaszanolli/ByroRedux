@@ -1,19 +1,18 @@
 # Game Loop
 
-The game loop lives in the binary crate at [`byroredux/src/main.rs`](../../byroredux/src/main.rs).
-It uses winit's `ApplicationHandler` trait for event-driven execution. CLI
-arguments choose between several scene-loading entry points; the default
-is the spinning-cube demo. Once a scene is loaded, the per-frame tick runs
-the same ECS schedule regardless of how the scene was created.
+The game loop lives in [`boot::run()`](../../crates/boot/src/lib.rs), which
+initialises the ECS world and per-frame scheduler.  CLI args are parsed in
+[`boot::cli::parse_args()`](../../crates/boot/src/cli.rs) and
+[`boot::mod::run()`](../../crates/boot/src/mod.rs), not inline in `main.rs`.
 
-> **Currency note.** Reconciled 2026-08-25 against the current tree
+> **Currency note.** Reconciled 2026-12-09 against the current tree
 > (the `App`/scheduler wiring shifted substantially after the
 > 2026-04-07 version of this doc: `systems.rs` was split into a
 > `systems/` submodule tree in Session 34, the M27 declared-access
 > scheduler landed, the render path moved off `RedrawRequested` into
 > `about_to_wait` (Phase 14), and an egui debug-UI overlay + metrics
 > sampling were added). Function/struct/path names below are checked
-> against `main.rs`, `byroredux/src/systems/`, and
+> against `boot::run()`, `boot::cli::parse_args()`, and
 > [`crates/core/src/ecs/scheduler.rs`](../../crates/core/src/ecs/scheduler.rs).
 
 ## CLI entry points
