@@ -413,7 +413,7 @@ cargo machete --with-metadata 2>/dev/null || echo "cargo machete not installed �
 - Each `#[allow(dead_code)]`: called now or still dead? Delete if dead. `pub fn` in a private module nobody imports (`cargo +nightly rustc -p <crate> -- -W unused`);
   `mod.rs`/`lib.rs` re-exports with no consumer;
   rustc reports no unused `pub` item in a library crate, so zero-caller functions there need a reference search (#7522,
-  68a06d180 removed 15; #7930, 5929fd7a4 removed two `MeshRegistry` methods, one a wrapper only its own tests called; #7944, 49df86404 deleted the REFR XATO / XTXR texture-set path and left overlay fields with no writer, #7954 open); `_`-prefixed params that survived a refactor (delete, do not rename);
+  68a06d180 removed 15; #7930, 5929fd7a4 removed two `MeshRegistry` methods, one a wrapper only its own tests called; #7944, 49df86404 deleted the REFR XATO / XTXR texture-set path and left overlay fields with no writer, which #7954, 49e880b4c then dropped); `_`-prefixed params that survived a refactor (delete, do not rename);
   `// removed: …` breadcrumbs (delete completely); re-exports of deleted types "for compatibility" (no external consumers
   exist — pure rot); `#[deprecated]` items with no consumers; `Cargo.toml` feature flags with one branch always on/off.
 - **Do NOT flag**: `cfg(test)` / `cfg(debug_assertions)`-gated code, FFI boundary functions, or the public API of a
