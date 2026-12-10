@@ -104,7 +104,7 @@ wait_log() {
 
 env BYRO_DEBUG_PORT="$PORT" BYRO_DEBUG_SERVER=1 \
     BYROREDUX_SETTINGS_PATH="$LOG_DIR/settings.toml" \
-    RUST_LOG="warn,byroredux_scripting=info,byroredux::asset_provider=info" \
+    RUST_LOG="warn,byroredux_scripting=info,byroredux::asset_provider=info,byroredux::scene::scene_runtime=info" \
     target/release/byroredux \
     --game skyrim_se --cell WhiterunDragonsReach \
     --player --bench-frames 30 --bench-hold \

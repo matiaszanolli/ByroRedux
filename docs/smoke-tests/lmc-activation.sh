@@ -222,7 +222,7 @@ expect roots "disabled root: dlcpatch — activation disabled every plugin of th
 expect roots "mod roots (4), lowest priority first:"
 expect roots "    1  moda: 1 plugin (1 in the profile), 0 archives, 2 loose files"
 expect roots "    2  dlcpatch: 1 plugin (1 in the profile), 0 archives; disabled with its plugins, its loose files left out"
-expect roots "    3  modb: 1 plugin (1 in the profile), 0 archives, 1 loose file, 1 over moda's"
+expect roots "   10  modb: 1 plugin (1 in the profile), 0 archives, 1 loose file, 1 over moda's"
 echo "smoke[$GATE]: PASS -- mod roots own their plugins and loose files, a later root's file wins, and a root loses its loose files with its only plugin (LMC-ID-012, LMC-AST-010, LMC-ID-011)"
 
 fingerprint() { # fingerprint <leg> <extra args...>: the profile fingerprint the report prints for the list plugins

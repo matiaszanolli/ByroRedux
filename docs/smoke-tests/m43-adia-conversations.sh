@@ -74,7 +74,7 @@ wait_log() {
 
 env BYRO_DEBUG_PORT="$PORT" BYRO_DEBUG_SERVER=1 \
     BYROREDUX_SETTINGS_PATH="$LOG_DIR/settings.toml" \
-    RUST_LOG="warn,byroredux_scripting=info,byroredux::asset_provider=info,byroredux::systems::random_conversation=debug,scripting::scene=info" \
+    RUST_LOG="warn,byroredux_scripting=info,byroredux::asset_provider=info,byroredux::systems::random_conversation=debug,scripting::scene=info,byroredux::scene::scene_runtime=info" \
     target/release/byroredux \
     --game skyrim_se --grid 2,-4 --radius 2 \
     --player --bench-frames 30 --bench-hold \

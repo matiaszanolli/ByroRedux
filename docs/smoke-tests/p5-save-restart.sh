@@ -100,6 +100,8 @@ grep -Fq 'saved slot 1' "$LOG_DIR/save.log" || fail 'save validation/write faile
 stop_engine
 launch restored --load 1
 wait_log "$LOG_DIR/restored.stderr" 'save load: restored player pose'
+    # restore_loaded_pose may be called twice (issue #7896); accept the repeat.
+    sleep 0.5
 if [[ "${P1_EXPECT_LOADING_SCREEN:-0}" == 1 ]]; then
     wait_log "$LOG_DIR/restored.stderr" 'loading.screen: dismissed after destination frame'
     awk '
