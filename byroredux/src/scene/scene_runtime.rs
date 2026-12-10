@@ -483,17 +483,17 @@ fn install_scene_runtime_tables(
             .collect();
         let mut linked_references: Vec<(u32, Vec<(u32, u32)>)> = Vec::new();
         for form_id in index.cells.iter_all_ref_ids() {
-            if let Some((_cell_ref, placed)) = index.cells.locate_refr(form_id) {
-                if !placed.linked_refs.is_empty() {
-                    linked_references.push((
-                        placed.form_id,
-                        placed
-                            .linked_refs
-                            .iter()
-                            .map(|link| (link.keyword, link.target))
-                            .collect(),
-                    ));
-                }
+            if let Some((_cell_ref, placed)) = index.cells.locate_refr(form_id)
+                && !placed.linked_refs.is_empty()
+            {
+                linked_references.push((
+                    placed.form_id,
+                    placed
+                        .linked_refs
+                        .iter()
+                        .map(|link| (link.keyword, link.target))
+                        .collect(),
+                ));
             }
         }
 
@@ -505,20 +505,20 @@ fn install_scene_runtime_tables(
         let mut reference_positions = Vec::new();
         let mut reference_directions = Vec::new();
         for form_id in index.cells.iter_all_ref_ids() {
-            if let Some((_cell_ref, placed)) = index.cells.locate_refr(form_id) {
-                if retained_reference_ids.contains(&placed.form_id) {
-                    reference_positions.push((
-                        placed.form_id,
-                        byroredux_core::math::Vec3::from_array(
-                            byroredux_core::math::coord::zup_to_yup_pos(placed.position),
-                        ),
-                    ));
-                    reference_directions.push((
-                        placed.form_id,
-                        crate::zup_yup::rotation_zup_to_yup_quat(placed.rotation)
-                            * -byroredux_core::math::Vec3::Z,
-                    ));
-                }
+            if let Some((_cell_ref, placed)) = index.cells.locate_refr(form_id)
+                && retained_reference_ids.contains(&placed.form_id)
+            {
+                reference_positions.push((
+                    placed.form_id,
+                    byroredux_core::math::Vec3::from_array(
+                        byroredux_core::math::coord::zup_to_yup_pos(placed.position),
+                    ),
+                ));
+                reference_directions.push((
+                    placed.form_id,
+                    crate::zup_yup::rotation_zup_to_yup_quat(placed.rotation)
+                        * -byroredux_core::math::Vec3::Z,
+                ));
             }
         }
         let package_target_count = reference_positions

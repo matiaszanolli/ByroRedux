@@ -1880,7 +1880,9 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // Cloud styles Phase 0 (#7939) re-measure: +42 LOC, no new target —
         // `weather_coverage_census` also counts each master's rain, snow, thunder
         // and wind, and lists its worldspaces with their climates.
-        ("plugin", 76, 12051),
+        // Memory residency MRS-IDX-008 (8f082597c) re-measure: +11 LOC, no new target — `esm_dim8_bench`
+        // parses a mapped plugin.
+        ("plugin", 76, 12062),
         // M47.3 result scripts — `obscript_tools avcodes` aligns the Fallout
         // misc-stat codes and `live` names the quests a script advanced
         // (no new target; the existing triage tool grew).

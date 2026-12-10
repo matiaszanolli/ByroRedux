@@ -6,7 +6,6 @@ use byroredux_core::ecs::storage::EntityId;
 use byroredux_core::ecs::{ActiveCamera, AnimatedTextureFlip, MeshHandle, ParticleEmitter, TextureHandle, World};
 use byroredux_renderer::VulkanContext;
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use byroredux_physics::register_pending_newcomers;

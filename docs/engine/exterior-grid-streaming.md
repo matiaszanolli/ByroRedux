@@ -49,7 +49,7 @@ population mixed into the sample.
 
 WRLD parsing is `parse_wrld_group`/`parse_wrld_children`
 (`crates/plugin/src/esm/cell/wrld.rs:15,186`). LAND heightmap/splat data
-is `parse_land_record` (`crates/plugin/src/esm/cell/walkers.rs:1091`),
+is `parse_land_record` (`crates/plugin/src/esm/cell/walkers.rs`),
 decoding VHGT/VNML/VCLR into
 `EsmIndex.cells.exterior_cells[worldspace][(gx,gy)].landscape`.
 

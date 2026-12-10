@@ -48,7 +48,7 @@ mod boot_arm_coverage_tests {
     const WORLD_SETUP_RS: &str = include_str!("../scene/world_setup.rs");
 
     fn inserts_cell_index(src: &str) -> bool {
-        src.contains("LoadedCellIndex(")
+        src.contains("LoadedCellIndex(") || src.contains("LoadedCellIndex::from_arc(")
     }
 
     #[test]

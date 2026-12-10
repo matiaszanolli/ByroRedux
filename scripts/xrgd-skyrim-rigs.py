@@ -36,7 +36,7 @@ Inputs (tools in this repo; one file per rig name):
   poses.jsonl          cargo run -p byroredux-plugin --example xrgd_dump -- Skyrim.esm
   <rigs>/rd/<rig>.txt   cargo run -p byroredux-nif --example ragdoll_dump -- <skeleton.nif>
   <rigs>/tree/<rig>.jsonl  cargo run -p byroredux-nif --example skeleton_tree_dump -- <skeleton.nif>
-  <rigs>/hkx/<rig>.txt  cargo run -p byroredux-hkx --example inspect -- skeletons <skeleton.hkx>  (optional)
+  <rigs>/hkx/<rig>.txt  cargo run -p byroredux-hkx --example hkx_inspect -- skeletons <skeleton.hkx>  (optional)
 
 Usage: xrgd-skyrim-rigs.py <poses.jsonl> <rigs-dir> <rig>=<Race>[,<Race>..] [..]
        (append `:<n>` to a rig to analyse only poses with n body entries; default:

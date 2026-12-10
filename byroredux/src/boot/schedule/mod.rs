@@ -1086,61 +1086,61 @@ mod system_access_declaration_tests {
         assert!(checked >= minimum_files, "expected the {directory}/ files, walked {checked}");
     }
 
-    /// The nine `add_to_with_access` registrations, each mapped to the
+    /// `player_controller_system`'s acquisition surface. It runs exclusive in
+    /// `Stage::PrePhysics` (MOT-SIM-007), and its declaration stays checked.
+    /// It branches on `PlayerMode` into `fly_camera_system` /
+    /// `character_controller_system` and calls `refresh_action_state` first.
+    const PLAYER_CONTROLLER_SURFACE: &[(&str, &str)] = &[
+        (CHARACTER_SRC, "player_controller_system"),
+        (CAMERA_SRC, "fly_camera_system"),
+        (INPUT_ACTIONS_SRC, "refresh_action_state"),
+        // #4994 — cross-file hops out of character.rs.
+        (COMBAT_SRC, "queue_dead_actor_reconciliation"),
+        (PHYSICS_SYNC_SRC, "set_kinematic_translation"),
+        (PHYSICS_SYNC_SRC, "set_linear_velocity"),
+        (WATER_SRC, "weather_wave_adjustment"),
+        // #5641 — the drowning death (`character.rs`) raises the KILL
+        // story event (#5434): the `StoryEvent` write plus the
+        // `resolve_current_lctn` cell-context reads live in
+        // story_events.rs, a different file from the callee walk.
+        (STORY_EVENTS_SRC, "raise_kill_story_event"),
+        // #6447 — and `raise_kill_story_event` funnels into the scripting
+        // crate's `raise_story_event`, whose collision arm appends to
+        // `PendingScriptStoryEvents` (no turbofish at the call site).
+        (STORY_MANAGER_SRC, "raise_story_event"),
+        // #6217 — `raise_death_event` funnels into the scripting crate's
+        // `note_death` (d1b298921): the kill record write and the victim's
+        // identity reads.
+        (OBSCRIPT_STATE_SRC, "note_death"),
+        // CONC-6 — the crippled-leg speed multiplier (VATS-LIMB-006):
+        // `LimbEffects` and the player's `ActorValues`.
+        (LIMBS_SRC, "locomotion_mult"),
+        (LIMBS_SRC, "crippled_leg_mult"),
+        (VATS_COMPONENTS_SRC, "actor_time_scale"),
+        (LIMBS_SRC, "crippled_legs"),
+        // #7363 — the fall and jump paths (#7051 / #7056): `on_jump` / `on_fall` feed Acrobatics
+        // through scripting's `queue_skill_use` (`CharacterRuleset` read, `PendingSkillUse` write),
+        // and `fall_landing` resolves the skill through `detection::actor_value`
+        // (`ActorValueNames`, then `ActorValues`).
+        (SKILL_USE_EMIT_SRC, "on_jump"),
+        (SKILL_USE_EMIT_SRC, "on_fall"),
+        (OBLIVION_SKILL_USE_SRC, "queue_skill_use"),
+        (DETECTION_TICK_SRC, "actor_value"),
+    ];
+
+    /// The eight `add_to_with_access` registrations, each mapped to the
     /// function bodies that make up its acquisition surface.
     ///
-    /// Three of them are dispatchers or factories whose own body acquires
-    /// almost nothing: `player_controller_system` branches on `PlayerMode`
-    /// into `fly_camera_system` / `character_controller_system` (and calls
-    /// `refresh_action_state` first), `make_animation_system` is a factory
-    /// whose closure calls `animation_system_inner`, and
-    /// `physics_sync_system` fans out to same-file phase helpers. Calls are
-    /// followed automatically *within a listed file*; a hop into a different
-    /// file is listed here explicitly rather than followed, because an
-    /// unbounded cross-file follower matches on bare function names and
-    /// walks into unrelated code — that over-approximation was measured
-    /// during the audit and produced pure noise.
+    /// Two of them are factories or dispatchers whose own body acquires almost
+    /// nothing: `make_animation_system` is a factory whose closure calls
+    /// `animation_system_inner`, and `physics_sync_system` fans out to
+    /// same-file phase helpers. Calls are followed automatically *within a
+    /// listed file*; a hop into a different file is listed here explicitly
+    /// rather than followed, because an unbounded cross-file follower matches
+    /// on bare function names and walks into unrelated code — that
+    /// over-approximation was measured during the audit and produced pure
+    /// noise.
     const PARALLEL_SYSTEMS: &[(&str, &[(&str, &str)])] = &[
-        (
-            "player_controller_system",
-            &[
-                (CHARACTER_SRC, "player_controller_system"),
-                (CAMERA_SRC, "fly_camera_system"),
-                (INPUT_ACTIONS_SRC, "refresh_action_state"),
-                // #4994 — cross-file hops out of character.rs.
-                (COMBAT_SRC, "queue_dead_actor_reconciliation"),
-                (PHYSICS_SYNC_SRC, "set_kinematic_translation"),
-                (PHYSICS_SYNC_SRC, "set_linear_velocity"),
-                (WATER_SRC, "weather_wave_adjustment"),
-                // #5641 — the drowning death (`character.rs`) raises the KILL
-                // story event (#5434): the `StoryEvent` write plus the
-                // `resolve_current_lctn` cell-context reads live in
-                // story_events.rs, a different file from the callee walk.
-                (STORY_EVENTS_SRC, "raise_kill_story_event"),
-                // #6447 — and `raise_kill_story_event` funnels into the scripting
-                // crate's `raise_story_event`, whose collision arm appends to
-                // `PendingScriptStoryEvents` (no turbofish at the call site).
-                (STORY_MANAGER_SRC, "raise_story_event"),
-                // #6217 — `raise_death_event` funnels into the scripting crate's
-                // `note_death` (d1b298921): the kill record write and the victim's
-                // identity reads.
-                (OBSCRIPT_STATE_SRC, "note_death"),
-                // CONC-6 — the crippled-leg speed multiplier (VATS-LIMB-006):
-                // `LimbEffects` and the player's `ActorValues`.
-                (LIMBS_SRC, "locomotion_mult"),
-                (LIMBS_SRC, "crippled_leg_mult"),
-                (VATS_COMPONENTS_SRC, "actor_time_scale"),
-                (LIMBS_SRC, "crippled_legs"),
-                // #7363 — the fall and jump paths (#7051 / #7056): `on_jump` / `on_fall` feed Acrobatics
-                // through scripting's `queue_skill_use` (`CharacterRuleset` read, `PendingSkillUse` write),
-                // and `fall_landing` resolves the skill through `detection::actor_value`
-                // (`ActorValueNames`, then `ActorValues`).
-                (SKILL_USE_EMIT_SRC, "on_jump"),
-                (SKILL_USE_EMIT_SRC, "on_fall"),
-                (OBLIVION_SKILL_USE_SRC, "queue_skill_use"),
-                (DETECTION_TICK_SRC, "actor_value"),
-            ],
-        ),
         ("timer_tick_system", &[(TIMER_SRC, "timer_tick_system")]),
         (
             "make_animation_system",
@@ -1258,7 +1258,7 @@ mod system_access_declaration_tests {
             "physics_sync_system's buoyancy hop (water.rs apply_buoyancy) is no longer \
              scanned: {physics:?}"
         );
-        let player = surface_of("player_controller_system");
+        let player = surface(PLAYER_CONTROLLER_SURFACE);
         for (needle, mode) in [
             ("PhysicsWorld", Mode::Write),
             ("PendingDeathReconciliations", Mode::Write),
@@ -1289,6 +1289,11 @@ mod system_access_declaration_tests {
         for (system, sources) in PARALLEL_SYSTEMS {
             assert_declares_everything_it_acquires(sources, system);
         }
+    }
+
+    #[test]
+    fn player_controller_system_declares_everything_it_acquires() {
+        assert_declares_everything_it_acquires(PLAYER_CONTROLLER_SURFACE, "player_controller_system");
     }
 
     /// The table above is only a proof for what it lists. A tenth parallel

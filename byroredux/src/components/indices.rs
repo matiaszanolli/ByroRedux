@@ -134,11 +134,6 @@ pub struct LoadedCellIndex(pub Arc<EsmIndex>);
 impl Resource for LoadedCellIndex {}
 
 impl LoadedCellIndex {
-    /// Create a new `LoadedCellIndex` from an `EsmIndex`.
-    pub fn new(index: EsmIndex) -> Self {
-        Self(Arc::new(index))
-    }
-
     /// Create a new `LoadedCellIndex` from an `Arc<EsmIndex>`.
     /// Useful when the index is already reference-counted (e.g., from the apply job).
     pub fn from_arc(index: Arc<EsmIndex>) -> Self {

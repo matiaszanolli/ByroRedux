@@ -5795,8 +5795,8 @@ mod wake_contract_tests {
             .find("fn register_newcomers(world: &World, newcomers: Vec<Newcomer>) {")
             .expect("register_newcomers must still exist");
         let end = SYNC_RS[start..]
-            .find("\nfn push_kinematic(")
-            .expect("register_newcomers' following sibling must still exist")
+            .find("\n}\n")
+            .expect("register_newcomers closes at the margin")
             + start;
         let body = &SYNC_RS[start..end];
 

@@ -10,7 +10,7 @@
 //!
 //! A tag is judged on the payloads sampled, so one that a parser reads only for a rare value could be called undecoded.
 //! The error is in the safe direction for what uses the table ([`super::records::opaque`]): such a sub-record is kept as
-//! opaque bytes as well, never dropped. The table is regenerated, not edited, by `examples/inspect.rs decoded-subrecords`.
+//! opaque bytes as well, never dropped. The table is regenerated, not edited, by `examples/plugin_inspect.rs decoded-subrecords`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::{Hash, Hasher};

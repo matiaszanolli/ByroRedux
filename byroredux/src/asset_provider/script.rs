@@ -1188,12 +1188,11 @@ pub(crate) fn populate_quest_trigger_approaches(
 ) -> usize {
     let mut candidates = Vec::new();
     for form_id in index.cells.iter_all_ref_ids() {
-        if let Some((_cell_ref, placed)) = index.cells.locate_refr(form_id) {
-            if placed.primitive.is_some() {
-                if let Some(instance) = placed.script_instance.as_ref() {
-                    candidates.push((placed.form_id, placed.position, instance.clone()));
-                }
-            }
+        if let Some((_cell_ref, placed)) = index.cells.locate_refr(form_id)
+            && placed.primitive.is_some()
+            && let Some(instance) = placed.script_instance.as_ref()
+        {
+            candidates.push((placed.form_id, placed.position, instance.clone()));
         }
     }
 

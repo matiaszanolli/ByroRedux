@@ -149,7 +149,6 @@ wat = "1"
 
 # String interning
 string-interner = "0.20"
-parking_lot = "0.12"
 
 # Hashing — FxHash for the render hot-path material/instance dedup
 # keys (#1368). Non-cryptographic + seedless, so it's deterministic:

@@ -3016,6 +3016,7 @@ const EXEMPT_NO_U32_READS: &[(&str, &str)] = &[
     ("parse.rs", "parse_esm"),
     ("parse.rs", "parse_esm_with_load_order"),
     ("parse.rs", "parse_esm_with_options"),
+    ("parse.rs", "parse_esm_file"),
     ("misc/effects.rs", "parse_expl"),
     ("misc/character.rs", "parse_eyes"),
     ("global.rs", "parse_glob"),
