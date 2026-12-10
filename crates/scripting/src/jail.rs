@@ -134,22 +134,6 @@ pub fn install_jail_table(world: &mut World, index: &EsmIndex) {
         .collect();
     let mut jails = Vec::new();
     if !markers.is_empty() {
-        // Every marker standing in an exterior cell: reference -> (worldspace, placement).
-        let mut exits = std::collections::HashMap::new();
-        let mut note = |worldspace: &str, cell: &byroredux_plugin::esm::cell::CellData| {
-            let Some(worldspace) = index.cells.worldspaces.get(&worldspace.to_ascii_lowercase()) else { return };
-            for reference in cell.references.iter().filter(|r| markers.contains(&r.base_form_id)) {
-                exits.insert(reference.form_id, (worldspace.form_id, reference.position));
-            }
-        };
-        for (name, cell) in &index.cells.worldspace_persistent_cells {
-            note(name, cell);
-        }
-        for (name, grid) in &index.cells.exterior_cells {
-            for cell in grid.values() {
-                note(name, cell);
-            }
-        }
         // The evidence chests whose container authors no contents (a deposit must not replace them).
         let empty_chests: Vec<u32> = index
             .containers
@@ -157,29 +141,45 @@ pub fn install_jail_table(world: &mut World, index: &EsmIndex) {
             .filter(|(_, container)| container.editor_id.eq_ignore_ascii_case(JAIL_EVIDENCE_EDITOR_ID) && container.contents.is_empty())
             .map(|(&form, _)| form)
             .collect();
-        // For interior cells, use the locator (MRS-IDX-009)
+        // One pass over the locator (MRS-IDX-009): it reaches the references of released cells too.
+        // Every marker standing in an exterior cell: reference -> (worldspace, placement).
+        let mut exits = std::collections::HashMap::new();
+        // Each interior's evidence chest. The locator has no fixed order, so the lowest FormID wins.
+        let mut chests: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
+        // Interior markers with a teleport: (cell, marker, destination).
+        let mut cell_markers: Vec<(String, u32, u32)> = Vec::new();
         for form_id in index.cells.iter_all_ref_ids() {
-            if let Some((cell_ref, placed)) = index.cells.locate_refr(form_id) {
-                if let CellRef::Interior { .. } = cell_ref {
-                    // Find evidence chest in the same interior cell
-                    let evidence_chest = index.cells.iter_all_ref_ids()
-                        .filter_map(|fid| index.cells.locate_refr(fid))
-                        .filter(|(cr, p)| cr == &cell_ref && empty_chests.contains(&p.base_form_id))
-                        .map(|(_, p)| p.form_id)
-                        .next();
-                    if markers.contains(&placed.base_form_id) {
-                        let Some(teleport) = placed.teleport else { continue };
-                        if let Some(&(exit_worldspace, exit_position)) = exits.get(&teleport.destination) {
-                            jails.push(Jail {
-                                cell_marker: placed.form_id,
-                                exit_marker: teleport.destination,
-                                exit_worldspace,
-                                exit_position,
-                                evidence_chest,
-                            });
-                        }
+            let Some((cell_ref, placed)) = index.cells.locate_refr(form_id) else { continue };
+            match cell_ref {
+                CellRef::Exterior { worldspace, .. } => {
+                    if markers.contains(&placed.base_form_id)
+                        && let Some(worldspace) = index.cells.worldspaces.get(&worldspace.to_ascii_lowercase())
+                    {
+                        exits.insert(placed.form_id, (worldspace.form_id, placed.position));
                     }
                 }
+                CellRef::Interior { editor_id } => {
+                    if empty_chests.contains(&placed.base_form_id) {
+                        let chest = chests.entry(editor_id.to_owned()).or_insert(placed.form_id);
+                        *chest = (*chest).min(placed.form_id);
+                    }
+                    if markers.contains(&placed.base_form_id)
+                        && let Some(teleport) = placed.teleport
+                    {
+                        cell_markers.push((editor_id.to_owned(), placed.form_id, teleport.destination));
+                    }
+                }
+            }
+        }
+        for (cell, cell_marker, exit_marker) in cell_markers {
+            if let Some(&(exit_worldspace, exit_position)) = exits.get(&exit_marker) {
+                jails.push(Jail {
+                    cell_marker,
+                    exit_marker,
+                    exit_worldspace,
+                    exit_position,
+                    evidence_chest: chests.get(&cell).copied(),
+                });
             }
         }
         jails.sort_by_key(|jail| jail.cell_marker);
