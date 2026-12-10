@@ -8,8 +8,8 @@ A Rust + Vulkan rebuild of the Gamebryo/Creation engine lineage, targeting the f
 
 ## Status
 
-**Last session close:** Session 126, 2026-12-08. Workspace numbers (tests, LOC,
-files, issue dirs) live in [Project Stats](#project-stats) only.
+**Last session close:** Session 127, 2026-12-10. Workspace numbers (tests, LOC,
+files, issue dirs) live in [Project Stats](#project-stats) only. CI's clippy job fails at this close.
 
 **Gates.** `rust-toolchain.toml` pins rustc 1.100.0 (#5308; raised from 1.96.0 on 2026-11-14), above the 1.97 MSRV (wasmtime 51). The bench-of-record below (`6805b264b`, 2026-12-01) shows HEAD slower than the
 outgoing record `d9a201c71` under a same-machine control on four of five scenes: −3% to +19% TAA, +9% to +27% FSR Quality (R6a-regress-24). The older **R6a-regress-22** was the bench camera
@@ -560,7 +560,7 @@ it; the full list as it stood on 2026-09-29 (open and closed) is in
 ### Performance and measurement
 
 - [ ] **R6a-regress-24 — HEAD is slower than `d9a201c71` on four of five scenes under a same-machine control**
-  (2026-12-01, `6805b264b`; table under §Bench-of-record). Frame ms, control → HEAD, TAA / FSR Quality: Cornell 11.73 → 11.38 (−3.0%) / 8.36 → 9.10 (+8.9%); Prospector 12.22 → 12.69 (+3.8%) / 9.91 → 11.20 (+13.0%); Whiterun 12.43 → 14.80 (+19.1%) / 7.79 → 8.51 (+9.2%); MedTek 29.41 → 30.83 (+4.8%) / 16.78 → 18.71 (+11.5%); Dugout 15.98 → 17.89 (+12.0%) / 10.60 → 13.46 (+27.0%). FSR Quality ran at the same ray tier on both builds everywhere, with draw streams within 1%, so its deltas are not tier or draw count; Dugout's is the largest (+0.9 ms of its +2.9 ms in `gpu_main`, the rest outside it) and Prospector's the least explained (same tier 2, same 814 draws, +1.29 ms). The TAA deltas on Prospector and Whiterun are partly ray tier (tier 0 on HEAD, 0 / 1 / 1 and 1 / 1 / 1 on the control). Entity counts also moved (Prospector +81%, Whiterun +14%, MedTek −13%) with no change in draws. **Not yet attributed:** no bisect or per-pass breakdown was done in this refresh. Next: re-run Prospector, Whiterun and Dugout with `--rt-test-ray-quality-tier` pinned on both builds, then bisect the 2 350-commit window on Dugout FSR Quality. **R6a-stale-23:** at `4610572f0` the record is 389 commits old, and those commits changed memory, tree, skinning, fixed-tick, material, blending and worker-pool code, so re-run it before quoting any figure as current. Supersedes R6a-regress-23 (1–9% slower than `a3a7a43b0`, 2026-10-22; text in [`roadmap-history.md` §2](docs/archive/roadmap-history.md#2-superseded-bench-records)).
+  (2026-12-01, `6805b264b`; table under §Bench-of-record). Frame ms, control → HEAD, TAA / FSR Quality: Cornell 11.73 → 11.38 (−3.0%) / 8.36 → 9.10 (+8.9%); Prospector 12.22 → 12.69 (+3.8%) / 9.91 → 11.20 (+13.0%); Whiterun 12.43 → 14.80 (+19.1%) / 7.79 → 8.51 (+9.2%); MedTek 29.41 → 30.83 (+4.8%) / 16.78 → 18.71 (+11.5%); Dugout 15.98 → 17.89 (+12.0%) / 10.60 → 13.46 (+27.0%). FSR Quality ran at the same ray tier on both builds everywhere, with draw streams within 1%, so its deltas are not tier or draw count; Dugout's is the largest (+0.9 ms of its +2.9 ms in `gpu_main`, the rest outside it) and Prospector's the least explained (same tier 2, same 814 draws, +1.29 ms). The TAA deltas on Prospector and Whiterun are partly ray tier (tier 0 on HEAD, 0 / 1 / 1 and 1 / 1 / 1 on the control). Entity counts also moved (Prospector +81%, Whiterun +14%, MedTek −13%) with no change in draws. **Not yet attributed:** no bisect or per-pass breakdown was done in this refresh. Next: re-run Prospector, Whiterun and Dugout with `--rt-test-ray-quality-tier` pinned on both builds, then bisect the 2 350-commit window on Dugout FSR Quality. **R6a-stale-25:** at `ed2970307` the record is 722 commits old, and those commits changed memory, tree, skinning, fixed-tick, material, lighting, texture-streaming and worker-pool code, so re-run it before quoting any figure as current. Supersedes R6a-regress-23 (1–9% slower than `a3a7a43b0`, 2026-10-22; text in [`roadmap-history.md` §2](docs/archive/roadmap-history.md#2-superseded-bench-records)).
 - [ ] **Papyrus interpreter: what the frame budget does not bound** (#5764).
   #5763 gave the four exclusive `Update` systems a shared 10 000-statement
   frame allowance (runaway frame 13.6 → 1.4 ms; a never-ending handler dies at
@@ -697,16 +697,16 @@ performance finding. The measured knob table is in
 
 ## Project Stats
 
-Workspace counts at the Session 126 close (2026-12-08, `2d7c13c83`). The NIF sweeps retain their measurement dates below.
+Workspace counts at the Session 127 close (2026-12-10, `ed2970307`). The NIF sweeps retain their measurement dates below.
 
 | Metric                                  | Value                        |
 |-----------------------------------------|------------------------------|
-| Rust source lines (tracked `.rs` in `src/` dirs, excl. `third_party/`) | 1 097 329 |
-| Rust total lines (tracked `.rs`, excl. `third_party/`) | 1 169 759 |
-| Source files (tracked `.rs`, excl. `third_party/`) | 2132 total · 1991 outside `tests/` dirs |
+| Rust source lines (tracked `.rs` in `src/` dirs, excl. `third_party/`) | 1 107 791 |
+| Rust total lines (tracked `.rs`, excl. `third_party/`) | 1 181 337 |
+| Source files (tracked `.rs`, excl. `third_party/`) | 2146 total · 2004 outside `tests/` dirs |
 | Workspace members                       | 40 (count the `[workspace] members` block only; 35 crates — `video`, `bink2`, `binkaudio` joined in Session 111, `native-ui` with M48 GUI-PAGE-006, `xwma` with the xWMA PRD — + `byroredux` binary + 4 tools — `tools/nifskope` is on disk but not a member) |
-| Tests                                   | **14 367 passing, 0 failing, 580 ignored** (`cargo test --workspace --no-fail-fast` on rustc 1.100.0, 2026-12-08). Pass `--no-fail-fast` so the count includes suites scheduled after any failure. |
-| Open issue directories                  | 7594 (`.claude/issues/`)     |
+| Tests                                   | **14 533 passing, 0 failing, 589 ignored** (`cargo test --workspace --no-fail-fast` on rustc 1.100.0, 2026-12-10). Pass `--no-fail-fast` so the count includes suites scheduled after any failure. |
+| Open issue directories                  | 7669 (`.claude/issues/`)     |
 | NIFs in per-game integration sweeps     | **562 069** across eight games (Skyrim SE re-measured 2026-09-29 at 33 468 over 8 archives, #3712 added Animations; FO76's tail closed by #3461 and the 2026-10-03 re-measure (#4628) swept 102 980 over 5 of its 20 mesh-bearing archives; Skyrim LE 22 466 gated since fb8173fe0; earlier widenings #3369/#3466, Oblivion DLC #3925, Starfield #4440). Oblivion 9 612 · FO3 17 172 · FNV 20 746 · Skyrim SE 33 468 · Skyrim LE 22 466 · FO4 235 082 · FO76 102 980 · Starfield 120 543. |
 | Per-game NIF clean-parse rate           | See the [compatibility matrix](#compatibility-matrix) — it is the single home for per-game parse rates, sweep dates and residual truncation tails. Summary only: 100% clean on all eight titles (Starfield re-measured 2026-09-24 #4440; FO76's `GeneratedMeshes` truncation tail closed by #3461 and re-measured 2026-10-03, #4628). |
 | Supported archive formats               | BSA v103/v104/v105, BA2 v1/v2/v3/v7/v8 |
