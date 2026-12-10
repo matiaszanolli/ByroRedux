@@ -41,13 +41,18 @@ fn unattributed_is_rss_less_host_owners_and_free_allocator_bytes() {
         allocator: Some(AllocatorStats { free: 10 * 1024 * 1024, in_use: 0 }),
         ..Default::default()
     };
-    report.set_owner(Owner::PlacedRefs, 30 * 1024 * 1024);
+    // Split the old PlacedRefs into the three new categories
+    report.set_owner(Owner::PlacedRefsLoaded, 15 * 1024 * 1024);
+    report.set_owner(Owner::PlacedRefsPersistent, 10 * 1024 * 1024);
+    report.set_owner(Owner::PlacedRefsReleased, 5 * 1024 * 1024);
     // Device memory is printed but not taken from RSS.
     report.set_owner(Owner::DeadTextureRoles, 500 * 1024 * 1024);
     assert_eq!(report.unattributed(), Some(60 * 1024 * 1024));
     let line = report.line();
     assert!(line.contains(" unattributed_mib=60.0 unattributed_share=0.600 "), "{line}");
-    assert!(line.contains(" placed_refs_mib=30.0:deferrable "), "{line}");
+    assert!(line.contains(" placed_refs_loaded_mib=15.0:deferrable "), "{line}");
+    assert!(line.contains(" placed_refs_persistent_mib=10.0:deferrable "), "{line}");
+    assert!(line.contains(" placed_refs_released_mib=5.0:deferrable "), "{line}");
     assert!(line.contains(" dead_texture_roles_mib=500.0:dupdead "), "{line}");
 }
 

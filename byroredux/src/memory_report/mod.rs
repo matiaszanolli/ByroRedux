@@ -46,7 +46,9 @@ impl Disposition {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Owner {
     NavmeshBodies,
-    PlacedRefs,
+    PlacedRefsLoaded,
+    PlacedRefsPersistent,
+    PlacedRefsReleased,
     TerrainRecords,
     OtherRecords,
     PluginBytes,
@@ -61,10 +63,12 @@ pub(crate) enum Owner {
 }
 
 impl Owner {
-    pub(crate) const COUNT: usize = 13;
+    pub(crate) const COUNT: usize = 15;
     pub(crate) const ALL: [Owner; Self::COUNT] = [
         Self::NavmeshBodies,
-        Self::PlacedRefs,
+        Self::PlacedRefsLoaded,
+        Self::PlacedRefsPersistent,
+        Self::PlacedRefsReleased,
         Self::TerrainRecords,
         Self::OtherRecords,
         Self::PluginBytes,
@@ -82,7 +86,9 @@ impl Owner {
     pub(crate) fn key(self) -> &'static str {
         match self {
             Self::NavmeshBodies => "navmesh_bodies",
-            Self::PlacedRefs => "placed_refs",
+            Self::PlacedRefsLoaded => "placed_refs_loaded",
+            Self::PlacedRefsPersistent => "placed_refs_persistent",
+            Self::PlacedRefsReleased => "placed_refs_released",
             Self::TerrainRecords => "terrain_records",
             Self::OtherRecords => "other_records",
             Self::PluginBytes => "plugin_bytes",
@@ -104,9 +110,12 @@ impl Owner {
             | Self::GeometryPools
             | Self::Collision
             | Self::DeadTextureRoles => Disposition::DupDead,
-            Self::PlacedRefs | Self::TerrainRecords | Self::WalkerTables | Self::IdleClips => {
-                Disposition::Deferrable
-            }
+            Self::PlacedRefsLoaded
+            | Self::PlacedRefsPersistent
+            | Self::PlacedRefsReleased
+            | Self::TerrainRecords
+            | Self::WalkerTables
+            | Self::IdleClips => Disposition::Deferrable,
             Self::OtherRecords
             | Self::PluginBytes
             | Self::UploadQueue
@@ -335,18 +344,20 @@ fn sample_record_index(report: &mut MemoryReport) {
     let Some((index, index_bytes)) = crate::cell_loader::load_order::resident_record_index()
     else {
         // No load order was parsed (a loose-NIF session): the index holds nothing.
-        for owner in [Owner::NavmeshBodies, Owner::PlacedRefs, Owner::TerrainRecords, Owner::OtherRecords] {
+        for owner in [Owner::NavmeshBodies, Owner::PlacedRefsLoaded, Owner::PlacedRefsPersistent, Owner::PlacedRefsReleased, Owner::TerrainRecords, Owner::OtherRecords] {
             report.set_owner(owner, 0);
         }
         return;
     };
     let bytes = index.heap_bytes_by_owner();
     report.set_owner(Owner::NavmeshBodies, bytes.navmesh_bodies as u64);
-    report.set_owner(Owner::PlacedRefs, bytes.placed_refs as u64);
+    report.set_owner(Owner::PlacedRefsLoaded, bytes.placed_refs_loaded as u64);
+    report.set_owner(Owner::PlacedRefsPersistent, bytes.placed_refs_persistent as u64);
+    report.set_owner(Owner::PlacedRefsReleased, bytes.placed_refs_released as u64);
     report.set_owner(Owner::TerrainRecords, bytes.terrain as u64);
     // Row 5 is the index's total less rows 2–4; unknown where the total is.
     if let Some(total) = index_bytes {
-        let rows = (bytes.navmesh_bodies + bytes.placed_refs + bytes.terrain) as u64;
+        let rows = (bytes.navmesh_bodies + bytes.total_placed_refs() + bytes.terrain) as u64;
         report.set_owner(Owner::OtherRecords, total.saturating_sub(rows));
     }
 }

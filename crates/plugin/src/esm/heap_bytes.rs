@@ -109,11 +109,21 @@ impl LandscapeData {
 pub struct IndexHeapBytes {
     /// Undecoded navmesh bodies (PRD §3.1 row 2).
     pub navmesh_bodies: usize,
-    /// Placed references: every cell vector's capacity plus what each
-    /// reference owns (row 3).
-    pub placed_refs: usize,
+    /// Placed references in loaded cells (not persistent, not released).
+    pub placed_refs_loaded: usize,
+    /// Placed references in persistent cells (worldspace_persistent_cells).
+    pub placed_refs_persistent: usize,
+    /// Placed references in released cells (references_released == true).
+    pub placed_refs_released: usize,
     /// Decoded terrain (row 4).
     pub terrain: usize,
+}
+
+impl IndexHeapBytes {
+    /// Total placed references across all categories.
+    pub fn total_placed_refs(&self) -> usize {
+        self.placed_refs_loaded + self.placed_refs_persistent + self.placed_refs_released
+    }
 }
 
 impl EsmIndex {
@@ -139,9 +149,32 @@ impl EsmIndex {
                 .sum(),
             ..Default::default()
         };
-        for cell in self.all_cells() {
-            bytes.placed_refs += vec(&cell.references)
-                + cell.references.iter().map(PlacedRef::heap_bytes).sum::<usize>();
+        // Interior cells
+        for cell in self.cells.cells.values() {
+            let cell_bytes = vec(&cell.references) + cell.references.iter().map(PlacedRef::heap_bytes).sum::<usize>();
+            if cell.references_released {
+                bytes.placed_refs_released += cell_bytes;
+            } else {
+                bytes.placed_refs_loaded += cell_bytes;
+            }
+            bytes.terrain += cell.landscape.as_ref().map_or(0, StoredLandscape::heap_bytes);
+        }
+        // Exterior cells
+        for grids in self.cells.exterior_cells.values() {
+            for cell in grids.values() {
+                let cell_bytes = vec(&cell.references) + cell.references.iter().map(PlacedRef::heap_bytes).sum::<usize>();
+                if cell.references_released {
+                    bytes.placed_refs_released += cell_bytes;
+                } else {
+                    bytes.placed_refs_loaded += cell_bytes;
+                }
+                bytes.terrain += cell.landscape.as_ref().map_or(0, StoredLandscape::heap_bytes);
+            }
+        }
+        // Worldspace persistent cells (never released)
+        for cell in self.cells.worldspace_persistent_cells.values() {
+            let cell_bytes = vec(&cell.references) + cell.references.iter().map(PlacedRef::heap_bytes).sum::<usize>();
+            bytes.placed_refs_persistent += cell_bytes;
             bytes.terrain += cell.landscape.as_ref().map_or(0, StoredLandscape::heap_bytes);
         }
         bytes
