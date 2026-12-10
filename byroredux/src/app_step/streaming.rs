@@ -60,7 +60,8 @@ pub(super) fn service_pool_admission(
                 .filter_map(|coord| state.loaded.remove(coord).map(|slot| slot.cell_root))
                 .collect::<Vec<_>>();
             if !roots.is_empty() {
-                cell_loader::unload_cells(world, ctx, &roots);
+                // Exterior streaming unload: pass true for is_exterior
+                cell_loader::unload_cells(world, ctx, &roots, true);
                 cell_loader::ensure_persistent_actor_stubs(
                     world,
                     &state.wctx,
@@ -177,7 +178,8 @@ pub(super) fn dispatch_boundary_crossing(
     }
     let unload_timings = if unloaded_any {
         let roots = unloads.iter().map(|(_, root)| *root).collect::<Vec<_>>();
-        let timings = cell_loader::unload_cells(world, ctx, &roots);
+        // Exterior streaming unload: pass true for is_exterior
+        let timings = cell_loader::unload_cells(world, ctx, &roots, true);
         // #6076 — the persistent actors those tiles owned go back to
         // logical stubs.
         let coords = unloads.iter().map(|(coord, _)| *coord).collect::<Vec<_>>();

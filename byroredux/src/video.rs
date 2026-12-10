@@ -176,7 +176,7 @@ impl VideoPlayer {
         if self.start_sequence_done || !ready {
             return;
         }
-        let Some(game) = world.try_resource::<crate::cell_loader::LoadedCellIndex>().map(|index| index.0.game) else {
+        let Some(game) = world.try_resource::<crate::cell_loader::LoadedCellIndex>().map(|index| index.game) else {
             return;
         };
         self.start_sequence_done = true;

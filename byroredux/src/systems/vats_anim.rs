@@ -95,7 +95,7 @@ fn player_attack_key(world: &World, player: EntityId) -> Option<(u8, u8)> {
         return Some((HAND_TO_HAND, WeaponAttack::DEFAULT_ANIMATION));
     };
     let index = world.try_resource::<LoadedCellIndex>()?;
-    match &index.0.items.get(&base)?.kind {
+    match &index.items.get(&base)?.kind {
         ItemKind::Weapon {
             anim_type,
             attack: Some(attack),
@@ -178,7 +178,7 @@ fn attack_speed(world: &World, player: EntityId) -> f32 {
     let Some(index) = world.try_resource::<LoadedCellIndex>() else {
         return 1.0;
     };
-    let speed = match index.0.items.get(&base).map(|item| &item.kind) {
+    let speed = match index.items.get(&base).map(|item| &item.kind) {
         Some(ItemKind::Weapon {
             attack: Some(attack),
             ..

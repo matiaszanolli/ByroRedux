@@ -990,7 +990,7 @@ fn equipped_weapon_vats_mult(world: &World, player: EntityId) -> f32 {
         .get::<EquippedWeapon>(player)
         .and_then(|weapon| {
             let index = world.try_resource::<LoadedCellIndex>()?;
-            match &index.0.items.get(&weapon.base_form_id)?.kind {
+            match &index.items.get(&weapon.base_form_id)?.kind {
                 ItemKind::Weapon { vats, .. } => Some(
                     vats.filter(|v| v.damage_mult > 0.0)
                         .map(|v| v.damage_mult)
@@ -1118,7 +1118,7 @@ fn action_context(world: &World, player: EntityId, attack: &VatsTargetPart, hit:
         .map(|weapon| {
             let anim = world
                 .try_resource::<LoadedCellIndex>()
-                .and_then(|index| match &index.0.items.get(&weapon.base_form_id)?.kind {
+                .and_then(|index| match &index.items.get(&weapon.base_form_id)?.kind {
                     ItemKind::Weapon { anim_type, .. } => Some(*anim_type),
                     _ => None,
                 })

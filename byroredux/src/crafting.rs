@@ -1006,7 +1006,7 @@ fn build_snapshot(world: &World, station: Station) -> byroredux_native_ui::Craft
                 .and_then(|base| {
                     world
                         .try_resource::<crate::cell_loader::LoadedCellIndex>()
-                        .and_then(|index| index.0.cells.statics.get(&base).map(|object| object.editor_id.clone()))
+                        .and_then(|index| index.cells.statics.get(&base).map(|object| object.editor_id.clone()))
                 })
                 .map(|name| bench_display_name(&name))
         })

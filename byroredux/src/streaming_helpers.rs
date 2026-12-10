@@ -921,7 +921,8 @@ pub fn drain_streaming_state(
         .chain(persistent_root)
         .chain(authored_cover_root)
         .collect();
-    let unload_timings = cell_loader::unload_cells(world, ctx, &roots);
+    // Full drain of streaming state: exterior unload
+    let unload_timings = cell_loader::unload_cells(world, ctx, &roots, true);
     // Logged rather than fed to `TelemetryState::record_unload_phases`:
     // that records the steady-state eviction ring's per-boundary
     // histograms, and a one-off whole-resident-set teardown would skew

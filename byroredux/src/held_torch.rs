@@ -212,6 +212,6 @@ pub(crate) fn reset_held_torch_lights(world: &mut World) {
 /// The carried LIGH `torch`'s light data and the game that authored it.
 fn torch_light_data(world: &World, torch: u32) -> Option<(byroredux_plugin::esm::cell::LightData, GameKind)> {
     let index = world.try_resource::<crate::components::LoadedCellIndex>()?;
-    let data = index.0.cells.statics.get(&torch)?.light_data.clone()?;
-    Some((data, index.0.game))
+    let data = index.cells.statics.get(&torch)?.light_data.clone()?;
+    Some((data, index.game))
 }

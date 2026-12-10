@@ -85,7 +85,7 @@ pub(crate) fn struck_armor_skill(world: &World, wearer: EntityId, seed: u64) -> 
             .filter(|bit| mask & (1 << bit) != 0)
             .find_map(|bit| slots.occupants[bit as usize])
             .and_then(|row| inventory.items.get(row.0 as usize))
-            .and_then(|stack| index.0.items.get(&stack.base_form_id));
+            .and_then(|stack| index.items.get(&stack.base_form_id));
         if let Some(ItemKind::Armor { armor_type, .. }) = piece.map(|item| &item.kind) {
             return Some(if *armor_type == Some(1) { HEAVY_ARMOR } else { LIGHT_ARMOR });
         }
@@ -100,7 +100,7 @@ fn wielded_type(world: &World, aggressor: EntityId) -> Option<Option<u8>> {
         return Some(None);
     };
     let index = world.try_resource::<crate::components::LoadedCellIndex>()?;
-    match &index.0.items.get(&weapon)?.kind {
+    match &index.items.get(&weapon)?.kind {
         ItemKind::Weapon { oblivion_type, .. } => Some(Some(*oblivion_type)),
         _ => None,
     }
@@ -307,7 +307,7 @@ fn level_message(world: &World, level: u16) -> String {
     let authored = (2..=20).contains(&level).then(|| {
         world
             .try_resource::<crate::components::LoadedCellIndex>()
-            .and_then(|index| index.0.game_setting_string(&format!("sLevelUp{level}")).map(str::to_owned))
+            .and_then(|index| index.game_setting_string(&format!("sLevelUp{level}")).map(str::to_owned))
     });
     let documented = LEVEL_UP_MESSAGES[usize::from(level.clamp(2, 21)) - 2];
     match authored.flatten() {

@@ -33,7 +33,7 @@ fn player_cell_kind(world: &World) -> Option<byroredux_scripting::cell_kind::Cel
     } else if let Some(exterior) = world.try_resource::<CurrentExteriorContext>() {
         world
             .try_resource::<LoadedCellIndex>()
-            .and_then(|index| index.0.cells.worldspaces.get(&exterior.worldspace_key).map(|record| record.form_id))
+            .and_then(|index| index.cells.worldspaces.get(&exterior.worldspace_key).map(|record| record.form_id))
             .map(|worldspace| CellKind::Exterior { worldspace })
     } else {
         None

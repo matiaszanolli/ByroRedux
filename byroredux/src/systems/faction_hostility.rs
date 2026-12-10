@@ -507,7 +507,7 @@ fn ambush_gates(world: &World) -> std::collections::HashMap<EntityId, AmbushGate
     };
     let player_override = world
         .try_resource::<crate::components::LoadedCellIndex>()
-        .and_then(|index| index.0.game_setting_float("fAmbushOverRideRadiusforPlayerDetection"))
+        .and_then(|index| index.game_setting_float("fAmbushOverRideRadiusforPlayerDetection"))
         .filter(|radius| radius.is_finite() && *radius > 0.0)
         .unwrap_or(AMBUSH_PLAYER_OVERRIDE_RADIUS);
     let mut gates = std::collections::HashMap::new();

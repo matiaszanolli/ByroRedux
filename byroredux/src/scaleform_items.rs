@@ -361,7 +361,7 @@ fn item_card(world: &World, layer: &mut UiLayer, row: &Row) {
     let index = world.try_resource::<crate::components::LoadedCellIndex>();
     match index
         .as_ref()
-        .and_then(|index| index.0.items.get(&item.form_id))
+        .and_then(|index| index.items.get(&item.form_id))
         .map(|item| &item.kind)
     {
         Some(ItemKind::Armor {
@@ -714,7 +714,7 @@ fn categories(world: &World, source: Option<EntityId>, title: &str) -> Vec<Value
         text(
             index
                 .as_ref()
-                .and_then(|index| index.0.game_setting_string(key))
+                .and_then(|index| index.game_setting_string(key))
                 .unwrap_or(fallback),
         )
     };

@@ -211,7 +211,7 @@ pub(crate) fn deposit_stack(
 /// Fallout 3/NV, read from the base record's header) or a Fallout Non-Playable item.
 pub(crate) fn item_transfer_restriction(world: &World, form: u32) -> Option<&'static str> {
     let index = world.try_resource::<crate::components::LoadedCellIndex>()?;
-    let item = &index.0.items.get(&form)?.common;
+    let item = &index.items.get(&form)?.common;
     if item.quest_item {
         Some("Quest items cannot be stored.")
     } else if non_playable_item(&index.0, form) {
@@ -226,7 +226,7 @@ pub(crate) fn item_transfer_restriction(world: &World, form: u32) -> Option<&'st
 pub(crate) fn quest_item(world: &World, form: u32) -> bool {
     world
         .try_resource::<crate::components::LoadedCellIndex>()
-        .is_some_and(|index| index.0.items.get(&form).is_some_and(|item| item.common.quest_item))
+        .is_some_and(|index| index.items.get(&form).is_some_and(|item| item.common.quest_item))
 }
 
 /// Whether `form` is an item the player never holds: a Fallout `BMDT` Non-Playable armor or weapon (the NPC

@@ -43,7 +43,7 @@ pub(crate) struct ContainerMovie {
 pub(crate) fn supported(world: &World) -> bool {
     world
         .try_resource::<crate::components::LoadedCellIndex>()
-        .is_some_and(|index| index.0.game == byroredux_plugin::esm::reader::GameKind::Fallout4)
+        .is_some_and(|index| index.game == byroredux_plugin::esm::reader::GameKind::Fallout4)
 }
 
 fn rows(world: &World, entity: EntityId, sort_by_value: bool, player_side: bool) -> Vec<Row> {

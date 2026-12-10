@@ -121,6 +121,10 @@ impl NameIndex {
 /// session since it was written, so this is the profile that was already
 /// proven on the same games, applied to both arms.
 ///
+/// The exterior path has kept the full index resident for the whole
+/// session since it was written, so this is the profile that was already
+/// proven on the same games, applied to both arms.
+///
 /// Read-only after insertion — the parsed index is treated as
 /// immutable scene metadata; subsequent cell loads (e.g. through an
 /// XTEL portal) replace the resource wholesale rather than mutating in
@@ -139,6 +143,21 @@ impl LoadedCellIndex {
     /// Useful when the index is already reference-counted (e.g., from the apply job).
     pub fn from_arc(index: Arc<EsmIndex>) -> Self {
         Self(index)
+    }
+
+    /// Get mutable access to the inner index for the unload path.
+    /// Returns `Some` if this is the only `Arc` reference (interior unload),
+    /// `None` if other references exist (exterior streaming active).
+    pub fn get_mut(&mut self) -> Option<&mut EsmIndex> {
+        Arc::get_mut(&mut self.0)
+    }
+}
+
+impl std::ops::Deref for LoadedCellIndex {
+    type Target = EsmIndex;
+
+    fn deref(&self) -> &EsmIndex {
+        &self.0
     }
 }
 

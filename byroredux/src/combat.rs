@@ -619,7 +619,7 @@ pub(crate) fn weapon_ignores_resistance(world: &World, actor: EntityId) -> bool 
     };
     world
         .try_resource::<crate::components::LoadedCellIndex>()
-        .is_some_and(|index| item_ignores_resistance(index.0.items.get(&base).map(|item| &item.kind)))
+        .is_some_and(|index| item_ignores_resistance(index.items.get(&base).map(|item| &item.kind)))
 }
 
 /// Whether `weapon` (an item record's kind) is a weapon that ignores Resist Normal Weapons; `false` for anything else.
@@ -686,7 +686,7 @@ fn incoming_within_guard(
 
 fn shield_base_armor(world: &World, form: u32) -> Option<f32> {
     let index = world.try_resource::<crate::components::LoadedCellIndex>()?;
-    match index.0.items.get(&form)?.kind {
+    match index.items.get(&form)?.kind {
         byroredux_plugin::esm::records::ItemKind::Armor { armor_rating_x100, .. } => Some(armor_rating_x100 as f32 / 100.0),
         _ => None,
     }
@@ -697,7 +697,7 @@ pub(crate) fn wielded_weapon_base_damage(world: &World, actor: EntityId) -> Opti
     let form = world.get::<EquippedWeapon>(actor).map(|weapon| weapon.base_form_id);
     let Some(form) = form else { return Some(0.0) };
     let index = world.try_resource::<crate::components::LoadedCellIndex>()?;
-    match index.0.items.get(&form)?.kind {
+    match index.items.get(&form)?.kind {
         byroredux_plugin::esm::records::ItemKind::Weapon { damage, .. } => Some(damage as f32),
         _ => None,
     }
@@ -1491,7 +1491,7 @@ pub(crate) fn attack_damage(world: &World, aggressor: EntityId) -> f32 {
 /// loaded index or no record. Tells a melee weapon from a gun and hand to hand (GAME-2, VATS-LIMB-011).
 fn equipped_weapon_anim_type(world: &World, aggressor: EntityId) -> Option<u8> {
     let weapon = world.get::<EquippedWeapon>(aggressor).map(|weapon| weapon.base_form_id)?;
-    world.try_resource::<crate::components::LoadedCellIndex>().and_then(|index| match &index.0.items.get(&weapon)?.kind {
+    world.try_resource::<crate::components::LoadedCellIndex>().and_then(|index| match &index.items.get(&weapon)?.kind {
         byroredux_plugin::esm::records::ItemKind::Weapon { anim_type, .. } => Some(*anim_type),
         _ => None,
     })
@@ -1587,7 +1587,7 @@ fn melee_reach_baseline(world: &World) -> f32 {
         .try_resource::<crate::components::LoadedCellIndex>()
         .and_then(|index| {
             let default = index.0.character_rules.combat_distance()?;
-            Some(index.0.game_setting_float("fCombatDistance").filter(|reach| reach.is_finite() && *reach > 0.0).unwrap_or(default))
+            Some(index.game_setting_float("fCombatDistance").filter(|reach| reach.is_finite() && *reach > 0.0).unwrap_or(default))
         })
         .unwrap_or(MELEE_REACH_BU)
 }

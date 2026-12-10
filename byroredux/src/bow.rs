@@ -104,7 +104,7 @@ pub(crate) fn wielded_bow(world: &World, player: EntityId) -> Option<WieldedBow>
     let model = *world.try_resource::<BowModel>()?;
     let weapon = world.get::<EquippedWeapon>(player)?.base_form_id;
     let index = world.try_resource::<crate::components::LoadedCellIndex>()?;
-    match &index.0.items.get(&weapon)?.kind {
+    match &index.items.get(&weapon)?.kind {
         ItemKind::Weapon { damage, speed, oblivion_type, anim_type, ignores_normal_resistance, .. } if model.is_bow(*oblivion_type, *anim_type) => Some(WieldedBow {
             weapon,
             damage: *damage as f32,
