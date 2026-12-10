@@ -746,7 +746,6 @@ pub fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
 mod tests {
     use super::*;
 
-    /// #7178 — comments go, literals that look like comments or hold a quote stay whole.
     #[test]
     fn blank_comments_and_literals_keeps_code_and_lines_only() {
         let src = "let a = \"needle // not a comment\"; // needle\n/* outer /* needle */ still */ b('n', r#\"needle \"quoted\"\"#);\nfn f<'a>(x: &'a u8) {}";
@@ -757,6 +756,7 @@ mod tests {
         assert_eq!(out.lines().count(), src.lines().count());
     }
 
+    /// #7178 — comments go, literals that look like comments or hold a quote stay whole.
     #[test]
     fn strip_comments_keeps_code_and_literals() {
         let src = "let a = x.f; // y.g\nlet s = \"// z.h\"; /* w.i /* nested */ still */ let c = '\"'; let e = '\\''; v.j // q\nlet r = r#\"/* k */\"#; let l: &'static str = \"\\\\\"; // m.n\nfn f<'a>(x: &'a u8) {}";
