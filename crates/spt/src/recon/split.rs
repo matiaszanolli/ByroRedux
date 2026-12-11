@@ -68,9 +68,7 @@ pub struct Group {
 /// FNV-1a (`review::Fnv1a`), fixed so the order never depends on a library's
 /// hasher.
 pub fn stable_hash(text: &str) -> u64 {
-    crate::review::Fnv1a::default()
-        .bytes(text.as_bytes())
-        .finish()
+    byroredux_core::hash::fnv1a_64(text.as_bytes())
 }
 
 /// Assign every group a side. Forced groups go to tuning. The rest are taken

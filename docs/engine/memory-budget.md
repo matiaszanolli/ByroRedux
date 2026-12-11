@@ -969,11 +969,11 @@ same per-FIF loop in `SvgfPipeline::new_inner`:
 
 | Image | Format | B/px |
 |---|---|---|
-| `indirect_history` | B10G11R11_UFLOAT_PACK32 | 4 |
+| `indirect_history` | RGBA16F | 8 |
 | `moments_history` | RGBA16F | 8 |
 | `atrous_color` ×2 (à-trous ping-pong, consumed by the `ATROUS_ITERATIONS` = 3 spatial pass) | B10G11R11_UFLOAT_PACK32 | 4 each |
 
-20 B/px/slot × 2 FIF = **40 B/px** total. The à-trous pair was missing from
+24 B/px/slot × 2 FIF = **48 B/px** total. The à-trous pair was missing from
 this ledger until #2679 (PERF-D3-03), which published 24 B/px. `svgf.rs`'s
 `SVGF_BYTES_PER_PIXEL` derives the number from the live formats and
 `bytes_per_pixel_matches_documented_memory_budget` pins the table below
@@ -981,9 +981,9 @@ against it; `SvgfPipeline::new_inner` / `recreate_on_resize` log it.
 
 | Resolution | Total (4 images, 2 FIF) |
 |---|---|
-| 1920×1080 | ~82.9 MB |
-| 2560×1440 | ~147.5 MB |
-| 3840×2160 | ~331.8 MB |
+| 1920×1080 | ~99.5 MB |
+| 2560×1440 | ~176.9 MB |
+| 3840×2160 | ~398.1 MB |
 
 ### Shadow filter
 

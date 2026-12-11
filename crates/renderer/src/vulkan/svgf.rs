@@ -128,7 +128,7 @@ unsafe impl super::buffer::NoUninit for AtrousPush {}
 /// (4B vs 8B/pixel). Alpha is always 1.0 and never read. Storage image
 /// support for R11G11B10 is required on all desktop GPUs since 2014
 /// (Maxwell/GCN/Gen9). See #275.
-const INDIRECT_HIST_FORMAT: vk::Format = vk::Format::B10G11R11_UFLOAT_PACK32;
+const INDIRECT_HIST_FORMAT: vk::Format = vk::Format::R16G16B16A16_SFLOAT;
 /// Moments format (μ1, μ2, history_length, unused). Kept as RGBA16F for
 /// precision — luminance² values up to 100+ need 10+ bit mantissa.
 const MOMENTS_HIST_FORMAT: vk::Format = vk::Format::R16G16B16A16_SFLOAT;
@@ -146,7 +146,7 @@ const ATROUS_PING_PONG_IMAGES: u32 = 2;
 /// the à-trous pair entirely, understating SVGF by 16 B/px since the pass
 /// landed. Derived here and pinned in a test so a new screen-sized image
 /// cannot be added without the ledger moving with it.
-pub(crate) const SVGF_BYTES_PER_PIXEL: u32 = (4 /* indirect_history, R11G11B10F */
+pub(crate) const SVGF_BYTES_PER_PIXEL: u32 = (8 /* indirect_history, RGBA16F */
     + 8 /* moments_history, RGBA16F */
     + ATROUS_PING_PONG_IMAGES * 4)
     * MAX_FRAMES_IN_FLIGHT as u32;
