@@ -383,7 +383,7 @@ impl VulkanContext {
             &device,
             &gpu_allocator,
             max_textures_per_binding,
-            device_caps.max_sampler_anisotropy,
+            renderer_config.anisotropic_level,
             frame_extents
                 .material_mip_bias(renderer_config.upscaler)
                 .clamp(

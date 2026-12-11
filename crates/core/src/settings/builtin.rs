@@ -160,6 +160,23 @@ pub const TEXTURE_STREAMING_DEFAULT: TextureStreamingMode = TextureStreamingMode
 /// card is emulated on a larger one and how benches pin it. The shipped
 /// presets leave it at the default (decision Q5).
 pub const TEXTURE_BUDGET_MIB_SETTING_ID: &str = "render.texture_budget_mib";
+/// M40 — anisotropic texture filtering level (TXS-FIL-001). Controls the number
+/// of sample kernel offsets used per mip level. Default 1 (isotropic). A value
+/// of 1 disables anisotropic filtering; 2, 4, 8, 16 increase quality at the
+/// cost of memory bandwidth and fragment shader cost.
+pub const TEXTURE_ANISOTROPIC_LEVEL_SETTING_ID: &str = "render.anisotropic_level";
+/// Default anisotropic level: 1 (isotropic / no extra bandwidth).
+pub const TEXTURE_ANISOTROPIC_LEVEL_DEFAULT: u32 = 1;
+/// Valid anisotropic levels: 1, 2, 4, 8, 16.
+pub const TEXTURE_ANISOTROPIC_LEVELS: &[u32] = &[1, 2, 4, 8, 16];
+/// M41 — shader compile cache enable flag (SHD-CCH-001). When enabled,
+/// shader compilation results are cached persistently to reduce compilation
+/// overhead during iterative development and long-running sessions. Default
+/// off to avoid unexpected cache growth.
+pub const BYROREDUX_SHADER_CACHE_SETTING_ID: &str = "render.shader_cache";
+/// Default shader cache: disabled.
+pub const BYROREDUX_SHADER_CACHE_DEFAULT: bool = false;
+/// Enable shader cache via environment variable: BYROREDUX_SHADER_CACHE=1
 /// TREE Phase 2 piece 5 — draw `.spt` trees as generated geometry (trunk,
 /// branches and leaf cards) instead of the billboard placeholder
 /// (docs/prd/speedtree-geometry.md TREE-GEN-027). Off by default: the Phase 2
@@ -207,6 +224,27 @@ pub fn register_builtin_settings(registry: &mut SettingsRegistry) -> Result<(), 
         0.05,
         "",
     ))?;
+
+    registry.register(SettingEntry::slider(
+        TEXTURE_ANISOTROPIC_LEVEL_SETTING_ID,
+        "Rendering",
+        "Anisotropic filtering level",
+        "Number of sample kernel offsets per mip level. 1 = isotropic (no anisotropic filtering). 2, 4, 8, 16 increase texture detail at angled surfaces at the cost of memory bandwidth and fragment shader cost.",
+        1.0,
+        1.0,
+        16.0,
+        1.0,
+        "×",
+    ))?;
+
+    registry.register(SettingEntry::toggle(
+        BYROREDUX_SHADER_CACHE_SETTING_ID,
+        "Rendering",
+        "Shader compile cache",
+        "Enable persistent shader compilation cache to reduce compilation overhead during iterative development and long-running sessions. When enabled, compiled shaders are cached to disk and reused across runs.",
+        BYROREDUX_SHADER_CACHE_DEFAULT,
+    ))?;
+
     registry.register(SettingEntry::toggle(
         SHOW_CROSSHAIR_SETTING_ID,
         "Interface",

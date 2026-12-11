@@ -173,10 +173,12 @@ pub enum VolumetricsConfigError {
 }
 
 /// Renderer options parsed once by the application and passed into Vulkan.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RendererConfig {
     pub upscaler: UpscalerMode,
     pub volumetrics: VolumetricsConfig,
+    pub anisotropic_level: f32,
+    pub shader_cache_enabled: bool,
     /// Stage 1 (RENDERING-PLAN.md) — active display transform at boot
     /// (ACES default, AgX behind `--tonemap agx`); the `tonemap` console
     /// command can flip it live afterwards.
@@ -252,6 +254,8 @@ impl Default for RendererConfig {
             rt_test_no_gi_clamp: false,
             rt_test_no_reservoir_clamp: false,
             rt_test_taa_gamma_bits: None,
+            anisotropic_level: 1.0,
+            shader_cache_enabled: false,
         }
     }
 }

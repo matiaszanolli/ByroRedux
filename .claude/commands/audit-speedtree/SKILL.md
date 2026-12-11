@@ -392,6 +392,22 @@ findings belong to `/audit-nifal`, not here.
   Guard: `a_variant_is_an_opaque_bark_mesh_and_alpha_tested_leaf_cards`.
 **Output**: `/tmp/audit/speedtree/dim_6.md`
 
+### Dimension 7: Generator
+
+Paths: `crates/spt/src/generate/`
+
+The tree generator grows trunks, branches, and leaf cards from `.spt` definitions.
+This dimension checks that generator output is valid, consistent, and matches
+the expected format (TREE-GEN-001 through TREE-GEN-031). Specific checks include:
+- Valid parameter parsing and constraint checking (TREE-DEC-012)
+- LOD transition distances and geometry budgets
+- Material stage assignment across LOD levels
+- Wind parameter generation and persistence
+- Fallback handling for budget-exceeded or non-finite trees
+- Variant seed stability across repeated growth
+
+First step: `cargo test -p byroredux-spt parse_synthetic_spt`
+
 ## Phase 3: Output
 
 Write findings to `docs/audits/AUDIT_SPEEDTREE_<TODAY>.md` in the base finding format. Suggest

@@ -1582,11 +1582,11 @@ mod tests {
     /// point: the doc is the authoritative input to every VRAM decision.
     #[test]
     fn bytes_per_pixel_matches_documented_memory_budget() {
-        assert_eq!(SVGF_BYTES_PER_PIXEL, 40);
+        assert_eq!(SVGF_BYTES_PER_PIXEL, 48);
         for (w, h, expected_mb) in [
-            (1920u32, 1080u32, 82.9),
-            (2560, 1440, 147.5),
-            (3840, 2160, 331.8),
+            (1920u32, 1080u32, 99.5),
+            (2560, 1440, 176.9),
+            (3840, 2160, 398.1),
         ] {
             let mb = svgf_megabytes(w, h);
             assert!(

@@ -281,6 +281,11 @@ pub fn parse_renderer_config(args: &[String]) -> Result<RendererConfig> {
             _ => bail!("--rt-test-taa-gamma requires a positive number, got '{text}'"),
         },
     };
+    // M41 — enable shader compile cache via environment variable.
+    let shader_cache_enabled = std::env::var("BYROREDUX_SHADER_CACHE")
+        .ok()
+        .map(|v| v.trim() == "1")
+        .unwrap_or(false);
     // Stage 1 (RENDERING-PLAN.md) — display transform + auto-exposure boot
     // state; both stay live-tunable via the `tonemap` / `exposure` console
     // commands afterwards.
@@ -312,6 +317,8 @@ pub fn parse_renderer_config(args: &[String]) -> Result<RendererConfig> {
         rt_test_no_gi_clamp,
         rt_test_no_reservoir_clamp,
         rt_test_taa_gamma_bits,
+    anisotropic_level: 1.0,
+    shader_cache_enabled,
     })
 }
 

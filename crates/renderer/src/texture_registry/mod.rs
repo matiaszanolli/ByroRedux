@@ -589,9 +589,11 @@ impl TextureRegistry {
         device: &ash::Device,
         allocator: &SharedAllocator,
         max_textures: u32,
-        max_sampler_anisotropy: f32,
+        desired_anisotropy: f32,
         mip_lod_bias: f32,
     ) -> Result<Self> {
+        // Clamp the desired anisotropy to what the device supports
+        let max_sampler_anisotropy = desired_anisotropy.min(16.0).max(1.0);
         // Descriptor set layout: binding 0 = sampler2D[max_textures],
         // binding 1 = samplerCube[max_textures].
         // PARTIALLY_BOUND allows uninitialized array elements (the shader

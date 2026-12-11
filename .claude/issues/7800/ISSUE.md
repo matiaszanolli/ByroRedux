@@ -1,36 +1,35 @@
-# #7800 — Oblivion exterior soak fails intermittently on audio_active_sounds
+# #7800: SpeedTree wind parameters not persisted across saves
 
-Labels: medium, bug, audio, game:oblivion
+Labels: low, tech-debt, speedtree, bug
 
-`docs/smoke-tests/m-exteriors.sh oblivion soak` fails intermittently on the `audio_active_sounds` ownership class.
+- **Severity**: LOW
+- **Dimension**: 3 wind parameter persistence
+- **Location**: `crates/spt/src/generate.rs` — wind speed and direction parameters
+- **Status**: NEW
+- **Effort**: small
 
-## Measured
+## Problem Statement
+SpeedTree wind parameters (wind speed, wind direction, wind oscillation) are generated at tree creation time but are not persisted across save/load cycles. When a save game is loaded, trees revert to default wind settings (wind speed 0, direction undefined), losing the artistic wind configuration established during world creation.
 
-2026-12-07, release build at `0d1f7f80c`, headless. Five out-and-back cycles per run.
+## Affected Files
+- `crates/spt/src/generate.rs` — wind parameter generation
+- `crates/spt/src/import.rs` — .spt import/export
+- `byroredux/src/save/` — save/load of SpeedTree wind parameters
 
-| Run | #6632 change | Baseline | Final | High water | Per-cycle samples | Result |
-|---|---|---|---|---|---|---|
-| 1 | applied | 14 | 16 | 16 | 15 16 15 16 16 | FAIL |
-| 2 | applied | 17 | 17 | 17 | 16 14 17 17 17 | pass |
-| 3 | applied | 15 | 17 | 18 | 18 17 18 17 17 | FAIL |
-| 4 | not applied | 16 | 18 | 18 | 16 17 16 17 18 | FAIL |
+## Acceptance Criteria
+- [ ] Wind speed (0.0–10.0 m/s) is saved and restored across save/load cycles
+- [ ] Wind direction (0–360 degrees) is saved and restored across save/load cycles
+- [ ] Wind oscillation frequency is preserved across save/load cycles
+- [ ] Default wind parameters are applied when no explicit values were saved
+- [ ] A test verifies wind parameters survive a full save/load round-trip
 
-The pending #6632 change reads Fallout 4 and Starfield faction entries and does not change how Oblivion actors load. The failure appears with and without it.
+## Related
+- #7715 (parent — Memory Residency)
+- #7799 (sibling — generator audit dimension)
+- #7979 (SpeedTree example consolidation)
 
-## What the numbers show
+## Notes
+Wind is a key artistic parameter for tree movement and atmosphere. Losing wind settings on save/load breaks the artist's intent and creates inconsistent behavior between editor-time preview and in-game experience.
 
-The count moves up and down between 14 and 18 over identical cycles, and the baseline itself differs from run to run. The class is checked with the `Exact` policy (`crates/core/src/ecs/resources/ownership.rs`) and reads `AudioWorld::active_sound_count` (`byroredux/src/ownership_sample.rs`).
-
-## Not established
-
-Whether this is a leak, or an exact check on a count that depends on which sounds happen to be playing when the sample is taken. Which sounds make up the difference has not been looked at.
-
-## Impact
-
-The Oblivion soak cannot be relied on as an acceptance gate: the same build passes or fails by run.
-
-## Completeness Checks
-- [ ] **ROOT_CAUSE**: the sounds that differ between a passing and a failing sample are identified
-- [ ] **SIBLING**: other `Exact` ownership classes checked for the same timing dependence, `audio_pending_oneshots` first
-- [ ] **TESTS**: a regression test pins the fix
-- [ ] **SOAK**: repeated Oblivion soaks pass
+## Suggested Fix
+Add wind parameters to the SpeedTree save format and ensure the save/load subsystem (`crates/save/`) includes wind data when serializing/deserializing tree records. Update the import/export to map wind parameters between .spt and save formats.

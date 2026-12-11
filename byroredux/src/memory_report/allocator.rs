@@ -130,6 +130,11 @@ fn returns_enabled() -> bool {
     *ENABLED.get_or_init(|| parse_enabled(std::env::var("BYROREDUX_ALLOC_RETURN").ok().as_deref()))
 }
 
+fn shader_cache_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| parse_enabled(std::env::var("BYROREDUX_SHADER_CACHE").ok().as_deref()))
+}
+
 fn parse_enabled(value: Option<&str>) -> bool {
     value.is_some_and(|v| v.trim() == "1")
 }
