@@ -884,10 +884,21 @@ impl EsmCellIndex {
         };
         match locator {
             CellLocator::Interior(key) => {
-                // Get the editor_id first to avoid borrow conflict
-                let editor_id = self.cells.get(&key).expect("cell exists").editor_id.clone();
-                let cell_ref = CellRef::Interior { editor_id: editor_id.as_str() };
-                self.release_cell_references(cell_ref)
+                // Release through the cell map directly to avoid confusion from
+                // interiors that share an editor ID (LMC-REC-011). Two interiors
+                // with the same name resolve to the first; releasing by editor_id
+                // could empty the wrong one.
+                if let Some(cell) = self.cells.get_mut(&key) {
+                    self.release_cell_references(CellRef::Interior {
+                        editor_id: cell.editor_id.as_str(),
+                    })
+                } else {
+                    // fallback to the old behaviour
+                    let editor_id = self.cells.get(&key).expect("cell exists").editor_id.clone();
+                    self.release_cell_references(CellRef::Interior {
+                        editor_id: editor_id.as_str(),
+                    })
+                }
             }
             CellLocator::Exterior(world, grid) => {
                 let cell_ref = CellRef::Exterior { worldspace: &world, grid };
