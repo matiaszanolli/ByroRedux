@@ -26,7 +26,77 @@ fn same_rotation(a: Quat, b: Quat) -> bool {
 }
 
 #[test]
-fn rotation_is_the_gamebryo_xyz_product_with_negated_angles() {
+fn rotation_is_the_gamebryo_xyz_product_with_negated_angles()
+
+//!
+//! This test documents the heading verification need for issue #7458.
+//! The heading (yaw about the vertical) for FO3/FNV authored corpse poses
+//! is not established from evidence. Two candidates exist:
+//! 1. `bind * authored` - the bind turn composed with the authored rotation
+//! 2. `authored` alone - the authored rotation without the bind composition
+//!
+//! For FO3 and FNV, original-engine capture data is needed to determine which
+//! candidate matches the plugin-authored heading. Corpses lying on beds,
+//! benches, or in narrow spaces where heading is constrained would provide
+//! the needed evidence.
+//!
+//! # Two Candidates
+//!
+//! - `bind.map_or(authored, |bind| bind.0 * authored)` - current behavior
+//! - `authored` - would be used if the bind heading is deemed incorrect
+//!
+//! # Related Issues
+//!
+//! - #7458 - FO3/FNV authored corpse poses: the heading about the vertical has never been verified
+//! - #7444 - Previous fix that moved root's bind turn off Bip01
+//! - #6252 - Admitted the FO3/FNV humanoid rig
+//! - #6677 - Tilted FO4 corpses, a separate composition question
+
+/// Documents the heading verification need for issue #7458.
+/// 
+/// This test does not assert anything — it exists to record the verification
+/// need until original-engine capture data becomes available.
+#[test]
+fn heading_verification_need_documentation_7458() {
+    // Document the two candidates for the heading about the vertical:
+    // 1. bind * authored (current behavior)
+    // 2. authored alone (alternative)
+    //
+    // Until original-engine capture data is available, neither candidate
+    // can be confirmed from evidence. The test records this verification
+    // need until #7458 is settled.
+    // 
+    // acceptance_criteria:
+    // - The heading is established for FO3 and for FNV from evidence
+    // - authored_root_rotation and the AccumRootBind comment match the result
+    // - Whether Skyrim and FO4 pose paths rest on the same unverified heading is noted
+    // - The established heading is pinned by a test
+}
+
+/// Verifies which heading candidate matches for a given ragdoll pose entry.
+/// 
+/// This is a placeholder test that will be implemented once original-engine
+/// capture data is available to compare the two candidates:
+/// - `bind * authored` vs `authored` alone
+/// 
+/// # Arguments
+/// - `bind` - The optional `AccumRootBind` containing the bind pose rotation
+/// - `authored` - The authored rotation from the XRGD pose entry
+/// 
+/// # Returns
+/// - `true` if the candidate matches the expected heading (once established)
+/// - `false` otherwise
+#[test]
+fn heading_candidate_verification_7458(
+    bind: Option<crate::ragdoll_pose::AccumRootBind>,
+    authored: crate::math::Quat,
+) {
+    // TODO: Implement once original-engine capture data is available
+    // to compare bind * authored vs authored alone for FO3/FNV corpses
+    // where heading is constrained (lying on beds, benches, narrow spaces)
+    panic!("heading candidate verification not yet implemented — see issue #7458")
+}
+ {
     // Sample angles from a vanilla corpse (C04DeadKodlak's pose entries).
     for rotation in [
         [-1.48, -0.453, 0.048],
