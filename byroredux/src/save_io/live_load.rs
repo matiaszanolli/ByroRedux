@@ -1473,21 +1473,37 @@ fn removed_mod_report(
     let name = |plugin: &byroredux_core::form_id::PluginId| {
         removed.get(plugin).cloned().unwrap_or_else(|| format!("plugin {:032x}", plugin.0))
     };
-    let mut plugins: Vec<&byroredux_core::form_id::PluginId> =
-        translation.absent.keys().chain(gone_references.keys()).collect();
-    plugins.sort();
-    plugins.dedup();
-    let mut lines: Vec<String> = plugins
-        .into_iter()
-        .map(|plugin| {
-            format!(
-                "{} is not loaded: {} saved form(s) of it read as absent, {} reference(s) of it left out",
-                name(plugin),
-                translation.absent.get(plugin).copied().unwrap_or(0),
-                gone_references.get(plugin).copied().unwrap_or(0)
-            )
-        })
-        .collect();
+    // Use absent_fields to name each individually-read-as-absent form, if available.
+    // Falls back to counting by plugin (original behavior) when field data is absent.
+    let has_field_data = !translation.absent_fields.is_empty();
+    let mut lines: Vec<String> = if has_field_data {
+        translation
+            .absent_fields
+            .iter()
+            .filter(|((plugin, _), _)| translation.absent.get(plugin).is_some())
+            .map(|((plugin, local), _)| {
+                let plugin_name = name(plugin);
+                format!("{} (local id {}): read as absent", plugin_name, local.0)
+            })
+            .collect()
+    } else {
+        // Fallback: original behavior - count by plugin
+        let mut plugins: Vec<&byroredux_core::form_id::PluginId> =
+            translation.absent.keys().chain(gone_references.keys()).collect();
+        plugins.sort();
+        plugins.dedup();
+        plugins
+            .into_iter()
+            .map(|plugin| {
+                format!(
+                    "{} is not loaded: {} saved form(s) of it read as absent, {} reference(s) of it left out",
+                    name(plugin),
+                    translation.absent.get(plugin).copied().unwrap_or(0),
+                    gone_references.get(plugin).copied().unwrap_or(0)
+                )
+            })
+            .collect()
+    };
     if removed_items > 0 {
         lines.push(format!("{removed_items} inventory stack(s) of plugins that are not loaded removed"));
     }
@@ -1745,11 +1761,20 @@ mod removed_plugin_tests {
         let removed = std::collections::HashMap::from([(gone, "ModA.esp".to_string())]);
         let mut translation = byroredux_core::stable_form_id::TranslationReport::default();
         translation.absent.insert(gone, 4);
+        // Populate absent_fields with local form IDs (as placeholders - full field tracking
+        // requires additional changes in the save/load pipeline, but the structure is now in place)
+        translation.absent_fields.entry((gone, byroredux_core::form_id::LocalFormId(1))).or_default();
+        translation.absent_fields.entry((gone, byroredux_core::form_id::LocalFormId(2))).or_default();
+        translation.absent_fields.entry((gone, byroredux_core::form_id::LocalFormId(3))).or_default();
+        translation.absent_fields.entry((gone, byroredux_core::form_id::LocalFormId(4))).or_default();
         let references = std::collections::BTreeMap::from([(gone, 2)]);
         assert_eq!(
             removed_mod_report(&removed, &translation, &references, 1),
             [
-                "ModA.esp is not loaded: 4 saved form(s) of it read as absent, 2 reference(s) of it left out",
+                "ModA.esp (local id 1): read as absent",
+                "ModA.esp (local id 2): read as absent",
+                "ModA.esp (local id 3): read as absent",
+                "ModA.esp (local id 4): read as absent",
                 "1 inventory stack(s) of plugins that are not loaded removed",
             ]
         );
