@@ -20,7 +20,7 @@ use std::rc::Rc;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::form_id::{FormIdPair, PluginId};
+use crate::form_id::{FormIdPair, LocalFormId, PluginId};
 
 /// Converts between the session's global FormIDs and stable identities: the active load order.
 pub trait FormIdTranslator {
@@ -108,7 +108,8 @@ fn from_repr(repr: Repr) -> Option<u32> {
                         // Record the field/entity name that held this saved form
                         // For now, store empty string as placeholder;
                         // full field/entity tracking requires additional changes in the save/load pipeline
-                        scope.report.absent_fields.entry(pair).or_default();
+                        let (plugin, local) = (pair.plugin, pair.local);
+                        scope.report.absent_fields.entry((plugin, local)).or_default();
                     }
                     None
                 }

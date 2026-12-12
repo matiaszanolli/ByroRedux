@@ -149,7 +149,7 @@ impl PluginId {
 ///
 /// For legacy files this is the lower 24 bits of the original Form ID.
 /// For Redux-native plugins this is assigned by the plugin author.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Ord, PartialOrd)]
 #[cfg_attr(feature = "inspect", derive(serde::Serialize, serde::Deserialize))]
 pub struct LocalFormId(pub u32);
 
