@@ -1,6 +1,8 @@
 # Neural Denoiser — Product Requirements
 
-**Status**: PROPOSED (2026-12-10). Revision 3 folds in review round 2: the
+**Status**: PROPOSED (2026-12-12). Revision 4 records the owner's decisions
+Q1–Q7, all as recommended, and the text they settle. Revision 3 folds in
+review round 2: the
 R0 target is redefined because the parked SVGF history darkens
 ([#8014](https://github.com/matiaszanolli/ByroRedux/issues/8014)); claims
 about the code are re-measured; the scored scenes leave the training set;
@@ -9,8 +11,8 @@ memory model are added. Revision 2 folded in review round 1.
 Revision 1 was the first draft of the M54
 promise: a small learned spatial filter that replaces the SVGF à-trous
 stage for indirect lighting, the data it is trained on, how it runs on
-Vulkan without a vendor SDK, and how it is measured. The decisions it needs
-from the project owner are collected in §10; nothing below is built as a
+Vulkan without a vendor SDK, and how it is measured. The owner's decisions are
+recorded in §10; nothing below is built as a
 result of this document yet. Statements about how an external
 specification, paper, library or tool behaves cite external sources; a
 claim that could not be verified is marked **Phase 0: verify** instead of
@@ -151,7 +153,7 @@ names its tier.
 | Class | May be checked in | May train shipped weights | May leave the machine |
 |---|---|---|---|
 | Redistributable scene capture | Manifest and hashes only (NDN-DATA-007) | Yes, unless scored by A4 (NDN-DATA-013) | Yes |
-| Local scene capture | No | Only under Q1 alternative A | No |
+| Local scene capture | No | No (Q1) | No |
 | Locally trained weights | No | — | No |
 | Shipped weights | Yes | — | Yes |
 
@@ -170,8 +172,7 @@ names its tier.
   here; whether it gates the default switch is Q6.
 - **NDN-G-002 — Runtime.** On the development GPU at the default render
   extent, neural spatial-stage time is at most 70 % of à-trous spatial-stage
-  time on every bench scene (§2) (the ROADMAP "30 % runtime" target, whose
-  reading is Q4).
+  time on every bench scene (§2) (the ROADMAP "30 % runtime" target, as read in Q4).
 - **NDN-G-003 — No proprietary dependency.** The engine build and runtime
   link no vendor denoiser, ML runtime or compute SDK for M54; the neural
   stage is GLSL compiled with the existing shader toolchain.
@@ -281,7 +282,7 @@ names its tier.
   holds: the extension or feature is absent; no supported shape matches the
   network; `shaderFloat16` or `vulkanMemoryModel` is unavailable; the
   weights file is missing or rejected (NDN-NET-003, NDN-NET-008); the user
-  chose `atrous`. The fallback path is a decision (Q3).
+  chose `atrous`. The fallback is the à-trous stage (Q3).
 - **NDN-INF-004.** Whether or not `VK_KHR_cooperative_matrix` is present,
   device creation MUST NOT fail on its account and every existing feature
   MUST keep the enabled state it has today; the extension is optional, like the FidelityFX optional set
@@ -331,7 +332,7 @@ names its tier.
   the target tier used (§3.2), the training-tool commit and the seed.
 - **NDN-NET-005.** A CPU test MUST fail if the shipped weights' provenance
   manifest names a scene whose data class is not "redistributable scene
-  capture" (unless Q1 is decided for alternative A), or a scene A4 scores
+  capture", or a scene A4 scores
   (NDN-DATA-013).
 - **NDN-NET-006.** The engine MUST load a user-supplied weights file from a
   path given on the command line or in settings, validated by NDN-NET-003,
@@ -380,18 +381,19 @@ names its tier.
   engine and tool code MUST NOT transmit them anywhere (NDN-NG-005).
 - **NDN-DATA-006.** Training MUST be an offline tool run by the user,
   outside the engine process, that reads captures and writes a weights file
-  with its provenance manifest. Its framework is a decision (Q2).
+  with its provenance manifest. Its framework is PyTorch, in a tool
+  outside the cargo workspace (Q2).
 - **NDN-DATA-007.** The training tool MUST reproduce a shipped weights file
   bit-exactly, or within a tolerance on the §7.2 relMSE that the owning
   design states from repeated runs, from captures regenerated from the
   manifest's engine commit, scene list and seed and the tool commit. Only the
   manifest and capture hashes are checked in: a pair is tens of megabytes of
   float channels uncompressed at 1280×720.
-- **NDN-DATA-008.** **Phase 0: verify** whether weights trained on captures
-  of an installed Bethesda game may be redistributed. The owner's reading of
-  each title's end-user licence agreement MUST be recorded in Q1 before any
-  local-scene capture trains a weights file that ships. This document makes
-  no claim either way.
+- **NDN-DATA-008.** Q1 is decided: shipped weights are not trained on
+  captures of an installed Bethesda game. If Q1 is reopened for such captures,
+  the owner's reading of each title's end-user licence agreement MUST be
+  recorded in Q1 before any local-scene capture trains a weights file that
+  ships; this document makes no claim about what that reading is.
 - **NDN-DATA-009.** The target half of an R0 training pair MUST be the float
   average of §3.2, with its frame count recorded; it MUST NOT be read from the
   SVGF history.
@@ -484,7 +486,7 @@ names its tier.
 - **NDN-MEAS-007.** **Phase 0: verify** that the published inference cost
   of the candidate topology fits NDN-G-002's budget, from the inference
   timings Işık 2021 and Chaitanya 2017 (§11) report, scaled to the render
-  extent and GPU class. If no published topology fits, Q4 MUST be decided
+  extent and GPU class. If no published topology fits, Q4 MUST be reopened
   before Phase 1 starts.
 - **NDN-MEAS-008.** `denoiser_quality` MUST also report, per stage, the
   relMSE (sibling PRD §2, with its ε recorded) of the floating-point
@@ -585,21 +587,23 @@ created by the first phase that publishes one of them.
 M54 depends on M37 (SVGF, shipped) and M51 (path-tracing reference mode,
 unbuilt) per its ROADMAP row, and ROADMAP's Tier 8 note has M54 wait
 "until there is enough scene data to train on". Phases 1–3 need only M37
-and train against R0, which is the sequencing Q5 asks the owner to
-approve. Phase 4 needs the sibling PRD's Phase 2 exit (a trusted
+and train against R0, the sequencing the owner approved in Q5
+(2026-12-12); the ROADMAP lines it changes are edited when this PRD is
+approved. Phase 4 needs the sibling PRD's Phase 2 exit (a trusted
 progressive reference, R1) and, for A9, its Phase 5 exit (the
 interactive PT mode). Two other items gate it: the presented-frame scores of
 Phases 1 and 3 need
 [#8014](https://github.com/matiaszanolli/ByroRedux/issues/8014) fixed, and the
-weights that ship wait on the radiance cache as Q7 decides.
+weights that ship are trained only after the radiance cache PRD's Phase 3 exit
+(Q7).
 
 **Phase 0 — Survey, design and decisions (no engine code).** Write
 `docs/engine/neural-denoiser.md` (topology, weights format, capture format,
 bracket, fallback). Close the **Phase 0: verify** items: device shape table
-(NDN-INF-005), shader-toolchain fixture (NDN-INF-006), redistribution
-reading (NDN-DATA-008), R0 coverage (NDN-DATA-014), à-trous cost bounds
+(NDN-INF-005), shader-toolchain fixture (NDN-INF-006), R0 coverage
+(NDN-DATA-014), à-trous cost bounds
 (NDN-MEAS-006), published inference cost (NDN-MEAS-007); NDN-DATA-010 is
-filed as an issue blocked on the sibling PRD's Phase 1. Resolve Q1–Q7. Exit:
+filed as an issue blocked on the sibling PRD's Phase 1. Q1–Q7 are decided (§10). Exit:
 the design is checked in, the device table and the cost-bound row are
 published, and every §10 item carries **Decided**.
 
@@ -613,8 +617,8 @@ table (presented columns once #8014 is fixed), and the à-trous spatial-stage
 time is published for every wave-1 bench scene.
 
 **Phase 2 — Training tool and first weights.** The offline training tool
-(NDN-DATA-006, NDN-DATA-007) and a first weights file trained on
-redistributable R0 pairs from scenes A4 does not score (NDN-DATA-013), with
+(NDN-DATA-006, NDN-DATA-007) and a first weights file, for bring-up and not shipped
+(Q7), trained on redistributable R0 pairs from scenes A4 does not score (NDN-DATA-013), with
 its manifest and the check on it (NDN-NET-001, NDN-NET-004, NDN-NET-005,
 NDN-NET-007). Exit: the tool reproduces the weights from regenerated captures
 within NDN-DATA-007's tolerance, and an offline evaluation on the held-out
@@ -629,8 +633,9 @@ stays à-trous (Q6). Exit: A1–A4 and A6–A8 pass on the development GPU, and
 the spatial-stage ratio is published for every wave-1 scene.
 
 **Phase 4 — Path-tracing reference and default.** Close NDN-DATA-010 and
-retrain on R1 once the sibling PRD's progressive reference is trusted
-(Q5, Q7); score A9 (NDN-G-006) once its interactive PT mode exists; run A5 on
+train the weights that ship on R1 once the sibling PRD's progressive reference
+is trusted and the radiance cache PRD's Phase 3 exit has passed (Q5, Q7);
+score A9 (NDN-G-006) once its interactive PT mode exists; run A5 on
 wave 1 and wave 2; switch the default per Q6. Exit: on A4, NDN-G-001's relMSE
 clause holds against R1 and its presented clause holds, NDN-G-002 holds on
 every bench scene, A9 passes, and the ROADMAP M54 row carries the published
@@ -640,9 +645,12 @@ metrics.
 
 ## 10. Decisions required
 
-Each needs the project owner. The recommendation is the first option.
+Each needed the project owner. The recommendation was the first option, and
+all seven were decided as recommended on 2026-12-12; the alternatives stay as
+the record of what was considered.
 
-1. **Q1 — What the shipped weights may be trained on.** Recommended: ship
+1. **Q1 — What the shipped weights may be trained on.** **Decided**
+   (2026-12-12), as recommended: ship
    only weights trained on redistributable scenes (the procedural set, less
    the scenes A4 scores; NDN-DATA-013), and let a user fine-tune locally on
    captures of their
@@ -655,7 +663,7 @@ Each needs the project owner. The recommendation is the first option.
    which needs the NDN-DATA-008 reading first and changes NDN-NET-005.
    Alternative B: ship no weights, local training only; no licence question,
    but the feature is off for everyone who does not run the training tool.
-2. **Q2 — Training framework.** Recommended: an offline Python tool on
+2. **Q2 — Training framework.** **Decided** (2026-12-12), as recommended: an offline Python tool on
    PyTorch outside the cargo workspace, the shape OIDN's training toolkit
    uses (PyTorch 2.4+, EXR inputs, exported weights; §11), with the engine
    reading only the exported weights file. The repository already runs
@@ -665,13 +673,15 @@ Each needs the project owner. The recommendation is the first option.
    out of the workspace members. Alternative B: training in Vulkan
    compute inside the engine; no new toolchain, but NDN-NG-007 is reversed
    and the engine gains an optimiser, a loss and a data loader.
-3. **Q3 — Fallback without cooperative matrices.** Recommended: fall back to
+3. **Q3 — Fallback without cooperative matrices.** **Decided** (2026-12-12),
+   as recommended: fall back to
    the à-trous stage; one neural shader to maintain, and the fallback is the
    tested control. Alternative: a second neural path on plain FP16
    subgroup arithmetic; neural output on more devices (the RADV iGPU in
    NDN-INF-005), but a second shader to keep in parity, and likely slower
    than the à-trous stage there, which fails NDN-G-002 on those devices.
-4. **Q4 — What the "30 % runtime" target binds.** Recommended: it binds in
+4. **Q4 — What the "30 % runtime" target binds.** **Decided** (2026-12-12), as
+   recommended: it binds in
    raster mode as NDN-G-002 (spatial-stage time ≤ 70 % of à-trous, same
    machine and extent); in M51's interactive PT mode only quality binds
    (NDN-G-006). Alternative A: read "30 % runtime" as the neural stage
@@ -681,12 +691,13 @@ Each needs the project owner. The recommendation is the first option.
    shipping a neural stage that is better but slower; a change to the
    ROADMAP M54 promise (trigger T1), and the default in raster mode stays
    à-trous.
-5. **Q5 — Ground truth before M51.** Recommended: train and score on R0 (the
+5. **Q5 — Ground truth before M51.** **Decided** (2026-12-12), as recommended:
+   train and score on R0 (the
    float average of §3.2) for Phases 1–3 and require R1 for the Phase 4 exit;
    work starts now and the shipped claim is against path-traced truth. This
    changes ROADMAP's sequencing (the M54 row's M51 dependency and the Tier 8
    note that M54 "waits until there is enough scene data to train on"), so
-   approving it means editing those lines. It also assumes the sibling PRD's
+   those lines are edited when this PRD is approved. It also assumes the sibling PRD's
    Q1 keeps the progressive reference; if that PRD ships the interactive mode
    only, R1 does not exist and this PRD needs a revision. Alternative A: wait
    for M51 before any M54 work; ROADMAP stays as written, no throw-away
@@ -697,7 +708,7 @@ Each needs the project owner. The recommendation is the first option.
    float EXR writer already exist (ROADMAP's M51 row), so it is unbiased
    earlier, but it covers Cornell only, which A4 holds out of training, and
    so adds a score, not training data.
-6. **Q6 — Default stage.** Recommended: à-trous stays the default until
+6. **Q6 — Default stage.** **Decided** (2026-12-12), as recommended: à-trous stays the default until
    Phase 4's exit holds and no wave-1 game scene in A5 scores worse than
    à-trous; then the neural stage becomes the default on devices that select
    it, as FSR became the default only after its benchmark phase
@@ -706,7 +717,8 @@ Each needs the project owner. The recommendation is the first option.
    report-only, and a network that fails to generalise can become the default.
    Alternative B: opt-in permanently; no default-change risk, and most users
    never see M54.
-7. **Q7 — Training relative to the radiance cache.** Recommended: train the
+7. **Q7 — Training relative to the radiance cache.** **Decided** (2026-12-12),
+   as recommended: train the
    weights that ship only after the
    [radiance cache PRD](radiance-cache-gi-coverage.md)'s Phase 3 exit; Phase
    2 and 3 weights are for bring-up and are discarded. Alternative A: ship
@@ -754,3 +766,4 @@ Each needs the project owner. The recommendation is the first option.
 | 1 | 2026-11-01 | First draft | — |
 | 2 | 2026-11-01 | Review round 1 folded in: ground truth aligned with the M51 PRD (R1 = progressive reference at its Phase 2 exit, NDN-G-006 on the interactive PT mode via PTR-RT-003, relMSE as NDN-MEAS-008, OpenEXR capture format), "reference image" renamed "target image", nested `gpu_shadow_filter` bracket (§3.1 row 8, NDN-MEAS-001, NDN-MEAS-006), ray quality tier pinned (§3.1 row 11, NDN-DATA-011), check-shader-artifacts plain `-V` (NDN-INF-006), R0 pair halves (NDN-DATA-009), R1 demodulation verify (NDN-DATA-010), NDN-PASS-009 split from NDN-PASS-007, RFC 2119 wording (NDN-INF-004, NDN-INF-007, NDN-DATA-005, NDN-TMP-005), Q4 alternative reading, Q5 ROADMAP sequencing and alternative C, sibling PRD links | claude: revise |
 | 3 | 2026-12-10 | Review round 2 folded in: R0 redefined as a float average outside the SVGF history (#8014; NDN-DATA-009 rewritten, NDN-DATA-012 split from it, NDN-DATA-014), claims about the code re-measured, scored scenes held out of training (NDN-DATA-013, Q6) and phase exits corrected, launch-time stage selection and runnable A6 / A8 (NDN-PASS-010), bypass and pass-through pixels (NDN-PASS-011, -012), radiance cache (Q7), Q1 wording and Q5 / Q6 options revised, presented target defined (NDN-MEAS-009), Vulkan memory model (NDN-INF-008), malformed weights (NDN-NET-008), captures regenerated rather than checked in, Fallout 76 out of scope | claude: revise |
+| 4 | 2026-12-12 | Owner decisions Q1–Q7 recorded, all as recommended; text they settle updated (§3.3, NDN-G-002, NDN-INF-003, NDN-NET-005, NDN-DATA-006, NDN-DATA-008 no longer a Phase 0 item, NDN-MEAS-007, §9 phases 0, 2 and 4: bring-up weights are not shipped, the shipped weights wait on the radiance cache's Phase 3) | — |
