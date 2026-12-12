@@ -1,22 +1,13 @@
 # Neural Denoiser — Product Requirements
 
-**Status**: PROPOSED (2026-12-12). Revision 4 records the owner's decisions
-Q1–Q7, all as recommended, and the text they settle. Revision 3 folds in
-review round 2: the
-R0 target is redefined because the parked SVGF history darkens
-([#8014](https://github.com/matiaszanolli/ByroRedux/issues/8014)); claims
-about the code are re-measured; the scored scenes leave the training set;
-the spatial stage can be chosen at launch; the radiance cache and the Vulkan
-memory model are added. Revision 2 folded in review round 1.
-Revision 1 was the first draft of the M54
-promise: a small learned spatial filter that replaces the SVGF à-trous
-stage for indirect lighting, the data it is trained on, how it runs on
-Vulkan without a vendor SDK, and how it is measured. The owner's decisions are
-recorded in §10; nothing below is built as a
-result of this document yet. Statements about how an external
-specification, paper, library or tool behaves cite external sources; a
-claim that could not be verified is marked **Phase 0: verify** instead of
-being stated as fact.
+**Status**: APPROVED (2026-12-12). The revision history is in §12. This
+document states the M54 promise: a small learned spatial filter that replaces
+the SVGF à-trous stage for indirect lighting, the data it is trained on, how
+it runs on Vulkan without a vendor SDK, and how it is measured. The owner's
+decisions are recorded in §10; nothing below is built yet. Statements about
+how an external specification, paper, library or tool behaves cite external
+sources; a claim that could not be verified is marked **Phase 0: verify**
+instead of being stated as fact.
 
 **Scope**: The promise is that, on hardware that supports it, the spatial
 half of the indirect-lighting denoiser can be a small neural network (about
@@ -67,7 +58,12 @@ reconstruction from the same per-pixel features is the published
 alternative: Chaitanya et al. 2017 reconstruct low-sample global
 illumination from the noisy image plus auxiliary channels such as depth and
 normals, and Işık et al. 2021 report matching offline denoisers at 2–8
-samples per pixel at interactive rates at 1080p (§11 has the sources).
+samples per pixel at interactive rates at 1080p (**Phase 0: verify**,
+NDN-NET-010: the publisher page refused automated access on 2026-12-12, so
+this revision did not read the paper). Kernel-prediction networks (Bako et al.
+2017, Fan et al. 2021) predict the weights of a filter instead of the pixel,
+which suits a stage that must stay a drop-in replacement (§3.4). §11 has the
+sources.
 
 M54 is for two audiences. A player on supported hardware gets cleaner
 indirect light for less GPU time in the default raster mode. A user of
@@ -106,7 +102,7 @@ stays as the fallback and the control.
 | **Progressive reference**, **interactive PT mode**, **spp**, **relMSE** | As defined in [Path Tracing Reference Mode § Terminology](path-tracing-reference-mode.md#2-terminology); used here with those meanings and not redefined. |
 | **Raster mode** | The shipped hybrid renderer, as defined in [Reference-Quality Lighting § Terminology](reference-lighting.md#2-terminology). |
 | **Ray quality tier** | The adaptive GI / reflection budget tier 0–3 chosen at runtime by `AdaptiveRayBudget` (`crates/renderer/src/vulkan/scene_buffer/ray_budget.rs`), pinned with `--rt-test-ray-quality-tier` (`byroredux/src/cli_args.rs`). It changes the noise the spatial stage receives. |
-| **Bench scene** | The Cornell scene plus every wave-1 (§7.1) scene of [ROADMAP's bench-of-record](../../ROADMAP.md#how-to-run-a-bench). |
+| **Bench scene** | The Cornell scene plus every wave-1 (§7.1) scene of [ROADMAP's reference bench table](../../ROADMAP.md#how-to-run-a-bench). |
 | **Redistributable scene** | A scene whose every input is in this repository and authored for it (the base Cornell box in `byroredux/src/cornell.rs`, procedurally generated scenes). Its captures may be redistributed and may train shipped weights. A Cornell variant that loads a game asset, such as the glass dragon (`byroredux/src/cornell/glass_dragon.rs`), is a local scene. |
 | **Local scene** | A scene built from the user's installed game data. Captures of it stay on the user's machine. |
 | **Cooperative matrix** | Subgroup-scoped matrix types and multiply-accumulate operations exposed by `VK_KHR_cooperative_matrix` / `SPV_KHR_cooperative_matrix` / `GLSL_KHR_cooperative_matrix` (§11). |
@@ -118,13 +114,13 @@ stays as the fallback and the control.
 ### 3.1 Pipeline stages and their state
 
 The neural stage touches the stages below. The inventory is the state at
-HEAD on 2026-12-10; it goes stale on the first M54 commit and is replaced by
+HEAD on 2026-12-12; it goes stale on the first M54 commit and is replaced by
 the owning design's stage table once Phase 0 writes it.
 
 | # | Stage | M54 disposition | Today |
 |---|---|---|---|
 | 1 | G-buffer feature attachments | Read only | `crates/renderer/src/vulkan/gbuffer.rs`: normal `R16G16_SNORM` (octahedral), motion `R16G16_SFLOAT`, mesh id `R32_UINT`, albedo-demodulated raw indirect and albedo `B10G11R11_UFLOAT_PACK32`. |
-| 2 | SVGF temporal | Kept, unchanged | `svgf_temporal.comp`: reprojection with mesh-id and normal rejection, α schedule, moments (μ₁, μ₂, history age) in `RGBA16F` (`svgf.rs` module doc); colour history in `B10G11R11_UFLOAT_PACK32` (`INDIRECT_HIST_FORMAT`). On a parked camera that history darkens ([#8014](https://github.com/matiaszanolli/ByroRedux/issues/8014), open). |
+| 2 | SVGF temporal | Kept, unchanged | `svgf_temporal.comp`: reprojection with mesh-id and normal rejection, α schedule, moments (μ₁, μ₂, history age) in `RGBA16F` (`svgf.rs` module doc); colour history in `R16G16B16A16_SFLOAT` (`INDIRECT_HIST_FORMAT`), `B10G11R11_UFLOAT_PACK32` until commits `3bb9f9f60` and `d5e77e983` of 2026-12-11. Those commits claim to fix the parked-camera darkening ([#8014](https://github.com/matiaszanolli/ByroRedux/issues/8014), still open); nobody has measured the result, `svgf_temporal.comp.spv` was not regenerated (`scripts/check-shader-artifacts.sh` reports drift on `main`), and `svgf_atrous.comp` still declares its output `outColor` as `r11f_g11f_b10f` while the `atrous_color` images behind it use `INDIRECT_HIST_FORMAT`. |
 | 3 | À-trous stage | Replaced where supported; stays as fallback and control | `svgf.rs` `ATROUS_ITERATIONS = 3` (strides 1, 2, 4, 5×5 B3 kernel); `svgf_atrous.comp` weights normal, depth, albedo, variance-keyed luminance and mesh-id match (Schied 2017 §4.3). |
 | 4 | À-trous A/B toggle | Kept as the control | `DBG_DISABLE_ATROUS = 0x4000` (`crates/renderer/src/shader_constants_data.rs`) turns each iteration into a copy; `r.dbg` (`RenderDebugFlagsCommand`, `byroredux/src/commands/world_info.rs`) sets it live. `DBG_DISABLE_SVGF = 0x20` also turns the stage into a copy (`svgf_atrous.comp`). |
 | 5 | Composite input | Unchanged binding | Composite samples `SvgfPipeline::indirect_view`, the final à-trous ping-pong slot (`svgf.rs`). |
@@ -135,6 +131,7 @@ the owning design's stage table once Phase 0 writes it.
 | 10 | Quality harness | Reused | `byroredux/tests/image_metrics/mod.rs` (`compare`, `compare_linear`: SSIM, max, p95/p99, outlier %); `byroredux/tests/upscaler_quality.rs` scores candidates against a same-run reference on four moving camera paths, Cornell only, game content report-only. Both metrics take 8-bit `RgbImage`s, so they score presented PNGs, not floating-point captures. `--linear-capture` writes composite's scene-linear image as a 32-bit float OpenEXR, optionally averaged over N frames (`byroredux/src/linear_capture.rs`). |
 | 11 | Ray quality tier | Pinned in every capture and bench | `AdaptiveRayBudget` (`ray_budget.rs`) moves the tier at runtime from main-lighting GPU time; `--rt-test-ray-quality-tier 0..=3` (`cli_args.rs`) pins it. |
 | 12 | Radiance cache | Upstream of the network's input | The GI path queries it (`radianceCacheQuery`, `triangle.frag`); its state and plan are in the [radiance cache PRD](radiance-cache-gi-coverage.md). |
+| 13 | Software Vulkan devices | Not selected in production | `is_hardware_render_device` (`device.rs`) rejects `PHYSICAL_DEVICE_TYPE_CPU` devices. The opt-in `BYRO_ALLOW_CPU_VULKAN_DEVICE` (#4596) admits them for the lavapipe boot of the `vulkan-validation` CI job (`.github/workflows/ci.yml`), which runs the engine for five frames; llvmpipe lists `VK_KHR_cooperative_matrix` (NDN-INF-005). |
 
 ### 3.2 Reference tiers
 
@@ -145,7 +142,7 @@ names its tier.
 | Tier | Name | Source | Use | Reported as |
 |---|---|---|---|---|
 | **R0** | Same-estimator average | A 32-bit float average of N frames of the indirect light entering SVGF temporal, at a parked pose, taken outside the SVGF history. Today: `--render-debug-mode indirect_only --linear-capture <file>.exr --linear-capture-frames N`. The view writes the same `indirectLight` the normal path sends to SVGF (`triangle.frag`, `viewIndirectOnly`), at `RGBA16F` instead of `B10G11R11` precision, and composite returns it unmodified; NDN-DATA-014 covers what that does not settle. | Bring-up and Phase 1–2 training. It averages the current estimator, so it scores variance removal, not bias. The SVGF history is never a target ([#8014](https://github.com/matiaszanolli/ByroRedux/issues/8014)). | `target=R0` plus N |
-| **R1** | M51's progressive reference (Phase 2 exit) | The sibling PRD's progressive reference image (PTR-OUT-001: 32-bit float OpenEXR, scene-linear), its indirect split (PTR-VAL-003), demodulated by the reference's first-non-specular-vertex albedo (PTR-OUT-003). Not available at HEAD on 2026-11-01: no path-tracing mode or `render.reference` command exists in `byroredux/src` or `crates/renderer/src`. Becomes available at that PRD's Phase 2 exit (trusted reference), on the Cornell scenes first. | Shipped weights and the M54 exit (Q5). | `target=R1` plus the reference manifest's spp and SHA-256 (PTR-OUT-002) |
+| **R1** | M51's progressive reference (Phase 2 exit) | The sibling PRD's progressive reference image (PTR-OUT-001: 32-bit float OpenEXR, scene-linear), its indirect split (PTR-VAL-003), demodulated by the reference's first-non-specular-vertex albedo (PTR-OUT-003). Not available at HEAD on 2026-12-12: no path-tracing mode or `render.reference` command exists in `byroredux/src` or `crates/renderer/src`, and the sibling PRD is still PROPOSED. Becomes available at that PRD's Phase 2 exit (trusted reference), on the Cornell scenes first. | Shipped weights and the M54 exit (Q5). | `target=R1` plus the reference manifest's spp and SHA-256 (PTR-OUT-002) |
 | **R2** | External baseline | An offline denoiser run on the same capture, e.g. Intel Open Image Denoise (Apache-2.0, §11). | A comparison column only; never a training target. | `baseline=R2:<tool>` |
 
 ### 3.3 Data classes
@@ -157,6 +154,40 @@ names its tier.
 | Locally trained weights | No | — | No |
 | Shipped weights | Yes | — | Yes |
 
+### 3.4 Candidate topology families
+
+The cited papers are not all stateless filters, and the stage M54 builds is
+stateless (NDN-NG-001, NDN-TMP-002). Each family below lists the temporal
+parts of its source that the design drops.
+
+| Family | Source | What the network outputs | Temporal parts of the source (dropped here) | Cost the source reports |
+|---|---|---|---|---|
+| Direct prediction | Chaitanya 2017, recurrent denoising autoencoder | The filtered pixel | Recurrent connections carry state between frames | 54.9 ms for a 720p frame on an NVIDIA Pascal Titan X (CUDA, cuDNN). Its Fig. 1 lists 10.3 ms at 720p for an à-trous wavelet filter, about 5 times less; the figure names no hardware for that number. |
+| Affinity of features | Işık 2021 | A learned kernel from feature affinities (**Phase 0: verify**, NDN-NET-010) | Reported to keep a learned per-pixel running average of radiance and features and a temporal kernel (**Phase 0: verify**, NDN-NET-010) | Not read at the source. A Figure 1 reading of 97 ms, against 435 ms for Munkberg and Hasselgren 2020, came from a review round (**Phase 0: verify**, NDN-NET-010). |
+| Kernel prediction | Bako 2017; Fan 2021 | The weights of a filter applied to the noisy image. Fan's network predicts one single-channel importance map per kernel; a fixed unfolding turns each pixel's k × k neighbourhood into a softmax-normalised kernel. | Fan's pipeline accumulates temporally before the network, outside it; SVGF temporal does that here. Bako: **Phase 0: verify**, NDN-NET-010. | Fan, Table 3, 1280 × 720 on an NVIDIA RTX 2080 Ti: 6.58 ms (3-layer), 12.89 ms (6-layer), 27.86 ms for the full kernel-prediction baseline it compares against. |
+
+Kernel prediction is the first family to try, for these reasons:
+
+- **No invented values.** With non-negative weights that sum to one, which
+  Fan's Eq. 3 gets from a softmax and NDN-NET-009 requires, each output is a
+  weighted average of input pixels, so it cannot produce a value outside its
+  neighbourhood's range. That answers the inventing half of §6 row 1 for this
+  family; erasing detail is still measured (NDN-MEAS-008).
+- **Bypass and pass-through come cheap.** A variant that predicts only per-pixel
+  or per-iteration edge-stopping parameters (the σ constants) and lets the
+  existing à-trous dispatch apply them reuses that stage's copy rules for
+  NDN-PASS-011 and NDN-PASS-012. This variant is not published as such
+  (**Phase 0: verify** that it is expressive enough). A full kernel-prediction
+  pass needs the same rules written for its own shader.
+- **Temporal stability.** It is probably steadier than direct pixel prediction
+  (**Phase 0: verify**; NDN-TMP-005 and NDN-TMP-007 measure it).
+- **Cost.** Fan reports 6.58 ms for its 3-layer network at 1280 × 720 on an
+  RTX 2080 Ti, roughly half the denoising time of the kernel-prediction
+  networks it compares against at 1 sample per pixel, and 55.00 ms for the
+  recurrent autoencoder on a Titan X (Table 3). These are other GPUs and
+  other software, so they are background. Whether a network fits NDN-G-002
+  on this GPU is what NDN-MEAS-010 measures (**Phase 0: verify**).
+
 ---
 
 ## 4. Goals and non-goals
@@ -166,13 +197,18 @@ names its tier.
 - **NDN-G-001 — Quality parity.** On every gated acceptance scenario (§7.2
   A4, and A9 once it exists) and every camera path in it, the neural
   stage's output has no higher relMSE against the same target image than
-  the à-trous stage's (NDN-MEAS-008), and the presented frame scores at
-  least the à-trous stage's linear SSIM and no worse a p99 error against
-  the presented target (NDN-MEAS-003). Game content (A5) is report-only
-  here; whether it gates the default switch is Q6.
+  the à-trous stage's (NDN-MEAS-008; NDN-MEAS-013 for the final image), and
+  the presented frame scores at least the à-trous stage's linear SSIM and no
+  worse a p99 error against the presented target (NDN-MEAS-003). Each
+  comparison allows the tolerance of NDN-MEAS-012, so measurement noise
+  cannot decide a pass. Game content (A5) is report-only here; whether it
+  gates the default switch is Q6.
 - **NDN-G-002 — Runtime.** On the development GPU at the default render
   extent, neural spatial-stage time is at most 70 % of à-trous spatial-stage
-  time on every bench scene (§2) (the ROADMAP "30 % runtime" target, as read in Q4).
+  time on every bench scene (§2) (the ROADMAP "30 % runtime" target, as read
+  in Q4). NDN-MEAS-011 restates the budget in milliseconds and operations
+  per pixel once the à-trous time is published; the 70 % ratio stays the
+  headline.
 - **NDN-G-003 — No proprietary dependency.** The engine build and runtime
   link no vendor denoiser, ML runtime or compute SDK for M54; the neural
   stage is GLSL compiled with the existing shader toolchain.
@@ -223,7 +259,7 @@ names its tier.
 - **NDN-PASS-001.** The neural stage MUST read only the feature buffers the
   à-trous stage reads today and MUST write the image composite samples
   through `SvgfPipeline::indirect_view`. Today `indirect_view` returns the
-  final à-trous ping-pong slot (`svgf.rs`, at HEAD on 2026-12-10).
+  final à-trous ping-pong slot (`svgf.rs`, at HEAD on 2026-12-12).
 - **NDN-PASS-002.** The neural stage SHOULD add no G-buffer attachment; a
   feature channel it does add MUST be listed in the owning design with its
   ablation score on the §7.2 A4 scenario.
@@ -266,6 +302,13 @@ names its tier.
   copies: background, and surfaces without stable history
   (`meshIdHasStableHistory`, `svgf_atrous.comp`).
 
+- **NDN-PASS-013.** The neural stage MUST use the mesh id only as a
+  same-mesh-as-neighbour mask and for the stable-history test of the centre
+  pixel, as `svgf_atrous.comp` does with `stableMeshIdsMatch` and
+  `meshIdHasStableHistory`, and MUST NOT feed the raw `R32_UINT` id to the
+  network. A feature channel that would is subject to NDN-PASS-002's ablation
+  rule.
+
 ### 5.2 Inference backend (`NDN-INF`)
 
 - **NDN-INF-001.** The neural stage MUST be GLSL compute compiled by
@@ -277,20 +320,26 @@ names its tier.
   for its matrix multiplies. The supported shapes are enumerated per device
   with `vkGetPhysicalDeviceCooperativeMatrixPropertiesKHR` (§11). Today no
   cooperative-matrix extension is requested (`device.rs`, at HEAD on
-  2026-12-10).
+  2026-12-12).
 - **NDN-INF-003.** The à-trous stage MUST be selected when any of these
   holds: the extension or feature is absent; no supported shape matches the
-  network; `shaderFloat16` or `vulkanMemoryModel` is unavailable; the
-  weights file is missing or rejected (NDN-NET-003, NDN-NET-008); the user
-  chose `atrous`. The fallback is the à-trous stage (Q3).
+  network; `shaderFloat16` or `vulkanMemoryModel` is unavailable; the physical
+  device type is CPU; the weights file is missing or rejected (NDN-NET-003,
+  NDN-NET-008); the user chose `atrous`. The fallback is the à-trous stage
+  (Q3). The CPU condition is this revision's default for the opt-in lane of
+  §3.1 row 13, where llvmpipe would otherwise select the neural stage. Letting
+  that lane run it instead, for example to put the shader under the
+  validation layers of the `vulkan-validation` job or to give goldens a
+  deterministic software device, is a choice for the owner and would reopen
+  this condition; §7.2 says what CI checks either way.
 - **NDN-INF-004.** Whether or not `VK_KHR_cooperative_matrix` is present,
   device creation MUST NOT fail on its account and every existing feature
   MUST keep the enabled state it has today; the extension is optional, like the FidelityFX optional set
   (`FFX_OPTIONAL_EXTENSIONS`) in `device.rs`.
 - **NDN-INF-005.** **Phase 0: verify** which (M, N, K, component type)
   combinations each device class the project targets reports. Observed on
-  the development machine on 2026-11-01 with `vulkaninfo`: the RTX 4070 Ti
-  (driver 580.178.04) and llvmpipe (Mesa 26.2.4) list
+  the development machine on 2026-12-12 with `vulkaninfo`: the RTX 4070 Ti
+  (driver 580.196.07) and llvmpipe (Mesa 26.2.4, LLVM 22.1.8) list
   `VK_KHR_cooperative_matrix` revision 2; the RADV Raphael integrated GPU on
   the same machine does not. Phase 0 MUST settle it with a checked-in table
   of `VkCooperativeMatrixPropertiesKHR` dumps per device class.
@@ -339,12 +388,27 @@ names its tier.
   and MUST report in `r.denoiser` which file is active and its manifest's
   training-scene count.
 - **NDN-NET-007.** The network topology MUST be described in the owning
-  design with its layer list, parameter count and the published method it
-  derives from (Chaitanya 2017, Işık 2021 or another cited source).
+  design with its layer list, parameter count, input channels, family (§3.4),
+  the published method it derives from, and which temporal parts of that
+  method it drops (NDN-NG-001, NDN-TMP-002). The design scope of Phase 0
+  includes the kernel-prediction family, and the design MUST say why each
+  §3.4 family is chosen or rejected.
 - **NDN-NET-008.** The loader MUST reject a file that is truncated, has the
   wrong length or parameter count for its topology, or holds a non-finite
   weight, with a log line naming which. Covered by new CPU tests
   `neural_weights_reject_malformed_*` in `byroredux-renderer`.
+
+- **NDN-NET-009.** A topology that predicts filter weights MUST make them
+  non-negative and sum to one per output pixel (for example with a softmax, as
+  Fan 2021 does), so each output is a weighted average of input pixels. The
+  owning design MUST name the test that checks it.
+- **NDN-NET-010.** **Phase 0: verify.** The owning design MUST check, from
+  the papers' full text, what §1 and §3.4 say about Işık 2021 (2–8 samples
+  per pixel at interactive rates at 1080p; its Figure 1 timings; its temporal
+  parts) and about Bako 2017 (normalised kernel weights; single-frame
+  operation), and MUST correct those sections where the text differs. The
+  publisher pages refused automated access on 2026-12-12 (HTTP 403), so this
+  revision read neither paper.
 
 ### 5.4 Training data and ground truth (`NDN-DATA`)
 
@@ -358,7 +422,7 @@ names its tier.
   `depth.dump` writes view-axis depth as PFM
   (`byroredux/src/commands/depth.rs`); normal, motion, mesh id, albedo,
   moments and the spatial stage's output have no export, at HEAD on
-  2026-12-10. OIDN's training toolkit also reads OpenEXR (§11).
+  2026-12-12. OIDN's training toolkit also reads OpenEXR (§11).
 - **NDN-DATA-002.** Every capture MUST record the commit, render extent,
   bench mode, camera pose, frame index, SVGF history age, ray quality tier,
   upscaler, jitter setting, target tier, target frame count and scene
@@ -422,12 +486,27 @@ names its tier.
   average over jittered frames differs from one frame's feature buffers. The
   owning design MUST state which pixels and which jitter setting R0 uses.
 
+- **NDN-DATA-015.** Training pairs MUST be captured at a spread of SVGF
+  history ages, including frames right after a forced
+  `signal_temporal_discontinuity`, because a parked camera yields mostly
+  mature history and the network would learn little about disocclusion (age 0
+  to a few frames), where the spatial stage does most of its work. The
+  provenance manifest (NDN-NET-004) lists the pair count per age bucket, the
+  buckets being stated in the owning design, beside the count per ray quality
+  tier (NDN-DATA-011).
+- **NDN-DATA-016.** The capture mode MUST be able to capture a frame a chosen
+  number of frames after a forced temporal discontinuity. Today the `cut`
+  bench camera path forces one at its cut frame (`app_step.rs`,
+  `BENCH_CUT_RECOVERY_FRAMES`) and streaming events force others
+  (`streaming_helpers.rs`), at HEAD on 2026-12-12; no console command or
+  capture option forces one on demand.
+
 ### 5.5 Temporal and upscaler interaction (`NDN-TMP`)
 
 - **NDN-TMP-001.** The neural stage MUST NOT feed SVGF temporal history.
   Today the à-trous output is a post-filter and the temporal history
   feedback is untouched (`svgf_atrous.comp` header comment, at HEAD on
-  2026-12-10).
+  2026-12-12).
 - **NDN-TMP-002.** The neural stage MUST be stateless across frames, so a
   camera cut, cell transition, resize or `signal_temporal_discontinuity`
   (`crates/renderer/src/vulkan/context/mod.rs`) needs no reset for it.
@@ -435,13 +514,14 @@ names its tier.
   call `signal_temporal_discontinuity` or reset SVGF, TAA or FSR history.
 - **NDN-TMP-004.** Under the default FSR 3.1 Quality upscaler and under TAA,
   the §7.2 moving-path scenario MUST score no worse with the neural stage
-  than with the à-trous stage, measured after the upscaler.
+  than with the à-trous stage, measured after the upscaler and within the
+  tolerance of NDN-MEAS-012.
 - **NDN-TMP-005.** On a parked camera under `renderer-static`, the mean
   absolute scene-linear delta between consecutive captured frames with the
-  neural stage MUST NOT exceed the à-trous stage's. The two frames come from
-  two runs ending on consecutive frames: `--linear-capture-at 63,64` skips
-  frame 64 because the first capture is still in flight (observed
-  2026-12-10).
+  neural stage MUST NOT exceed the à-trous stage's by more than the
+  tolerance of NDN-MEAS-012. The two frames come from two runs ending on
+  consecutive frames: `--linear-capture-at 63,64` skips frame 64 because the
+  first capture is still in flight (observed 2026-12-10).
 - **NDN-TMP-006.** A change to any of these SHOULD re-run the §7.2 scores,
   because each changes the noise the network was trained on: TAA's `γ` or the
   RT seed scheme
@@ -451,6 +531,14 @@ names its tier.
   [radiance cache](radiance-cache-gi-coverage.md), `svgf_temporal.comp` or
   its history format, or the ray quality tiers.
 
+- **NDN-TMP-007.** On each of the four camera paths `upscaler_quality.rs` uses,
+  the neural stage's moving-camera instability (§8) MUST be no worse than the
+  à-trous stage's by more than the tolerance of NDN-MEAS-012. It is computed
+  from two scene-linear captures of consecutive frames of one path, taken as
+  NDN-TMP-005 takes its pair, and from the motion and mesh-id buffers
+  NDN-DATA-001 exports; the owning design chooses frames away from the `cut`
+  path's cut frame.
+
 ### 5.6 Measurement (`NDN-MEAS`)
 
 - **NDN-MEAS-001.** A GPU timer bracket MUST isolate spatial-stage time, and
@@ -458,7 +546,7 @@ names its tier.
   `BENCH_GPU_KEYS` (`byroredux/src/main.rs`). Today `gpu_svgf` covers SVGF
   temporal, the à-trous stage and the shadow filter, and the nested
   `gpu_shadow_filter` isolates only the shadow filter, so no token isolates
-  the spatial stage (§3.1 row 8, at HEAD on 2026-12-10).
+  the spatial stage (§3.1 row 8, at HEAD on 2026-12-12).
 - **NDN-MEAS-002.** The bench line or a log line MUST name the active
   spatial stage, so a bench row cannot be read without knowing which stage
   it timed.
@@ -475,7 +563,7 @@ names its tier.
   isolated `BYROREDUX_SETTINGS_PATH`, a pinned ray quality tier, and the
   same render extent for both stages
   ([How to run a bench](../../ROADMAP.md#how-to-run-a-bench)); a number
-  added to the bench-of-record table MUST use that table's invocation shape.
+  added to the reference bench table MUST use that table's invocation shape.
 - **NDN-MEAS-006.** **Phase 0: verify** the à-trous stage's cost on the bench
   scenes before the dedicated bracket exists, two ways on one `--bench-hold`
   run: `gpu_svgf − gpu_shadow_filter` (temporal plus à-trous, an upper
@@ -483,11 +571,13 @@ names its tier.
   `r.dbg +0x4000` (filter cost minus copy cost, a lower bound). Phase 0
   MUST publish both as a row under ROADMAP's bench methodology; a budget
   derived from the lower bound is conservative.
-- **NDN-MEAS-007.** **Phase 0: verify** that the published inference cost
-  of the candidate topology fits NDN-G-002's budget, from the inference
-  timings Işık 2021 and Chaitanya 2017 (§11) report, scaled to the render
-  extent and GPU class. If no published topology fits, Q4 MUST be reopened
-  before Phase 1 starts.
+- **NDN-MEAS-007.** **Phase 0: verify** that a candidate topology fits
+  NDN-G-002's budget: NDN-MEAS-010's measured time per layer at the layer's
+  width, times the layer count, plus any work that is not a matrix multiply,
+  at the default render extent. Published timings (Chaitanya 2017, Fan 2021;
+  §3.4) are background only, because they were measured with CUDA or on other
+  GPUs. If no candidate fits, Q4 MUST be reopened by the owner before Phase
+  1's capture infrastructure starts.
 - **NDN-MEAS-008.** `denoiser_quality` MUST also report, per stage, the
   relMSE (sibling PRD §2, with its ε recorded) of the floating-point
   spatial-stage output capture (NDN-DATA-001) against the target image, so
@@ -496,8 +586,43 @@ names its tier.
   path MUST be the same scene held at that pose (`--bench-camera-hold-at F`),
   under the same upscaler, with the spatial stage off (`DBG_DISABLE_ATROUS`)
   and the history age at 255. That history is wrong while #8014 is open, so no
-  presented score is valid until it is fixed. R1 has no presented form;
+  presented score is valid until it is fixed (scene-linear scores use
+  NDN-MEAS-013). R1 has no presented form;
   against R1 the metric is relMSE (NDN-MEAS-008).
+
+- **NDN-MEAS-010.** **Phase 0: verify** the cost of cooperative-matrix
+  inference on the development GPU with a throwaway microbenchmark of one
+  candidate layer (for example a 3×3 convolution at FP16), run at the default
+  render extent and reported in milliseconds with the layer's channel counts.
+  It uses NDN-INF-006's fixture toolchain, is not engine code and is not kept.
+  It MUST publish its result before the capture mode (NDN-DATA-001) starts.
+- **NDN-MEAS-011.** Once NDN-MEAS-006 has published the à-trous spatial-stage
+  time, the owning design MUST state NDN-G-002 in absolute terms as well: a
+  time budget in milliseconds per bench scene at the default render extent on
+  the development GPU, and an operations-per-pixel budget (multiply-accumulates
+  per pixel, from NDN-MEAS-010's measured throughput) that the topology's layer
+  list MUST fit inside.
+- **NDN-MEAS-012.** The tolerance of NDN-G-001, NDN-TMP-004, NDN-TMP-005 and
+  NDN-TMP-007 MUST be the run-to-run spread of the metric: the noise floor
+  that [RLT-REF-006](reference-lighting.md) defines (the metric between two
+  captures of one stage that differ only in `--rt-test-seed-offset`), measured
+  from two seeds per stage and combined for the two stages by root sum square,
+  as that PRD's §2 defines. `denoiser_quality` MUST measure it on every run
+  and print it beside each score. The owning design MAY raise the seed count
+  and MUST NOT lower it.
+- **NDN-MEAS-013.** Scene-linear scores of the final image MUST NOT wait for
+  #8014. For frame F held with `--bench-camera-hold-at F`, the target is the
+  float average of N frames (`--linear-capture-frames N`, N recorded) of the
+  same scene with `DBG_DISABLE_SVGF` set, taken at the same tap as the
+  candidate's capture (`--linear-capture-tap`: the composite's pre-bloom image
+  by default, or `post-taa` when TAA ran); the score is relMSE. `DBG_DISABLE_SVGF` bypasses
+  SVGF temporal as well as the spatial stage (`svgf_temporal.comp` copies the
+  current frame through when `params.z` is 2; `svgf_atrous.comp` copies it,
+  at HEAD on 2026-12-12), so the average never touches the SVGF history.
+  It does not cover the 8-bit presented frames of NDN-MEAS-003, because
+  `image_metrics` has no float variant of `compare_linear` (it takes
+  `RgbImage`s only), nor the FSR path, because the post-TAA tap exists only
+  when TAA ran. Those scores stay NDN-MEAS-009's and wait for #8014.
 
 ---
 
@@ -515,6 +640,8 @@ departures are from the renderer's current à-trous stage.
 | 5 | R0 reference converges the current estimator | R1 needs M51 | — | Training on R0 bakes current bias into the target → R1 required for the exit (Q5, NDN-G-006) |
 | 6 | No ML artefact in the repository | A binary weights file ships | — | Provenance and licence of training data → NDN-NET-004, NDN-NET-005, Q1 |
 | 7 | Filter adapts to whatever noise arrives | Weights fitted to one GI estimator | — | The [radiance cache](radiance-cache-gi-coverage.md) is still being built and changes the indirect noise → NDN-TMP-006, Q7 |
+| 8 | Three cheap 5×5 passes (`ATROUS_ITERATIONS = 3`) | A network | — | The budget may rule out every network that does better than à-trous: in its own Fig. 1 the recurrent autoencoder takes about 5 times as long as the à-trous filter (§3.4) → NDN-MEAS-010, NDN-MEAS-007, NDN-MEAS-011; if nothing fits, Q4 reopens and the owner decides |
+| 9 | Stateless filter whose output TAA and FSR inherit | A stateless network | — | It can flicker in motion even where it is steady on a parked camera → NDN-TMP-005, NDN-TMP-007 |
 
 ---
 
@@ -551,20 +678,31 @@ into the repository (NDN-DATA-005).
 |---|---|---|---|---|
 | A1 | Weights validation | `cargo test -p byroredux-renderer --lib neural_weights` (new) | None | NDN-NET-003 and NDN-NET-008 rejections and the NDN-NET-005 provenance check pass |
 | A2 | Shader contract | `cargo test -p byroredux-renderer --lib name_diverging_glsl_rust_mirrors_stay_in_lockstep` (existing, extended to the neural push block) and `scripts/check-shader-artifacts.sh` | None | Both pass |
-| A3 | Fallback selection | `cargo test -p byroredux-renderer --lib spatial_stage_selection` (new): each NDN-INF-003 condition selects à-trous | None | All conditions covered |
-| A4 | Engine-scene quality | `cargo test --release -p byroredux --test denoiser_quality -- --ignored --nocapture` (new, NDN-MEAS-003) | None (engine-owned scenes) | NDN-G-001 on all four paths of the Cornell box and every held-out scene (NDN-DATA-013): relMSE per NDN-MEAS-008, presented-frame SSIM / p99 per NDN-MEAS-003, under TAA and FSR Quality (NDN-TMP-004) |
+| A3 | Fallback selection | `cargo test -p byroredux-renderer --lib spatial_stage_selection` (new): each NDN-INF-003 condition, a CPU device type included, selects à-trous | None | All conditions covered |
+| A4 | Engine-scene quality | `cargo test --release -p byroredux --test denoiser_quality -- --ignored --nocapture` (new, NDN-MEAS-003) | None (engine-owned scenes) | NDN-G-001 on all four paths of the Cornell box and every held-out scene (NDN-DATA-013): relMSE per NDN-MEAS-008, presented-frame SSIM / p99 per NDN-MEAS-003, scene-linear final-image relMSE per NDN-MEAS-013), each within NDN-MEAS-012's tolerance, under TAA and FSR Quality (NDN-TMP-004), plus moving-camera instability no worse (NDN-TMP-007) |
 | A5 | Game-content quality | Same test with `BYROREDUX_QUALITY_GAME` (the pattern of `fsr_presets_on_game_content_report_only`) | Local FNV, Skyrim SE, FO4 installs | Report-only table; regressions are filed. Q6 decides whether it gates the default switch |
 | A6 | Runtime | `FSR_BENCH_EXTRA_ARGS="--denoiser atrous --rt-test-ray-quality-tier 3" scripts/fsr-bench-matrix.sh 3 300`, then the same with `neural`, from one release build (the variable is new; the harness takes no extra arguments today) | Local FNV, Skyrim SE, FO4 installs; Cornell | NDN-G-002 on the new spatial-stage token (NDN-MEAS-001) in the `fsr-quality` rows; the à-trous run is the same-machine control (NDN-MEAS-005) |
 | A7 | Live A/B | `BYRO_DEBUG_SERVER=1 cargo run --release -- --cornell --bench-frames 60 --bench-hold`, then `byro-dbg`: `r.denoiser atrous`, `screenshot a.png`, `r.denoiser neural`, `screenshot n.png`, `r.denoiser` | None | Both screenshots exist; the last command names the active file and stage (NDN-PASS-004, NDN-NET-006) |
 | A8 | Stability | For `atrous` and `neural` as `S`: `cargo run --release -- --cornell --bench-mode renderer-static --rt-test-ray-quality-tier 3 --denoiser S --bench-frames 63 --linear-capture S_63.exr`, the same with 64, and a repeat of 63 | None | NDN-TMP-005 on the 63 → 64 delta, read against the repeat's delta as the null control |
 | A9 | PT multiplier | The sibling PRD's A10 (`scripts/renderer-eval.sh` interactive case), once per `--denoiser` value | RT device; as that scenario names | NDN-G-006: PTR-VAL-005 relMSE lower with the neural stage |
 
+**What CI runs.** A1 and A3 are `cargo test` (the `cargo-test` job, `cargo test
+--workspace`) and A2 is the `shader-artifacts` job
+(`scripts/check-shader-artifacts.sh`), so all three run there. A4 to A9 need a
+GPU: the quality and golden-frame tests are `#[ignore]`, and `rt-correctness.yml`
+is manual-only with no registered runner (its header, at HEAD on 2026-12-12).
+The `vulkan-validation` job boots the engine on lavapipe for five frames; with
+NDN-INF-003's CPU condition it runs the à-trous stage, so A1–A3 are the only
+M54 checks CI gives. If the owner lets that lane run the neural stage instead,
+the shader runs under the validation layers there, and A4 to A9 still do not
+run on CI.
+
 ---
 
 ## 8. Metrics
 
 The numbers live in ROADMAP. Spatial-stage times are a new column of the
-Bench-of-record table
+reference bench table
 ([How to run a bench](../../ROADMAP.md#how-to-run-a-bench)). Every other
 metric below goes in one table under the M54 row of
 [Tier 8](../../ROADMAP.md#tier-8--visual-fidelity-stretch-post-tier-4-horizon),
@@ -576,6 +714,8 @@ created by the first phase that publishes one of them.
 | Estimator error delta | neural relMSE − à-trous relMSE of the spatial-stage output against the same target image (NDN-MEAS-008) | Per scene, per camera path, per target tier |
 | Presented quality delta | neural linear SSIM − à-trous linear SSIM of the presented frame against the same presented target; also p99 delta (NDN-MEAS-003) | Per scene, per camera path, per upscaler, per target tier |
 | Temporal instability | mean absolute linear delta between consecutive parked-camera frames | Per scene, per stage |
+| Moving-camera instability | mean absolute scene-linear difference between a frame and the previous frame reprojected with the motion vectors, over pixels that are not disoccluded (the owning design states the test; `svgf_temporal.comp` uses mesh id and normal); neural no worse than à-trous (NDN-TMP-007) | Per scene, per camera path, per stage |
+| Run-to-run tolerance | noise floor of the metric from two seeds per stage, combined by root sum square (NDN-MEAS-012) | Per metric, per scene |
 | Neural coverage | device classes on which the neural stage is selected ÷ device classes in the NDN-INF-005 table | Per release |
 | Weights size | bytes of the shipped weights file | Per weights release |
 | Training corpus | redistributable training pairs in the provenance manifest | Per weights release |
@@ -588,47 +728,57 @@ M54 depends on M37 (SVGF, shipped) and M51 (path-tracing reference mode,
 unbuilt) per its ROADMAP row, and ROADMAP's Tier 8 note has M54 wait
 "until there is enough scene data to train on". Phases 1–3 need only M37
 and train against R0, the sequencing the owner approved in Q5
-(2026-12-12); the ROADMAP lines it changes are edited when this PRD is
-approved. Phase 4 needs the sibling PRD's Phase 2 exit (a trusted
+(2026-12-12); the ROADMAP lines it changes were edited with the
+approval. Phase 4 needs the sibling PRD's Phase 2 exit (a trusted
 progressive reference, R1) and, for A9, its Phase 5 exit (the
-interactive PT mode). Two other items gate it: the presented-frame scores of
-Phases 1 and 3 need
-[#8014](https://github.com/matiaszanolli/ByroRedux/issues/8014) fixed, and the
+interactive PT mode). Two other items gate it. First,
+[#8014](https://github.com/matiaszanolli/ByroRedux/issues/8014) blocks only
+the scores that use the SVGF-history target: the 8-bit presented-frame scores
+(NDN-MEAS-003, NDN-MEAS-009) and the FSR path. Scene-linear scores use the
+float-average target (NDN-MEAS-013) and do not wait for it. Second, the
 weights that ship are trained only after the radiance cache PRD's Phase 3 exit
 (Q7).
 
-**Phase 0 — Survey, design and decisions (no engine code).** Write
-`docs/engine/neural-denoiser.md` (topology, weights format, capture format,
-bracket, fallback). Close the **Phase 0: verify** items: device shape table
+**Phase 0 — Survey, design and verification (no engine code).** Write
+`docs/engine/neural-denoiser.md` (topology, choosing among the §3.4 families
+with kernel prediction first; weights format; capture format; bracket;
+fallback). Close the **Phase 0: verify** items: device shape table
 (NDN-INF-005), shader-toolchain fixture (NDN-INF-006), R0 coverage
-(NDN-DATA-014), à-trous cost bounds
-(NDN-MEAS-006), published inference cost (NDN-MEAS-007); NDN-DATA-010 is
-filed as an issue blocked on the sibling PRD's Phase 1. Q1–Q7 are decided (§10). Exit:
-the design is checked in, the device table and the cost-bound row are
-published, and every §10 item carries **Decided**.
+(NDN-DATA-014), the papers' full text (NDN-NET-010), à-trous cost bounds
+(NDN-MEAS-006), the layer microbenchmark (NDN-MEAS-010) and the fit check
+that rests on it (NDN-MEAS-007), then state the budget in absolute terms
+(NDN-MEAS-011); NDN-DATA-010 is filed as an issue blocked on the sibling
+PRD's Phase 1. Exit: the design is checked in, and the device table, the
+cost-bound row and the microbenchmark result are published.
 
 **Phase 1 — Measurement and capture.** The spatial-stage bracket and token
 (NDN-MEAS-001, NDN-MEAS-002) under the bench rules (NDN-MEAS-005); the
 capture mode (NDN-DATA-001 to NDN-DATA-003, NDN-DATA-005, NDN-DATA-009,
-NDN-DATA-011, NDN-DATA-012); the procedural scene set (NDN-DATA-004); the
-`denoiser_quality` harness scoring the à-trous stage against R0
-(NDN-MEAS-003, NDN-MEAS-008, NDN-MEAS-009). Exit: A4 prints the à-trous relMSE baseline
-table (presented columns once #8014 is fixed), and the à-trous spatial-stage
-time is published for every wave-1 bench scene.
+NDN-DATA-011, NDN-DATA-012, NDN-DATA-016), which starts only after
+NDN-MEAS-010 and NDN-MEAS-007 have closed; the procedural scene set
+(NDN-DATA-004); the `denoiser_quality` harness scoring the à-trous stage
+against R0 (NDN-MEAS-003, NDN-MEAS-008, NDN-MEAS-009, NDN-MEAS-012,
+NDN-MEAS-013). Exit: A4 prints the à-trous baseline table (scene-linear
+columns from NDN-MEAS-013, presented columns once #8014 is fixed), and the
+à-trous spatial-stage time is published for every wave-1 bench scene. The
+timer bracket, the float capture and the baseline table are worth having even
+if M54 stops after Phase 0 or 1: they serve any later change to the denoiser
+and M51's own captures.
 
 **Phase 2 — Training tool and first weights.** The offline training tool
 (NDN-DATA-006, NDN-DATA-007) and a first weights file, for bring-up and not shipped
-(Q7), trained on redistributable R0 pairs from scenes A4 does not score (NDN-DATA-013), with
+(Q7), trained on redistributable R0 pairs from scenes A4 does not score
+(NDN-DATA-013) at the history-age spread of NDN-DATA-015, with
 its manifest and the check on it (NDN-NET-001, NDN-NET-004, NDN-NET-005,
 NDN-NET-007). Exit: the tool reproduces the weights from regenerated captures
 within NDN-DATA-007's tolerance, and an offline evaluation on the held-out
 scenes has no higher relMSE against R0 than the à-trous stage.
 
 **Phase 3 — Inference pass and fallback.** The neural stage
-(NDN-PASS-001 to NDN-PASS-012), the cooperative-matrix path and fallback
+(NDN-PASS-001 to NDN-PASS-013), the cooperative-matrix path and fallback
 (NDN-INF-001 to NDN-INF-004, NDN-INF-007, NDN-INF-008), weights loading
-(NDN-NET-002, NDN-NET-003, NDN-NET-006, NDN-NET-008), temporal rules
-(NDN-TMP-001 to NDN-TMP-005), the eval-script capture (NDN-MEAS-004). Default
+(NDN-NET-002, NDN-NET-003, NDN-NET-006, NDN-NET-008, NDN-NET-009), temporal rules
+(NDN-TMP-001 to NDN-TMP-005, NDN-TMP-007), the eval-script capture (NDN-MEAS-004). Default
 stays à-trous (Q6). Exit: A1–A4 and A6–A8 pass on the development GPU, and
 the spatial-stage ratio is published for every wave-1 scene.
 
@@ -697,7 +847,8 @@ the record of what was considered.
    work starts now and the shipped claim is against path-traced truth. This
    changes ROADMAP's sequencing (the M54 row's M51 dependency and the Tier 8
    note that M54 "waits until there is enough scene data to train on"), so
-   those lines are edited when this PRD is approved. It also assumes the sibling PRD's
+   those lines were edited with the approval (rev 5). It also
+   assumes the sibling PRD's
    Q1 keeps the progressive reference; if that PRD ships the interactive mode
    only, R1 does not exist and this PRD needs a revision. Alternative A: wait
    for M51 before any M54 work; ROADMAP stays as written, no throw-away
@@ -750,8 +901,10 @@ the record of what was considered.
 | Existing float capture | `byroredux/src/linear_capture.rs`, `crates/renderer/src/vulkan/context/linear_capture.rs` |
 | Ray quality tier | `crates/renderer/src/vulkan/scene_buffer/ray_budget.rs`, `--rt-test-ray-quality-tier` in `byroredux/src/cli_args.rs` |
 | SVGF (the filter being replaced) | Schied et al., "Spatiotemporal Variance-Guided Filtering: Real-Time Reconstruction for Path-Traced Global Illumination", HPG 2017, <https://doi.org/10.1145/3105762.3105770> |
-| Recurrent learned reconstruction | Chaitanya, Kaplanyan, Schied, Salvi, Lefohn, Nowrouzezahrai, Aila, "Interactive Reconstruction of Monte Carlo Image Sequences using a Recurrent Denoising Autoencoder", ACM TOG 36(4):98, 2017, <https://doi.org/10.1145/3072959.3073601>, <https://research.nvidia.com/publication/2017-07_interactive-reconstruction-monte-carlo-image-sequences-using-recurrent> |
-| Affinity-based learned kernels | Işık, Mullia, Fisher, Eisenmann, Gharbi, "Interactive Monte Carlo Denoising using Affinity of Neural Features", ACM TOG 40(4):37, 2021, <https://doi.org/10.1145/3450626.3459793> |
+| Recurrent learned reconstruction | Chaitanya, Kaplanyan, Schied, Salvi, Lefohn, Nowrouzezahrai, Aila, "Interactive Reconstruction of Monte Carlo Image Sequences using a Recurrent Denoising Autoencoder", ACM TOG 36(4):98, 2017, <https://doi.org/10.1145/3072959.3073601>, <https://research.nvidia.com/publication/2017-07_interactive-reconstruction-monte-carlo-image-sequences-using-recurrent>; full text <https://research.nvidia.com/sites/default/files/publications/dnn_denoise_author.pdf> (Fig. 1 caption: 10.3 ms at 720p for the à-trous wavelet filter and 54.9 ms for the network; the implementation paragraph gives 54.9 ms on an NVIDIA Pascal Titan X; read 2026-12-12) |
+| Affinity-based learned kernels | Işık, Mullia, Fisher, Eisenmann, Gharbi, "Interactive Monte Carlo Denoising using Affinity of Neural Features", ACM TOG 40(4):37, 2021, <https://doi.org/10.1145/3450626.3459793>; the publisher page returned HTTP 403 on 2026-12-12 and the paper was not read (NDN-NET-010) |
+| Kernel prediction | Bako, Vogels, McWilliams, Meyer, Novák, Harvill, Sen, DeRose, Rousselle, "Kernel-Predicting Convolutional Networks for Denoising Monte Carlo Renderings", ACM TOG 36(4), July 2017, <https://doi.org/10.1145/3072959.3073708> (title, authors, venue and DOI as cited by two other papers' reference lists; the publisher page returned HTTP 403 on 2026-12-12 and the paper was not read, NDN-NET-010) |
+| Real-time kernel prediction | Fan, Wang, Huo, Bao, "Real-time Monte Carlo Denoising with Weight Sharing Kernel Prediction Network", Computer Graphics Forum 40(4), 2021, pp. 15–27, <https://arxiv.org/abs/2202.05977>, <https://doi.org/10.1111/cgf.14338> (journal line and DOI from the arXiv abstract page; the publisher page returned HTTP 403, and the EGSR attribution was not confirmed. Softmax-normalised kernels: Eq. 3. Temporal accumulation before the network: §3. Timings: Table 3 of the arXiv PDF, read 2026-12-12) |
 | Cooperative matrices | Khronos, `VK_KHR_cooperative_matrix` (extension 507, ratified, revision 2), <https://docs.vulkan.org/refpages/latest/refpages/source/VK_KHR_cooperative_matrix.html>; GLSL extension `GLSL_KHR_cooperative_matrix` (GLSL 4.50+, mapped against SPIR-V 1.5), <https://github.com/KhronosGroup/GLSL/blob/main/extensions/khr/GLSL_KHR_cooperative_matrix.txt>; feature struct `VkPhysicalDeviceCooperativeMatrixFeaturesKHR` (member `cooperativeMatrix`), <https://docs.vulkan.org/refpages/latest/refpages/source/VkPhysicalDeviceCooperativeMatrixFeaturesKHR.html> |
 | Vulkan memory model requirement | Khronos, `SPV_KHR_cooperative_matrix` (declaring `CooperativeMatrixKHR` requires `VulkanMemoryModel`), <https://github.khronos.org/SPIRV-Registry/extensions/KHR/SPV_KHR_cooperative_matrix.html>; `vulkanMemoryModel` feature, <https://docs.vulkan.org/refpages/latest/refpages/source/VkPhysicalDeviceVulkanMemoryModelFeatures.html> |
 | Intel Open Image Denoise (licence, devices, training toolkit) | <https://github.com/RenderKit/oidn> (Apache-2.0; SYCL, CUDA, HIP, Metal devices; PyTorch training toolkit exporting `.tza` weights) |
@@ -767,3 +920,5 @@ the record of what was considered.
 | 2 | 2026-11-01 | Review round 1 folded in: ground truth aligned with the M51 PRD (R1 = progressive reference at its Phase 2 exit, NDN-G-006 on the interactive PT mode via PTR-RT-003, relMSE as NDN-MEAS-008, OpenEXR capture format), "reference image" renamed "target image", nested `gpu_shadow_filter` bracket (§3.1 row 8, NDN-MEAS-001, NDN-MEAS-006), ray quality tier pinned (§3.1 row 11, NDN-DATA-011), check-shader-artifacts plain `-V` (NDN-INF-006), R0 pair halves (NDN-DATA-009), R1 demodulation verify (NDN-DATA-010), NDN-PASS-009 split from NDN-PASS-007, RFC 2119 wording (NDN-INF-004, NDN-INF-007, NDN-DATA-005, NDN-TMP-005), Q4 alternative reading, Q5 ROADMAP sequencing and alternative C, sibling PRD links | claude: revise |
 | 3 | 2026-12-10 | Review round 2 folded in: R0 redefined as a float average outside the SVGF history (#8014; NDN-DATA-009 rewritten, NDN-DATA-012 split from it, NDN-DATA-014), claims about the code re-measured, scored scenes held out of training (NDN-DATA-013, Q6) and phase exits corrected, launch-time stage selection and runnable A6 / A8 (NDN-PASS-010), bypass and pass-through pixels (NDN-PASS-011, -012), radiance cache (Q7), Q1 wording and Q5 / Q6 options revised, presented target defined (NDN-MEAS-009), Vulkan memory model (NDN-INF-008), malformed weights (NDN-NET-008), captures regenerated rather than checked in, Fallout 76 out of scope | claude: revise |
 | 4 | 2026-12-12 | Owner decisions Q1–Q7 recorded, all as recommended; text they settle updated (§3.3, NDN-G-002, NDN-INF-003, NDN-NET-005, NDN-DATA-006, NDN-DATA-008 no longer a Phase 0 item, NDN-MEAS-007, §9 phases 0, 2 and 4: bring-up weights are not shipped, the shipped weights wait on the radiance cache's Phase 3) | — |
+| 5 | 2026-12-12 | PROPOSED → APPROVED: Q1–Q7 decided; ROADMAP's Tier 8 note and M54 row edited for Q5 (M54 starts on engine-owned scenes against a float-average target and needs M51 for its exit only) | owner: approved |
+| 6 | 2026-12-12 | Review round 3 folded in: runtime budget checked early (NDN-MEAS-010, NDN-MEAS-011, NDN-MEAS-007 rewritten, §6 row 8), kernel prediction added as a candidate family (§3.4, NDN-NET-007, NDN-NET-009), CPU devices and CI (NDN-INF-003, A3, §7.2), history-age spread (NDN-DATA-015, NDN-DATA-016), moving-camera instability (NDN-TMP-007, §8), tolerance on pass rules (NDN-MEAS-012), float-average target that does not wait for #8014 (NDN-MEAS-013, §9), mesh id mask (NDN-PASS-013), Işık and Bako claims marked unread (NDN-NET-010); R1 row, §3.1 row 2 and the Phase 0 text corrected, Status shortened. Numbered 6 because rev 5 is the approval | claude: revise |

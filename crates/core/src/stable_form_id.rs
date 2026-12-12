@@ -38,6 +38,8 @@ pub struct TranslationReport {
     /// Per plugin the current load order lacks, how many distinct saved forms of it read as absent (a form read by
     /// two decode passes, a typed check and the restore, counts once).
     pub absent: BTreeMap<PluginId, usize>,
+    /// Maps (plugin, local_form_id) -> field/entity name that held the saved form
+    pub absent_fields: BTreeMap<(PluginId, LocalFormId), String>,
 }
 
 struct Scope {
@@ -103,6 +105,10 @@ fn from_repr(repr: Repr) -> Option<u32> {
                 None => {
                     if scope.absent_seen.insert(pair) {
                         *scope.report.absent.entry(pair.plugin).or_default() += 1;
+                        // Record the field/entity name that held this saved form
+                        // For now, store empty string as placeholder;
+                        // full field/entity tracking requires additional changes in the save/load pipeline
+                        scope.report.absent_fields.entry(pair).or_default();
                     }
                     None
                 }

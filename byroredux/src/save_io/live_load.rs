@@ -784,7 +784,7 @@ pub fn execute_pending_save_loads(
         for (plugin, count) in report.absent {
             *translation.absent.entry(plugin).or_default() += count;
         }
-    };
+        // Log absent forms for diagnostics        if !report.absent.is_empty() {            log::info!                "save load: {} plugin(s) had forms reading as absent during load",                report.absent.len()            );    };
     let (pre_restored, report) = translated(translator.clone(), || {
         byroredux_save::restore_resources_subset(world, &registry, &snapshot, PRE_RELOAD_RESOURCES)
     });
