@@ -244,7 +244,7 @@ fn pack_runs(runs: &[Run], chunk: usize) -> Vec<Vec<Run>> {
 /// *succeeds* there and dies later cannot be caught by the `Err` arm.
 /// The allocation-failure fallback still exists, and reclaims first.
 ///
-/// (#4090 — this doc comment previously sat orphaned in `mesh.rs`, ahead of
+/// (#4090 — this doc comment sits ahead of
 /// an unrelated function, with nothing between it and its actual subject
 /// after this struct moved into this submodule. Relocated to the struct it
 /// documents.)
@@ -275,7 +275,7 @@ impl MeshRegistry {
     /// Returns `None` when there is nothing to compact — or when the layout is
     /// not one the planner can reproduce on the device (see below).
     ///
-    /// #3372 — computing and publishing used to be inseparable. `#3298` made
+    /// #3372 — computing and publishing are now separate. #3298 made
     /// the upload resumable across frames while the old buffer keeps serving
     /// draws, so publishing compacted offsets at plan time left mesh offsets
     /// describing the new layout while the *uncompacted* buffer was still
@@ -619,11 +619,11 @@ impl MeshRegistry {
     /// untouched) and fills them in bounded chunks via
     /// [`advance_geometry_rebuild`](Self::advance_geometry_rebuild), one
     /// chunk per call, across as many frames as it takes — smoothing what
-    /// used to be a single multi-hundred-ms stall (the FO4 boundary-
+    /// is a single multi-hundred-ms stall (the FO4 boundary-
     /// crossing 1.50 s worst frame, #2376/EX-06/07) into several bounded
     /// slices. Since MRS-GEO-002 each chunk is a copy from the old buffer
     /// into the new one, or an upload of the host tail; the host no longer
-    /// holds the pool the chunks used to be cut from.
+    /// holds the pool the chunks were cut from.
     ///
     /// Two conditions send a rebuild to the original atomic
     /// idle-reclaim-then-build path
@@ -1359,7 +1359,7 @@ mod compaction_gate_tests {
     //!
     //! Comparing pool CONTENTS therefore cannot detect the regression — a
     //! redundant pass and a skipped pass agree on every element. These tests
-    //! used to observe the allocation instead, back when every pass installed
+    //! observes the allocation instead, back when every pass installed
     //! freshly built `Vec`s. Since `7e9da5dcc` compacts in place, a pass over
     //! a hole-free layout moves nothing and leaves `as_ptr()` where it was
     //! (#4960), so the pointer no longer shows whether the pass ran. The core
@@ -1377,7 +1377,7 @@ mod compaction_gate_tests {
     }
 
     /// The core pin: a second compaction with no intervening drop must not
-    /// touch the pools. Pre-fix this re-copied both of them.
+    /// touch the pools. This re-copied both of them.
     #[test]
     fn repeat_compaction_without_a_new_drop_does_not_recopy() {
         let mut reg = MeshRegistry::new();
@@ -1467,7 +1467,7 @@ mod deferred_compaction_tests {
     //! must not publish its offsets while the *uncompacted* buffer is still
     //! bound.
     //!
-    //! Pre-fix, `rebuild_geometry_ssbo` compacted (rewriting every survivor's
+    //! `rebuild_geometry_ssbo` compacted (rewriting every survivor's
     //! `global_vertex_offset`/`global_index_offset`) and then handed the
     //! upload to a multi-frame state machine that leaves the old buffer
     //! serving every draw. For the 2..~15 frames in between, mesh offsets

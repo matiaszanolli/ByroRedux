@@ -150,11 +150,11 @@ runtime also receives the ambient locomotion inputs described above.
 | Scripted music (`PlayMusic`, `StreamMusic`, OBSE `Get`/`SetCellMusicType`) | ✓ `PlayMusic` replaces the cell's music, folder-form types included (#6899, #6438); on New Vegas it plays beside an audio marker's music; Oblivion `StreamMusic` keywords and files with the original's cell-change and battle rules (#6903) |
 | NPC dialogue voice playback (Phase V; archive-backed segmented lines) | ✓ Skyrim / FO4 `.fuz` voice decodes xWMA in process (#7415). Decode failures keep the subtitle estimate. |
 | Script sound plays (Papyrus `Sound.Play`, ObScript `PlaySound` / `PlaySound3D`, graph `SoundPlay.*`) | ◐ played from the source through the bounded `VoiceSoundCache`, with a `SOUN`'s authored `SNDD` attenuation and `2D` / `Menu Sound` flags; Skyrim `SNDR` output-model attenuation is not decoded, so those use the generic range; looping descriptors are not played (#6281) |
-| Contact-force impact sounds (Wave 4) | ◐ config-driven dispatch mechanism shipped; default/per-material sound content is not populated |
+| Contact-force impact sounds (Wave 4) | ◐ mechanism shipped; per-material sound content awaits IPDS/IPCT decode |
 | Per-cell reverb send (`-12 dB` interior / silent exterior) | ✓ |
 | Underwater low-pass (submersion-driven, 900 Hz wet / dry bypass) | ✓ |
 | Water-surface splash + ripple one-shots (WATAL events) | ✓ |
-| Per-material footsteps (FOOT records) | ◐ mechanism shipped (`select_footstep_sound` + surface-material probe); no authored data yet — the FOOT→IPDS material table awaits decode |
+| Per-material footsteps (FOOT records) | ◐ mechanism shipped (`select_footstep_sound` + surface-material probe); FOOT→IPDS material table awaiting decode |
 | Skyrim SE / FO4 music (`MUSC` / `MUST`) | ◐ authored location and battle music stream shipped `.xwm` tracks, including fallback from authored `.wav` paths. Location precedence is provisional, and authored track conditions and the source coverage census are pending. [Music controller](engine/music.md), [#7416](https://github.com/matiaszanolli/ByroRedux/issues/7416) |
 | Region ambient (REGN) — incidental/loop sounds | ✗ (New Vegas's Incidental media sets are reported Unresolved) |
 

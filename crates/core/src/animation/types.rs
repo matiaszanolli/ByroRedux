@@ -401,9 +401,10 @@ pub struct AnimationClip {
     /// stays in the pose. Read through [`Self::root_yaw_delta`] into
     /// [`RootMotionYaw`](super::RootMotionYaw).
     pub root_yaw: Vec<(f32, f32)>,
-    /// MOT-DATA — derived motion record built at clip import time.
+    /// MOT-DATA — derived motion record.
     /// Contains plant windows, step phase, distance curve, capsule-driving spans,
-    /// and displacement source. Computed once at import by `build_derived_motion_record`.
+    /// and displacement source. Not yet built; the field costs an `Option` slot
+    /// and a `None` line in every `AnimationClip` literal until a producer lands.
     pub derived_motion: Option<DerivedMotionRecord>,
 }
 

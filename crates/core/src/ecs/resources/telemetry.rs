@@ -282,7 +282,7 @@ pub struct ScratchTelemetry {
     /// seeded neutral default at slot 0 (#1032). The producer in
     /// `byroredux::main` assigns exactly that, deliberately: counting the
     /// seed would put a floor of 1 under the denominator and skew the
-    /// dedup ratio on frames with no user materials. This doc previously
+    /// dedup ratio on frames with no user materials
     /// said `len()`, contradicting `unique_user_count`'s own doc in
     /// `crates/renderer/src/vulkan/material.rs` (#2711).
     ///
@@ -910,7 +910,7 @@ pub struct RtIntegrityStats {
     ///
     /// #6493 — the list is capped at `RESTIR_MAX_MOVED_SURFACES`, and every
     /// animated skinned part counts separately, so a crowd overflows it. The
-    /// overflow used to surface only as a warn on every frame; it is logged
+    /// overflow surfaces as a warn on every frame; it is logged
     /// once per episode now and read here instead. Telemetry, not verdict: an
     /// over-cap mover still taints through the hit arm, so the image cost is
     /// bounded and a populated scene must not turn the verdict red.
@@ -1263,7 +1263,7 @@ impl Resource for LodCoverageStats {}
 /// any of those never reaches `VISIBILITY_LAYER_DYNAMIC_ACTOR` at all.
 ///
 /// That is the hypothesis #3305 needs to test against a live scene, and it
-/// was previously only readable from a RenderDoc capture of one instance's
+/// is readable from a RenderDoc capture of one instance's
 /// mask byte. The `actor_diverted_*` counters make it readable from
 /// `byro-dbg` instead: with a creature on screen and no ground-contact
 /// shadow, a non-zero divert count names the cause, and an all-zero one

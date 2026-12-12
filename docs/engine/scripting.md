@@ -2298,13 +2298,15 @@ records sharing an editor_id (e.g. `defaultRumbleOnActivate`) resolve to the
 same spawner without per-plugin registration. Re-registering an editor_id
 overrides the prior spawner (the intended mod-override path).
 
-Today exactly **one** hand-written spawner is registered: `defaultRumbleOnActivate`
-(`register_spawners` in [`papyrus_demo/mod.rs`](../../crates/scripting/src/papyrus_demo/mod.rs)).
-The other three R5 demos carry per-instance properties that live in Skyrim+
-`VMAD` subrecords the parser doesn't decode yet, so spawning them would attach
-inert components — they defer to M47.2's VMAD decode. Unregistered scripts are
-the common case (vanilla FO3 ships ~1257 SCPT records; M47.0 hand-translates a
-handful). Before that fallback, the loader now conservatively translates
+The `ScriptRegistry` resource ships empty (the `#2191` registration was
+retired). No production code calls `ScriptRegistry::register`; the lookup leg in
+`attach_scpt_script` always returns `None`, and the spawn path is a quiet no-op.
+
+Unregistered scripts are the common case (vanilla FO3 ships ~1257 SCPT records;
+M47.0 hand-translates a handful). Before that fallback, the loader now conservatively
+translates pre-Skyrim handlers containing engine-native load-order assignments and
+nested `if`/`elseif`/`else` branches. It prefers preserved `SCTX`, then applies the
+same boundary to source-less `SCDA`: exact statement framing, local indices resolved Before that fallback, the loader now conservatively translates
 pre-Skyrim handlers containing engine-native load-order assignments and nested
 `if`/`elseif`/`else` branches. It prefers preserved `SCTX`, then applies the same
 boundary to source-less `SCDA`: exact statement framing, local indices resolved
