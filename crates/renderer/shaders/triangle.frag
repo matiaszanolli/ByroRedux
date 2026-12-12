@@ -3811,7 +3811,7 @@ void main() {
                 && dot(L, sunDirection.xyz) > 0.9999) {
                 // The exterior scene key is pinned at light slot zero. Ramp
                 // up after traced visibility has completely faded.
-                float weight = smoothstep(SHADOW_FADE_END, SHADOW_FADE_END + 600.0, worldDist);
+                float weight = smoothstep(SHADOW_FADE_END, SHADOW_FADE_END + FAR_SUN_RAMP_WIDTH, worldDist);
                 outTransparencyAndSun.gba = min(fullRadiance * weight, vec3(65504.0));
             }
 

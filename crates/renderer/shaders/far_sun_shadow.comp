@@ -27,7 +27,7 @@ float screenOcclusion(ivec2 pixel, ivec2 extent) {
     // Clip the world-space search interval before it can cross the eye
     // plane. A sun parallel to the view plane has ray.w == 0 and needs
     // no special projection or division by the sun's own w.
-    float reach = 8000.0;
+    float reach = FAR_SUN_REACH;
     if (ray.w < 0.0) reach = min(reach, -0.95 / ray.w);
     vec4 endClip = startClip + ray * reach;
     vec3 endNdc = endClip.xyz / endClip.w;
@@ -39,7 +39,7 @@ float screenOcclusion(ivec2 pixel, ivec2 extent) {
     // Sample on a bounded major-axis grid starting outside the receiver's
     // own texel. Point depth prevents interpolation through silhouettes.
     float occlusion = 0.0;
-    for (int tap = 2; tap <= 48; ++tap) {
+    for (int tap = 2; tap <= FAR_SUN_MAX_TAPS; ++tap) {
         float t = float(tap) / major;
         if (t > 1.0) break;
         vec2 samplePx = startPx + span * t;
@@ -56,13 +56,13 @@ float screenOcclusion(ivec2 pixel, ivec2 extent) {
         float behind = rayDepth - blockerDepth;
         // Bias by a fraction of the view depth to reject self-hits. A
         // finite slab excludes foreground geometry far in front of the ray.
-        float bias = clamp(0.0015 * rayDepth, 4.0, 80.0);
-        float thickness = clamp(0.025 * rayDepth, 60.0, 420.0);
+        float bias = clamp(FAR_SUN_BIAS_FRAC * rayDepth, 4.0, 80.0);
+        float thickness = clamp(FAR_SUN_THICKNESS_FRAC * rayDepth, 60.0, 420.0);
         float hit = smoothstep(bias, 2.0 * bias, behind)
             * (1.0 - smoothstep(0.5 * thickness, thickness, behind));
         vec2 edge = min(samplePx, vec2(extent) - samplePx);
         hit *= smoothstep(0.0, 6.0, min(edge.x, edge.y));
-        hit *= 1.0 - smoothstep(40.0, 48.0, float(tap));
+        hit *= 1.0 - smoothstep(FAR_SUN_TAP_MIN, FAR_SUN_TAP_MAX, float(tap));
         occlusion = max(occlusion, hit);
         if (occlusion >= 1.0) break;
     }

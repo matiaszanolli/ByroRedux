@@ -1446,10 +1446,34 @@ pub const SHADOW_FADE_START: f32 = 8_000.0;
 pub const SHADOW_FADE_END: f32 = 12_000.0;
 pub const DIRECTIONAL_SHADOW_TRACE_DISTANCE: f32 = SHADOW_FADE_END;
 
+// Far-sun shadow pass tunables (RCG-CON-004). These are the bare literals
+// that the far_sun_shadow.comp and triangle.frag shaders currently embed
+// directly; adding them here makes the doc prose precise and enables
+// compile-time checks.
+pub const FAR_SUN_REACH: f32 = 8_000.0;
+pub const FAR_SUN_MAX_TAPS: u32 = 48;
+// The fade interval over which the screen‑space taper runs. The
+// triangle.frag ramp is `SHADOW_FADE_END  →  SHADOW_FADE_END + FAR_SUN_RAMP_WIDTH`.
+pub const FAR_SUN_RAMP_WIDTH: f32 = 600.0;
+
+// Derived fade edges from the reach. The far_sun_shadow.comp uses
+// `smoothstep(40.0, 48.0, float(tap))` as the per‑tap search-end fade;
+// those values are expressed as fractions of FAR_SUN_REACH below.
+pub const FAR_SUN_TAP_MIN: f32 = 40.0 / 8000.0;
+pub const FAR_SUN_TAP_MAX: f32 = 48.0 / 8000.0;
+
+// Bias and thickness fractions (per‑ray‑depth multipliers) that the shaders
+// clamp to fixed ranges. These mirror the inline constants in
+// far_sun_shadow.comp lines 59‑60.
+pub const FAR_SUN_BIAS_FRAC: f32 = 0.0015;
+pub const FAR_SUN_THICKNESS_FRAC: f32 = 0.025;
+
 const _: () = {
     assert!(SHADOW_FADE_START >= 0.0);
     assert!(SHADOW_FADE_START < SHADOW_FADE_END);
     assert!(DIRECTIONAL_SHADOW_TRACE_DISTANCE >= SHADOW_FADE_END);
+    assert!(FAR_SUN_REACH > 0.0);
+    assert!(FAR_SUN_MAX_TAPS > 2);
 };
 
 // Vulkan's instance mask is eight bits. Pin the complete cross-CPU/GPU
@@ -3119,6 +3143,13 @@ pub const SHADER_DEFINES: &[HeaderLine] = &[
     shader_define!(Uint SHADOW_FILTER_SEARCH_HALF),
     shader_define!(Uint SHADOW_FILTER_SEARCH_STRIDE),
     shader_define!(UintPlain ENV_BRDF_LUT_SIZE),
+    shader_define!(Float FAR_SUN_RAMP_WIDTH),
+    shader_define!(Uint FAR_SUN_MAX_TAPS),
+    shader_define!(Float FAR_SUN_REACH),
+    shader_define!(Float FAR_SUN_BIAS_FRAC),
+    shader_define!(Float FAR_SUN_THICKNESS_FRAC),
+    shader_define!(Float FAR_SUN_TAP_MIN),
+    shader_define!(Float FAR_SUN_TAP_MAX),
     shader_define!(Float HISTORY_MODE_MOVING),
     shader_define!(Float HISTORY_MODE_PARKED),
     shader_define!(Float HISTORY_MODE_SCENE_STATIC),
