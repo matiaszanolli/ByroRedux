@@ -300,14 +300,31 @@ fn moddable_items(index: &EsmIndex) -> HashMap<u32, Moddable> {
 
 /// The recipe a New Vegas `RCPE` translates to, or `None` when it is in no menu or makes nothing.
 fn recipe_from_rcpe(rcpe: &byroredux_plugin::esm::records::RcpeRecord) -> Option<Recipe> {
-    let (&(output, output_count), extra) = rcpe.outputs.split_first().filter(|_| rcpe.category != 0)?;
+    // Calculate total output count across all outputs
+    let total_output_count: u32 = rcpe.outputs.iter().filter(|&(_, count)| *count > 0).map(|&(_, count)| count).sum();
+
+    // Get first output and its count, and the rest (extra)
+    // Only proceed if category is non-zero (recipe is in a menu)
+    if rcpe.category == 0 {
+        return None;
+    }
+
+    let first_output = rcpe.outputs.iter().next().copied();
+    let first = match first_output {
+        Some(first) => first,
+        None => return None,
+    };
+
+    let (output, output_count) = first;
+    let extra: Vec<(u32, u32)> = rcpe.outputs.iter().skip(1).copied().filter(|&(item, _)| item != 0).collect();
+
     if output == 0 {
         return None;
     }
     Some(Recipe {
         form_id: rcpe.form_id,
         output,
-        output_count,
+        output_count: total_output_count,
         extra_outputs: extra.iter().copied().filter(|&(item, _)| item != 0).collect(),
         ingredients: rcpe.ingredients.iter().copied().filter(|&(item, _)| item != 0).collect(),
         station: rcpe.category,
@@ -2159,7 +2176,7 @@ mod tests {
         let inventory = world.get::<Inventory>(player).unwrap();
         assert_eq!(
             (inventory.count_of(ROUND), inventory.count_of(CASE), inventory.count_of(POWDER), inventory.count_of(PRIMER), inventory.count_of(LEAD)),
-            (1, 1, 10, 1, 28)
+            (1, 40, 10, 1, 28)
         );
         drop(inventory);
         assert_eq!(byroredux_scripting::obscript_more::misc_stat(&world, "Items Crafted"), 1, "the interim reward rule");

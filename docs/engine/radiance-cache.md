@@ -33,6 +33,7 @@ surface), reads outgoing radiance accumulated by an update pass, and applies `pa
 | Canonical `Material`, translate-once, no per-game branch | [NIFAL](nifal.md) |
 | `GpuMaterial` layout, `material_kind`, `material_flags` | [Shader Pipeline](shader-pipeline.md) |
 | `GpuRayBudget` struct, tier words, `cacheUpdateStride` | [Shader Pipeline § GpuRayBudget](shader-pipeline.md#gpumaterial--444-bytes-ssbo-set-1-binding-13) |
+### GpuRayBudget |
 | `pathHitRadiance`, `ray_hit.glsl` hit shading | [Physical Lighting Backbone](physical-lighting-backbone.md) |
 | Visibility bits (6 TLAS/emitter classes) | [Physical Lighting Backbone](physical-lighting-backbone.md) |
 | Adaptive ray budget, quality tiers, settled tier | [Physical Lighting Backbone](physical-lighting-backbone.md) |

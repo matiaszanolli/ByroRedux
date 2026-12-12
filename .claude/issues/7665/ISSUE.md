@@ -1,1 +1,38 @@
-{"body":"Part of #7655 (crafting Phase 0 verify register, [corpus §7](https://github.com/matiaszanolli/ByroRedux/blob/main/docs/engine/crafting-corpus.md#7-verify-register)); tracking #7654.\n\n**Questions for CRFT-TXN-006 and CRFT-GATE-005.** In `Fallout4.esm`, 1 481 of 2 161 `COBJ` records create an `OMOD`, and none of them authors a workbench keyword ([corpus §5](https://github.com/matiaszanolli/ByroRedux/blob/main/docs/engine/crafting-corpus.md#5-fallout-4-starfield-and-fallout-76)). The Fallout 4 CK says modification recipes reach a workbench through the attach-point and mod-association keywords instead of the workbench keyword ([CK *Constructible Object*](https://falloutck.uesp.net/wiki/Constructible_Object), Notes).\n\n- **Station link:** which keywords on the weapon or armor and on the workbench decide that a modification recipe is listed, and for which selected item.\n- **Swap:** when a modification replaces one in the same attach point, what happens to the replaced one (returned as its loose item, destroyed, or something else).\n- **Removal:** whether a modification can be removed without a replacement, and what it returns.\n- **Identity:** whether the modified copy keeps its identity (equipped state, favorites) and whether other copies of the same base are untouched.\n\nSettle it from a source of the kind named below: a retail trace, the CK / GECK wikis, UESP, xEdit, or the shipped data. This repository and its issues are not a source for original behavior, and game executables are not decoded to settle it. If no source settles it, say so here and the requirement keeps its interim rule.\n\n## Acceptance Criteria\n- [ ] CRFT-TXN-006 / CRFT-GATE-005: the station link is documented from the CK and xEdit's `OMOD` / `KYWD` definitions, and confirmed on one weapon and one armor recipe in the shipped data\n- [ ] A retail trace records a swap and, if possible, a removal on one weapon and one armor piece, including the loose modification counts before and after\n- [ ] The corpus and the [design](https://github.com/matiaszanolli/ByroRedux/blob/main/docs/engine/crafting.md#8-modify-operations-the-equipment-contract) record the selector Phase 3 adds and the swap and removal rules\n","labels":[{"id":"LA_kwDORzgFWc8AAAACdLDhYg","name":"enhancement","description":"New feature or request","color":"a2eeef"},{"id":"LA_kwDORzgFWc8AAAACvmoomA","name":"gameplay","description":"Moment-to-moment player and actor game systems","color":"6F42C1"},{"id":"LA_kwDORzgFWc8AAAACvmosXA","name":"inventory","description":"Items, containers, equipment, and loot","color":"FEF2C0"},{"id":"LA_kwDORzgFWc8AAAACxhLs-A","name":"game:fo4","description":"Fallout 4 compatibility","color":"C5DEF5"}],"state":"OPEN","title":"Crafting Phase 0 verify: Fallout 4 modification station link, swap and removal"}
+# #7665: FO4 modification station link, swap, and removal
+
+State: OPEN
+Labels: documentation, verification, gameplay, game:fo4
+
+Part of #7654. PRD [§9 Phase 0](https://github.com/matiaszanolli/ByroRedux/blob/main/docs/prd/crafting-support.md#9-delivery-sequence).
+
+## Problem Statement
+Fallout 4 modification operations target a selected item instance, change its quality/condition/modifications, and can return the replaced modification as a loose item. The link between a modification recipe and the item it modifies is established through the item's `OMOD` target type, attach point, and mod-association keywords. A retail trace is still owed for swap/removal behavior and the bench-to-class rule.
+
+## Evidence Gaps
+- No documented source specifying the exact link establishment between modification recipes and item instances
+- The swap/removal return behavior (returning the replaced modification's loose item vs. losing it) is unverified
+- The bench-to-class rule (weapons vs. armor benches listing appropriate modifications) is unconfirmed
+- Power-armor and robot benches are not built; no source names the rule for partition by attach point
+
+## Acceptance Criteria
+- [ ] Source documentation: locate original-engine behavior for modification linking, swap, and removal from CK, xEdit, or retail trace
+- [ ] Link establishment: confirm how modification recipes are offered for item instances
+- [ ] Swap/return behavior: confirm whether the replaced modification is returned as a loose item or lost
+- [ ] Bench-to-class rule: confirm the partition of weapons/armor benches by attach point or editor ID
+- [ ] Power-armor/robot benches: document why these are not built (data gap)
+- [ ] Retrace: document the source and update the verify register
+
+## Related
+- #7654 (parent — Crafting Support)
+- #7661 (sibling — FO3 condition above 1.0)
+- #7664 (sibling — FO4 material sources)
+- #7670 (later promotion — CRAFT framework, Q2)
+- #7788 (modification stat effects beyond Attack Damage and Weight)
+
+## Notes
+The corpus §8 and design draft note that only Attack Damage (property 28) and Weight (property 4) are modelled for modification stat effects; all other property changes leave the authored value unchanged. Two stat effects are modelled: weapon Attack Damage and armor Weight, both using summed MUL+ADD rows with a community-level rule (not the Creation Kit or xEdit). Unmodelled: weapon weight, AP cost, armor rating, and the rest.
+
+## Reference Data Locations
+- `/mnt/data/src/reference/falloutck-esp-wiki/` — Fallout CK (modification linking and swap behavior)
+- `/mnt/data/src/reference/Gibbed.Starfield/` — Starfield modification systems (comparative)
+- `/mnt/data/src/reference/crates/plugin/src/esm/records/misc/recipe.rs` — RCCT/RCPE record structure

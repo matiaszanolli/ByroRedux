@@ -4,7 +4,7 @@ ByroRedux plays Bethesda `.kf` animation files (and NIF-embedded
 controllers) on named ECS entities. The pipeline is split between
 `byroredux-nif` (parsing the .kf / embedded controllers into generic
 clip data), `byroredux-core::animation` (the runtime — clip registry,
-players, blending, interpolation, the KFM-driven state machine), and
+players, blending, interpolation,), and
 the `animation_system` in the binary crate (the per-frame tick that
 walks ECS players/stacks and writes target transforms + sampled
 channels).

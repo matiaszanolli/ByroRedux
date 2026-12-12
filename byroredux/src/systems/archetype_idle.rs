@@ -1,6 +1,6 @@
 //! Fallout 4 actors stand in the idle their animation archetype names (M47.2).
 //!
-//! The clips come from `asset_provider::populate_archetype_idles`
+//! The clips come from `asset_provider::prepare_archetype_idles`
 //! ([`ArchetypeIdleClips`]); this system gives each actor the one its subgraph
 //! entry resolves to, and swaps it when `Actor.ChangeAnimArchetype` changes the
 //! entry. An actor something else already animates (a seat, a walk, a played

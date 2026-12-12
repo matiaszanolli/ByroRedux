@@ -413,11 +413,13 @@ sight-only row (`player_seen_by`).
 
 | Consumer | Today (HEAD `00472c4a1`) | After | Phase |
 |---|---|---|---|
-| Crime witnesses | `witnesses` → `actor_detects` (`crime.rs:72`) | detectors whose level toward the player is Seen (Q5) | 2 |
+| Crime witnesses | `witnesses` → `actor_detects` | detectors whose level toward the player is Seen (Q5) | 2 |
 | `GetDetected` / `GetDetectionLevel` / `IsActorDetected` | `SightQuery` → `actor_detects`; the level answers 3 or 0 | player target: the stored level (Seen → 1 / 3); other targets: `sees` (3 / 0); `IsActorDetected` on the player answers 0 | 2 |
 | Papyrus `IsDetectedBy` | unsupported native | as above | 2 |
 | Ambient hostility | `in_sight` over every pair (`faction_hostility.rs`) | toward the player: alert state Combat; other pairs: `sees` | 2 |
 | Guard rush | `actor_detects` toward the player | level Seen | 2 |
+|
+| Note: The "Today" column reflects the state at HEAD `00472c4a1`. Some sight test references may predate recent refactors (#6910–#6915).
 | Dead-body discovery | `actor_sees_corpse` | `sees` toward the body; the discoverer enters Alert (SNK-USE-008) | 2 |
 | Flee | range only (`flee.rs` `nearest_threat`) | the player counts at level Seen; others by `sees` | 2 |
 | `HitEvent.sneak_attack` | `false` at every producer | §8 | 3 |

@@ -124,7 +124,7 @@ fn legacy_particle(type_name: &str, stream: &mut NifStream, _block_size: Option<
         // NiBSPArrayController is an empty NiParticleSystemController
         // subclass (zero additional fields) so it aliases to the same parser.
         //
-        // #2568 — this comment used to say "Oblivion magic FX, fire, dust,
+        // #2568 — Oblivion magic FX, fire, dust,
         // blood", and a later audit took it at face value and filed the
         // absence of an emission arm as a HIGH-severity Oblivion rendering
         // gap. **No target game authors this stack.** Measured over every
@@ -202,7 +202,7 @@ fn geometry(type_name: &str, stream: &mut NifStream, block_size: Option<u32>) ->
         //   BSLODTriShape       inherit="NiTriBasedGeom"   versions=#SKY##SSE#
         //   BSMeshLODTriShape   inherit="BSTriShape"       versions=#FO4#
         //
-        // Pre-#838 BSLODTriShape was routed through `BsTriShape::parse_lod`
+        // BSLODTriShape is routed through `BsTriShape::parse_lod`
         // which over-consumed by 23 bytes on real Skyrim tree LODs
         // (`expected 109 bytes, consumed 132`); `block_size` recovery
         // silently realigned the stream so the bug only surfaced as
@@ -232,7 +232,7 @@ fn geometry(type_name: &str, stream: &mut NifStream, block_size: Option<u32>) ->
             // swallow segmentation-decode errors and skip past the
             // remaining block bytes — we never want a malformed
             // segmentation trailer to take down the BSTriShape body
-            // (which is what the renderer actually consumes). Pre-#404
+            // (which is what the renderer actually consumes).
             // this whole block was a wholesale skip, so any
             // post-#404 segmentation parse failure must degrade to at
             // least that level of robustness, never worse.
@@ -250,7 +250,7 @@ fn geometry(type_name: &str, stream: &mut NifStream, block_size: Option<u32>) ->
         // external `.mesh` filename (the 99% Starfield case) or — when
         // bit 0x200 of the parent's flags is set — an inline mesh body
         // (UDEC3 packed normals/tangents, half-float UVs, meshlets, cull
-        // data). Pre-#708 every Starfield mesh fell into NiUnknown:
+        // data). Every Starfield mesh now falls into NiUnknown:
         // 190,549 hits in `Starfield - Meshes01.ba2` (24.74% of every
         // block). Wire layout sourced from nifly's BSGeometry::Sync
         // (Geometry.cpp:1769); nif.xml has no <niobject> for this block.
@@ -285,7 +285,7 @@ fn shader(type_name: &str, stream: &mut NifStream, block_size: Option<u32>) -> D
         // Blocks that genuinely inherit BSShaderPPLightingProperty.
         // `Lighting30ShaderProperty` legitimately uses the PPLighting wire
         // layout (nif.xml:6367 inherit="BSShaderPPLightingProperty") — do NOT
-        // move it into the base-only arm below. Pre-#474 `WaterShaderProperty`
+        // move it into the base-only arm below.
         // and `TallGrassShaderProperty` were here but over-read; split out
         // below. Pre-#713 `BSSkyShaderProperty` / `BSWaterShaderProperty`
         // (Skyrim-era variants) shared the same problem; now dedicated.

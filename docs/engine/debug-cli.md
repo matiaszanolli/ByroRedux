@@ -194,7 +194,7 @@ using the generic `register_component::<T>()` helper, called from
 | `Transform` | translation, rotation, scale |
 | `GlobalTransform` | translation, rotation, scale |
 | `Camera` | fov_y, near, far, aspect |
-| `LightSource` | radius, color, flags |
+| `LightSource` | emitter, flags, dimmer, intensity, shadow_flags |
 | `Material` | emissive_color, emissive_mult, specular_color, specular_strength, glossiness, uv_offset, uv_scale, alpha, env_map_scale, normal_map, texture_path, glow_map, detail_map, gloss_map, dark_map, vertex_color_mode, alpha_test, alpha_threshold, alpha_test_func |
 | `LocalBound` | center, radius |
 | `WorldBound` | center, radius |
@@ -238,7 +238,7 @@ using the generic `register_component::<T>()` helper, called from
 | `UseWeaponPackageBehavior` | weapon form, target form, bursts, volley shots, harmless |
 | `UseWeaponPackageStarted` | (marker) |
 | `PatrolBehavior` | patrol package parameters |
-| `PatrolState` | route, target, phase |
+| `PatrolState` | home, target, phase, pick_count |
 | `ActorValues` | values — actor-value layers keyed by AVIF FormID |
 | `ActorVitals` | health — resolved per-game health AVIF FormID |
 | `EquippedAmmo` | 0 (the equipped arrow type's `AMMO` form id, or none; player-archery BOW-AMM-001) |

@@ -8,7 +8,7 @@ use byroredux_core::ecs::components::water::{
 };
 
 /// Water record — referenced by `CELL.XCWT` (water type form ID on a
-/// cell). Pre-fix every XCWT reference dangled at cell load.
+/// cell). XCWT references are handled at cell load without dangling.
 ///
 /// Carries the engine-decoded subset of the `DATA` / `DNAM` payload
 /// that the water shader actually consumes (colours + fog + Fresnel +
@@ -85,7 +85,7 @@ pub struct WatrRecord {
     pub material_name: String,
     /// `SNAM` — the water's sound FormID, load-order remapped: a `SOUN` on
     /// Oblivion/FO3/FNV, an `SNDR` on Skyrim (xEdit `wbFormIDCk(SNAM,
-    /// 'Sound')` on every WATR schema). 0 means no `SNAM`. Pre-#6045 the
+    /// 'Sound')` on every WATR schema). 0 means no `SNAM`. The SNAM handling has been updated since
     /// Oblivion arm read the 4 FormID bytes as a zstring and every other
     /// game dropped it. No audio consumer is attached yet.
     pub sound_form: u32,
@@ -558,7 +558,7 @@ fn decode_data(data: &[u8]) -> WaterParams {
 /// Reads stop after the colour block at 36..48. Everything past it —
 /// underwater fog at 144/148, noise UV scales at 172/176/180, amplitude
 /// scales, depth weights and effect controls — belongs to the 186-byte
-/// layout and is decoded by [`decode_data_fo3nv`]; those reads used to sit
+/// layout and is decoded by [`decode_data_fo3nv`]; those reads now sit
 /// here too, structurally unreachable behind the `len >= 186` delegation
 /// above and assigning offsets that contradicted the long decoder for the
 /// same fields (#3146).
@@ -629,7 +629,7 @@ fn decode_data_oblivion(data: &[u8]) -> WaterParams {
         }
     }
     // TES4 displacement simulator: starting size, radial falloff, and
-    // dampener. These fields were previously discarded, making Oblivion
+    // dampener. These fields are now handled without discarding.
     // ripples use the same generic profile regardless of authored water.
     //
     // #3105 — TES4's whole simulator block sits **+4 bytes** relative to
@@ -738,7 +738,7 @@ fn apply_fo3nv_tail(p: &mut WaterParams, data: &[u8]) {
     if let Some(value) = read_f32_at(data, 72) {
         p.rain_start_size = value.max(0.0);
     }
-    // #3108 — offset 96 previously fed `normal_magnitude`. It is not that on
+    // #3108 — offset 96 feeds `normal_magnitude`. It is not that on
     // the Fallout layout: across every long-`DATA` record it reads
     // `0xCDCDCDCD` (MSVC uninitialised fill, -4.316e8) on 3/11 FO3 and 2/8 FNV,
     // and otherwise 0.36 / 0.4 / 0.7 / 1.5 / 1.8 / 7.25 / 9.1. Negative reads
@@ -949,7 +949,7 @@ fn apply_skyrim_dnam_tail(p: &mut WaterParams, data: &[u8]) {
             *slot = v.max(0.0);
         }
     }
-    // #3104 — `normal_magnitude` previously read DNAM[92]. That offset is the
+    // #3104 — `normal_magnitude` reads DNAM[92]. That offset is the
     // Displacement Starting Size, and it holds `0.05` on 34/34 vanilla
     // Skyrim.esm records (one distinct value), while the authored amplitudes at
     // 184/188/192 span 0.0725..1.0 across 27+ distinct values. Feeding the
@@ -1927,7 +1927,7 @@ mod tests {
 
     /// #3146 — the short `DATA` arm reads nothing past the colour block.
     ///
-    /// It used to carry ~40 lines of tail reads (underwater fog at 144/148,
+    /// It carries ~40 lines of tail reads (underwater fog at 144/148,
     /// noise UV scales at 172/176/180, amplitude scales, depth weights,
     /// effect controls) that were structurally unreachable behind
     /// `decode_data`'s `len >= 186` delegation, and that mapped those

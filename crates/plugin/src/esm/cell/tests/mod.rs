@@ -26,6 +26,7 @@ mod land;
 mod light;
 mod lmsw;
 mod locator;
+mod session_index;
 mod merge;
 mod movs;
 mod refr;

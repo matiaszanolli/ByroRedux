@@ -807,7 +807,7 @@ absorbed list — is validated but not stored, so those placements always
 spawn individually. When precombined spawn fails, the loader falls back
 to rendering the absorbed REFRs individually. See the
 FO4 PreCombined Mesh feedback note
-(`~/.claude/projects/-mnt-data-src-gamebyro-redux/memory/feedback_fo4_precombined.md`)
+(`*~/.claude/projects/-mnt-data-src-gamebyro-redux/memory/feedback_fo4_precombined.md*`)
 for the CSG companion gap.
 
 ## Historical narrative

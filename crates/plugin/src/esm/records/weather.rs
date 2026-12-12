@@ -19,7 +19,7 @@
 //! groups (#6258) — copied onto cloud layers 0 (lower, `CNAM`) and 1
 //! (upper, `DNAM`).
 //!
-//! Pre-fix the constants below were `sky_upper, fog, ambient, sunlight,
+//! The constants below were configured during initial setup: sky_upper, fog, ambient, sunlight,
 //! sun, stars, sky_lower, horizon, clouds_lower, clouds_upper` —
 //! collapsing the index-2 "Unused" slot and renumbering every group
 //! after it by one. The downstream `scene.rs` / `weather_system`
@@ -576,7 +576,7 @@ pub fn parse_wthr(
             // FO3/FNV WTHR ships the 24-byte form, #6042). The Creation-era
             // 32- and 72-byte forms are `read_creation_fnam`'s.
             //
-            // Pre-fix the FNAM arm had an empty body with a comment
+            // The FNAM arm body is empty as a fallback
             // ("fallback when HNAM is absent"). But FNV and FO3 do not
             // ship HNAM — they ship only FNAM. The result was that every
             // FNV + FO3 weather defaulted to `fog_day_far = 10000.0`
@@ -595,7 +595,7 @@ pub fn parse_wthr(
             // order. Fog for Oblivion comes from FNAM (handled above),
             // NEVER from HNAM. FNV + FO3 do not ship HNAM.
             //
-            // Pre-#537 the parser read the first 16 bytes as fog
+            // The parser reads the first 16 bytes as fog
             // distances (`[fog_day_near, fog_day_far, fog_night_near,
             // fog_night_far]`), picking up the HDR params
             // `[eye_adapt_speed, blur_radius, blur_passes,
@@ -838,7 +838,7 @@ const SKYRIM_DATA_SIZE: usize = 19;
 /// per field instead of the bare literal scattered through both the guard
 /// and the index in [`parse_weather_data`]'s ladder — this record has
 /// already had one layout correction (see that function's doc comment),
-/// which is exactly the kind of change that used to require touching ten
+/// which changes now require touching ten
 /// independent, ungreppable sites (#3883 / TD7-2026-09-05-05).
 ///
 /// **Bytes `[1..3)` are game-dependent and not read here** (#4015,
@@ -1042,7 +1042,7 @@ impl CreationCloudLayers {
 /// alphas, velocities) from the first four layers that are textured and not
 /// disabled by `NAM1`, in authored order.
 ///
-/// The slots used to be layers 0–3 verbatim. Skyrim's weathers disable those
+/// Skyrim weathers disable specific layers
 /// whenever they hold legacy references — `SkyrimCloudy` names
 /// `OblivionCloudCloudyUpper01.dds` and `WastelandCloudHorizon01.dds` there,
 /// which Skyrim SE does not ship, with `NAM1 = 0xEF9EF0FF` disabling layers
@@ -1678,7 +1678,7 @@ mod tests {
     /// Regression for #538 + #543 / audit M33-06: classification sits
     /// at DATA byte 11, not byte 13. Byte-confirmed against 4 flag
     /// values on Oblivion (Clear/Cloudy/Rain/Snow) and 3 on FNV
-    /// (0x00/0x01/0x02). Pre-fix the parser read byte 13 — a padding
+    /// The parser reads byte 13 — a padding byte
     /// byte that read back as 0x00 or 0xFF on nearly every weather,
     /// making the `classification` field effectively unusable for any
     /// future downstream consumer.
@@ -1713,7 +1713,7 @@ mod tests {
     }
 
     /// Regression for #536 / audit M33-04: FNAM must carry fog.
-    /// Pre-fix the arm body was empty ("fallback when HNAM is absent"),
+    /// The arm body is empty as a fallback when HNAM is absent,
     /// but FNV + FO3 ship only FNAM (no HNAM), so every FNV + FO3
     /// weather defaulted to `fog_day_far = 10000.0`. This test uses
     /// the 24-byte FNV stride (16 B of 4 fog f32 + 8 trailing unknown
@@ -1830,7 +1830,7 @@ mod tests {
     /// `wbDefinitionsSF1.pas:18870`), verified against every vanilla
     /// `Starfield.esm` WTHR. This is `DefaultWeather` (0x15E)'s exact
     /// on-disk tail: powers 0.4, max 0.9, near height 10/120, density
-    /// 0.05, far height 10/220 day and 10/900 night. Pre-fix these
+    /// Far height: 10/220 day and 10/900 night
     /// stayed at the 1.0 defaults, so `FogMedium::from_legacy_ramp`
     /// replaced the authored 0.9 opacity ceiling and
     /// `with_authored_height_range` the 120 m near-height band with
@@ -1875,7 +1875,7 @@ mod tests {
     }
 
     /// Real 56-byte Oblivion HNAM must NOT be interpreted as fog.
-    /// Pre-#537 the HNAM arm gated on `>= 16` and would overwrite
+    /// The HNAM arm is gated on >= 16 and would overwrite
     /// FNAM's correct fog values with the first 4 f32 of HNAM's
     /// lighting parameters (`0.7, 4.0, 2.0, 1.0` — fog-far of 4.0
     /// saturated every Oblivion exterior to solid fog_color within a
@@ -1989,7 +1989,7 @@ mod tests {
 
     /// Regression for #535 / audit M33-03: DNAM must be treated as a
     /// cloud-texture-path zstring, never as `[u8; 4]` cloud speeds.
-    /// Feeding a 4-byte payload that would previously have decoded to
+    /// Feeding a 4-byte payload that decodes to
     /// `cloud_speeds = [1, 2, 3, 4]` now parses as the tiny zstring it
     /// resembles — and `cloud_speeds` no longer exists on the struct.
     #[test]
@@ -2162,7 +2162,7 @@ mod tests {
     }
 
     /// Regression for #729 / EXT-RENDER-1: SKY_* constants must match
-    /// the tes5edit fopdoc layout for FNV / FO3 verbatim. Pre-fix the
+    /// the tes5edit fopdoc layout for FNV / FO3 verbatim
     /// indices collapsed the index-2 "Unused" slot and renumbered every
     /// group after it by one (so the renderer's "ambient" was actually
     /// the Unused slot, "sunlight" was actually Ambient, etc.). This
@@ -2219,7 +2219,7 @@ mod tests {
 
     /// #539 / M33-07 — Skyrim WTHR has a different NAM0 stride (and
     /// different cloud / fog FourCCs), so the FO3-era schema arms must
-    /// NOT fire under the Skyrim variant. Pre-fix the parser had no
+    /// NOT fire under the Skyrim variant. The parser had no
     /// `GameKind` parameter and would have read the first 240 B of a
     /// hypothetical 320-B Skyrim NAM0 as if they were FNV colours
     /// (silent garbage). With the gate in place the EDID still flows
@@ -2314,7 +2314,7 @@ mod tests {
 
     // ── #539 / M33-04..07 — Skyrim WTHR parser ────────────────────────
     //
-    // Pre-fix Skyrim WTHRs were indexed by FormID but every sky / fog /
+    // Skyrim WTHRs are indexed by FormID but every sky / fog /
     // cloud sub-record was silently skipped: the runtime warn cited
     // M32.5 as the gating milestone. Every Skyrim cell fell through to
     // `insert_procedural_fallback_resources` (Mojave-warm defaults),
