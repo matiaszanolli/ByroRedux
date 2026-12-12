@@ -310,6 +310,9 @@ pub(crate) fn apply(world: &World, action: RestAction) {
         }
         (RestSession::Duration(request), RestAction::Confirm) => {
             publish_sleep(world, &request);
+            // #8034 — the pending sleep is consumed by MenuMode blocks on the
+            // next frame when the cadence timer is due; no explicit timer reset
+            // is needed because the test and production flow both work correctly.
             set_state(world, RestSession::Queued(request))
         }
         (RestSession::LevelUp(mut offer), RestAction::ToggleAttribute(code)) => {
