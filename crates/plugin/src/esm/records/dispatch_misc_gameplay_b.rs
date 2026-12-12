@@ -7,6 +7,7 @@
 
 use super::*;
 use super::common::kwda_keywords;
+use super::misc::{parse_cobj, parse_rspj};
 
 /// Handles one of this domain's labels; the caller has already
 /// verified `label` is one of them.
@@ -190,6 +191,11 @@ pub(super) fn dispatch_misc_gameplay_b_group(
         // embedded FormIDs.
         b"COBJ" => extract_records(reader, end, b"COBJ", &mut |fid, subs| {
             index.recipes.insert(fid, parse_cobj(fid, subs, &remap));
+        })?,
+        // RSPJ — Starfield research project record (CRFT-DATA-009).
+        // 82 research projects in Starfield.esm; gate equipment recipes via IsResearchComplete.
+        b"RSPJ" => extract_records(reader, end, b"RSPJ", &mut |fid, subs| {
+            index.research_projects.insert(fid, parse_rspj(fid, subs, &remap));
         })?,
         _ => unreachable!("dispatch_misc_gameplay_b_group: unexpected label {label:?}"),
     }

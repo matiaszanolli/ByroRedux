@@ -2037,6 +2037,12 @@ fn apply_debug_ui_outputs(
             crate::notifications::push(world, reason);
         }
     }
+    // Starfield research at the open bench; a refusal is player feedback.
+    for action in outputs.game.research_actions {
+        if let Err(reason) = crate::crafting::apply_research_action(world, action) {
+            crate::notifications::push(world, reason);
+        }
+    }
     for action in outputs.game.dialogue_actions {
         match action {
             byroredux_native_ui::DialogueUiAction::SelectTopic {

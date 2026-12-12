@@ -146,6 +146,13 @@ impl LoadedCellIndex {
     pub fn get_mut(&mut self) -> Option<&mut EsmIndex> {
         Arc::get_mut(&mut self.0)
     }
+
+    /// Get mutable access to the inner index, creating a new copy if shared.
+    /// This uses `Arc::make_mut` which creates a new copy if the `Arc` is shared,
+    /// allowing reference release even when the index is shared (INC-13 / #8040).
+    pub fn get_or_make_mut(&mut self) -> &mut EsmIndex {
+        Arc::make_mut(&mut self.0)
+    }
 }
 
 impl std::ops::Deref for LoadedCellIndex {

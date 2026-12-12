@@ -2035,7 +2035,8 @@ fn categories_table_row_count_pinned() {
     // Bumped 118 → 119 in #7656 (workbenches — Skyrim FURN `WBDT`, what a crafting bench does).
     // Bumped 119 → 120 in #7658 (component_scrap_items — Fallout 4 / 76 CMPO, the loose item a recipe's component
     //   row is paid with).
-    assert_eq!(EsmIndex::categories().len(), 120);
+    // Bumped 120 → 121 for research_projects (Starfield RSPJ — 82 research projects, CRFT-DATA-009).
+    assert_eq!(EsmIndex::categories().len(), 121);
 }
 
 /// Regression test for #989 — `.STRINGS` companion file resolves lstring
@@ -3003,6 +3004,8 @@ const EXEMPT_NO_U32_READS: &[(&str, &str)] = &[
     ("misc/equipment.rs", "parse_bptd"),
     // CRFT-DATA-009 — the Skyrim `FURN` `WBDT`: a bench-type byte and a signed actor-value index, no FormID.
     ("misc/equipment.rs", "parse_workbench"),
+    // CRFT-DATA-009 — the Starfield `FURN` `WBDT`: bench type byte only, no FormID.
+    ("misc/equipment.rs", "parse_workbench_starfield"),
     // CRFT-DATA-002 — the FNV `RCCT` recipe category: EditorID, `FULL` and a flag byte, no FormID.
     ("misc/recipe.rs", "parse_rcct"),
     // TRNS carries no FormIDs at all — EDID + a pos/rot/scale/zoom float

@@ -156,6 +156,56 @@ pub enum CraftingAction {
     Cancel,
 }
 
+/// One research project in the research menu, with what the player holds of each material.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ResearchProjectView {
+    pub form_id: u32,
+    /// The project's name.
+    pub name: String,
+    /// The project's current progress (points contributed / points required).
+    pub progress: (u32, u32),
+    /// The materials the player can contribute, with how many points each gives.
+    pub materials: Vec<(String, u32, u32)>,
+    /// The project can be contributed to now.
+    pub contributable: bool,
+    /// Why it cannot be contributed to.
+    pub blocked: Option<String>,
+    /// Whether the project is complete.
+    pub complete: bool,
+}
+
+/// A research project awaiting confirmation: what it would consume and give.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ResearchPreviewView {
+    /// Names this preview; a confirmation carries it back.
+    pub token: u64,
+    pub name: String,
+    /// `(material name, points contributed, held)`.
+    pub consume: Vec<(String, u32, u32)>,
+    /// What arrives (progress gained, unlocks).
+    pub receive: Vec<String>,
+}
+
+/// The research page: the bench's name and its projects.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ResearchSnapshot {
+    pub bench_name: String,
+    pub projects: Vec<ResearchProjectView>,
+    /// Shown in place of the list until confirmed or cancelled.
+    pub preview: Option<ResearchPreviewView>,
+}
+
+/// The research page's mutations at the open bench.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResearchAction {
+    /// Show what a research project would consume and give.
+    Preview { project: u32 },
+    /// Contribute to the preview named by `token`.
+    Confirm { token: u64 },
+    /// Leave the preview.
+    Cancel,
+}
+
 /// Native prompt assembled from the active binding and the selected interaction's verb. The
 /// verb is the load order's word (GUI-PAGE-005), shared with the resolved `UiLabels`, so a
 /// frame rebuild only bumps a refcount.
@@ -488,6 +538,8 @@ pub struct PageSnapshot {
     pub barter: Option<BarterSnapshot>,
     /// The open crafting bench, populated while its page is up.
     pub crafting: Option<CraftingSnapshot>,
+    /// The open research bench, populated while its page is up.
+    pub research: Option<ResearchSnapshot>,
     /// The character-creation screen a script opened, populated while it is up.
     pub chargen: Option<ChargenSnapshot>,
     /// The open Oblivion rest or level-up session.
@@ -536,6 +588,8 @@ pub struct PageOutputs {
     pub barter_actions: Vec<BarterAction>,
     /// Recipes the crafting page asked to craft.
     pub crafting_actions: Vec<CraftingAction>,
+    /// Research actions the research page asked to perform.
+    pub research_actions: Vec<ResearchAction>,
     /// What the player accepted on the open character-creation screen.
     pub chargen_choice: Option<ChargenChoice>,
     pub rest_actions: Vec<RestAction>,

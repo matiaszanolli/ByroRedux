@@ -410,19 +410,17 @@ fn unload_cell_inner(
     // the cell_root's CellFormId component.
     if let Some(cell_form_id) = world.get::<CellFormId>(cell_root).map(|c| c.0) {
         // Try to get mutable access to the EsmIndex via LoadedCellIndex.
-        // This succeeds for interior unload (no other Arc holders).
-        // For exterior, the streaming worker holds another Arc, so get_mut fails.
-        // In that case we log and skip — references will be cleaned on next load.
+        // Use get_or_make_mut which creates a new copy if the Arc is shared,
+        // allowing reference release even for exterior cells (INC-13 / #8040).
         if let Some(mut loaded_index) = world.try_resource_mut::<LoadedCellIndex>() {
-            if let Some(index) = loaded_index.get_mut() {
-                let released = index.cells.release_cell_references_by_form_id(cell_form_id);
-                if released > 0 {
-                    let kind = if is_exterior { "exterior" } else { "interior" };
-                    log::debug!("Released {} plugin references for cell {:#08X} ({})", released, cell_form_id, kind);
-                }
+            let index = loaded_index.get_or_make_mut();
+            let released = index.cells.release_cell_references_by_form_id(cell_form_id);
+            if released > 0 {
+                let kind = if is_exterior { "exterior" } else { "interior" };
+                log::debug!("Released {} plugin references for cell {:#08X} ({})", released, cell_form_id, kind);
             } else {
-                let kind = if is_exterior { "exterior (shared)" } else { "interior (shared)" };
-                log::warn!("Could not release cell {:#08X} references: EsmIndex is shared ({})", cell_form_id, kind);
+                let kind = if is_exterior { "exterior" } else { "interior" };
+                log::debug!("No plugin references to release for cell {:#08X} ({})", cell_form_id, kind);
             }
         } else {
             log::warn!("Could not release cell {:#08X} references: LoadedCellIndex not found", cell_form_id);

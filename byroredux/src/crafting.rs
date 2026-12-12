@@ -48,6 +48,10 @@ mod schematics;
 pub(crate) mod sourcing;
 mod transaction;
 
+pub(crate) fn apply_research_action(world: &byroredux_core::ecs::World, action: byroredux_native_ui::ResearchAction) -> Result<(), String> {
+    transaction::apply_research_action(world, action)
+}
+
 #[cfg(test)]
 pub(crate) use transaction::craft;
 pub(crate) use transaction::{craft_for_copy, CraftingSession};
@@ -72,7 +76,7 @@ pub(crate) struct SkillGate {
     pub(crate) level: u32,
 }
 
-/// One craftable recipe.
+/// One craftable recipe (Exchange or Modify operation).
 #[derive(Debug, Clone)]
 pub(crate) struct Recipe {
     pub(crate) form_id: u32,
@@ -100,6 +104,42 @@ pub(crate) struct Recipe {
     /// Fallout 3: the workbench-script branch this was read from. `form_id` and `station` are then the
     /// script, and the branch's button tells its recipes apart.
     pub(crate) schematic: Option<Arc<byroredux_scripting::obscript_schematics::Schematic>>,
+}
+
+/// A research project (RSPJ record) — a Research operation.
+/// CRFT-DATA-009: Starfield research projects gate equipment recipes via IsResearchComplete.
+#[derive(Debug, Clone)]
+pub(crate) struct ResearchProject {
+    pub(crate) form_id: u32,
+    pub(crate) editor_id: String,
+    pub(crate) full_name: String,
+    /// `DATA` — research metadata.
+    pub(crate) research_type: u8,
+    /// `DATA` — project level (gates progression).
+    pub(crate) project_level: u32,
+    /// `DATA` — workbench keyword FormID (must carry `WorkbenchResearchKeyword`).
+    pub(crate) workbench_keyword: u32,
+    /// `RNAM` — prerequisite research project FormID (0 = none).
+    pub(crate) prerequisite: u32,
+    /// `CNAM` — created category FormID (the `Category_Research*` this project belongs to).
+    pub(crate) created_category: u32,
+    /// `CTDA` — conditions (typically `IsResearchComplete` for prerequisites).
+    pub(crate) conditions: ConditionList,
+    /// `SNAM` — research points required to complete the project.
+    pub(crate) points_required: u32,
+}
+
+impl ResearchProject {
+    /// The workbench keyword this project requires the station to carry.
+    pub(crate) fn workbench_keyword(&self) -> u32 {
+        self.workbench_keyword
+    }
+
+    /// Whether this project's prerequisites are met (conditions satisfied).
+    pub(crate) fn prerequisites_met(&self, world: &World) -> bool {
+        offer(world, PLAYER_REFERENCE, &self.conditions) == Offer::Open
+    }
+}
 }
 
 impl Recipe {
@@ -173,6 +213,11 @@ pub(crate) struct CraftingBook {
     moddable: Arc<HashMap<u32, Moddable>>,
     /// Fallout 4: the junk items a component shortfall can be met from, and what each yields (CRFT-TXN-005).
     junk: Arc<sourcing::JunkTable>,
+    /// Starfield research projects (RSPJ records). 82 projects in Starfield.esm; gate equipment recipes
+    /// via `IsResearchComplete` conditions (CRFT-DATA-009).
+    research_projects: Arc<Vec<ResearchProject>>,
+    /// Workbench keyword → indices into `research_projects` (ascending): the research station query reads only these.
+    research_by_keyword: Arc<HashMap<u32, Vec<u32>>>,
 }
 
 /// What a modification recipe's link to an item reads from the item's base record (corpus §5).
@@ -453,6 +498,36 @@ impl CraftingBook {
             })
             .map(|(base, _)| *base)
             .collect();
+        // Starfield research projects (RSPJ records) — CRFT-DATA-009.
+        // Only for Starfield; other games have no research projects.
+        let research_projects: Vec<ResearchProject> = if index.game == GameKind::Starfield {
+            index.research_projects
+                .values()
+                .filter(|project| project.workbench_keyword != 0 && project.points_required > 0)
+                .map(|project| ResearchProject {
+                    form_id: project.form_id,
+                    editor_id: project.editor_id.clone(),
+                    full_name: project.full_name.clone(),
+                    research_type: project.research_type,
+                    project_level: project.project_level,
+                    workbench_keyword: project.workbench_keyword,
+                    prerequisite: project.prerequisite,
+                    created_category: project.created_category,
+                    conditions: project.conditions.clone(),
+                    points_required: project.points_required,
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let mut research_by_keyword: HashMap<u32, Vec<u32>> = HashMap::new();
+        for (at, project) in research_projects.iter().enumerate() {
+            research_by_keyword
+                .entry(project.workbench_keyword)
+                .or_default()
+                .push(at as u32);
+        }
+
         Self {
             recipes: Arc::new(recipes),
             by_keyword: Arc::new(by_keyword),
@@ -475,6 +550,8 @@ impl CraftingBook {
             moddable: Arc::new(if modifications.is_empty() { HashMap::new() } else { moddable_items(index) }),
             modifications: Arc::new(modifications),
             junk: Arc::new(junk_table(index)),
+            research_projects: Arc::new(research_projects),
+            research_by_keyword: Arc::new(research_by_keyword),
         }
     }
 

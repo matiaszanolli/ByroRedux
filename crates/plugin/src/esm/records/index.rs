@@ -639,6 +639,9 @@ pub struct EsmIndex {
     ///
     /// Read by the crafting book (`CraftingBook::from_index`, `crafting.rs`).
     pub recipes: HashMap<u32, CobjRecord>,
+    /// Starfield research projects (RSPJ records). 82 projects in Starfield.esm; gate equipment recipes
+    /// via `IsResearchComplete` conditions (CRFT-DATA-009).
+    pub research_projects: HashMap<u32, crate::esm::records::misc::RspjRecord>,
     /// M43 — the `KWDA` keywords of activator, flora, furniture and container bases: what makes a placed object
     /// an *attraction object* (Fallout 4, [`Self::attraction_rules`]) and a furniture a crafting bench
     /// ([`Self::furniture_keywords`]). Every such base has an entry, empty when it authors no keyword, so an
@@ -1148,6 +1151,7 @@ impl EsmIndex {
             map_category!("impacts", impacts),
             map_category!("impact_data_sets", impact_data_sets),
             map_category!("recipes", recipes),
+            map_category!("research_projects", research_projects),
             map_category!("placed_object_keywords", placed_object_keywords),
             map_category!("workbenches", workbenches),
             map_category!("attraction_rules", attraction_rules),

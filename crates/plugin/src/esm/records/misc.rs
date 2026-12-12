@@ -69,9 +69,10 @@ pub use effects::{
     AvifRecord, EfshFill, EfshRecord, ExplRecord, ImodRecord, IpctRecord, IpdsRecord, ProjRecord, RepuRecord,
 };
 pub use equipment::{
-    parse_arma, parse_bptd, parse_cobj, parse_minimal_esm_record, parse_slgm, parse_workbench, ArmaRecord,
-    BptdPart, BptdRecord, CobjRecord, MinimalEsmRecord, SlgmRecord, WorkbenchData, DEFAULT_BODY_PART_DATA,
-    PLAYER_BODY_PART_DATA,
+    parse_arma, parse_bptd, parse_cobj, parse_minimal_esm_record, parse_rspj, parse_slgm, parse_workbench,
+    parse_workbench_starfield,
+    ArmaRecord, BptdPart, BptdRecord, CobjRecord, MinimalEsmRecord, RspjRecord, SlgmRecord, WorkbenchData,
+    DEFAULT_BODY_PART_DATA, PLAYER_BODY_PART_DATA,
 };
 pub use imagespace::{parse_imad, ImadColorKey, ImadRecord, ImadScalarKey};
 pub use location::{carried as lctn_carried, parse_lctn, LctnRecord, LctnRefTables};
