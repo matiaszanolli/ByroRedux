@@ -123,14 +123,9 @@ all-slots fence wait that dominates GPU-bound frames (#5365, the throughput half
 `cargo run --release -- --game fnv --cell GSProspectorSaloonInterior --bench-frames 300 --bench-hold`.
 The bench-of-record table below deliberately keeps the bare-name + `cd` form for apples-to-apples continuity with the historical record — do not restate those numbers under a different invocation shape.
 
-**Standing methodology.** Every refresh includes a same-machine control (the
-outgoing record's commit rebuilt in a worktree and benched in the same session),
-a pinned `--camera-pos` / `--camera-forward`, and an isolated `BYROREDUX_SETTINGS_PATH`
-(full text: [`roadmap-history.md` §2](docs/archive/roadmap-history.md#2-superseded-bench-records)).
+**Standing methodology.** Every refresh includes a same-machine control (the outgoing record's commit rebuilt in a worktree and benched in the same session), a pinned `--camera-pos` / `--camera-forward`, and an isolated `BYROREDUX_SETTINGS_PATH` (full text: [`roadmap-history.md` §2](docs/archive/roadmap-history.md#2-superseded-bench-records)).
 
-Superseded records (R6a-stale-15 at `8a668eff` through `4c9a5b36`) are in
-[`roadmap-history.md` §2](docs/archive/roadmap-history.md#2-superseded-bench-records);
-raw rows for every matrix are in `docs/audits/BENCH_*.tsv`.
+Superseded records (R6a-stale-15 at `8a668eff` through `4c9a5b36`) are in [`roadmap-history.md` §2](docs/archive/roadmap-history.md#2-superseded-bench-records); raw rows for every matrix are in `docs/audits/BENCH_*.tsv`.
 
 ### Bench-of-record (LIVE) — stepped-camera refresh (2026-12-01, HEAD `6805b264b`)
 
@@ -157,6 +152,8 @@ FSR Quality nets +12% to +43%, Performance +38% to +59%; `native-aa` loses 2% to
 - *Population.* Draw streams match to within 1% (Prospector 814/221b/62c on both; Dugout 1394 vs 1401; Whiterun 1285 vs 1289; MedTek 7945 vs 8062; Cornell identical), but entity counts moved: Prospector 2359 → 4261 (+81%), Whiterun 5853 → 6675 (+14%), MedTek 24923 → 21680 (−13%), Dugout 9254 → 9211, Cornell 37 → 39. The extra entities draw nothing; the cause is not traced here.
 - *Ray tier.* The adaptive ray budget settles per run and the harness does not pin it. FSR Quality ran at the same tier on both builds on all five scenes (Cornell 2, Prospector 2, Whiterun 3, MedTek 0, Dugout 2). The TAA column did not: Prospector settled at tier 0 on HEAD (3 of 3 runs) against 0 / 1 / 1 on the control, and Whiterun at 0 / 1 / 0 against 1 / 1 / 1, so those two TAA deltas are partly tier. Whiterun HEAD TAA `gpu_main` is bimodal (12.3, 12.7, 6.3 ms) with wall time steady: use frame ms. Prospector TAA `gpu_main` is likewise 5.0–5.6 on HEAD and 4.7 / 10.7 / 10.8 on the control, which is why the frame-ms column is the one quoted.
 - No scene mounts `--scripts-bsa`, so this record cannot see the Papyrus interpreter (first Known Issue).
+
+**Neural denoiser budget input — à-trous stage cost (2026-12-12, `b58e9f687`; [PRD](docs/prd/neural-denoiser.md) NDN-MEAS-006, [#8019](https://github.com/matiaszanolli/ByroRedux/issues/8019)).** GPU ms per frame, lower / upper bound: Cornell 0.232 / 0.284; Prospector 0.247 / 0.307; Whiterun 0.240 / 0.299; MedTek 0.226 / 0.283; Dugout 0.171 / 0.226. Lower is `gpu_svgf` with the stage on minus with it as a copy (`r.dbg +0x4000`); upper is `gpu_svgf − gpu_shadow_filter`, which still holds SVGF temporal. RTX 4070 Ti, `--bench-mode renderer-static`, ray tier 2, FSR Quality at 853×480, one `--bench-hold` launch per scene: **not comparable with the table above.** A fix for #8014 that changes SVGF moves both bounds. [Full method and limits](https://github.com/matiaszanolli/ByroRedux/issues/8019#issuecomment-7655609426).
 
 ### Lighting fidelity (M-LIGHT, [PRD](docs/prd/reference-lighting.md))
 
