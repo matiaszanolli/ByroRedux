@@ -204,31 +204,34 @@ impl VulkanContext {
 
         // Radiance cache update + resolve (RCG PRD scaffold). Runs after the
         // TLAS is built (cluster cull above) and before the main render pass
-        // reads the cache at its bounce hits.
+        // reads the cache at its bounce hits. Gated behind
+        // `rt_test_lod_telemetry` so the scaffold dispatches (test-pattern
+        // writes + same-frame eviction) do not run and waste GPU time until
+        // the traced update pass lands in a follow-up revision.
         let rc = &mut self.radiance_cache;
         // SAFETY: `cmd` is this slot's recording command buffer, outside a render
         // pass, and `frame < MAX_FRAMES_IN_FLIGHT`; the cache is only ever used on
         // the graphics queue.
-        unsafe {
-            rc.dispatch(
-                &self.device,
-                cmd,
-                frame,
-                self.gpu_timers.as_mut(),
-                self.frame_extents.render,
-            );
-        }
-        // Barrier: resolve writes → fragment reads on the cache SSBO.
-        // SAFETY: `cmd` is recording; a global memory barrier names no handles.
-        unsafe {
-            memory_barrier(
-                &self.device,
-                cmd,
-                vk::PipelineStageFlags::COMPUTE_SHADER,
-                vk::AccessFlags::SHADER_WRITE,
-                vk::PipelineStageFlags::FRAGMENT_SHADER,
-                vk::AccessFlags::SHADER_READ,
-            );
+        if self.renderer_config.rt_test_lod_telemetry {
+            unsafe {
+                rc.dispatch(
+                    &self.device,
+                    cmd,
+                    frame,
+                    self.gpu_timers.as_mut(),
+                    self.frame_extents.render,
+                );
+                // Barrier: resolve writes → fragment reads on the cache SSBO.
+                // SAFETY: `cmd` is recording; a global memory barrier names no handles.
+                memory_barrier(
+                    &self.device,
+                    cmd,
+                    vk::PipelineStageFlags::COMPUTE_SHADER,
+                    vk::AccessFlags::SHADER_WRITE,
+                    vk::PipelineStageFlags::FRAGMENT_SHADER,
+                    vk::AccessFlags::SHADER_READ,
+                );
+            }
         }
 
         // #5212 — the MERGED app + combustion-surface list, not a shadow of the

@@ -58,8 +58,8 @@ renderer architecture (BLAS/TLAS, sync, swapchain, teardown ordering) see
 | `caustic_splat.comp` | Per-refractive-surface scatter of refracted-light contributions into caustic accumulator |
 | `volumetrics_inject.comp` | Inject the froxel medium: sun and clustered local lights (HG-phase scattered radiance), authored fog volumes, and combustion transport |
 | `volumetrics_integrate.comp` | Integrate transmittance over froxel grid |
-| `radiance_cache_update.comp` | RCG radiance cache update (scaffold, #7072): writes a test pattern into the world-space hash grid until the traced update lands |
-| `radiance_cache_resolve.comp` | RCG radiance cache resolve: folds the frame's accumulation into the entries, ages them and evicts stale ones; counts occupancy and evictions for `gi.cache` |
+| `radiance_cache_update.comp` | RCG radiance cache update (scaffold, #7072): writes a test pattern into the world-space hash grid until the traced update lands. Dispatches are gated behind `renderer_config.rt_test_lod_telemetry` so the scaffold test-pattern writes do not run wastefully. |
+| `radiance_cache_resolve.comp` | RCG radiance cache resolve: folds the frame's accumulation into the entries, ages them and evicts stale ones; counts occupancy and evictions for `gi.cache`. Dispatches are gated behind `renderer_config.rt_test_lod_telemetry`. |
 
 All SPIR-V binaries are pre-compiled and embedded via `include_bytes!` in
 [`crates/renderer/src/vulkan/pipeline.rs`](../../crates/renderer/src/vulkan/pipeline.rs)
