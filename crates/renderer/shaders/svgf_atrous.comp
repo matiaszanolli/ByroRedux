@@ -50,7 +50,7 @@ layout(set = 0, binding = 2) uniform sampler2D normalTex;  // RG16_SNORM oct
 layout(set = 0, binding = 3) uniform usampler2D meshIdTex; // R32_UINT
 
 // ── Output ──
-layout(set = 0, binding = 4, r11f_g11f_b10f) uniform writeonly image2D outColor;
+layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D outColor;
 
 // ── Additional edge-stopping guides ──
 layout(set = 0, binding = 5) uniform sampler2D albedoTex;
