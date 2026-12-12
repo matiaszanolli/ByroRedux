@@ -11,8 +11,7 @@ use byroredux_core::ecs::{Access, NamedSystem, Scheduler, Stage};
 use crate::systems::{
     gait_selection_system, make_escort_system, make_flee_package_system, make_follow_system,
     make_find_package_system, make_guard_system, make_npc_walk_animation_system,
-    make_patrol_system, make_travel_system, make_wander_system,
-    make_eat_sleep_system, player_controller_system,
+    make_patrol_system, make_travel_system, make_wander_system, player_controller_system,
     transition_system,
 };
 

@@ -106,7 +106,7 @@ pub(crate) use patrol::*;
 pub(crate) use eat_sleep::make_eat_sleep_system;
 pub(crate) use sandbox::*;
 pub(crate) use travel::*;
-pub(crate) use gait::{gait_selection_system, resolve_locomotion_set};
+pub(crate) use gait::gait_selection_system;
 pub(crate) use graph_locomotion::*;
 pub(crate) use transition::*;
 pub(crate) use walk_anim::*;

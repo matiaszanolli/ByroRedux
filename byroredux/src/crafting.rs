@@ -301,7 +301,7 @@ fn moddable_items(index: &EsmIndex) -> HashMap<u32, Moddable> {
 /// The recipe a New Vegas `RCPE` translates to, or `None` when it is in no menu or makes nothing.
 fn recipe_from_rcpe(rcpe: &byroredux_plugin::esm::records::RcpeRecord) -> Option<Recipe> {
     // Calculate total output count across all outputs
-    let total_output_count: u32 = rcpe.outputs.iter().filter(|&(_, count)| *count > 0).map(|&(_, count)| count).sum();
+    let _total_output_count: u32 = rcpe.outputs.iter().filter(|&(_, count)| *count > 0).map(|&(_, count)| count).sum();
 
     // Get first output and its count, and the rest (extra)
     // Only proceed if category is non-zero (recipe is in a menu)

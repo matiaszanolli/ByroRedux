@@ -36,7 +36,7 @@ pub(crate) fn transition_system(world: &World, dt: f32) {
     let Some(locomotion_query) = world.query::<LocomotionSet>() else {
         return;
     };
-    let Some(stack_query) = world.query::<AnimationStack>() else {
+    let Some(_stack_query) = world.query::<AnimationStack>() else {
         return;
     };
 
@@ -50,7 +50,7 @@ pub(crate) fn transition_system(world: &World, dt: f32) {
         if current_clip != desired_clip {
             // We need the stack for this entity - collect it
             if let Some(stack_query) = world.query::<AnimationStack>()
-                && let Some(stack) = stack_query.get(entity) {
+                && let Some(_stack) = stack_query.get(entity) {
                 transitions.push((entity, current_clip, desired_clip));
             }
         }
@@ -102,7 +102,7 @@ fn start_transition(
     if config.no_blend_pairs.contains(&(from_clip, desired_clip)) {
         // Instant switch - no crossfade
         if let Some(mut stack_query) = world.query_mut::<AnimationStack>()
-            && let Some(mut stack) = stack_query.get_mut(entity) {
+            && let Some(stack) = stack_query.get_mut(entity) {
             stack.play(desired_clip, 0.0);
         }
         trans_query.insert(entity, TransitionState {
@@ -127,7 +127,7 @@ fn start_transition(
     if duration <= 0.0 {
         // Instant switch
         if let Some(mut stack_query) = world.query_mut::<AnimationStack>()
-            && let Some(mut stack) = stack_query.get_mut(entity) {
+            && let Some(stack) = stack_query.get_mut(entity) {
             stack.play(desired_clip, 0.0);
         }
         return;
@@ -138,7 +138,7 @@ fn start_transition(
 
     // Start crossfade via AnimationStack
     if let Some(mut stack_query) = world.query_mut::<AnimationStack>()
-        && let Some(mut stack) = stack_query.get_mut(entity) {
+        && let Some(stack) = stack_query.get_mut(entity) {
         stack.play(desired_clip, duration);
     }
 
@@ -164,8 +164,8 @@ fn match_step_phase(from_clip: u32, to_clip: u32, registry: &AnimationClipRegist
     let Some(from_derived) = &from_clip.derived_motion else { return false };
     let Some(to_derived) = &to_clip.derived_motion else { return false };
 
-    let Some(from_phase) = from_derived.step_phase else { return false };
-    let Some(to_phase) = to_derived.step_phase else { return false };
+    let Some(_from_phase) = from_derived.step_phase else { return false };
+    let Some(_to_phase) = to_derived.step_phase else { return false };
 
     // Phase matching is handled by gait_selection_system starting the new clip at the right phase
     true
