@@ -589,15 +589,12 @@ impl Component for AuthoredRagdollPose {
 /// On a `NonAccum` bone: the turn its accumulation root held in the bind pose, moved here when
 /// the actor's skeleton was built (#7444). An `XRGD` pose was derived and applied under a root
 /// still holding that turn, so [`pose_skeleton`] composes it back and posed corpses lie where
-/// they did. Whether that is the heading the plugin authored is not established. Two candidates exist:
-
-/// The heading (yaw about the vertical) is not established from evidence. The two candidates are:
-
-/// - `bind * authored` - the bind turn composed with the authored rotation (current behavior)
-/// - `authored` alone - the authored rotation without the bind composition
-
-/// For FO3 and FNV, original-engine capture data is needed to determine which candidate
-/// matches the plugin-authored heading. Corpses lying on beds, benches, or in narrow
+/// they did. Whether that is the heading the plugin authored is not established: lying extent,
+/// which fixed the convention, cannot see a turn about the vertical (#7458). The candidates are
+/// `bind * authored` (the current behaviour) and `authored` alone; telling them apart for FO3
+/// and FNV needs original-engine captures of corpses whose heading is constrained, such as one
+/// on a bed or bench.
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct AccumRootBind(pub(crate) Quat);
 
 impl Component for AccumRootBind {
