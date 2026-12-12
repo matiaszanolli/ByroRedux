@@ -8,7 +8,7 @@ use byroredux_core::ecs::storage::EntityId;
 use byroredux_core::ecs::World;
 use byroredux_core::math::Vec3;
 
-use crate::components::WalkAnimation;
+use crate::components::{WalkAnimation, LocomotionSet};
 
 /// The minimum speed to consider an actor "moving" for gait purposes.
 #[allow(dead_code)]
@@ -22,11 +22,8 @@ const GAIT_HYSTERESIS: f32 = 0.15; // 15% hysteresis
 /// based on their current speed, heading, and stance.
 /// Runs in Stage::PrePhysics after movement so it sees the post-movement speed.
 pub(crate) fn gait_selection_system(world: &World, _dt: f32) {
-    // Read all actors with locomotion sets and walk animation
-    let Some(locomotion_query) = world.query::<crate::components::LocomotionSet>() else {
-        return;
-    };
-    let Some(walk_anim_query) = world.query::<WalkAnimation>() else {
+    // Read all actors with locomotion sets
+    let Some(locomotion_query) = world.query::<LocomotionSet>() else {
         return;
     };
     let Some(transform_query) = world.query::<byroredux_core::ecs::Transform>() else {
@@ -40,19 +37,24 @@ pub(crate) fn gait_selection_system(world: &World, _dt: f32) {
         .unwrap_or_default();
 
     for (entity, locomotion_set) in locomotion_query.iter() {
-        // Skip if no walk animation component (e.g., creatures without walk anim)
-        if walk_anim_query.get(entity).is_none() {
-            continue;
-        }
-
+        // Skip if no Transform component
         let Some(transform) = transform_query.get(entity) else {
             continue;
         };
 
-        // Get current speed from WalkAnimation's last_pos delta
-        let walk_anim = walk_anim_query.get(entity).unwrap();
-        let current_pos = transform.translation;
+        // Get WalkAnimation data: last position and walk handle
+        let walk_anim = world.get::<WalkAnimation>(entity);
+
+        let Some(walk_anim) = walk_anim else {
+            // No walk animation component (e.g., creatures without walk anim)
+            continue;
+        };
+
         let last_pos = walk_anim.last_pos;
+        let walk_handle = walk_anim.walk_handle;
+
+        // Get current speed from WalkAnimation's last_pos delta
+        let current_pos = transform.translation;
         let speed_xz = Vec3::new(
             current_pos.x - last_pos.x,
             0.0,
@@ -65,12 +67,11 @@ pub(crate) fn gait_selection_system(world: &World, _dt: f32) {
         // Select gait
         if let Some((clip_handle, _speed_mult)) = locomotion_set.select_gait(speed_xz, 0.0, sneaking) {
             // Update WalkAnimation if gait changed
-            if let Some(mut walk_anim_q) = world.query_mut::<WalkAnimation>()
-                && let Some(walk_anim) = walk_anim_q.get_mut(entity) {
-                if walk_anim.walk_handle != clip_handle {
-                    walk_anim.walk_handle = clip_handle;
-                    // The walk_animation_system will handle the take/restore
-                }
+            if walk_anim.walk_handle != clip_handle {
+                world.insert_or_replace(WalkAnimation {
+                    walk_handle: clip_handle,
+                    ..walk_anim
+                });
             }
         }
     }
