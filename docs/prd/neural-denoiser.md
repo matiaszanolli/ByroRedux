@@ -1,6 +1,6 @@
 # Neural Denoiser — Product Requirements
 
-**Status**: APPROVED (2026-12-12). The revision history is in §12. This
+**Status**: ACTIVE (2026-12-12). The revision history is in §12. This
 document states the M54 promise: a small learned spatial filter that replaces
 the SVGF à-trous stage for indirect lighting, the data it is trained on, how
 it runs on Vulkan without a vendor SDK, and how it is measured. The owner's
@@ -8,6 +8,12 @@ decisions are recorded in §10; nothing below is built yet. Statements about
 how an external specification, paper, library or tool behaves cite external
 sources; a claim that could not be verified is marked **Phase 0: verify**
 instead of being stated as fact.
+
+**Tracking**: #8023 (parent). Phases: #8015 (0), #8024 (1), #8025 (2),
+#8026 (3), #8027 (4). Phase 0's verify items are filed under #8015: #8016
+(NDN-INF-006), #8017 (NDN-INF-005), #8018 (NDN-MEAS-010), #8019
+(NDN-MEAS-006), #8020 (NDN-DATA-014), #8021 (NDN-NET-010, NDN-MEAS-007,
+NDN-MEAS-011) and #8022 (NDN-DATA-010, blocked).
 
 **Scope**: The promise is that, on hardware that supports it, the spatial
 half of the indirect-lighting denoiser can be a small neural network (about
@@ -922,3 +928,4 @@ the record of what was considered.
 | 4 | 2026-12-12 | Owner decisions Q1–Q7 recorded, all as recommended; text they settle updated (§3.3, NDN-G-002, NDN-INF-003, NDN-NET-005, NDN-DATA-006, NDN-DATA-008 no longer a Phase 0 item, NDN-MEAS-007, §9 phases 0, 2 and 4: bring-up weights are not shipped, the shipped weights wait on the radiance cache's Phase 3) | — |
 | 5 | 2026-12-12 | PROPOSED → APPROVED: Q1–Q7 decided; ROADMAP's Tier 8 note and M54 row edited for Q5 (M54 starts on engine-owned scenes against a float-average target and needs M51 for its exit only) | owner: approved |
 | 6 | 2026-12-12 | Review round 3 folded in: runtime budget checked early (NDN-MEAS-010, NDN-MEAS-011, NDN-MEAS-007 rewritten, §6 row 8), kernel prediction added as a candidate family (§3.4, NDN-NET-007, NDN-NET-009), CPU devices and CI (NDN-INF-003, A3, §7.2), history-age spread (NDN-DATA-015, NDN-DATA-016), moving-camera instability (NDN-TMP-007, §8), tolerance on pass rules (NDN-MEAS-012), float-average target that does not wait for #8014 (NDN-MEAS-013, §9), mesh id mask (NDN-PASS-013), Işık and Bako claims marked unread (NDN-NET-010); R1 row, §3.1 row 2 and the Phase 0 text corrected, Status shortened. Numbered 6 because rev 5 is the approval | claude: revise |
+| 7 | 2026-12-12 | APPROVED → ACTIVE: tracking #8023, phases #8015 (0), #8024–#8027 (1–4); Phase 0's verify items filed as #8016–#8022; no requirement changed | — |
