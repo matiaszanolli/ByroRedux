@@ -254,7 +254,7 @@ impl Default for RendererConfig {
             rt_test_no_gi_clamp: false,
             rt_test_no_reservoir_clamp: false,
             rt_test_taa_gamma_bits: None,
-            anisotropic_level: 1.0,
+            anisotropic_level: 16.0,
             shader_cache_enabled: false,
         }
     }

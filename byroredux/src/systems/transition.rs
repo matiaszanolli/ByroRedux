@@ -15,9 +15,11 @@ use crate::components::{LocomotionSet, TransitionConfig, TransitionState};
 
 /// Maximum allowed pose discontinuity at a clip switch (bone space).
 /// Exceeding this logs a warning and triggers correction.
+#[allow(dead_code)]
 const TRANSITION_DISCONTINUITY_BOUND: f32 = 0.05; // ~3 degrees / 5cm
 
 /// Maximum allowed velocity discontinuity at a clip switch.
+#[allow(dead_code)]
 const TRANSITION_VELOCITY_BOUND: f32 = 50.0; // units/sec
 
 /// Transition system — handles clip switches with phase matching and velocity carryover.
@@ -170,6 +172,7 @@ fn match_step_phase(from_clip: u32, to_clip: u32, registry: &AnimationClipRegist
 }
 
 /// Extract clip velocity for velocity carryover (MOT-TRN-001).
+#[allow(dead_code)]
 fn extract_clip_velocity(clip_handle: u32, registry: &AnimationClipRegistry) -> Vec3 {
     let Some(clip) = registry.get(clip_handle) else { return Vec3::ZERO };
     clip.authored_horizontal_speed()
@@ -178,6 +181,7 @@ fn extract_clip_velocity(clip_handle: u32, registry: &AnimationClipRegistry) -> 
 }
 
 /// Transition system factory for scheduler.
+#[allow(dead_code)]
 pub(crate) fn make_transition_system() -> impl FnMut(&mut World, f32) + Send + Sync {
     move |world: &mut World, dt: f32| transition_system(world, dt)
 }

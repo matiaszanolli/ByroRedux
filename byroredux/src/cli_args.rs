@@ -282,7 +282,7 @@ pub fn parse_renderer_config(args: &[String]) -> Result<RendererConfig> {
         },
     };
     // M41 — enable shader compile cache via environment variable.
-    let shader_cache_enabled = std::env::var("BYROREDUX_SHADER_CACHE")
+    let _shader_cache_enabled = std::env::var("BYROREDUX_SHADER_CACHE")
         .ok()
         .map(|v| v.trim() == "1")
         .unwrap_or(false);
@@ -317,9 +317,8 @@ pub fn parse_renderer_config(args: &[String]) -> Result<RendererConfig> {
         rt_test_no_gi_clamp,
         rt_test_no_reservoir_clamp,
         rt_test_taa_gamma_bits,
-    anisotropic_level: 1.0,
-    shader_cache_enabled,
-    })
+    ..RendererConfig::default()
+})
 }
 
 /// Parse an upscaler spec — the same grammar the CLI accepts, minus the flag

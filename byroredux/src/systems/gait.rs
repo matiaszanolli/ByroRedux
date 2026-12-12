@@ -11,9 +11,11 @@ use byroredux_core::math::Vec3;
 use crate::components::WalkAnimation;
 
 /// The minimum speed to consider an actor "moving" for gait purposes.
+#[allow(dead_code)]
 const GAIT_MIN_SPEED: f32 = 8.0;
 
 /// Hysteresis for gait switching — don't switch gaits until speed crosses midpoint.
+#[allow(dead_code)]
 const GAIT_HYSTERESIS: f32 = 0.15; // 15% hysteresis
 
 /// Per-tick gait selection system — updates the actor's current gait clip
@@ -75,12 +77,13 @@ pub(crate) fn gait_selection_system(world: &World, _dt: f32) {
 }
 
 /// Gait selection system factory for scheduler.
+#[allow(dead_code)]
 pub(crate) fn make_gait_selection_system() -> impl FnMut(&World, f32) + Send + Sync {
     move |world: &World, dt: f32| gait_selection_system(world, dt)
 }
 
 /// Resolve an actor's locomotion set at spawn from their skeleton's authored clips.
-/// This is called once at NPC spawn finalize.
+#[allow(dead_code)]
 pub(crate) fn resolve_locomotion_set(
     world: &mut World,
     entity: EntityId,

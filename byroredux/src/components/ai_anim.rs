@@ -285,6 +285,7 @@ impl Resource for IdleClipCatalog {}
 
 /// A gait clip entry — the clip handle and its authored speed.
 #[derive(Debug, Clone, Copy)]
+#[allow(dead_code)]
 pub(crate) struct GaitClip {
     pub(crate) handle: u32,
     pub(crate) speed: f32,
@@ -293,6 +294,7 @@ pub(crate) struct GaitClip {
 
 /// The type of gait this clip represents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[allow(dead_code)]
 pub(crate) enum GaitType {
     Walk,
     Run,
@@ -309,6 +311,7 @@ pub(crate) enum GaitType {
 /// A locomotion set for a skeleton family — all the gait clips an actor can use.
 /// Resolved at actor spawn from the skeleton's authored clips and the derived motion records.
 #[derive(Debug, Clone, Default)]
+#[allow(dead_code)]
 pub(crate) struct LocomotionSet {
     pub(crate) walk: Option<GaitClip>,
     pub(crate) run: Option<GaitClip>,
@@ -426,6 +429,7 @@ impl Resource for TransitionConfig {}
 
 /// Per-actor transition state. NOT_SAVED_BY_DESIGN - re-derived next frame.
 #[derive(Debug, Clone, Copy, Default)]
+#[allow(dead_code)]
 pub(crate) struct TransitionState {
     /// The clip we're transitioning FROM (None = no active transition).
     pub from_clip: Option<u32>,

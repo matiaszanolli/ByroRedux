@@ -533,6 +533,7 @@ pub(crate) struct WanderSystem {
 }
 
 impl WanderSystem {
+    #[allow(dead_code)]
     pub(crate) fn new() -> Self {
         Self { scratch: OscillateScratch::default() }
     }

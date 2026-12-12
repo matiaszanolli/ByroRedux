@@ -324,7 +324,7 @@ fn recipe_from_rcpe(rcpe: &byroredux_plugin::esm::records::RcpeRecord) -> Option
     Some(Recipe {
         form_id: rcpe.form_id,
         output,
-        output_count: total_output_count,
+        output_count: output_count,
         extra_outputs: extra.iter().copied().filter(|&(item, _)| item != 0).collect(),
         ingredients: rcpe.ingredients.iter().copied().filter(|&(item, _)| item != 0).collect(),
         station: rcpe.category,
