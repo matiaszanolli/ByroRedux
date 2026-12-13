@@ -786,10 +786,10 @@ egui frame, avoiding simultaneous UI reads and ECS mutation. Fallout 4/76 Mods,
 Junk, and Misc are separate categories based on OMOD loose-item links and MISC
 component data.
 
-The HUD stays open, and drawn, under a modal (GUI-REG-003; the draw rule is the
-open runtime-measured item below). Gamepad translation is a later slice;
-the input contract intentionally starts with the native keyboard/pointer path
-used by the existing engine loop.
+The HUD stays open under a modal (GUI-REG-003). Whether it is also drawn is
+decided by menu type until the original's rule is measured (see below). Gamepad
+translation is a later slice; the input contract intentionally starts with the
+native keyboard/pointer path used by the existing engine loop.
 
 ### Menu registry, stack and path access (M48 design, Phase 0)
 
@@ -841,8 +841,11 @@ MenuXml input parts are Phases 2 and 3. Evidence is in `docs/data/game-ui/`
   public source.* Fallout 4's mechanism is `passesTopMenuTest &&
   menuCanBeVisible` with `kRendersUnderPauseMenu`; Skyrim's lever is not
   named; FO3 / FNV's HUD runs a state machine (`HUDMainMenu::HUDStates`) fed by
-  the other menus. Default until measured: the registry keeps the HUD open and
-  nothing hides it; the draw rule is a runtime-measured item (#7430).
+  the other menus. Until measured, the registry keeps the HUD open and the
+  frame loop (`byroredux/src/app_frame.rs`) hides it under item menus
+  (`MenuState::is_items_menu`, Skyrim's item movies, Fallout 4's container
+  movie) and the Fallout pause and level-up documents, and draws it under the
+  rest. The draw rule is a runtime-measured item (#7430).
 - **Surfaces and Q1.** The target surface per menu is derived, not hand-set:
   `scripts/game-ui-data/join_surfaces.py` appends `target_surface`,
   `fallback_surface` and the basis to each `menu-inventory-*.tsv`. A movie whose
