@@ -72,7 +72,7 @@ pub(crate) const SOURCES: &str = concat!(
     include_str!("schedule/update/interaction_and_crime/activation.rs"),
     include_str!("schedule/update/interaction_and_crime/container_loot.rs"),
     include_str!("schedule/update/interaction_and_crime/jail_and_evidence.rs"),
-    include_str!("schedule/update/combat/mod.rs"),
+    include_str!("schedule/update/combat.rs"),
     include_str!("schedule/update/combat/combat_input.rs"),
     include_str!("schedule/update/combat/faction_hostility.rs"),
     include_str!("schedule/update/combat/guard_rush.rs"),

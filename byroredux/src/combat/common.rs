@@ -649,22 +649,11 @@ pub(crate) fn apply_health_damage(
     Some((before, values.current(health_form_id)))
 }
 
-/// Register all combat systems in the scheduler.
+/// Register combat input systems in the scheduler.
 ///
-/// This combines:
-/// - Input systems (attack/block/ready weapon edges)
-/// - Damage systems (hit resolution, damage pass, VATS camera, faction hostility)
-/// - Feedback systems (combat sounds, death takes, stagger animations)
-///
-/// The registration order follows the producer-before-consumer contract:
-/// 1. Input systems produce HitEvent
-/// 2. Damage systems consume HitEvent and produce health changes
-/// 3. Feedback systems consume damage/death events for animations/sounds
+/// Input systems: Attack/Block/ReadyWeapon edges, melee/gun resolution.
+/// These produce HitEvent for downstream damage systems.
 pub(crate) fn register_combat(scheduler: &mut byroredux_core::ecs::Scheduler) {
     // Input systems: Attack/Block/ReadyWeapon edges, melee/gun resolution
     crate::boot::schedule::update::combat::combat_input::register_combat_input_systems(scheduler);
-    // Damage systems: HitEvent resolution, damage pass, VATS camera, faction hostility
-    crate::boot::schedule::update::player_animation::combat_damage::register_combat_damage_systems(scheduler);
-    // Feedback systems: combat sounds, death animations, stagger
-    crate::boot::schedule::post_update::combat_feedback::register_combat_feedback_systems(scheduler);
 }

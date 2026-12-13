@@ -919,7 +919,7 @@ mod system_access_declaration_tests {
     const METRICS_SRC: &str = include_str!("../../systems/metrics.rs");
     // #4994 — cross-file hops the within-file follower cannot reach.
     const WATER_SRC: &str = include_str!("../../../../crates/physics/src/water.rs");
-    const COMBAT_SRC: &str = include_str!("../../combat/mod.rs");
+    const COMBAT_SRC: &str = include_str!("../../../combat/mod.rs");
     const LIMBS_SRC: &str = include_str!("../../limbs.rs");
     const VATS_COMPONENTS_SRC: &str = include_str!("../../components/vats.rs");
     const COMBAT_AI_SRC: &str = include_str!("../../systems/combat_ai.rs");
