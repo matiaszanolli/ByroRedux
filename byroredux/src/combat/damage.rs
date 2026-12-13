@@ -140,7 +140,6 @@ pub(crate) fn attack_damage_against(world: &World, aggressor: EntityId, target: 
     let base = attack_damage(world, aggressor);
     byroredux_scripting::perk_entry_points::compose_outgoing_damage(world, aggressor, target, base)
         .max(0.0)
-    }
 }
 
 /// Weapon-scaled swing cooldown. `EquippedWeapon::speed` is a cadence
