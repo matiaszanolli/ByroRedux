@@ -5,7 +5,7 @@
 use byroredux_core::ecs::{Access, Scheduler, Stage};
 
 /// Combat damage, with its declared access.
-pub(super) fn register_combat_damage_systems(scheduler: &mut Scheduler) {
+pub(crate) fn register_combat_damage_systems(scheduler: &mut Scheduler) {
     register_combat_damage_system(scheduler);
 }
 

@@ -4,11 +4,11 @@ use byroredux_core::ecs::Scheduler;
 
 use super::ai_locomotion_enabled;
 
-mod transform_propagation;
-mod particles;
-mod ambient_ai;
-mod combat_feedback;
-mod world_bound;
+pub(crate) mod transform_propagation;
+pub(crate) mod particles;
+pub(crate) mod ambient_ai;
+pub(crate) mod combat_feedback;
+pub(crate) mod world_bound;
 
 /// `Stage::PostUpdate` registrations (#3739 split of `build_scheduler`).
 pub(super) fn register_post_update_systems(scheduler: &mut Scheduler) {

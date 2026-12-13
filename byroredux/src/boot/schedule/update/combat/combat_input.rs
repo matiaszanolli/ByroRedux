@@ -6,7 +6,7 @@ use byroredux_core::ecs::{Access, ActiveCamera, Scheduler, Stage, Transform};
 use crate::interaction::ActionState;
 
 /// Combat input: the player's attack and hit-contract entry.
-pub(super) fn register_combat_input_systems(scheduler: &mut Scheduler) {
+pub(crate) fn register_combat_input_systems(scheduler: &mut Scheduler) {
     // Combat follows the same producer-before-consumer event contract as
     // activation: physical Attack emits HitEvent, then health/death resolves
     // before script consumers and Late-stage transient cleanup.

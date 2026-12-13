@@ -128,6 +128,20 @@ pub(crate) fn add_to_corpse(world: &World, victim: EntityId, lists: &[u32], inde
     }
 }
 
+/// #7935 — the leveled lists the killer's *Add Leveled List On Death* perks add to the victim: expanded at
+/// the victim's level into its inventory directly, so no inventory-add script event runs (GECK
+/// *Traits Tab*: a death item is added "without causing OnAdd blocks to run"). A form that is no list is itself.
+pub(crate) fn add_death_leveled_lists(world: &World, killer: EntityId, victim: EntityId) {
+    let lists = byroredux_scripting::perk_entry_points::compose_death_leveled_lists(world, killer, victim);
+    if lists.is_empty() {
+        return;
+    }
+    let Some(index) = world.try_resource::<crate::components::LoadedCellIndex>().map(|index| index.0.clone()) else {
+        return;
+    };
+    add_to_corpse(world, victim, &lists, &index);
+}
+
 /// [`reconcile_dead_actor`] for an actor that has just died (a combat kill, a scripted `Kill`),
 /// as opposed to a corpse the save-load sweep re-reaches. A death ends the actor's magic effects
 /// (`magic_effects`' module contract: an effect finishes when "the duration elapsed, or `Dispel` /

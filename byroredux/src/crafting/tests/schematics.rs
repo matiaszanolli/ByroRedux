@@ -169,6 +169,32 @@ fn the_script_branch_exchanges_once_through_the_transaction() {
     assert_eq!(stock(&world, player), [1, 15, 1]);
 }
 
+/// The interim rule until a retail trace (#7661): Repair 100 x bonus 1.25 is stored as full health.
+#[test]
+fn a_condition_above_full_is_stored_as_full() {
+    let (mut world, player, _) = world();
+    world
+        .get_mut::<ActorValues>(player)
+        .unwrap()
+        .set_base(REPAIR_AV, 100.0);
+    learn(&world);
+    give(&mut world, player, SCRAP, 1);
+    give(&mut world, player, CAPS, 10);
+
+    press(&world, BUTTON);
+
+    let ledger = world.resource::<byroredux_scripting::obscript_ledger::ObScriptLedger>();
+    assert_eq!(ledger.weapon_condition(0x14, WEAPON), 100.0);
+    // A full copy carries no condition of its own.
+    let inventory = world.get::<Inventory>(player).unwrap();
+    assert!(
+        inventory
+            .items
+            .iter()
+            .any(|stack| stack.base_form_id == WEAPON && stack.instance.is_none())
+    );
+}
+
 #[test]
 fn a_refused_exchange_changes_nothing() {
     let (mut world, player, _) = world();

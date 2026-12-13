@@ -5,7 +5,7 @@
 use byroredux_core::ecs::{Scheduler, Stage};
 
 /// Combat feedback.
-pub(super) fn register_combat_feedback_systems(scheduler: &mut Scheduler) {
+pub(crate) fn register_combat_feedback_systems(scheduler: &mut Scheduler) {
     // P2 combat tail — combat feedback (attack/hit/death clip takes +
     // combat sounds), AFTER walk_anim when it is registered: a death take
     // must be installed after walk_anim's abandon pass (Dead cedes

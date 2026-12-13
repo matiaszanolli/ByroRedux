@@ -1,6 +1,7 @@
 //! Combat damage: HitEvent → Health damage → death transition.
 
 use super::common::*;
+use crate::combat::*;
 
 use byroredux_core::animation::AnimationPlayer;
 use byroredux_core::character::{CharacterLevel, CharacterRuleset, DerivedOutput, DerivedScope, MeleeDamageConfig};

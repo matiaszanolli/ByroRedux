@@ -1305,7 +1305,7 @@ fn per_frame_driver_functions_stay_within_their_size_pins() {
     // fills, or opens a new segment, and does not raise a pin.
     const UPDATE_MOD_RS: &str = include_str!("boot/schedule/update/mod.rs");
     const UPDATE_INTERACTION_RS: &str = include_str!("boot/schedule/update/interaction_and_crime.rs");
-    const UPDATE_COMBAT_RS: &str = include_str!("boot/schedule/update/combat.rs");
+    const UPDATE_COMBAT_RS: &str = include_str!("boot/schedule/update/combat/mod.rs");
     const UPDATE_QUEST_RS: &str = include_str!("boot/schedule/update/quest_scene.rs");
     const UPDATE_SCRIPT_RS: &str = include_str!("boot/schedule/update/script_runtime.rs");
     const UPDATE_PLAYER_RS: &str = include_str!("boot/schedule/update/player_animation.rs");

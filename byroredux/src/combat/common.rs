@@ -94,7 +94,7 @@ impl Resource for CombatState {}
 impl CombatState {
     /// Keep the player's entry apart too, so that an NPC's strike does not
     /// replace the only record of the player's swing (#7801).
-    fn record(&mut self, by_player: bool, entry: CombatTraceEntry) {
+    pub(crate) fn record(&mut self, by_player: bool, entry: CombatTraceEntry) {
         if by_player {
             self.player_last = Some(entry.clone());
         }
@@ -406,8 +406,8 @@ pub(crate) fn block_guard(
 /// What the target's worn armor and Resist Normal Weapons stop of a weapon hit, as shares (0 to 1).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct WeaponDefense {
-    armor_stopped: f32,
-    resisted: f32,
+    pub(crate) armor_stopped: f32,
+    pub(crate) resisted: f32,
 }
 
 impl WeaponDefense {
@@ -518,6 +518,7 @@ pub(crate) struct DamageThresholdRules {
     /// Each armor's `DNAM` DT, for the armors that author one.
     pub armor_dt: HashMap<u32, f32>,
 }
+impl Resource for DamageThresholdRules {}
 
 /// `target`'s Damage Threshold: its `DamageThreshold` actor value plus the DT
 /// of every armor it has equipped. Each guard is released before the next is
@@ -568,4 +569,102 @@ pub(crate) fn apply_damage_threshold(world: &World, aggressor: EntityId, target:
     )
     .max(0.0);
     (damage - threshold).max(damage * rules.min_damage_mult)
+}
+
+/// The share of a physical attack stopped by the target's guard and Block skill.
+pub(crate) fn target_block(world: &World, event: &byroredux_scripting::HitEvent, target: EntityId) -> Option<f32> {
+    use byroredux_core::character::BlockModel;
+    let model = *world.try_resource::<BlockModel>()?;
+    if !world.query::<MeleeState>()?.get(target)?.blocking {
+        return None;
+    }
+    world.get::<ActorVitals>(event.aggressor)?;
+    let skill = crate::detection::actor_value(world, target, "Block");
+    let (guard, shield_form) = block_guard(world, model, target);
+    match model {
+        BlockModel::Oblivion => byroredux_core::character::block::oblivion_block_reduction(
+            skill, guard, world.has::<EquippedWeapon>(event.aggressor),
+        ),
+        BlockModel::Skyrim(model) => {
+            let hit = event.physical?;
+            if !incoming_within_guard(world, target, event.aggressor, hit.toward_source, model.half_angle_degrees) {
+                return None;
+            }
+            let base_rating = match shield_form {
+                Some(form) => shield_base_armor(world, form)?,
+                None => hit.weapon_base_damage,
+            };
+            model.reduction(skill, guard, base_rating, event.power_attack)
+        }
+    }
+}
+
+fn incoming_within_guard(
+    world: &World,
+    defender: EntityId,
+    attacker: EntityId,
+    toward_source: Option<byroredux_core::math::Vec3>,
+    half_angle_degrees: f32,
+) -> bool {
+    use byroredux_core::ecs::components::GlobalTransform;
+    use byroredux_core::math::{Quat, Vec3};
+
+    let position = |actor| world.get::<GlobalTransform>(actor).map(|pose| pose.translation);
+    let toward_source = toward_source.or_else(|| {
+        position(attacker).zip(position(defender)).map(|(source, target)| source - target)
+    });
+    let rotation = if Some(defender) == PlayerEntity::get(world) {
+        // The character capsule keeps its own rotation. Block follows the camera's current yaw.
+        world.try_resource::<crate::components::InputState>().map(|input| Quat::from_rotation_y(input.yaw))
+    } else {
+        world.get::<GlobalTransform>(defender).map(|pose| pose.rotation)
+    };
+    let Some(rotation) = rotation else { return false };
+    let forward = rotation * Vec3::NEG_Z;
+    let horizontal = |v: Vec3| Vec3::new(v.x, 0.0, v.z).try_normalize();
+    horizontal(forward).zip(toward_source.and_then(horizontal)).is_some_and(|(forward, toward)| {
+        forward.dot(toward) >= half_angle_degrees.to_radians().cos()
+    })
+}
+
+fn shield_base_armor(world: &World, form: u32) -> Option<f32> {
+    let index = world.try_resource::<crate::components::LoadedCellIndex>()?;
+    match index.items.get(&form)?.kind {
+        byroredux_plugin::esm::records::ItemKind::Armor { armor_rating_x100, .. } => Some(armor_rating_x100 as f32 / 100.0),
+        _ => None,
+    }
+}
+
+/// Apply `damage` to `target`'s health. Returns `(before, after)` or `None` if `target` lacks `ActorValues`.
+pub(crate) fn apply_health_damage(
+    world: &World,
+    target: EntityId,
+    health_form_id: u32,
+    damage: f32,
+) -> Option<(f32, f32)> {
+    let mut values = world.query_mut::<ActorValues>()?;
+    let values = values.get_mut(target)?;
+    let before = values.current(health_form_id);
+    values.apply_damage(health_form_id, damage.max(0.0));
+    Some((before, values.current(health_form_id)))
+}
+
+/// Register all combat systems in the scheduler.
+///
+/// This combines:
+/// - Input systems (attack/block/ready weapon edges)
+/// - Damage systems (hit resolution, damage pass, VATS camera, faction hostility)
+/// - Feedback systems (combat sounds, death takes, stagger animations)
+///
+/// The registration order follows the producer-before-consumer contract:
+/// 1. Input systems produce HitEvent
+/// 2. Damage systems consume HitEvent and produce health changes
+/// 3. Feedback systems consume damage/death events for animations/sounds
+pub(crate) fn register_combat(scheduler: &mut byroredux_core::ecs::Scheduler) {
+    // Input systems: Attack/Block/ReadyWeapon edges, melee/gun resolution
+    crate::boot::schedule::update::combat::combat_input::register_combat_input_systems(scheduler);
+    // Damage systems: HitEvent resolution, damage pass, VATS camera, faction hostility
+    crate::boot::schedule::update::player_animation::combat_damage::register_combat_damage_systems(scheduler);
+    // Feedback systems: combat sounds, death animations, stagger
+    crate::boot::schedule::post_update::combat_feedback::register_combat_feedback_systems(scheduler);
 }

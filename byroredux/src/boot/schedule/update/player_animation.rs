@@ -5,7 +5,7 @@
 
 use byroredux_core::ecs::Scheduler;
 
-mod combat_damage;
+pub(crate) mod combat_damage;
 mod cinematics;
 mod papyrus_demo_on_init;
 mod recurring_update;

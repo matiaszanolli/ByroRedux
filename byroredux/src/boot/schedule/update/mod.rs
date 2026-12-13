@@ -8,11 +8,11 @@ use byroredux_core::ecs::Scheduler;
 /// Reached as `super::ai_locomotion_enabled()` by `quest_scene`'s force-greet subsystem: the `mod.rs` source scan pins that spelling.
 use super::ai_locomotion_enabled;
 
-mod combat;
-mod interaction_and_crime;
-mod player_animation;
-mod quest_scene;
-mod script_runtime;
+pub(crate) mod combat;
+pub(crate) mod interaction_and_crime;
+pub(crate) mod player_animation;
+pub(crate) mod quest_scene;
+pub(crate) mod script_runtime;
 
 use combat::register_combat;
 use interaction_and_crime::register_interaction_and_crime;
