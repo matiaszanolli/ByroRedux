@@ -136,12 +136,17 @@ the authority for the flow. `AddItemHealthPercent` takes a fraction
 `0.85` is 85% health), so `Repair / 100` is on the right scale and the
 script's clamp at 100 never fires. What the game does with a value above 1.0
 (a `…Note20` copy at Repair 100 gives 1.25; the mines and grenades pass 100) is
-not settled by the script, and no GECK, UESP or other documented source says
-what the game stores for a fraction above 1.0 (the `AddItemHealthPercent` page
-has no note on it). The script's own `if weaponCondition > 100` test shows its
-authors expected 100% to be the ceiling. Interim rule, until a retail trace of
-a `…Note20` copy at Repair 100 replaces it: the transaction stores the
-condition clamped to 100%. (`AddItemHealthPercent` as the ObScript host runs
+not settled by the script, and no GECK or UESP page says what the game stores
+for a fraction above 1.0 (the `AddItemHealthPercent` page has no note on it).
+The script's own `if weaponCondition > 100` test shows its authors expected
+100% to be the ceiling, and one community source says it is: the Fallout wiki's
+[*Fallout 3 crafting*](https://fallout.fandom.com/wiki/Fallout_3_crafting) page
+states that "a weapon cannot be built with a higher starting condition than
+100%", without saying how that was observed. Its 75, 100 and 125% of Repair for
+one, two and three copies match the shipped bonus globals (0.75, then 1 and
+1.25). Interim rule, until a retail trace of a `…Note20` copy at Repair 100
+confirms or replaces it: the transaction stores the condition clamped to
+100%. (`AddItemHealthPercent` as the ObScript host runs
 it today stores the value unclamped, `cmd_11bc` in
 `crates/scripting/src/obscript_more/actions.rs`; Phase 2 moves the crafted
 branch onto the transaction and so onto the clamp.) ([§7](#7-verify-register)).
@@ -423,7 +428,7 @@ Each PRD verify item is settled above or filed as a follow-up under #7655.
 |---|---|---|
 | FO3 vanilla flow, acquisition, upgrade, condition (§6 row 1, §7.1) | Settled | [§4](#4-fallout-3-the-workbench-is-a-script), the script text |
 | `AddItemHealthPercent` scale | Settled | A fraction, per the GECK ([§4](#4-fallout-3-the-workbench-is-a-script)) |
-| FO3 condition above 1.0 (a `…Note20` copy; the mines and grenades) | Unsourced; interim rule | No documented source; clamp to 100% until a retail trace replaces it ([§4](#4-fallout-3-the-workbench-is-a-script), [#7661](https://github.com/matiaszanolli/ByroRedux/issues/7661)) |
+| FO3 condition above 1.0 (a `…Note20` copy; the mines and grenades) | Community source; interim rule | Only the Fallout wiki states the 100% ceiling; clamp to 100% until a retail trace confirms it ([§4](#4-fallout-3-the-workbench-is-a-script), [#7661](https://github.com/matiaszanolli/ByroRedux/issues/7661)) |
 | Skyrim LE vs SE `COBJ` / `FURN` (§7.1) | Settled | [§3](#3-skyrim-stations-skill-and-conditions): identical in every recipe-relevant field |
 | Zero-cost recipe and default result quantity per format (CRFT-TXN-004) | Settled | Skyrim: no `CNTO` is a valid zero-cost recipe (the two Blade of Woe improvements; UESP lists the material as "Nothing"), so a translator must not drop a recipe for an empty ingredient list. New Vegas: none exist. Fallout 4 and Starfield author the count (`INTV`, `NNAM`) in every recipe, and xEdit's Fallout 4 `INTV` default is 1. Both Blade of Woe improvements need no material in retail ([UESP *Skyrim:Blade of Woe*](https://en.uesp.net/wiki/Skyrim:Blade_of_Woe)). The retail game offers none of the seven recipes with no created object ([§3](#3-skyrim-stations-skill-and-conditions), [#7662](https://github.com/matiaszanolli/ByroRedux/issues/7662)) |
 | Skyrim recipes the permissive branch lets through (CRFT-GATE-003) | Settled | [§3](#3-skyrim-stations-skill-and-conditions): eight in `Skyrim.esm` and 43 in `Dragonborn.esm`, all modeled since |
