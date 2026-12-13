@@ -977,22 +977,6 @@ pub(super) fn validate_pipeline_cache_header(
     true
 }
 
-/// Check if the shader compile cache (pipeline cache) is enabled.
-/// Reads from the `render.shader_cache` setting, with fallback to
-/// the `BYROREDUX_SHADER_CACHE` environment variable.
-fn shader_compile_cache_enabled() -> bool {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| {
-        // First check the setting (if available via env var override)
-        // Fall back to the legacy env var
-        std::env::var("BYROREDUX_SHADER_CACHE")
-            .ok()
-            .as_deref()
-            .map(|v| v.trim() == "1")
-            .unwrap_or(false)
-    })
-}
-
 /// Load pipeline cache data from disk, or create an empty cache.
 ///
 /// Validates the on-disk header against the running device's
@@ -1002,27 +986,11 @@ fn shader_compile_cache_enabled() -> bool {
 /// silently degrades to an empty cache with a one-line warn rather
 /// than feeding suspect bytes through `vkCreatePipelineCache`. See
 /// SAFE-11 / #91.
-///
-/// When the shader compile cache is disabled (via `render.shader_cache`
-/// setting or `BYROREDUX_SHADER_CACHE` env var), returns an empty cache
-/// without reading from disk.
 pub(super) fn load_or_create_pipeline_cache(
     instance: &ash::Instance,
     physical_device: vk::PhysicalDevice,
     device: &ash::Device,
 ) -> Result<vk::PipelineCache> {
-    // Check if shader compile cache is enabled
-    if !shader_compile_cache_enabled() {
-        log::info!("Shader compile cache disabled — creating empty pipeline cache");
-        let create_info = vk::PipelineCacheCreateInfo::default();
-        let cache = unsafe {
-            device
-                .create_pipeline_cache(&create_info, None)
-                .context("Failed to create pipeline cache")?
-        };
-        return Ok(cache);
-    }
-
     let initial_data = std::fs::read(pipeline_cache_path()).unwrap_or_default();
 
     // Header validation gate — drop the bytes when any field
@@ -1080,7 +1048,6 @@ pub(super) fn load_or_create_pipeline_cache(
 }
 
 /// Save pipeline cache data to disk. Best-effort — logs warnings on failure.
-/// Respects the shader compile cache setting — does nothing if disabled.
 pub(super) fn save_pipeline_cache(device: &ash::Device, cache: vk::PipelineCache) {
     save_pipeline_cache_impl(device, cache, false);
 }
@@ -1089,17 +1056,11 @@ pub(super) fn save_pipeline_cache(device: &ash::Device, cache: vk::PipelineCache
 /// file on disk already holds a blob of the same size. A process that
 /// creates pipelines the driver cache already had (every warm run) leaves
 /// the blob unchanged, so this only writes when a compile actually grew it.
-/// Respects the shader compile cache setting — does nothing if disabled.
 pub(super) fn save_pipeline_cache_if_grown(device: &ash::Device, cache: vk::PipelineCache) {
     save_pipeline_cache_impl(device, cache, true);
 }
 
 fn save_pipeline_cache_impl(device: &ash::Device, cache: vk::PipelineCache, skip_same_size: bool) {
-    // Check if shader compile cache is enabled
-    if !shader_compile_cache_enabled() {
-        return;
-    }
-
     // SAFETY: get_pipeline_cache_data returns a Vec<u8> copy of the cache.
     // The cache handle is valid (not yet destroyed).
     let data = unsafe {

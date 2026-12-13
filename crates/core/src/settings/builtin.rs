@@ -160,23 +160,13 @@ pub const TEXTURE_STREAMING_DEFAULT: TextureStreamingMode = TextureStreamingMode
 /// card is emulated on a larger one and how benches pin it. The shipped
 /// presets leave it at the default (decision Q5).
 pub const TEXTURE_BUDGET_MIB_SETTING_ID: &str = "render.texture_budget_mib";
-/// M40 — anisotropic texture filtering level (TXS-FIL-001). Controls the number
-/// of sample kernel offsets used per mip level. Default 1 (isotropic). A value
-/// of 1 disables anisotropic filtering; 2, 4, 8, 16 increase quality at the
-/// cost of memory bandwidth and fragment shader cost.
+/// Anisotropic filtering of the material samplers. They are built with the
+/// Vulkan context, so a change applies at the next launch.
 pub const TEXTURE_ANISOTROPIC_LEVEL_SETTING_ID: &str = "render.anisotropic_level";
-/// Default anisotropic level: 1 (isotropic / no extra bandwidth).
-pub const TEXTURE_ANISOTROPIC_LEVEL_DEFAULT: u32 = 1;
-/// Valid anisotropic levels: 1, 2, 4, 8, 16.
-pub const TEXTURE_ANISOTROPIC_LEVELS: &[u32] = &[1, 2, 4, 8, 16];
-/// M41 — shader compile cache enable flag (SHD-CCH-001). When enabled,
-/// shader compilation results are cached persistently to reduce compilation
-/// overhead during iterative development and long-running sessions. Default
-/// off to avoid unexpected cache growth.
-pub const BYROREDUX_SHADER_CACHE_SETTING_ID: &str = "render.shader_cache";
-/// Default shader cache: disabled.
-pub const BYROREDUX_SHADER_CACHE_DEFAULT: bool = false;
-/// Enable shader cache via environment variable: BYROREDUX_SHADER_CACHE=1
+/// 16×, what the material samplers have used since #136.
+pub const TEXTURE_ANISOTROPIC_LEVEL_DEFAULT: u8 = 16;
+/// The selectable levels; 1 turns anisotropic filtering off.
+pub const TEXTURE_ANISOTROPIC_LEVELS: [u8; 5] = [1, 2, 4, 8, 16];
 /// TREE Phase 2 piece 5 — draw `.spt` trees as generated geometry (trunk,
 /// branches and leaf cards) instead of the billboard placeholder
 /// (docs/prd/speedtree-geometry.md TREE-GEN-027). Off by default: the Phase 2
@@ -225,25 +215,23 @@ pub fn register_builtin_settings(registry: &mut SettingsRegistry) -> Result<(), 
         "",
     ))?;
 
-    registry.register(SettingEntry::slider(
+    let mut anisotropy = SettingEntry::choice(
         TEXTURE_ANISOTROPIC_LEVEL_SETTING_ID,
         "Rendering",
-        "Anisotropic filtering level",
-        "Number of sample kernel offsets per mip level. 1 = isotropic (no anisotropic filtering). 2, 4, 8, 16 increase texture detail at angled surfaces at the cost of memory bandwidth and fragment shader cost.",
-        1.0,
-        1.0,
-        16.0,
-        1.0,
-        "×",
-    ))?;
-
-    registry.register(SettingEntry::toggle(
-        BYROREDUX_SHADER_CACHE_SETTING_ID,
-        "Rendering",
-        "Shader compile cache",
-        "Enable persistent shader compilation cache to reduce compilation overhead during iterative development and long-running sessions. When enabled, compiled shaders are cached to disk and reused across runs.",
-        BYROREDUX_SHADER_CACHE_DEFAULT,
-    ))?;
+        "Anisotropic filtering",
+        "Keeps textures sharp on surfaces seen at a shallow angle. Higher levels \
+         read more texture memory; the graphics device may cap the level.",
+        TEXTURE_ANISOTROPIC_LEVEL_DEFAULT.to_string(),
+        TEXTURE_ANISOTROPIC_LEVELS
+            .iter()
+            .map(|&level| {
+                let label = if level == 1 { "Off".to_owned() } else { format!("{level}×") };
+                SettingChoice::new(level.to_string(), label)
+            })
+            .collect(),
+    );
+    anisotropy.restart_required = true;
+    registry.register(anisotropy)?;
 
     registry.register(SettingEntry::toggle(
         SHOW_CROSSHAIR_SETTING_ID,
@@ -464,5 +452,24 @@ mod tests {
                 .set(TEXTURE_STREAMING_SETTING_ID, SettingValue::Choice(mode.choice().into()))
                 .unwrap();
         }
+    }
+
+    /// The sampler is built with the Vulkan context, so the entry says a change
+    /// waits for the next launch, and it offers only levels a sampler takes.
+    #[test]
+    fn anisotropy_offers_the_sampler_levels_and_defaults_to_16() {
+        let mut registry = SettingsRegistry::default();
+        register_builtin_settings(&mut registry).unwrap();
+        let entry = registry.get(TEXTURE_ANISOTROPIC_LEVEL_SETTING_ID).unwrap();
+        assert_eq!(entry.value, SettingValue::Choice("16".into()));
+        assert!(entry.restart_required);
+        for level in TEXTURE_ANISOTROPIC_LEVELS {
+            registry
+                .set(TEXTURE_ANISOTROPIC_LEVEL_SETTING_ID, SettingValue::Choice(level.to_string()))
+                .unwrap();
+        }
+        assert!(registry
+            .set(TEXTURE_ANISOTROPIC_LEVEL_SETTING_ID, SettingValue::Choice("3".into()))
+            .is_err());
     }
 }

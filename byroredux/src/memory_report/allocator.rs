@@ -122,25 +122,12 @@ pub(crate) struct ReturnRecord {
 
 static LAST_RETURN: std::sync::Mutex<Option<ReturnRecord>> = std::sync::Mutex::new(None);
 
-/// The return is on by default (MRS-ALC-004). It can be disabled with
-/// `BYROREDUX_ALLOC_RETURN=0`. Every variant measured on 2026-12-05 raised
-/// the FNV soak's worst frame by 7-12 ms, while the RSS still saved at the
-/// end of a run was about 60 MiB (`memory-budget.md`).
+/// The return is off unless `BYROREDUX_ALLOC_RETURN=1`. Every variant measured
+/// on 2026-12-05 raised the FNV soak's worst frame by 7-12 ms, while the RSS
+/// still saved at the end of a run was about 60 MiB (`memory-budget.md`).
 fn returns_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| {
-        std::env::var("BYROREDUX_ALLOC_RETURN")
-            .ok()
-            .as_deref()
-            .map(|v| v.trim() != "0")
-            .unwrap_or(true)
-    })
-}
-
-#[allow(dead_code)]
-fn shader_cache_enabled() -> bool {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| parse_enabled(std::env::var("BYROREDUX_SHADER_CACHE").ok().as_deref()))
+    *ENABLED.get_or_init(|| parse_enabled(std::env::var("BYROREDUX_ALLOC_RETURN").ok().as_deref()))
 }
 
 fn parse_enabled(value: Option<&str>) -> bool {

@@ -985,6 +985,7 @@ fn install_universal_settings(
                 Err(error) => log::warn!("persisted upscaler '{spec}' is invalid: {error}"),
             }
         }
+    cli_args::apply_anisotropy_setting(&settings, renderer_config);
     boot::log_upscaler_selection(
         renderer_config.upscaler,
         upscaler_source,

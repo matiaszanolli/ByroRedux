@@ -5,6 +5,8 @@
 use std::sync::OnceLock;
 
 use anyhow::{bail, Result};
+use byroredux_core::settings::builtin::TEXTURE_ANISOTROPIC_LEVEL_SETTING_ID;
+use byroredux_core::settings::{SettingValue, SettingsRegistry};
 use byroredux_renderer::{FsrQuality, RendererConfig, TonemapOp, UpscalerMode, VolumetricsConfig};
 
 /// Process-wide effective args list. Phase 20 / 20.1 — main()
@@ -281,11 +283,6 @@ pub fn parse_renderer_config(args: &[String]) -> Result<RendererConfig> {
             _ => bail!("--rt-test-taa-gamma requires a positive number, got '{text}'"),
         },
     };
-    // M41 — enable shader compile cache via environment variable.
-    let _shader_cache_enabled = std::env::var("BYROREDUX_SHADER_CACHE")
-        .ok()
-        .map(|v| v.trim() == "1")
-        .unwrap_or(false);
     // Stage 1 (RENDERING-PLAN.md) — display transform + auto-exposure boot
     // state; both stay live-tunable via the `tonemap` / `exposure` console
     // commands afterwards.
@@ -317,8 +314,24 @@ pub fn parse_renderer_config(args: &[String]) -> Result<RendererConfig> {
         rt_test_no_gi_clamp,
         rt_test_no_reservoir_clamp,
         rt_test_taa_gamma_bits,
-    ..RendererConfig::default()
-})
+        // Not a flag: `apply_anisotropy_setting` lays the stored setting over it.
+        anisotropic_level: RendererConfig::default().anisotropic_level,
+    })
+}
+
+/// Put the `render.anisotropic_level` setting into the config. The samplers are
+/// built with the Vulkan context, so this has to run before it.
+pub(crate) fn apply_anisotropy_setting(settings: &SettingsRegistry, config: &mut RendererConfig) {
+    let Some(SettingValue::Choice(level)) = settings
+        .get(TEXTURE_ANISOTROPIC_LEVEL_SETTING_ID)
+        .map(|entry| &entry.value)
+    else {
+        return;
+    };
+    // The registry only holds the registered choices, which are all numbers.
+    if let Ok(level) = level.parse() {
+        config.anisotropic_level = level;
+    }
 }
 
 /// Parse an upscaler spec — the same grammar the CLI accepts, minus the flag
@@ -544,6 +557,23 @@ mod tests {
         let parsed = parse_renderer_config(&args(&["byroredux"])).unwrap();
         assert_eq!(parsed.upscaler, UpscalerMode::Fsr3(FsrQuality::Quality));
         assert_eq!(parsed, RendererConfig::default());
+    }
+
+    /// The `render.anisotropic_level` setting was registered and persisted but
+    /// read by nothing, so choosing a level changed no sampler.
+    #[test]
+    fn stored_anisotropy_level_reaches_the_renderer_config() {
+        let mut registry = SettingsRegistry::default();
+        byroredux_core::settings::builtin::register_builtin_settings(&mut registry).unwrap();
+        let mut config = RendererConfig::default();
+        apply_anisotropy_setting(&registry, &mut config);
+        assert_eq!(config, RendererConfig::default());
+
+        registry
+            .set(TEXTURE_ANISOTROPIC_LEVEL_SETTING_ID, SettingValue::Choice("4".into()))
+            .unwrap();
+        apply_anisotropy_setting(&registry, &mut config);
+        assert_eq!(config.anisotropic_level, 4);
     }
 
     /// #7029 — on every launch without `--upscaler`, `install_universal_settings`

@@ -5,6 +5,7 @@
 //! drift from the SDK dispatch boundary.
 
 use ash::vk;
+use byroredux_core::settings::builtin::TEXTURE_ANISOTROPIC_LEVEL_DEFAULT;
 use byroredux_fsr3_sys::{self as fsr3, QualityMode};
 use std::fmt;
 use std::str::FromStr;
@@ -173,12 +174,13 @@ pub enum VolumetricsConfigError {
 }
 
 /// Renderer options parsed once by the application and passed into Vulkan.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RendererConfig {
     pub upscaler: UpscalerMode,
     pub volumetrics: VolumetricsConfig,
-    pub anisotropic_level: f32,
-    pub shader_cache_enabled: bool,
+    /// Anisotropy of the material samplers (1 = off), from the
+    /// `render.anisotropic_level` setting. Capped to the device's limit.
+    pub anisotropic_level: u8,
     /// Stage 1 (RENDERING-PLAN.md) — active display transform at boot
     /// (ACES default, AgX behind `--tonemap agx`); the `tonemap` console
     /// command can flip it live afterwards.
@@ -254,8 +256,7 @@ impl Default for RendererConfig {
             rt_test_no_gi_clamp: false,
             rt_test_no_reservoir_clamp: false,
             rt_test_taa_gamma_bits: None,
-            anisotropic_level: 16.0,
-            shader_cache_enabled: false,
+            anisotropic_level: TEXTURE_ANISOTROPIC_LEVEL_DEFAULT,
         }
     }
 }

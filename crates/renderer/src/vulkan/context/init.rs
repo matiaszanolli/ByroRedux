@@ -383,7 +383,8 @@ impl VulkanContext {
             &device,
             &gpu_allocator,
             max_textures_per_binding,
-            renderer_config.anisotropic_level,
+            // 0 on a device without `samplerAnisotropy`, which leaves it off.
+            f32::from(renderer_config.anisotropic_level).min(device_caps.max_sampler_anisotropy),
             frame_extents
                 .material_mip_bias(renderer_config.upscaler)
                 .clamp(
