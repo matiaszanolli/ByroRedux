@@ -151,6 +151,8 @@ wait_layer Battle 20 "the recovery time to pass" '^Battle: none'
 wait_layer Location 5 "Location to resume" '^Location: Playing — DefaultPublic'
 pass "KillActor: Battle held for its recovery, then Location resumed"
 ask "levelup xp 2000" >/dev/null
+# LevelUpMenu pauses the game; close it so the sting can be consumed (RT-13 / #7900)
+ask "ui.close LevelUpMenu cancel" >/dev/null
 # Fallout3.exe's stings are sounds (#6901): MUSSuccess over the music, MUSDeath in its place.
 wait_layer Sting 10 "the level-up sting" '^Sting: Playing — MUSSuccess .*SOUN.* sound\\fx\\mus\\mus_success\.wav'
 [[ "$(layer Location)" == "Location: Playing — DefaultPublic"* && "$(layer Location)" != *"paused"* ]] \

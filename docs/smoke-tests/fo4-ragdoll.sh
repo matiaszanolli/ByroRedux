@@ -246,7 +246,8 @@ check_validation() {
 }
 
 launch MedTekResearch01
-check_kill MedTekResearch01 lvlferalghoul 0x084CEC ""
+# REFR 0x084CEC has an Initially Disabled enable parent; use 0x0860BE instead (no disabled parent)
+check_kill MedTekResearch01 lvlferalghoul 0x0860BE ""
 check_validation MedTekResearch01
 
 launch CharlestownHouse01
