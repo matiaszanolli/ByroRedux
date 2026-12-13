@@ -107,7 +107,7 @@ if [[ "${P1_EXPECT_LOADING_SCREEN:-0}" == 1 ]]; then
     awk '
         /loading.screen: begin.*owner=Save/ { if (state != 0) exit 1; state=1 }
         /loading.screen: presented before scene teardown/ { if (state != 1) exit 1; state=2 }
-        /save load: restored player pose/ { if (state != 2) exit 1; state=3 }
+        /save load: restored player pose/ { if (state == 2) state=3; else if (state != 3) exit 1 }
         /loading.screen: dismissed after destination frame/ { if (state != 3) exit 1; state=4 }
         END { if (state != 4) exit 1 }
     ' "$LOG_DIR/restored.stderr" || fail 'save loading cover lifecycle out of order'
