@@ -209,10 +209,10 @@ impl VulkanContext {
         // writes + same-frame eviction) do not run and waste GPU time until
         // the traced update pass lands in a follow-up revision.
         let rc = &mut self.radiance_cache;
-        // SAFETY: `cmd` is this slot's recording command buffer, outside a render
-        // pass, and `frame < MAX_FRAMES_IN_FLIGHT`; the cache is only ever used on
-        // the graphics queue.
         if self.renderer_config.rt_test_lod_telemetry {
+            // SAFETY: `cmd` is this slot's recording command buffer, outside a
+            // render pass, and `frame < MAX_FRAMES_IN_FLIGHT`; the cache is only
+            // ever used on the graphics queue.
             unsafe {
                 rc.dispatch(
                     &self.device,

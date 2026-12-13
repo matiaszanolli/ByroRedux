@@ -1456,11 +1456,10 @@ pub const FAR_SUN_MAX_TAPS: u32 = 48;
 // triangle.frag ramp is `SHADOW_FADE_END  →  SHADOW_FADE_END + FAR_SUN_RAMP_WIDTH`.
 pub const FAR_SUN_RAMP_WIDTH: f32 = 600.0;
 
-// Derived fade edges from the reach. The far_sun_shadow.comp uses
-// `smoothstep(40.0, 48.0, float(tap))` as the per‑tap search-end fade;
-// those values are expressed as fractions of FAR_SUN_REACH below.
-pub const FAR_SUN_TAP_MIN: f32 = 40.0 / 8000.0;
-pub const FAR_SUN_TAP_MAX: f32 = 48.0 / 8000.0;
+// The march's end fade, in tap numbers: a hit fades out between these two
+// taps so the search ends without an edge. Not distances.
+pub const FAR_SUN_TAP_MIN: f32 = 40.0;
+pub const FAR_SUN_TAP_MAX: f32 = 48.0;
 
 // Bias and thickness fractions (per‑ray‑depth multipliers) that the shaders
 // clamp to fixed ranges. These mirror the inline constants in
@@ -1474,6 +1473,10 @@ const _: () = {
     assert!(DIRECTIONAL_SHADOW_TRACE_DISTANCE >= SHADOW_FADE_END);
     assert!(FAR_SUN_REACH > 0.0);
     assert!(FAR_SUN_MAX_TAPS > 2);
+    // The end fade covers the last taps; below the first tap it would zero every hit.
+    assert!(FAR_SUN_TAP_MIN > FAR_SUN_MAX_TAPS as f32 / 2.0);
+    assert!(FAR_SUN_TAP_MIN < FAR_SUN_TAP_MAX);
+    assert!(FAR_SUN_TAP_MAX <= FAR_SUN_MAX_TAPS as f32);
 };
 
 // Vulkan's instance mask is eight bits. Pin the complete cross-CPU/GPU
