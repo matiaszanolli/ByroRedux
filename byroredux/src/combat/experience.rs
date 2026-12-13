@@ -22,7 +22,7 @@ pub(crate) struct PlayerDamageDealt(pub HashMap<EntityId, f32>);
 impl Resource for PlayerDamageDealt {}
 
 /// Add the player's `dealt` damage on `target` to its kill-experience share.
-fn note_player_damage(world: &World, aggressor: EntityId, target: EntityId, dealt: f32) {
+pub(crate) fn note_player_damage(world: &World, aggressor: EntityId, target: EntityId, dealt: f32) {
     let is_player = PlayerEntity::get(world) == Some(aggressor);
     if !is_player || dealt <= 0.0 || world.try_resource::<ExperienceRules>().is_none() {
         return;
@@ -139,7 +139,7 @@ pub(crate) fn install_experience_rules(
 /// Award the player the kill experience for `victim` (see
 /// [`ExperienceRules`]), composed by the player's `Adjust Experience Points`
 /// perks (hook 9 — Swift Learner), and roll over any level it completes.
-fn award_kill_experience(world: &World, victim: EntityId, health_avif: u32) {
+pub(crate) fn award_kill_experience(world: &World, victim: EntityId, health_avif: u32) {
     use byroredux_core::character::CharacterLevel;
     let Some(rules) = world
         .try_resource::<ExperienceRules>()

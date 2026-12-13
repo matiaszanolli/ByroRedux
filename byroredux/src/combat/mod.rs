@@ -20,5 +20,13 @@ pub(crate) use death::*;
 pub(crate) use experience::*;
 pub(crate) use common::*;
 
+// Re-export types
+pub(crate) use common::{CombatState, MeleeState, CombatTraceEntry, ReachMiss, DamageThresholdRules};
+pub(crate) use damage::*;
+pub(crate) use defense::*;
+pub(crate) use death::*;
+pub(crate) use experience::*;
+pub(crate) use common::*;
+
 // Re-export constants from their owning modules
 pub(crate) use input::{MELEE_REACH_BU, MELEE_SWING_CORRIDOR_RADIUS_BU, MELEE_COOLDOWN_SECONDS, UNARMED_DAMAGE};

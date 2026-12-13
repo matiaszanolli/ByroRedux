@@ -28,17 +28,7 @@ pub(crate) fn attack_damage_against(world: &World, aggressor: EntityId, target: 
         .max(0.0)
 }
 
-/// Weapon-scaled swing cooldown. `EquippedWeapon::speed` is a cadence
-/// multiplier (>1.0 = faster attacks) on [`MELEE_COOLDOWN_SECONDS`]; `0.0`
-/// (unset/undecoded) falls back to the flat baseline.
-pub(crate) fn attack_cooldown_seconds(world: &World, aggressor: EntityId) -> f32 {
-    world
-        .get::<EquippedWeapon>(aggressor)
-        .filter(|weapon| weapon.speed > 0.0)
-        .map_or(MELEE_COOLDOWN_SECONDS, |weapon| {
-            MELEE_COOLDOWN_SECONDS / weapon.speed
-        })
-}
+
 
 /// Same-frame HitEvent → Health damage → death transition.
 pub(crate) fn combat_damage_system(world: &World, _dt: f32) {

@@ -1583,6 +1583,19 @@ mod tests {
         assert!(recipes_at(&world, forge).is_empty());
     }
 
+    /// A recipe that names no created object is not offered. Vanilla Skyrim authors seven, and the retail game
+    /// offers none of them (corpus §3).
+    #[test]
+    fn a_recipe_with_no_created_object_is_not_listed() {
+        let (mut world, _, forge, _) = world_with_bench();
+        let mut index = EsmIndex { game: GameKind::Skyrim, ..Default::default() };
+        index.recipes.insert(RECIPE, CobjRecord { form_id: RECIPE, created_form: 0, workbench_form: FORGE_KW, components: vec![(IRON_INGOT, 1)], created_count: 1, ..Default::default() });
+        furniture(&mut index, FORGE, FORGE_KW, WorkbenchData::CREATE_OBJECT, SKILL_SMITHING);
+        install_crafting(&mut world, &index);
+        assert!(recipes_at(&world, forge).is_empty());
+        assert!(craft(&world, RECIPE, forge).is_err());
+    }
+
     /// A condition the engine does not model blocks the recipe and is named, unless a readable arm of its OR
     /// block already allows it; a readable condition that fails hides the recipe whatever else is unread
     /// (CRFT-GATE-003).
