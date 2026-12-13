@@ -83,6 +83,8 @@
 // Glass reflection and sky escape reaches (triangle.frag, #7525)
 #define RT_GLASS_REFLECTION_MAX_DIST 3000.0
 #define RT_SKY_ESCAPE_MAX_DIST 6000.0
+// Ray query flags
+#define RAY_FLAGS_OPAQUE 1
 
 // Vertex layout (global SSBO)
 #define VERTEX_STRIDE_FLOATS 26u
@@ -437,9 +439,9 @@
 // One-bounce GI light cap (shadow ray per light at a bounce hit)
 #define GI_HIT_LIGHT_CAP 8u
 #define GI_SAMPLE_LUMINANCE_CLAMP 3.1415927
-#define RADIANCE_CACHE_SCENE_SCALE 16.0
-#define RADIANCE_CACHE_LOGARITHM_BASE 2.0
-#define RADIANCE_CACHE_LEVEL_BIAS 1.0
+#define RADIANCE_CACHE_SCENE_SCALE 64.0
+#define RADIANCE_CACHE_LOGARITHM_BASE 4.0
+#define RADIANCE_CACHE_LEVEL_BIAS 8.0
 
 // Caustic accumulation
 #define CAUSTIC_FIXED_SCALE 65536.0

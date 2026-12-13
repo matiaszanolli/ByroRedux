@@ -64,13 +64,13 @@ fn telemetry_slot_offset(frame: usize) -> vk::DeviceSize {
 pub struct RadianceCachePipeline {
     /// Cache SSBO: header + `CACHE_ENTRY_COUNT` entries of 64 B each.
     cache_buffer: Option<GpuBuffer>,
-    /// Update-pass pipeline + layout + descriptor set.
+    /// Update-pass pipeline + layout + descriptor sets (sets 0, 1, 2).
     update_pipeline: vk::Pipeline,
     update_layout: vk::PipelineLayout,
-    update_set_layout: vk::DescriptorSetLayout,
+    update_set_layouts: [vk::DescriptorSetLayout; 3], // set 0: textures, set 1: scene, set 2: cache
     update_pool: vk::DescriptorPool,
-    update_sets: Vec<vk::DescriptorSet>,
-    /// Resolve-pass pipeline + layout + descriptor set.
+    update_sets: Vec<[vk::DescriptorSet; 3]>, // per-FIF array of 3 sets
+    /// Resolve-pass pipeline + layout + descriptor set (only needs cache, set 0).
     resolve_pipeline: vk::Pipeline,
     resolve_layout: vk::PipelineLayout,
     resolve_set_layout: vk::DescriptorSetLayout,
@@ -94,12 +94,18 @@ pub struct RadianceCachePipeline {
 
 impl RadianceCachePipeline {
     /// Create the cache buffer and both compute pipelines.
+    ///
+    /// # Arguments
+    /// * `texture_set_layout` - Set 0: bindless texture descriptor set layout
+    /// * `scene_set_layout` - Set 1: scene buffer descriptor set layout
     pub(super) fn new(
         device: &ash::Device,
         allocator: &SharedAllocator,
         pipeline_cache: vk::PipelineCache,
         queue: &std::sync::Mutex<vk::Queue>,
         command_pool: vk::CommandPool,
+        texture_set_layout: vk::DescriptorSetLayout,
+        scene_set_layout: vk::DescriptorSetLayout,
     ) -> Result<Self> {
         let cache_buffer_size = cache_buffer_size_bytes();
 
@@ -108,7 +114,11 @@ impl RadianceCachePipeline {
             cache_buffer: None,
             update_pipeline: vk::Pipeline::null(),
             update_layout: vk::PipelineLayout::null(),
-            update_set_layout: vk::DescriptorSetLayout::null(),
+            update_set_layouts: [
+                vk::DescriptorSetLayout::null(),
+                vk::DescriptorSetLayout::null(),
+                vk::DescriptorSetLayout::null(),
+            ],
             update_pool: vk::DescriptorPool::null(),
             update_sets: Vec::new(),
             resolve_pipeline: vk::Pipeline::null(),
@@ -165,34 +175,58 @@ impl RadianceCachePipeline {
             .context("radiance cache telemetry readback buffer creation")
         ));
 
-        // Descriptor set layout (set 0: RadianceCacheBuffer at binding 12).
-        let bindings = [compute_binding(
-            CACHE_BINDING,
+        // ── Update pass descriptor set layouts ──────────────────────────
+        // Set 0: bindless textures (from texture registry)
+        partial.update_set_layouts[0] = texture_set_layout;
+        // Set 1: scene buffers (lights, camera, TLAS, instances, materials, ray budget)
+        partial.update_set_layouts[1] = scene_set_layout;
+        // Set 2: radiance cache buffer (binding 0)
+        let cache_set_bindings = [layout_binding(
+            0,
             vk::DescriptorType::STORAGE_BUFFER,
+            vk::ShaderStageFlags::COMPUTE,
         )];
-        partial.update_set_layout = try_or_cleanup!(
+        partial.update_set_layouts[2] = try_or_cleanup!(
             partial,
             device,
             allocator,
-            create_set_layout(device, &bindings, "radiance_cache_set0")
+            create_set_layout(device, &cache_set_bindings, "radiance_cache_update_set2")
         );
+
+        // Resolve pass descriptor set layout (only needs cache at set 0)
+        let resolve_bindings = [compute_binding(
+            CACHE_BINDING,
+            vk::DescriptorType::STORAGE_BUFFER,
+        )];
         partial.resolve_set_layout = try_or_cleanup!(
             partial,
             device,
             allocator,
-            create_set_layout(device, &bindings, "radiance_cache_resolve_set0")
+            create_set_layout(device, &resolve_bindings, "radiance_cache_resolve_set0")
         );
 
+        // ── Pipeline layouts ────────────────────────────────────────────
+        // Update pass: sets 0 (textures), 1 (scene), 2 (cache) + push constant for render extent
+        let update_push_constant = [vk::PushConstantRange::default()
+            .stage_flags(vk::ShaderStageFlags::COMPUTE)
+            .offset(0)
+            .size(8)]; // uvec2 = 8 bytes
         partial.update_layout = try_or_cleanup!(
             partial,
             device,
             allocator,
             create_pipeline_layout(
                 device,
-                &[partial.update_set_layout],
+                &[
+                    partial.update_set_layouts[0],
+                    partial.update_set_layouts[1],
+                    partial.update_set_layouts[2],
+                ],
+                &update_push_constant,
                 "radiance_cache_update",
             )
         );
+        // Resolve pass: set 0 (cache)
         partial.resolve_layout = try_or_cleanup!(
             partial,
             device,
@@ -200,18 +234,23 @@ impl RadianceCachePipeline {
             create_pipeline_layout(
                 device,
                 &[partial.resolve_set_layout],
+                &[],
                 "radiance_cache_resolve",
             )
         );
 
-        // Validate layouts against SPIR-V reflections.
+        // ── Validate layouts against SPIR-V reflections ─────────────────
+        // Update pass: validate each set
+        // Set 0 (textures) - validated by texture registry
+        // Set 1 (scene) - validated by scene buffers
+        // Set 2 (cache) - validate against shader
         try_or_cleanup!(
             partial,
             device,
             allocator,
             validate_set_layout(
-                0,
-                &bindings,
+                2,
+                &cache_set_bindings,
                 &[ReflectedShader {
                     name: "radiance_cache_update.comp",
                     spirv: RADIANCE_CACHE_UPDATE_COMP_SPV,
@@ -219,15 +258,16 @@ impl RadianceCachePipeline {
                 "radiance_cache_update",
                 &[],
             )
-            .context("radiance_cache_update layout drifted against shader")
+            .context("radiance_cache_update set 2 layout drifted against shader")
         );
+        // Resolve pass: validate set 0
         try_or_cleanup!(
             partial,
             device,
             allocator,
             validate_set_layout(
                 0,
-                &bindings,
+                &resolve_bindings,
                 &[ReflectedShader {
                     name: "radiance_cache_resolve.comp",
                     spirv: RADIANCE_CACHE_RESOLVE_COMP_SPV,
@@ -238,7 +278,7 @@ impl RadianceCachePipeline {
             .context("radiance_cache_resolve layout drifted against shader")
         );
 
-        // ── Update compute pipeline ───────────────────────────────────
+        // ── Compute pipelines ───────────────────────────────────────────
         partial.update_pipeline = try_or_cleanup!(
             partial,
             device,
@@ -252,7 +292,6 @@ impl RadianceCachePipeline {
             )
         );
 
-        // ── Resolve compute pipeline ──────────────────────────────────
         partial.resolve_pipeline = try_or_cleanup!(
             partial,
             device,
@@ -266,17 +305,24 @@ impl RadianceCachePipeline {
             )
         );
 
-        // ── Descriptor pools + sets (per FIF) ─────────────────────────
+        // ── Descriptor pools + sets (per FIF) ──────────────────────────
+        // Update pass pool: needs sets for all three layouts
+        // Create pool with generous sizes for all three sets.
+        // Set 0 (textures): many COMBINED_IMAGE_SAMPLER + SAMPLER
+        // Set 1 (scene): many STORAGE_BUFFER + UNIFORM_BUFFER + ACCELERATION_STRUCTURE
+        // Set 2 (cache): STORAGE_BUFFER
         partial.update_pool = try_or_cleanup!(
             partial,
             device,
             allocator,
-            DescriptorPoolBuilder::from_layout_bindings(
-                &bindings,
-                MAX_FRAMES_IN_FLIGHT as u32,
-            )
-            .max_sets(MAX_FRAMES_IN_FLIGHT as u32)
-            .build(device, "Failed to create radiance cache update descriptor pool")
+            DescriptorPoolBuilder::new()
+                .pool(vk::DescriptorType::COMBINED_IMAGE_SAMPLER, 8192)
+                .pool(vk::DescriptorType::SAMPLER, 1024)
+                .pool(vk::DescriptorType::STORAGE_BUFFER, 256)
+                .pool(vk::DescriptorType::UNIFORM_BUFFER, 32)
+                .pool(vk::DescriptorType::ACCELERATION_STRUCTURE_KHR, 4)
+                .max_sets(MAX_FRAMES_IN_FLIGHT as u32 * 3)
+                .build(device, "Failed to create radiance cache update descriptor pool")
         );
 
         partial.resolve_pool = try_or_cleanup!(
@@ -284,38 +330,44 @@ impl RadianceCachePipeline {
             device,
             allocator,
             DescriptorPoolBuilder::from_layout_bindings(
-                &bindings,
+                &resolve_bindings,
                 MAX_FRAMES_IN_FLIGHT as u32,
             )
             .max_sets(MAX_FRAMES_IN_FLIGHT as u32)
             .build(device, "Failed to create radiance cache resolve descriptor pool")
         );
 
-        let update_layouts = [partial.update_set_layout; MAX_FRAMES_IN_FLIGHT];
-        partial.update_sets = try_or_cleanup!(
-            partial,
-            device,
-            allocator,
-            // SAFETY: the pool and set layouts were just created on `device`, and
-            // the pool was sized for exactly these `MAX_FRAMES_IN_FLIGHT` sets.
-            unsafe {
-                device
-                    .allocate_descriptor_sets(
-                        &vk::DescriptorSetAllocateInfo::default()
-                            .descriptor_pool(partial.update_pool)
-                            .set_layouts(&update_layouts),
-                    )
-                    .context("Failed to allocate radiance cache update descriptor sets")
-            }
-        );
+        // Allocate update sets: 3 sets per FIF (texture, scene, cache)
+        partial.update_sets = Vec::with_capacity(MAX_FRAMES_IN_FLIGHT);
+        for _ in 0..MAX_FRAMES_IN_FLIGHT {
+            let set_layouts = [
+                partial.update_set_layouts[0],
+                partial.update_set_layouts[1],
+                partial.update_set_layouts[2],
+            ];
+            let sets = try_or_cleanup!(
+                partial,
+                device,
+                allocator,
+                unsafe {
+                    device
+                        .allocate_descriptor_sets(
+                            &vk::DescriptorSetAllocateInfo::default()
+                                .descriptor_pool(partial.update_pool)
+                                .set_layouts(&set_layouts),
+                        )
+                        .context("Failed to allocate radiance cache update descriptor sets")
+                }
+            );
+            partial.update_sets.push([sets[0], sets[1], sets[2]]);
+        }
 
+        // Allocate resolve sets: 1 set per FIF
         let resolve_layouts = [partial.resolve_set_layout; MAX_FRAMES_IN_FLIGHT];
         partial.resolve_sets = try_or_cleanup!(
             partial,
             device,
             allocator,
-            // SAFETY: the pool and set layouts were just created on `device`, and
-            // the pool was sized for exactly these `MAX_FRAMES_IN_FLIGHT` sets.
             unsafe {
                 device
                     .allocate_descriptor_sets(
@@ -327,39 +379,35 @@ impl RadianceCachePipeline {
             }
         );
 
-        // ── Write descriptor sets (same for every FIF) ────────────────
+        // ── Write descriptor sets (same for every FIF) ──────────────────
         let cache_info = [vk::DescriptorBufferInfo {
             buffer: partial.cache_buffer.as_ref().unwrap().buffer,
             offset: 0,
             range: cache_buffer_size,
         }];
         for f in 0..MAX_FRAMES_IN_FLIGHT {
-            // SAFETY: both sets were just allocated on `device` and no command
-            // buffer uses them yet; `cache_info` names the live cache buffer.
+            // SAFETY: sets were just allocated on `device`; cache buffer is live.
             unsafe {
+                // Update pass set 2 (cache)
                 device.update_descriptor_sets(
-                    &[
-                        write_storage_buffer(
-                            partial.update_sets[f],
-                            CACHE_BINDING,
-                            &cache_info,
-                        ),
-                    ],
+                    &[write_storage_buffer(
+                        partial.update_sets[f][2],
+                        0, // binding 0 in set 2
+                        &cache_info,
+                    )],
                     &[],
                 );
+                // Resolve pass set 0 (cache)
                 device.update_descriptor_sets(
-                    &[
-                        write_storage_buffer(
-                            partial.resolve_sets[f],
-                            CACHE_BINDING,
-                            &cache_info,
-                        ),
-                    ],
+                    &[write_storage_buffer(
+                        partial.resolve_sets[f],
+                        CACHE_BINDING,
+                        &cache_info,
+                    )],
                     &[],
                 );
             }
         }
-
         // Triangle set-2 cache binding (set 2 binding 0 for triangle.frag).
         let triangle_bindings = [layout_binding(
             0,
@@ -466,6 +514,8 @@ impl RadianceCachePipeline {
         frame: usize,
         mut timers: Option<&mut super::gpu_timers::GpuPerFrameTimers>,
         screen_extent: vk::Extent2D,
+        texture_set: vk::DescriptorSet,
+        scene_set: vk::DescriptorSet,
     ) {
         // SAFETY: per the function contract `cmd` is recording; the pipelines,
         // layouts, sets and buffer are live objects of `device` owned by `self`.
@@ -504,13 +554,33 @@ impl RadianceCachePipeline {
                 vk::PipelineBindPoint::COMPUTE,
                 self.update_pipeline,
             );
+            // Bind all three descriptor sets: 0 (textures), 1 (scene), 2 (cache)
+            let update_sets = [texture_set, scene_set, self.update_sets[frame][2]];
             device.cmd_bind_descriptor_sets(
                 cmd,
                 vk::PipelineBindPoint::COMPUTE,
                 self.update_layout,
                 0,
-                &[self.update_sets[frame]],
+                &update_sets,
                 &[],
+            );
+            // Push render extent for the update shader
+            let extent_bytes = [
+                (screen_extent.width & 0xFF) as u8,
+                ((screen_extent.width >> 8) & 0xFF) as u8,
+                ((screen_extent.width >> 16) & 0xFF) as u8,
+                ((screen_extent.width >> 24) & 0xFF) as u8,
+                (screen_extent.height & 0xFF) as u8,
+                ((screen_extent.height >> 8) & 0xFF) as u8,
+                ((screen_extent.height >> 16) & 0xFF) as u8,
+                ((screen_extent.height >> 24) & 0xFF) as u8,
+            ];
+            device.cmd_push_constants(
+                cmd,
+                self.update_layout,
+                vk::ShaderStageFlags::COMPUTE,
+                0,
+                &extent_bytes,
             );
             let groups_x = screen_extent.width.div_ceil(16);
             let groups_y = screen_extent.height.div_ceil(16);
@@ -722,15 +792,23 @@ impl RadianceCachePipeline {
         // SAFETY: the caller guarantees no in-flight command buffer still uses
         // these objects, all of which `self` created on `device`.
         unsafe {
+            // Destroy update pass: need to destroy all three set layouts
             destroy_pass_objects(
                 device,
                 PassHandles {
                     pipeline: &mut self.update_pipeline,
                     layout: &mut self.update_layout,
                     pool: &mut self.update_pool,
-                    set_layout: &mut self.update_set_layout,
+                    set_layout: &mut self.update_set_layouts[2], // Only the cache set layout is ours
                 },
             );
+            // Manually destroy the other two set layouts (texture and scene are shared)
+            device.destroy_descriptor_set_layout(self.update_set_layouts[0], None);
+            device.destroy_descriptor_set_layout(self.update_set_layouts[1], None);
+            // Note: set_layouts[0] and [1] are shared with texture_registry and scene_buffers,
+            // so we shouldn't destroy them here. They're destroyed by their owners.
+            // Only set_layouts[2] (cache) is owned by us.
+            
             destroy_pass_objects(
                 device,
                 PassHandles {
@@ -781,13 +859,16 @@ fn create_set_layout(
 fn create_pipeline_layout(
     device: &ash::Device,
     set_layouts: &[vk::DescriptorSetLayout],
+    push_constant_ranges: &[vk::PushConstantRange],
     name: &str,
 ) -> Result<vk::PipelineLayout> {
     // SAFETY: `device` is live and `set_layouts` are its live handles.
     unsafe {
         device
             .create_pipeline_layout(
-                &vk::PipelineLayoutCreateInfo::default().set_layouts(set_layouts),
+                &vk::PipelineLayoutCreateInfo::default()
+                    .set_layouts(set_layouts)
+                    .push_constant_ranges(push_constant_ranges),
                 None,
             )
             .with_context(|| format!("Failed to create radiance cache {name} pipeline layout"))

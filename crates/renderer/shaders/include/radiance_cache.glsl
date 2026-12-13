@@ -82,17 +82,16 @@ ivec3 radianceCacheQuantize(vec3 worldPos, uint level) {
 }
 
 // ── Hash ──────────────────────────────────────────────────────────────
-// Hash (level, quantized position) -> slot index [0, cacheEntryCount).
-// Open addressing is NOT used: on collision the slot is overwritten, and the
-// entry carries its key so a lookup can confirm a match and degrade to a miss
-// — a full table falls back to the untraced share, never to wrong radiance
-// (RCG-MEM-002).
+// Hash (level, quantized position) -> full 32-bit key.
+// The slot index is (key & (entryCount - 1)). The entry stores the full key
+// so a lookup can confirm a match and degrade to a miss on collision
+// (RCG-MEM-002). Slot 0 is valid when the full key hashes to 0.
 uint radianceCacheHash(uint level, ivec3 qpos) {
     uint h = level * 40503u;                    // golden-ratio-style mix
     h ^= uint(qpos.x) + 40503u + (h << 6u) + (h >> 2u);
     h ^= uint(qpos.y) + 40503u + (h << 6u) + (h >> 2u);
     h ^= uint(qpos.z) + 40503u + (h << 6u) + (h >> 2u);
-    return h & (radianceCache.cacheEntryCount - 1u);          // entryCount is a power of two
+    return h;                                   // full 32-bit key
 }
 
 // ── Level selection ───────────────────────────────────────────────────
@@ -117,9 +116,10 @@ uint radianceCacheLevel(vec3 worldPos, vec3 cameraPos) {
 bool radianceCacheQuery(vec3 worldPos, vec3 cameraPos, out vec4 outRadiance) {
     uint level = radianceCacheLevel(worldPos, cameraPos);
     ivec3 qpos = radianceCacheQuantize(worldPos, level);
-    uint key = radianceCacheHash(level, qpos);
-    RadianceCacheEntry entry = radianceCache.entries[key];
-    if (entry.key == key && entry.key != 0u) {
+    uint fullKey = radianceCacheHash(level, qpos);
+    uint slot = fullKey & (radianceCache.cacheEntryCount - 1u);
+    RadianceCacheEntry entry = radianceCache.entries[slot];
+    if (entry.key == fullKey && entry.key != 0u) {
         outRadiance = entry.radiance;
         return true;
     }
@@ -134,10 +134,11 @@ bool radianceCacheQuery(vec3 worldPos, vec3 cameraPos, out vec4 outRadiance) {
 void radianceCacheUpdateHit(vec3 worldPos, vec3 cameraPos, vec4 radiance) {
     uint level = radianceCacheLevel(worldPos, cameraPos);
     ivec3 qpos = radianceCacheQuantize(worldPos, level);
-    uint key = radianceCacheHash(level, qpos);
-    radianceCache.entries[key].radiance = radiance;
-    radianceCache.entries[key].key = key;
-    radianceCache.entries[key].age = radianceCache.cacheFrame;
+    uint fullKey = radianceCacheHash(level, qpos);
+    uint slot = fullKey & (radianceCache.cacheEntryCount - 1u);
+    radianceCache.entries[slot].radiance = radiance;
+    radianceCache.entries[slot].key = fullKey;
+    radianceCache.entries[slot].age = radianceCache.cacheFrame;
 }
 
 void radianceCacheUpdateMiss(vec3 worldPos, vec3 cameraPos) {
@@ -145,9 +146,10 @@ void radianceCacheUpdateMiss(vec3 worldPos, vec3 cameraPos) {
     // voxel is not evicted while the update fraction is sparse (RCG-UPD-002).
     uint level = radianceCacheLevel(worldPos, cameraPos);
     ivec3 qpos = radianceCacheQuantize(worldPos, level);
-    uint key = radianceCacheHash(level, qpos);
-    if (radianceCache.entries[key].key == key) {
-        radianceCache.entries[key].age = radianceCache.cacheFrame;
+    uint fullKey = radianceCacheHash(level, qpos);
+    uint slot = fullKey & (radianceCache.cacheEntryCount - 1u);
+    if (radianceCache.entries[slot].key == fullKey) {
+        radianceCache.entries[slot].age = radianceCache.cacheFrame;
     }
 }
 

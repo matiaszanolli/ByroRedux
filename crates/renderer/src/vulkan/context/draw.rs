@@ -202,7 +202,7 @@ impl VulkanContext {
             &mut t,
         );
 
-        // Radiance cache update + resolve (RCG PRD scaffold). Runs after the
+        // Radiance cache update + resolve (RCG PRD). Runs after the
         // TLAS is built (cluster cull above) and before the main render pass
         // reads the cache at its bounce hits. Gated behind
         // `rt_test_lod_telemetry` so the scaffold dispatches (test-pattern
@@ -220,6 +220,8 @@ impl VulkanContext {
                     frame,
                     self.gpu_timers.as_mut(),
                     self.frame_extents.render,
+                    self.texture_registry.descriptor_set(frame),
+                    self.scene_buffers.descriptor_set(frame),
                 );
                 // Barrier: resolve writes → fragment reads on the cache SSBO.
                 // SAFETY: `cmd` is recording; a global memory barrier names no handles.

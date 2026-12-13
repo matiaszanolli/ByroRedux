@@ -69,12 +69,9 @@ void main() {
             radianceCache.entries[base + i].age = radianceCache.cacheFrame;
             localOccupancy += 1u;
         } else {
-            // Age the entry. Evict if it's been stale too long
-            // (RCG-UPD-002: staleFrameNumMax-style cap).
-            uint newAge = e.age + 1u;
-            radianceCache.entries[base + i].age = newAge;
-            if (radianceCache.cacheFrame - newAge
-                > radianceCache.cacheStaleFrames) {
+            // Entry not written this frame. age is absolute frame of last write.
+            // Evict if it's been stale too long (RCG-UPD-002: staleFrameNumMax-style cap).
+            if (radianceCache.cacheFrame - e.age > radianceCache.cacheStaleFrames) {
                 radianceCache.entries[base + i].key = 0u;
                 radianceCache.entries[base + i].radiance = vec4(0.0);
                 radianceCache.entries[base + i].normalDir = vec4(0.0);

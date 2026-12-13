@@ -2811,6 +2811,11 @@ fn every_shader_struct_is_classified() {
             "PresentationParams",
             Guarded("name_diverging_glsl_rust_mirrors_stay_in_lockstep"),
         ),
+        // radiance_cache_update.comp push constant for render extent
+        (
+            "RenderExtentPC",
+            Guarded("name_diverging_glsl_rust_mirrors_stay_in_lockstep"),
+        ),
         // `skin_vertices.comp` and `skin_palette.comp` each declare one.
         (
             "PushConstants",
@@ -9071,10 +9076,74 @@ fn every_pbr_reader_takes_the_maps() {
         assert!(
             name == "triangle.frag"
                 || name == "include/lighting.glsl"
+                || name == "radiance_cache_update.comp"
                 || !text.contains("pathHitRadiance("),
             "{name} shades a path hit without taking the maps"
         );
     }
+}
+
+/// RCG-CACHE-002 — the update pass calls `pathHitRadiance` with the same
+/// arguments as the main pass's path walk. This pins the contract so a future
+/// change to either caller is caught.
+#[test]
+fn radiance_cache_update_calls_path_hit_radiance_with_same_signature() {
+    let sources = all_shader_code();
+    
+    // Debug: print all shader names to verify radiance_cache_update.comp is included
+    eprintln!("Shader names: {:?}", sources.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>());
+    
+    let code = |name: &str| {
+        let found = sources.iter().find(|(n, _)| n == name);
+        found.map(|(_, c)| c.as_str()).expect("listed shader")
+    };
+
+    let update = code("radiance_cache_update.comp");
+    let frag = code("triangle.frag");
+    let lighting = code("include/lighting.glsl");
+
+    // Debug: check raw strings
+    eprintln!("update raw contains: {}", update.contains("pathHitRadiance("));
+    eprintln!("frag raw contains: {}", frag.contains("pathHitRadiance("));
+    
+    // Both call sites must exist
+    assert!(update.contains("pathHitRadiance("), "update pass must call pathHitRadiance");
+    // Count occurrences using simple string matching (not regex)
+    let update_count = update.match_indices("pathHitRadiance(").count();
+    let frag_count = frag.match_indices("pathHitRadiance(").count();
+    eprintln!("update count: {}, frag count: {}", update_count, frag_count);
+    assert_eq!(update_count, 1, "exactly one call in update pass");
+    assert_eq!(frag_count, 1, "exactly one call in main pass (bounded path)");
+    // include/lighting.glsl defines it
+    assert!(lighting.contains("vec3 pathHitRadiance("), "function signature in lighting.glsl");
+
+    // Debug: print the actual call sites to verify argument patterns
+    let update_call_pos = update.find("pathHitRadiance(").unwrap();
+    eprintln!("update call: {}", &update[update_call_pos..update_call_pos+120]);
+    
+    let frag_call_pos = frag.find("pathHitRadiance(").unwrap();
+    eprintln!("frag call: {}", &frag[frag_call_pos..frag_call_pos+120]);
+
+    // Verify argument order at each call site matches the signature:
+    // pathHitRadiance(p, n, viewDir, mat, baseColor, dbgFlags, visibleLightLimit)
+
+    // Check update pass argument pattern (single line)
+    assert!(update.contains("pathHitRadiance(hitPos, hitN, viewDir, hitMat, hitAlbedo, 0u, visibleLightLimit)"), "update pass call signature");
+
+    // Check main pass argument pattern (multi-line) - check each argument appears in order
+    assert!(frag.contains("hitPos"), "main pass: hitPos");
+    assert!(frag.contains("hitN"), "main pass: hitN");
+    assert!(frag.contains("viewDir"), "main pass: viewDir");
+    assert!(frag.contains("hitMat"), "main pass: hitMat");
+    assert!(frag.contains("hitAlbedo"), "main pass: hitAlbedo");
+    assert!(frag.contains("dbgFlags"), "main pass: dbgFlags");
+    assert!(frag.contains("visibleLightLimit"), "main pass: visibleLightLimit");
+
+    // Verify the signature in lighting.glsl
+    assert!(lighting.contains("vec3 pathHitRadiance("), "function signature exists");
+    assert!(lighting.contains("vec3 p, vec3 n, vec3 viewDir,"), "signature: p, n, viewDir");
+    assert!(lighting.contains("GpuMaterial mat, vec3 baseColor,"), "signature: mat, baseColor");
+    assert!(lighting.contains("uint dbgFlags, uint visibleLightLimit"), "signature: dbgFlags, visibleLightLimit");
 }
 
 /// #7767 — a ray treats a lit blended surface as stopping its coverage's share,

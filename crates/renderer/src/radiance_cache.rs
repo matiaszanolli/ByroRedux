@@ -28,12 +28,11 @@ pub fn radiance_cache_quantize(world_pos: [f32; 3], level: u32) -> [i32; 3] {
 }
 
 // ── Hash ──────────────────────────────────────────────────────────────
-// Mirrors `radianceCacheHash` in radiance_cache.glsl. Returns the slot index
-// after masking with (entry_count - 1), so entry_count must be a power of two.
-// On collision the slot is overwritten; the entry carries its key so a lookup
-// can confirm a match and degrade to a miss — a full table falls back to the
-// untraced share, never to wrong radiance (RCG-MEM-002).
-pub fn radiance_cache_hash(level: u32, qpos: [i32; 3], entry_count: u32) -> u32 {
+// Mirrors `radianceCacheHash` in radiance_cache.glsl. Returns the full 32-bit key.
+// The caller masks with (entry_count - 1) to get the slot index. The entry stores
+// the full key so a lookup can confirm a match and degrade to a miss on collision
+// (RCG-MEM-002). Slot 0 is valid when the full key hashes to 0.
+pub fn radiance_cache_hash(level: u32, qpos: [i32; 3]) -> u32 {
     let mut h = level.wrapping_mul(40503u32);
     h ^= (qpos[0] as u32)
         .wrapping_add(40503u32)
@@ -47,7 +46,7 @@ pub fn radiance_cache_hash(level: u32, qpos: [i32; 3], entry_count: u32) -> u32 
         .wrapping_add(40503u32)
         .wrapping_add(h.wrapping_shl(6))
         .wrapping_add(h.wrapping_shr(2));
-    h & (entry_count - 1)
+    h  // full 32-bit key
 }
 
 // ── Level selection ───────────────────────────────────────────────────
@@ -129,15 +128,18 @@ mod tests {
         for &(world_pos, _) in CORPUS {
             for level in 0..LEVEL_COUNT {
                 let qpos = radiance_cache_quantize(world_pos, level);
-                let h1 = radiance_cache_hash(level, qpos, ENTRY_COUNT);
-                let h2 = radiance_cache_hash(level, qpos, ENTRY_COUNT);
+                let h1 = radiance_cache_hash(level, qpos);
+                let h2 = radiance_cache_hash(level, qpos);
                 assert_eq!(
                     h1, h2,
                     "hash must be deterministic for {world_pos:?} at level {level}"
                 );
+                // Full key can be any u32; slot is (key & (ENTRY_COUNT - 1))
+                let slot1 = h1 & (ENTRY_COUNT - 1);
+                let slot2 = h2 & (ENTRY_COUNT - 1);
                 assert!(
-                    h1 < ENTRY_COUNT,
-                    "hash slot {h1} must be within entry count {ENTRY_COUNT}"
+                    slot1 < ENTRY_COUNT && slot2 < ENTRY_COUNT,
+                    "slot must be within entry count {ENTRY_COUNT}"
                 );
             }
         }
@@ -150,9 +152,11 @@ mod tests {
         let world_pos = [100.0, 0.0, 0.0];
         let q0 = radiance_cache_quantize(world_pos, 0);
         let q1 = radiance_cache_quantize(world_pos, 1);
-        let h0 = radiance_cache_hash(0, q0, ENTRY_COUNT);
-        let h1 = radiance_cache_hash(1, q1, ENTRY_COUNT);
-        assert_ne!(h0, h1, "different levels must hash to different slots");
+        let h0 = radiance_cache_hash(0, q0);
+        let h1 = radiance_cache_hash(1, q1);
+        assert_ne!(h0, h1, "different levels must hash to different full keys");
+        // Also verify different slots after masking
+        assert_ne!(h0 & (ENTRY_COUNT - 1), h1 & (ENTRY_COUNT - 1), "different levels must hash to different slots");
     }
 
     #[test]

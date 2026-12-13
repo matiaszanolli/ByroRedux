@@ -5039,6 +5039,8 @@ void main() {
             vec3 pathRadiance = vec3(0.0);
             int diffuseBounces = 0;
             int shadedHits = 0;
+            vec3 firstBounceHitPos = vec3(0.0);
+            bool firstBounceHit = false;
 
             for (int segment = 0; segment < int(MAX_PATH_SEGMENTS); ++segment) {
                 if (segment >= pathSegmentLimit) break;
@@ -5058,6 +5060,13 @@ void main() {
                 int hitPrim = rayQueryGetIntersectionPrimitiveIndexEXT(giRQ, true);
                 float hitDist = rayQueryGetIntersectionTEXT(giRQ, true);
                 vec3 hitPos = pathOrigin + pathDir * hitDist;
+
+                // Capture first bounce hit position for radiance cache lookup
+                if (segment == 0) {
+                    firstBounceHitPos = hitPos;
+                    firstBounceHit = true;
+                }
+
                 GpuInstance hitInst = instances[hitIdx];
                 GpuMaterial hitMat = materials[hitInst.materialId];
                 vec3 rawHitN = getHitTriNormal(uint(hitIdx), uint(hitPrim));
@@ -5187,17 +5196,16 @@ void main() {
                 boundedPathSample *= GI_SAMPLE_LUMINANCE_CLAMP / boundedPathLum;
             }
             indirect = boundedPathSample;
-            // RCG PRD Phase 2 — radiance cache lookup at the bounce hit.
+            // RCG PRD Phase 2 — radiance cache lookup at the first bounce hit.
             // The footprint gate and the distance fade are removed: every
             // eligible pixel traces, and the path ends in a cache lookup at
-            // the first bounce hit (fragWorldPos is the primary surface here;
-            // the bounce-hit position is passed once the update/resolve
-            // passes feed the cache — see RCG-CACHE-001). On a hit, the
+            // the first bounce hit (RCG-CACHE-001). On a hit, the
             // cached outgoing radiance replaces the bounded path sample. On
             // a miss, the bounded-path result stands (the cache is populated
             // by update/resolve passes; RCG-COV-003).
             vec4 cachedRadiance;
-            if (radianceCacheQuery(fragWorldPos, cameraPos.xyz, cachedRadiance)) {
+            vec3 cacheQueryPos = firstBounceHit ? firstBounceHitPos : fragWorldPos;
+            if (radianceCacheQuery(cacheQueryPos, cameraPos.xyz, cachedRadiance)) {
                 indirect = cachedRadiance.rgb;
                 tracedDiffuseWeight = 1.0;
                 atomicAdd(rayBudget.rtCacheResolved, 1u);

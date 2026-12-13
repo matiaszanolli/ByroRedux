@@ -204,15 +204,18 @@ pub(super) fn create_geometry_pipelines(
     super::super::radiance_cache::RadianceCachePipeline,
     super::super::pipeline::PipelineSet,
 )> {
-    // Radiance cache pipeline (RCG PRD, scaffold revision). The cache
-    // buffer + pipelines are a hard requirement: triangle.frag reads
-    // `RadianceCacheBuffer` at set 2 unconditionally.
+    // Radiance cache pipeline (RCG PRD). The cache buffer + pipelines
+    // are a hard requirement: triangle.frag reads `RadianceCacheBuffer`
+    // at set 2 unconditionally. Update pass uses sets 0 (textures),
+    // 1 (scene), 2 (cache).
     let radiance_cache = super::super::radiance_cache::RadianceCachePipeline::new(
         device,
         gpu_allocator,
         pipeline_cache,
         graphics_queue,
         transfer_pool,
+        textures_layout,
+        scene_layout,
     )
     .context("Radiance cache pipeline creation failed")?;
     let pipelines = super::super::pipeline::create_triangle_pipeline(

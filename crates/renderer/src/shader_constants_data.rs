@@ -286,6 +286,8 @@ pub const RT_REFRACTION_MAX_DIST: f32 = 2000.0;
 pub const RT_GLASS_REFLECTION_MAX_DIST: f32 = 3000.0;
 /// Sky visibility reach shared by sky-probe occlusion and GI path segments.
 pub const RT_SKY_ESCAPE_MAX_DIST: f32 = 6000.0;
+/// Ray query flags: opaque geometry only (0x1).
+pub const RAY_FLAGS_OPAQUE: u32 = 0x1;
 /// Distance-based reflection/refraction intensity falloff rate. Despite
 /// `water.frag`'s pre-fix comment, `triangle.frag` has no matching
 /// consumer today (its nearest analogue is the glass optical-thickness
@@ -1603,9 +1605,11 @@ pub const GI_SAMPLE_LUMINANCE_CLAMP: f32 = std::f32::consts::PI;
 // Level selection uses camera distance alone on a logarithmic series
 // (RCG-LOD-001/-003/-004/-005); sceneScale, logarithmBase, and levelBias are
 // the three named constants. RCG-LOD-004 publishes the band near the camera.
-pub const RADIANCE_CACHE_SCENE_SCALE: f32 = 16.0;
-pub const RADIANCE_CACHE_LOGARITHM_BASE: f32 = 2.0;
-pub const RADIANCE_CACHE_LEVEL_BIAS: f32 = 1.0;
+// Refit 2026-12-13: SCENE_SCALE=64, LOGARITHM_BASE=4, LEVEL_BIAS=8
+// spreads levels across 0..1000+ BU instead of saturating at 24 BU.
+pub const RADIANCE_CACHE_SCENE_SCALE: f32 = 64.0;
+pub const RADIANCE_CACHE_LOGARITHM_BASE: f32 = 4.0;
+pub const RADIANCE_CACHE_LEVEL_BIAS: f32 = 8.0;
 
 // Caustic accumulation
 pub const CAUSTIC_FIXED_SCALE: f32 = 65536.0;
@@ -3173,6 +3177,8 @@ pub const SHADER_DEFINES: &[HeaderLine] = &[
     HeaderLine::Comment("Glass reflection and sky escape reaches (triangle.frag, #7525)"),
     shader_define!(Float RT_GLASS_REFLECTION_MAX_DIST),
     shader_define!(Float RT_SKY_ESCAPE_MAX_DIST),
+    HeaderLine::Comment("Ray query flags"),
+    shader_define!(UintPlain RAY_FLAGS_OPAQUE),
     HeaderLine::Blank,
     HeaderLine::Comment("Vertex layout (global SSBO)"),
     shader_define!(Uint VERTEX_STRIDE_FLOATS),

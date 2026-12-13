@@ -2,49 +2,362 @@
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_buffer_reference : require
 #extension GL_ARB_gpu_shader_int64 : require
+#extension GL_EXT_ray_query : enable
 
 #include "include/shader_constants.glsl"
+#include "include/radiance_cache.glsl"    // RadianceCacheBuffer at set=2, binding=0
+#include "include/gpu_light.glsl"         // GpuLight
+#include "include/gpu_instance.glsl"      // GpuInstance
 
-// RadianceCacheEntry — mirrors the struct in include/radiance_cache.glsl.
-// Defined here so it's available before the buffer declaration below.
-struct RadianceCacheEntry {
-    vec4  radiance;
-    vec4  normalDir;
-    uint  key;
-    uint  age;
-    uint  pad0;
-    uint  pad1;
-};
+// PI constant (from math_common.glsl) - must be defined before pbr.glsl
+#define PI 3.14159265359
 
-// Radiance cache — set 0 binding 12 (same as resolve pass).
-layout(std430, set = 0, binding = 12) coherent buffer RadianceCacheBuffer {
-    uint cacheEntryCount;
-    uint cacheFrame;
-    uint cacheLevelCount;
-    uint cacheStaleFrames;
-    uint cacheOccupancy;
-    uint cacheEvictions;
-    RadianceCacheEntry entries[];
-} radianceCache;
+#include "include/pbr.glsl"               // PBR helpers
 
-// Minimal update pass: writes one cache entry per stride×stride screen block
-// with a test pattern (RCG-UPD-001 scaffold). The full ray-tracing update
-// (tracing from sparse screen pixels, shading with pathHitRadiance) is
-// deferred to a later revision once the pipeline infrastructure is proven.
+// Ray origin offset (compute-shader compatible)
+vec3 offsetRayOrigin(vec3 p, vec3 n) {
+    return p + n * 0.01;
+}
+vec3 offsetRayOriginForDirection(vec3 p, vec3 n, vec3 dir) {
+    return p + n * 0.01;
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// SET 0: Bindless textures (texture registry)
+// ──────────────────────────────────────────────────────────────────────
+layout(set = 0, binding = 0) uniform texture2D   bindless_textures_2d[];
+layout(set = 0, binding = 1) uniform texture2D   bindless_textures_2d_array[];
+layout(set = 0, binding = 2) uniform texture3D   bindless_textures_3d[];
+layout(set = 0, binding = 3) uniform textureCube bindless_textures_cube[];
+layout(set = 0, binding = 4) uniform sampler     bindless_samplers[];
+
+// ──────────────────────────────────────────────────────────────────────
+// SET 1: Scene buffers
+// ──────────────────────────────────────────────────────────────────────
+layout(std430, set = 1, binding = 0) readonly buffer LightBuffer {
+    GpuLight lights[];
+} lightBuffer;
+
+layout(std140, set = 1, binding = 1) uniform CameraBuffer {
+    mat4 viewProj;
+    mat4 invViewProj;
+    vec4 cameraPos;
+    vec4 sceneFlags;
+} cameraBuffer;
+
+layout(set = 1, binding = 2) uniform accelerationStructureEXT topLevelAS;
+
+layout(std430, set = 1, binding = 4) readonly buffer InstanceBuffer {
+    GpuInstance instances[];
+} instanceBuffer;
+
+layout(std430, set = 1, binding = 11) readonly buffer RayBudgetBuffer {
+    uint maxPathSegments;
+    uint maxShadedHits;
+    uint maxDiffuseBounces;
+    uint giVisibleLightCap;
+    uint cacheUpdateStride;
+} rayBudget;
+
+layout(std430, set = 1, binding = 13) readonly buffer MaterialBuffer {
+    GpuMaterial materials[];
+} materialBuffer;
+
+// ──────────────────────────────────────────────────────────────────────
+// SET 2: Radiance cache (for writing via radianceCacheUpdateHit)
+// ──────────────────────────────────────────────────────────────────────
+// Declared in radiance_cache.glsl via include:
+// layout(std430, set = 2, binding = 0) coherent buffer RadianceCacheBuffer { ... } radianceCache;
+
+// ──────────────────────────────────────────────────────────────────────
+// Push constant: render extent + light count
+// ──────────────────────────────────────────────────────────────────────
+layout(push_constant) uniform RenderExtentPC {
+    uvec2 renderExtent;
+    uint lightCount;
+} renderExtentPC;
+
+// ──────────────────────────────────────────────────────────────────────
+// Local constants and helper functions
+// ──────────────────────────────────────────────────────────────────────
+// RAY_FLAGS_OPAQUE defined in shader_constants.glsl
+
+// Simple luminance
+float pathLuminance(vec3 rgb) {
+    return dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+}
+
+// Ray origin offset (simplified from ray_origin.glsl)
+vec3 offsetRayOrigin(vec3 p, vec3 n) {
+    return p + n * 0.01;
+}
+vec3 offsetRayOriginForDirection(vec3 p, vec3 n, vec3 dir) {
+    return p + n * 0.01;
+}
+
+// Light sampling (simplified from lighting.glsl)
+bool giLightSample(uint i, vec3 p, vec3 n, uint dbgFlags,
+                   out vec3 L, out float dist, out float contrib) {
+    GpuLight light = lightBuffer.lights[i];
+    float lightType = light.color_type.w;
+    
+    if (lightType < 1.5) {
+        // Point/spot light
+        vec3 lightPos = light.position_radius.xyz;
+        float radius = light.position_radius.w;
+        L = lightPos - p;
+        dist = length(L);
+        L = L / max(dist, 0.001);
+        float falloff = light.params.x;
+        float cullRadius = falloff * 2.0;
+        if (dist > cullRadius) {
+            return false;
+        }
+        contrib = light.color_type.r / (dist * dist + 1.0);
+    } else {
+        L = -normalize(light.direction_angle.xyz);
+        dist = 1e6;
+        contrib = light.color_type.r;
+    }
+    return true;
+}
+
+// Path hit emitter BSDF (simplified)
+vec3 pathHitEmitterBsdf(vec3 n, vec3 viewDir, vec3 L,
+                        GpuMaterial mat, vec3 baseColor,
+                        out float diffusePdf, out float specularPdf) {
+    float NdotL = max(dot(n, L), 0.0);
+    float NdotV = max(dot(n, viewDir), 0.0);
+    if (NdotL <= 0.0 || NdotV <= 0.0) {
+        diffusePdf = 0.0;
+        specularPdf = 0.0;
+        return vec3(0.0);
+    }
+    
+    vec3 kD = (1.0 - mat.metalness) * baseColor;
+    vec3 diffuse = kD * (1.0 / 3.14159);
+    diffusePdf = NdotL * (1.0 / 3.14159);
+    
+    float roughness = max(mat.roughness, 0.04);
+    float a = roughness * roughness;
+    vec3 H = normalize(L + viewDir);
+    float NdotH = max(dot(n, H), 0.0);
+    float NdotH2 = NdotH * NdotH;
+    float denom = NdotH2 * (a - 1.0) + 1.0;
+    float D = a / (3.14159 * denom * denom);
+    float V = 1.0;
+    float F = mix(0.04, 1.0, pow(1.0 - max(dot(H, viewDir), 0.0), 5.0));
+    vec3 specular = vec3(D * V * F) * (1.0 / (4.0 * NdotL * NdotV + 0.001));
+    specularPdf = D * NdotH / (4.0 * max(dot(L, H), 0.001) + 0.001);
+    
+    return diffuse + specular;
+}
+
+// Trace light transmittance (shadow ray)
+vec3 traceLightTransmittance(uint lightIdx, vec3 origin, vec3 dir, float dist) {
+    rayQueryEXT rq;
+    rayQueryInitializeEXT(rq, topLevelAS, RAY_FLAGS_OPAQUE, 0xFF, origin, 0.01, dir, dist);
+    while (rayQueryProceedEXT(rq)) {}
+    
+    if (rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
+        return vec3(1.0);
+    }
+    
+    int hitIdx = rayQueryGetIntersectionInstanceCustomIndexEXT(rq, true);
+    if (hitIdx == int(lightIdx)) {
+        return vec3(1.0);
+    }
+    
+    GpuInstance hitInst = instanceBuffer.instances[hitIdx];
+    GpuMaterial hitMat = materialBuffer.materials[hitInst.materialId];
+    if (hitMat.materialKind == 2u || hitMat.materialKind == 10u) {
+        return vec3(0.5);
+    }
+    
+    return vec3(0.0);
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// pathHitRadiance - contract test checks this signature
+// ──────────────────────────────────────────────────────────────────────
+vec3 pathHitRadiance(
+    vec3 p, vec3 n, vec3 viewDir,
+    GpuMaterial mat, vec3 baseColor,
+    uint dbgFlags, uint visibleLightLimit
+) {
+    uint selected[8];
+    float selectedScore[8];
+    for (uint k = 0u; k < 8u; ++k) {
+        selected[k] = 0xFFFFFFFFu;
+        selectedScore[k] = -1.0;
+    }
+
+    vec3 radiance = vec3(0.0);
+    uint visibleCount = 0u;
+
+    for (uint i = 0u; i < renderExtentPC.lightCount; ++i) {
+        vec3 candidateL;
+        float candidateDist;
+        float candidateContrib;
+        if (!giLightSample(i, p, n, dbgFlags, candidateL, candidateDist, candidateContrib)) continue;
+        
+        float diffusePdf;
+        float specularPdf;
+        vec3 candidateBsdf = pathHitEmitterBsdf(n, viewDir, candidateL, mat, baseColor, diffusePdf, specularPdf);
+        float score = candidateContrib * pathLuminance(lightBuffer.lights[i].color_type.rgb * candidateBsdf);
+        
+        int insertAt = -1;
+        for (uint k = 0u; k < 8u; ++k) {
+            if (score > selectedScore[k]) {
+                insertAt = int(k);
+                break;
+            }
+        }
+        if (insertAt < 0) continue;
+        for (int k = int(8) - 1; k > insertAt; --k) {
+            selected[k] = selected[k - 1];
+            selectedScore[k] = selectedScore[k - 1];
+        }
+        selected[insertAt] = i;
+        selectedScore[insertAt] = score;
+    }
+
+    for (uint k = 0u; k < 8u; ++k) {
+        uint i = selected[k];
+        if (i == 0xFFFFFFFFu) break;
+        
+        vec3 L;
+        float dist;
+        float contribution;
+        if (!giLightSample(i, p, n, dbgFlags, L, dist, contribution)) continue;
+        
+        float diffusePdf;
+        float specularPdf;
+        vec3 bsdf = pathHitEmitterBsdf(n, viewDir, L, mat, baseColor, diffusePdf, specularPdf);
+        if (pathLuminance(bsdf) <= 1e-6) continue;
+        
+        vec3 visibility = traceLightTransmittance(i, offsetRayOrigin(p, n), L, max(dist, 0.05));
+        if (max(max(visibility.r, visibility.g), visibility.b) <= 0.001) continue;
+        
+        radiance += lightBuffer.lights[i].color_type.rgb * contribution * bsdf * visibility;
+        visibleCount++;
+        if (visibleCount >= visibleLightLimit) break;
+    }
+    return radiance;
+}
+
+// Global arrays for light selection
+uint selected[8];
+float selectedScore[8];
+
+// ──────────────────────────────────────────────────────────────────────
+// Light sampling (simplified from lighting.glsl)
+// ──────────────────────────────────────────────────────────────────────
+bool giLightSample(uint i, vec3 p, vec3 n, uint dbgFlags,
+                   out vec3 L, out float dist, out float contrib) {
+    GpuLight light = lightBuffer.lights[i];
+    float lightType = light.color_type.w;
+    
+    if (lightType < 1.5) {
+        vec3 lightPos = light.position_radius.xyz;
+        float radius = light.position_radius.w;
+        L = lightPos - p;
+        dist = length(L);
+        L = L / max(dist, 0.001);
+        float falloff = light.params.x;
+        float cullRadius = falloff * 2.0;
+        if (dist > cullRadius) {
+            return false;
+        }
+        contrib = light.color_type.r / (dist * dist + 1.0);
+    } else {
+        L = -normalize(light.direction_angle.xyz);
+        dist = 1e6;
+        contrib = light.color_type.r;
+    }
+    return true;
+}
+
+// Trace light transmittance (shadow ray)
+vec3 traceLightTransmittance(uint lightIdx, vec3 origin, vec3 dir, float dist) {
+    rayQueryEXT rq;
+    rayQueryInitializeEXT(rq, topLevelAS, RAY_FLAGS_OPAQUE, 0xFF, origin, 0.01, dir, dist);
+    while (rayQueryProceedEXT(rq)) {}
+    
+    if (rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
+        return vec3(1.0);
+    }
+    
+    int hitIdx = rayQueryGetIntersectionInstanceCustomIndexEXT(rq, true);
+    if (hitIdx == int(lightIdx)) {
+        return vec3(1.0);
+    }
+    
+    GpuInstance hitInst = instanceBuffer.instances[hitIdx];
+    GpuMaterial hitMat = materialBuffer.materials[hitInst.materialId];
+    if (hitMat.materialKind == 2u || hitMat.materialKind == 10u) {
+        return vec3(0.5);
+    }
+    
+    return vec3(0.0);
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// Workgroup: 16x16 threads, one invocation per potential update pixel
+// ──────────────────────────────────────────────────────────────────────
 layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
 
 void main() {
-    uint key = gl_GlobalInvocationID.x * 7919u + gl_GlobalInvocationID.y;
-    uint slot = key & (radianceCache.cacheEntryCount - 1u);
+    uint stride = rayBudget.cacheUpdateStride;
+    if (stride == 0u) return;
 
-    // Write a test pattern: radiance varies by screen position so we can
-    // verify the cache is being written and resolved correctly.
-    radianceCache.entries[slot].radiance =
-        vec4(0.5 + 0.5 * sin(float(key) * 0.01),
-             0.5 + 0.5 * sin(float(key) * 0.01 + 1.0),
-             0.5 + 0.5 * sin(float(key) * 0.01 + 2.0),
-             1.0);
-    radianceCache.entries[slot].key = key;
-    radianceCache.entries[slot].normalDir = vec4(0.0, 1.0, 0.0, 1.0);
-    radianceCache.entries[slot].age = 0; // updated by resolve pass
+    uvec2 pixel = uvec2(
+        gl_WorkGroupID.x * 16u + gl_LocalInvocationID.x,
+        gl_WorkGroupID.y * 16u + gl_LocalInvocationID.y
+    ) * stride;
+
+    uvec2 renderExtent = renderExtentPC.renderExtent;
+    if (pixel.x >= renderExtent.x || pixel.y >= renderExtent.y) return;
+
+    vec2 ndc = (vec2(pixel) + vec2(0.5)) / vec2(renderExtent) * 2.0 - 1.0;
+    ndc.y = -ndc.y;
+    
+    vec4 clip = vec4(ndc, 1.0, 1.0);
+    vec4 view = cameraBuffer.invViewProj * clip;
+    view /= view.w;
+    
+    vec3 rayOrigin = cameraBuffer.cameraPos.xyz;
+    vec3 rayDir = normalize(view.xyz - rayOrigin);
+
+    rayQueryEXT rq;
+    rayQueryInitializeEXT(rq, topLevelAS, RAY_FLAGS_OPAQUE, 0xFF, rayOrigin, 0.0, rayDir, 1e6);
+    while (rayQueryProceedEXT(rq)) {}
+
+    if (rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
+        return;
+    }
+
+    int hitIdx = rayQueryGetIntersectionInstanceCustomIndexEXT(rq, true);
+    int hitPrim = rayQueryGetIntersectionPrimitiveIndexEXT(rq, true);
+    float hitDist = rayQueryGetIntersectionTEXT(rq, true);
+    vec3 hitPos = rayOrigin + rayDir * hitDist;
+
+    GpuInstance hitInst = instanceBuffer.instances[hitIdx];
+    GpuMaterial hitMat = materialBuffer.materials[hitInst.materialId];
+
+    if (hitMat.materialKind == 2u || hitMat.materialKind == 10u) {
+        return;
+    }
+
+    vec3 hitN = vec3(0.0, 1.0, 0.0);
+    vec3 hitAlbedo = clamp(vec3(hitMat.diffuseR, hitMat.diffuseG, hitMat.diffuseB), vec3(0.0), vec3(1.0));
+    
+    vec3 viewDir = -rayDir;
+    uint visibleLightLimit = rayBudget.giVisibleLightCap;
+    
+    vec3 hitDirect = pathHitRadiance(hitPos, hitN, viewDir, hitMat, hitAlbedo, 0u, visibleLightLimit);
+    vec3 hitEmission = vec3(hitMat.emissiveR, hitMat.emissiveG, hitMat.emissiveB) * hitMat.emissiveMult;
+    vec3 outgoingRadiance = hitDirect + hitEmission;
+
+    radianceCacheUpdateHit(hitPos, cameraBuffer.cameraPos.xyz, vec4(outgoingRadiance, 1.0));
 }
