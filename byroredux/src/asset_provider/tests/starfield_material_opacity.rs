@@ -194,7 +194,7 @@ fn cdb_property_sources_are_decided_at_the_merge() {
 
     // No later stage fills the role: the merge is its only writer.
     for (file, source) in [
-        ("material_translate.rs", include_str!("../../material_translate.rs")),
+        ("material_translate.rs", include_str!("../../material_translate/mod.rs")),
         ("scene/mesh_entity.rs", include_str!("../../scene/mesh_entity.rs")),
         (
             "cell_loader/spawn/mesh_instance.rs",

@@ -137,7 +137,7 @@ pub(super) fn assert_database_sources() {
 
     // No later stage fills the role: the merge is its only writer.
     for (file, source) in [
-        ("material_translate.rs", include_str!("../../material_translate.rs")),
+        ("material_translate.rs", include_str!("../../material_translate/mod.rs")),
         ("scene/mesh_entity.rs", include_str!("../../scene/mesh_entity.rs")),
         ("render/static_meshes.rs", include_str!("../../render/static_meshes.rs")),
     ] {
