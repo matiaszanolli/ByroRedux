@@ -2060,6 +2060,7 @@ mod tests {
             0x4000,
             LeveledList {
                 creature_template: None,
+                marker_script: None,
                 form_id: 0x4000,
                 editor_id: "LvlRadscorpion".to_owned(),
                 chance_none: 0,

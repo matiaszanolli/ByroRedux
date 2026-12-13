@@ -91,6 +91,11 @@ pub struct LeveledList {
     /// those of every actor the list generates (CS wiki *Leveled Creature*,
     /// #7935). `None` on other games and other list types.
     pub creature_template: Option<u32>,
+    /// Oblivion `LVLC` `SCRI` — the marker script attached to the marker
+    /// reference, which runs BEFORE the marker generates a creature.
+    /// If it calls SetDestroyed, the marker is destroyed and generates nothing
+    /// (CS wiki *Leveled Creature*, *SetDestroyed*, #7937).
+    pub marker_script: Option<u32>,
 }
 
 impl LeveledList {
@@ -236,6 +241,7 @@ pub fn parse_leveled_list_for_game(
         flags: 0,
         entries: Vec::new(),
         creature_template: None,
+        marker_script: None,
     };
     let mut split_entry = None;
     // #4638 — bit 7 of `LVLD` seen on this record (post-loop it is OR'd
@@ -271,6 +277,11 @@ pub fn parse_leveled_list_for_game(
             }
             b"TNAM" if game == GameKind::Oblivion && sub.data.len() == 4 => {
                 record.creature_template = Some(remap_fid(SubReader::new(&sub.data).u32_or_default(), remap)).filter(|&id| id != 0);
+            }
+            // SCRI: marker script form ID (Oblivion LVLC only).
+            // Attached to the marker reference and runs BEFORE the marker generates.
+            b"SCRI" if game == GameKind::Oblivion && sub.data.len() == 4 => {
+                record.marker_script = Some(remap_fid(SubReader::new(&sub.data).u32_or_default(), remap)).filter(|&id| id != 0);
             }
             b"LVLO" if game == GameKind::Fallout76 && sub.data.len() == 4 => {
                 split_entry = Some(record.entries.len());

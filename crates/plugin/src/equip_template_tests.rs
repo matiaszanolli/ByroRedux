@@ -5,6 +5,7 @@ use crate::esm::records::{NpcInventoryEntry, NpcRecord};
 fn list(id: u32, entries: &[(u16, u32)]) -> LeveledList {
     LeveledList {
         creature_template: None,
+        marker_script: None,
         form_id: id,
         editor_id: String::new(),
         chance_none: 0,

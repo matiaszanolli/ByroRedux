@@ -1514,6 +1514,7 @@ mod container_inventory_tests {
             2,
             LeveledList {
                 creature_template: None,
+                marker_script: None,
                 form_id: 2,
                 editor_id: String::new(),
                 chance_none: 0,

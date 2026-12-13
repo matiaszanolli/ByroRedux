@@ -1102,6 +1102,14 @@ pub fn leveled_actor_template(list: u32, actor: u32, index: &EsmIndex) -> Option
     walk(list, actor, index, 0).flatten()
 }
 
+/// #7937 — the marker script attached to a leveled creature list (LVLC SCRI).
+/// This script runs on the marker reference BEFORE the marker generates a creature.
+/// If it calls SetDestroyed, the marker is destroyed and generates nothing.
+pub fn leveled_list_marker_script(list: u32, index: &EsmIndex) -> Option<u32> {
+    index.leveled_creatures.get(&list).and_then(|list| list.marker_script)
+        .or_else(|| index.leveled_npcs.get(&list).and_then(|list| list.marker_script))
+}
+
 /// The base actor a placed leveled-actor reference generates at `player_level`
 /// and how many of it, or `None` when the list gives nothing (#7811).
 ///
@@ -1986,6 +1994,7 @@ mod tests {
             fid,
             LeveledList {
                 creature_template: None,
+                marker_script: None,
                 form_id: fid,
                 editor_id: String::new(),
                 chance_none: 0,
@@ -2580,6 +2589,7 @@ mod tests {
             0x0010_0021,
             crate::esm::records::container::LeveledList {
                 creature_template: None,
+                marker_script: None,
                 form_id: 0x0010_0021,
                 editor_id: String::new(),
                 chance_none: 0,
@@ -2628,6 +2638,7 @@ mod tests {
             0x0010_0071,
             LeveledList {
                 creature_template: None,
+                marker_script: None,
                 form_id: 0x0010_0071,
                 editor_id: String::new(),
                 chance_none: 0,
@@ -2669,6 +2680,7 @@ mod tests {
             0x0010_0081,
             LeveledList {
                 creature_template: None,
+                marker_script: None,
                 form_id: 0x0010_0081,
                 editor_id: String::new(),
                 chance_none: 0,

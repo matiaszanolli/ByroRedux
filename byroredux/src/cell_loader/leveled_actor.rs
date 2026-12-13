@@ -2,7 +2,7 @@
 //! #7811): which actor each one generated.
 
 use byroredux_core::ecs::{Resource, World};
-use byroredux_plugin::equip::{is_leveled_actor_list, leveled_actor_template, pick_leveled_actor};
+use byroredux_plugin::equip::{is_leveled_actor_list, leveled_actor_template, leveled_list_marker_script, pick_leveled_actor};
 use byroredux_plugin::esm::cell::PlacedRef;
 use byroredux_plugin::esm::reader::GameKind;
 use byroredux_plugin::esm::records::{EsmIndex, NpcRecord};
@@ -46,6 +46,10 @@ pub(crate) struct ActorSpawn {
     /// #7935 — the leveled list's creature template, whose script and AI
     /// packages the generated actor takes in place of its own.
     pub template: Option<u32>,
+    /// #7937 — the leveled list's marker script, which runs on the marker
+    /// reference BEFORE the marker generates. If it calls SetDestroyed, the
+    /// marker is destroyed and base becomes 0 (no actor generated).
+    pub marker_script: Option<u32>,
 }
 
 impl ActorSpawn {
@@ -77,8 +81,10 @@ pub(crate) fn actor_spawn(world: &World, index: &EsmIndex, placed: &PlacedRef, b
     let reference = placed.form_id;
     if !is_leveled_actor_list(base, index) {
         let template = marker_list(world, reference, base).and_then(|list| leveled_actor_template(list, base, index));
-        return ActorSpawn { base, template };
+        return ActorSpawn { base, template, marker_script: None };
     }
+    // #7937 — get the marker script from the leveled list.
+    let marker_script = leveled_list_marker_script(base, index);
     let remembered = world
         .try_resource::<LeveledActorPicks>()
         .and_then(|ledger| ledger.picks.get(&(reference, base)).copied());
@@ -108,9 +114,9 @@ pub(crate) fn actor_spawn(world: &World, index: &EsmIndex, placed: &PlacedRef, b
         picked
     });
     if picked == 0 {
-        return ActorSpawn { base, template: None };
+        return ActorSpawn { base, template: None, marker_script };
     }
-    ActorSpawn { base: picked, template: leveled_actor_template(base, picked, index) }
+    ActorSpawn { base: picked, template: leveled_actor_template(base, picked, index), marker_script }
 }
 
 /// #7935 — an entry with a count above one: the reference stands for the first
@@ -164,7 +170,7 @@ mod tests {
         let entry = |level, form_id| LeveledEntry { level, form_id, count: 1, condition: None };
         index.leveled_creatures.insert(
             LIST,
-            LeveledList { creature_template: None, form_id: LIST, editor_id: String::new(), chance_none: 0, chance_none_global: None, flags: 0, entries: vec![entry(1, RAT), entry(10, BEAR)] },
+            LeveledList { creature_template: None, marker_script: None, form_id: LIST, editor_id: String::new(), chance_none: 0, chance_none_global: None, flags: 0, entries: vec![entry(1, RAT), entry(10, BEAR)] },
         );
         let mut world = World::new();
         world.insert_resource(LeveledActorPicks::default());
@@ -208,7 +214,7 @@ mod tests {
         let entry = |level, form_id, count| LeveledEntry { level, form_id, count, condition: None };
         index.leveled_creatures.insert(
             LIST,
-            LeveledList { creature_template: Some(TEMPLATE), form_id: LIST, editor_id: String::new(), chance_none: 0, chance_none_global: None, flags: 0, entries: vec![entry(1, RAT, 1), entry(10, DEER, 3)] },
+            LeveledList { creature_template: Some(TEMPLATE), marker_script: None, form_id: LIST, editor_id: String::new(), chance_none: 0, chance_none_global: None, flags: 0, entries: vec![entry(1, RAT, 1), entry(10, DEER, 3)] },
         );
         let mut world = World::new();
         world.insert_resource(LeveledActorPicks::default());

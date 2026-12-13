@@ -642,6 +642,7 @@ mod tests {
         const LIST: u32 = 0x0000_0100;
         let list = |forms: &[u32]| LeveledList {
             creature_template: None,
+            marker_script: None,
             form_id: LIST,
             editor_id: "LItemSwords".into(),
             chance_none: 0,
