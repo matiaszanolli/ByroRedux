@@ -1006,47 +1006,37 @@ impl ConsoleCommand for XctSweepCommand {
             return CommandOutput::error("xct.sweep: no load order");
         };
         let cells = &index.cells;
-        let references = cells
-            .cells
-            .values()
-            .chain(cells.exterior_cells.values().flat_map(|grids| grids.values()))
-            .chain(cells.worldspace_persistent_cells.values())
-            .flat_map(|cell| cell.references.iter());
-        let mut seen = std::collections::HashSet::new();
         let (mut swept, mut departed, mut loaded) = (0usize, 0usize, 0usize);
         let mut reasons: std::collections::BTreeMap<&'static str, usize> = std::collections::BTreeMap::new();
         let speed = crate::components::WalkSpeed::or_default(None);
-        for placed in references {
+        for &(reference, base) in &index.placement_facts().actors {
             if swept >= limit {
                 break;
             }
-            if !seen.insert(placed.form_id) {
-                continue;
-            }
-            let Some(npc) = index.npcs.get(&placed.base_form_id).or_else(|| index.creatures.get(&placed.base_form_id)) else {
+            let Some(npc) = index.npcs.get(&base).or_else(|| index.creatures.get(&base)) else {
                 continue;
             };
-            let Some(home) = cells.space_of_refr(placed.form_id) else { continue };
+            let Some(home) = cells.space_of_refr(reference) else { continue };
             let Some(target) = cross_space_target(&index, npc, &home) else {
                 continue;
             };
-            if relocated::has_live_entity(world, placed.form_id) {
+            if relocated::has_live_entity(world, reference) {
                 loaded += 1;
                 continue;
             }
             swept += 1;
-            let outcome = if !placed.is_persistent() {
+            let outcome = if !cells.locate_refr(reference).is_some_and(|(_, placed)| placed.is_persistent()) {
                 Err("not persistent")
             } else {
-                match relocated::current_placement(world, &index, placed.form_id) {
-                    Some(from) => relocated::depart(world, placed.form_id, from, target, speed),
+                match relocated::current_placement(world, &index, reference) {
+                    Some(from) => relocated::depart(world, reference, from, target, speed),
                     None => Err("its home is not in the load order"),
                 }
             };
             match outcome {
                 Ok(()) => departed += 1,
                 Err(reason) => {
-                    relocated::report(world, placed.form_id, Some(reason));
+                    relocated::report(world, reference, Some(reason));
                     *reasons.entry(reason).or_default() += 1;
                 }
             }

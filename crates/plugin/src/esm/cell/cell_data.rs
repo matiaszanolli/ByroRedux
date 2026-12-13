@@ -2,7 +2,7 @@
 //!
 //! Types: `CellData`.
 
-use super::{CellLighting, CellOwnership, LandscapeData, PlacedRef, StoredLandscape};
+use super::{CellLighting, CellOwnership, LandscapeData, PlacedRef, ReleasedRef, StoredLandscape};
 
 /// A cell (interior or exterior) with its placed object references.
 ///
@@ -31,11 +31,15 @@ pub struct CellData {
     /// `"The Bannered Mare"`. Pre-#624 the sub-record was dropped on
     /// the catch-all match arm.
     pub display_name: Option<String>,
+    /// The references held in memory: all of them, until the cell lets go of
+    /// some (see [`Self::released`]). A reader that needs every reference of a
+    /// cell asks [`EsmCellIndex::references_of`](super::EsmCellIndex::references_of),
+    /// not this list.
     pub references: Vec<PlacedRef>,
-    /// The cell released its `references` and the locator decodes them again on request
-    /// ([`EsmCellIndex::release_cell_references`](super::EsmCellIndex::release_cell_references), MRS-IDX-006).
-    /// A reader that needs the references of a cell for which this is set asks the locator, not `references`.
-    pub references_released: bool,
+    /// The references the cell let go of (MRS-IDX-006), in the order it held
+    /// them; empty while it holds them all. The locator decodes them again on
+    /// request (MRS-IDX-007).
+    pub released: Box<[ReleasedRef]>,
     pub is_interior: bool,
     /// CELL DATA bit 7: Show Sky / Behave Like Exterior. An interior with
     /// this flag deliberately exposes the outdoor sky through open geometry.
@@ -238,7 +242,33 @@ pub struct CellData {
     pub precombine_stale: bool,
 }
 
+/// One of a cell's references in the order the cell held them.
+pub(crate) enum ReferenceSlot<'a> {
+    Held(&'a PlacedRef),
+    Released(&'a ReleasedRef),
+}
+
 impl CellData {
+    /// How many references the cell places, held or released.
+    pub fn reference_count(&self) -> usize {
+        self.references.len() + self.released.len()
+    }
+
+    /// The cell's references in their original order, held or released.
+    pub(crate) fn slots(&self) -> impl Iterator<Item = ReferenceSlot<'_>> {
+        let mut held = self.references.iter();
+        let mut released = self.released.iter().peekable();
+        let mut position = 0u32;
+        std::iter::from_fn(move || {
+            let slot = match released.next_if(|entry| entry.position == position) {
+                Some(entry) => ReferenceSlot::Released(entry),
+                None => ReferenceSlot::Held(held.next()?),
+            };
+            position += 1;
+            Some(slot)
+        })
+    }
+
     /// This cell's decoded terrain, decoded now when the index holds the stored record
     /// ([`StoredLandscape::get`]). Read it once and keep the value.
     pub fn terrain(&self) -> Option<std::borrow::Cow<'_, LandscapeData>> {

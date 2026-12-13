@@ -43,14 +43,12 @@ impl Resource for ActivateParentTable {}
 impl ActivateParentTable {
     pub fn from_index(index: &EsmIndex) -> Self {
         let mut table = Self::default();
-        for form_id in index.cells.iter_all_ref_ids() {
-            if let Some((_cell_ref, placed)) = index.cells.locate_refr(form_id) {
-                if placed.parent_activate_only {
-                    table.parent_only.insert(placed.form_id);
-                }
-                for parent in &placed.activate_parents {
-                    table.add(parent.reference, placed.form_id, parent.delay);
-                }
+        for fact in &index.placement_facts().activation {
+            if fact.parent_activate_only {
+                table.parent_only.insert(fact.reference);
+            }
+            for parent in &fact.parents {
+                table.add(parent.reference, fact.reference, parent.delay);
             }
         }
         table

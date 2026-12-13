@@ -1006,8 +1006,9 @@ const DISMEMBERMENT_FAMILY_EDIDS: [&str; 11] = [
 /// apply consults [`script_killed_corpse_forms_for_load_order`] instead —
 /// the cross-cell union — because an exterior trigger and its
 /// persistent-CELL target never share a call.
-pub(crate) fn script_killed_corpse_forms(
-    refs: &[byroredux_plugin::esm::cell::PlacedRef],
+pub(crate) fn script_killed_corpse_forms<'a>(
+    linked: impl Iterator<Item = (u32, &'a [byroredux_plugin::esm::cell::LinkedRef])>,
+    actors: impl Iterator<Item = (u32, u32)>,
     index: &byroredux_plugin::esm::records::EsmIndex,
     load_order: &LoadOrder,
 ) -> std::collections::HashSet<u32> {
@@ -1015,12 +1016,9 @@ pub(crate) fn script_killed_corpse_forms(
 
     let mut killed: std::collections::HashSet<u32> = std::collections::HashSet::new();
     // Pass 1 — dismember triggers: a linked-ref placement whose base
-    // script is the family marks every XLKR target in the same cell.
-    for placed in refs {
-        if placed.linked_refs.is_empty() {
-            continue;
-        }
-        let Some(script_form_id) = base_script_form_id(index, placed.base_form_id) else {
+    // script is the family marks every XLKR target.
+    for (base_form_id, links) in linked {
+        let Some(script_form_id) = base_script_form_id(index, base_form_id) else {
             continue;
         };
         let in_family = index
@@ -1030,7 +1028,7 @@ pub(crate) fn script_killed_corpse_forms(
         if !in_family || !script_is_vanilla(script_form_id, load_order) {
             continue;
         }
-        for link in &placed.linked_refs {
+        for link in links {
             killed.insert(link.target);
         }
     }
@@ -1038,11 +1036,11 @@ pub(crate) fn script_killed_corpse_forms(
     // SCRI is an unconditional kill-on-load script. Actor bases only —
     // the activator arm would otherwise re-match the kill *executors*
     // (the triggers themselves), which are not corpses.
-    for placed in refs {
-        if killed.contains(&placed.form_id) {
+    for (reference, base_form_id) in actors {
+        if killed.contains(&reference) {
             continue;
         }
-        let Some(npc) = index.npcs.get(&placed.base_form_id) else {
+        let Some(npc) = index.npcs.get(&base_form_id) else {
             continue;
         };
         let Some(script) = index.scripts.get(&npc.script_form_id) else {
@@ -1051,7 +1049,7 @@ pub(crate) fn script_killed_corpse_forms(
         let recognized = DISMEMBERMENT_FAMILY_EDIDS.contains(&script.editor_id.as_str())
             || SELF_KILL_SCRIPTS.contains(&script.editor_id.as_str());
         if recognized && script_is_vanilla(script.form_id, load_order) {
-            killed.insert(placed.form_id);
+            killed.insert(reference);
         }
     }
     killed
@@ -1090,7 +1088,7 @@ pub(crate) fn script_killed_corpse_forms_for_load_order(
     index: &byroredux_plugin::esm::records::EsmIndex,
     load_order: &LoadOrder,
 ) -> std::collections::HashSet<u32> {
-    let mut killed = std::collections::HashSet::new();
+    let killed = std::collections::HashSet::new();
     // #5450 — only FO3/FNV can match: `script_is_vanilla` accepts only the
     // twelve FO3/FNV master names in `VANILLA_KILL_SCRIPT_PLUGINS`, and the
     // family EDIDs are FO3/FNV scripts. On every other game the walk below
@@ -1099,22 +1097,13 @@ pub(crate) fn script_killed_corpse_forms_for_load_order(
     if !matches!(index.game, byroredux_plugin::esm::reader::GameKind::Fallout3NV) {
         return killed;
     }
-    let cells = index
-        .cells
-        .cells
-        .values()
-        .chain(
-            index
-                .cells
-                .exterior_cells
-                .values()
-                .flat_map(|tile| tile.values()),
-        )
-        .chain(index.cells.worldspace_persistent_cells.values());
-    for cell in cells {
-        killed.extend(script_killed_corpse_forms(&cell.references, index, load_order));
-    }
-    killed
+    let facts = index.placement_facts();
+    script_killed_corpse_forms(
+        facts.links.iter().map(|fact| (fact.base, &*fact.links)),
+        facts.actors.iter().copied(),
+        index,
+        load_order,
+    )
 }
 
 /// #5017 — FO4+'s ACHR "Starts Unconscious" (bit 13): the actor spawns
@@ -1425,6 +1414,21 @@ pub(crate) fn mark_picked_up(world: &World, entity: EntityId) {
 mod script_kill_tests {
     use super::*;
 
+    /// The recognizer over one cell's decoded references.
+    fn killed_by_refs(
+        refs: &[byroredux_plugin::esm::cell::PlacedRef],
+        index: &byroredux_plugin::esm::records::EsmIndex,
+        load_order: &LoadOrder,
+    ) -> std::collections::HashSet<u32> {
+        script_killed_corpse_forms(
+            refs.iter()
+                .map(|p| (p.base_form_id, p.linked_refs.as_slice())),
+            refs.iter().map(|p| (p.form_id, p.base_form_id)),
+            index,
+            load_order,
+        )
+    }
+
     fn placed(
         form_id: u32,
         base_form_id: u32,
@@ -1513,7 +1517,7 @@ mod script_kill_tests {
             let mut persistent_cell_union = std::collections::HashSet::new();
             for cell in cells {
                 let recognized =
-                    script_killed_corpse_forms(&cell.references, &index, &load_order);
+                    killed_by_refs(&cell.references, &index, &load_order);
                 union.extend(recognized.iter().copied());
                 for p in &cell.references {
                     if p.linked_refs.is_empty() {
@@ -1539,7 +1543,7 @@ mod script_kill_tests {
             }
             for cell in index.cells.worldspace_persistent_cells.values() {
                 persistent_cell_union
-                    .extend(script_killed_corpse_forms(&cell.references, &index, &load_order));
+                    .extend(killed_by_refs(&cell.references, &index, &load_order));
             }
             // The load-order-wide set every apply consults since #5248
             // must equal the census union — same recognizer, made
@@ -1647,7 +1651,7 @@ mod script_kill_tests {
             placed(0x0000_6004, 0x0000_A004, None),
         ];
 
-        let killed = script_killed_corpse_forms(&refs, &index, &load_order);
+        let killed = killed_by_refs(&refs, &index, &load_order);
         assert!(
             killed.contains(&0x0000_5001),
             "an exact vanilla family EDID defined by a vanilla master must mark its link target"
@@ -1717,7 +1721,7 @@ mod script_kill_tests {
                 placed(0x0000_6001, 0x0000_A001, Some(0x0000_5001)),
                 placed(0x0000_6003, 0x0000_A003, None),
             ];
-            script_killed_corpse_forms(&refs, &index, &load_order)
+            killed_by_refs(&refs, &index, &load_order)
         };
 
         let untouched = build(false, false);

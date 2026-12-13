@@ -548,6 +548,9 @@ pub(crate) struct InteriorCellApplyJob {
     /// `begin` returns, so later slices reuse it instead of re-hashing the
     /// cell's bake list (#6127).
     absorbed: Option<std::collections::HashSet<u32>>,
+    /// The cell's placements, read once from the index (which has let go of
+    /// them, MRS-IDX-006) and kept while the job spawns them.
+    cell_references: Vec<byroredux_plugin::esm::cell::PlacedRef>,
     references: Option<Box<ReferenceLoadJob>>,
     /// TREE-GEN-014 — the cell's generated trees, until they are staged for
     /// the reference pass.
@@ -609,11 +612,12 @@ impl InteriorCellApplyJob {
         // general scene runtime is populated only after the reference pass.
         let previous_authored_enable_table = PreviousAuthoredEnableTable::install(world, &index);
 
+        let cell_references = index.cells.references_of(cell).into_owned();
         log::info!(
             "Loading cell '{}' (form {:08X}): {} placed references",
             cell.editor_id,
             cell.form_id,
-            cell.references.len(),
+            cell_references.len(),
         );
 
         // Register the reclaim root before any GPU/ECS work. This mirrors
@@ -627,7 +631,7 @@ impl InteriorCellApplyJob {
 
         // TREE-GEN-014 — started here so the trees grow beside the prefix.
         let growing_trees =
-            super::references::GrowingTrees::start(world, &index, &cell.references, tex_provider);
+            super::references::GrowingTrees::start(world, &index, &cell_references, tex_provider);
 
         let phase_started = Instant::now();
         let (_pc_spawned, _pc_misses, baked_hashes) = super::precombined::spawn_precombined_meshes(
@@ -648,7 +652,7 @@ impl InteriorCellApplyJob {
         // that phase can finish.
         if let Some(water_height) = water::interior_water_height(cell.water_height, cell.water_height_is_explicit) {
             let (water_center, water_half_extent) = water::interior_water_placement(
-                cell.references.iter().map(|reference| reference.position),
+                cell_references.iter().map(|reference| reference.position),
             );
             if water::spawn_water_plane(
                 world,
@@ -686,6 +690,7 @@ impl InteriorCellApplyJob {
             cell_root,
             baked_hashes,
             absorbed: None,
+            cell_references,
             references: None,
             growing_trees,
             phases,
@@ -722,7 +727,7 @@ impl InteriorCellApplyJob {
         let first_entity = world.next_entity_id();
         let phase_started = Instant::now();
         let progress = super::references::load_references_budgeted(
-            &cell.references,
+            &self.cell_references,
             &self.index.cells,
             &self.index,
             &self.index.races,
@@ -787,6 +792,7 @@ impl InteriorCellApplyJob {
             cell_editor_id,
             index,
             cell_root,
+            cell_references,
             mut phases,
             textures_started,
             memory_started,
@@ -830,7 +836,7 @@ impl InteriorCellApplyJob {
         let cell_name = cell.editor_id.clone();
         let entity_count = result.entity_count;
         let (center, spawn_pose) = super::interior_spawn::resolve_interior_spawn(
-            &cell.references,
+            &cell_references,
             &index.cells,
             result.center,
             &cell_name,

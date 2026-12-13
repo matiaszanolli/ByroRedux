@@ -345,7 +345,7 @@ impl CellSubrecordFields {
             editor_id,
             display_name,
             references: Vec::new(),
-            references_released: false,
+            released: Box::default(),
             is_interior,
             show_sky,
             has_water,

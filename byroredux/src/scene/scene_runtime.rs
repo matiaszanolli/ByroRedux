@@ -481,45 +481,41 @@ fn install_scene_runtime_tables(
                 _ => None,
             })
             .collect();
-        let mut linked_references: Vec<(u32, Vec<(u32, u32)>)> = Vec::new();
-        for form_id in index.cells.iter_all_ref_ids() {
-            if let Some((_cell_ref, placed)) = index.cells.locate_refr(form_id)
-                && !placed.linked_refs.is_empty()
-            {
-                linked_references.push((
-                    placed.form_id,
-                    placed
-                        .linked_refs
-                        .iter()
-                        .map(|link| (link.keyword, link.target))
-                        .collect(),
-                ));
-            }
-        }
+        let facts = index.placement_facts();
+        let linked_references: Vec<(u32, Vec<(u32, u32)>)> = facts
+            .links
+            .iter()
+            .map(|fact| {
+                (fact.reference, fact.links.iter().map(|link| (link.keyword, link.target)).collect())
+            })
+            .collect();
 
         let mut retained_reference_ids = package_target_ids.clone();
         for (source, links) in &linked_references {
             retained_reference_ids.insert(*source);
             retained_reference_ids.extend(links.iter().map(|(_, target)| *target));
         }
+        let mut retained_reference_ids: Vec<u32> = retained_reference_ids.into_iter().collect();
+        retained_reference_ids.sort_unstable();
         let mut reference_positions = Vec::new();
         let mut reference_directions = Vec::new();
-        for form_id in index.cells.iter_all_ref_ids() {
-            if let Some((_cell_ref, placed)) = index.cells.locate_refr(form_id)
-                && retained_reference_ids.contains(&placed.form_id)
-            {
-                reference_positions.push((
-                    placed.form_id,
-                    byroredux_core::math::Vec3::from_array(
-                        byroredux_core::math::coord::zup_to_yup_pos(placed.position),
-                    ),
-                ));
-                reference_directions.push((
-                    placed.form_id,
-                    crate::zup_yup::rotation_zup_to_yup_quat(placed.rotation)
-                        * -byroredux_core::math::Vec3::Z,
-                ));
-            }
+        for form_id in retained_reference_ids {
+            // The ends of links stand in the facts; a package target outside any link is looked up.
+            let pose = facts.link_poses.get(&form_id).copied().or_else(|| {
+                let (_, placed) = index.cells.locate_refr(form_id)?;
+                Some(byroredux_plugin::esm::cell::Pose { position: placed.position, rotation: placed.rotation })
+            });
+            let Some(pose) = pose else {
+                continue;
+            };
+            reference_positions.push((
+                form_id,
+                byroredux_core::math::Vec3::from_array(byroredux_core::math::coord::zup_to_yup_pos(pose.position)),
+            ));
+            reference_directions.push((
+                form_id,
+                crate::zup_yup::rotation_zup_to_yup_quat(pose.rotation) * -byroredux_core::math::Vec3::Z,
+            ));
         }
         let package_target_count = reference_positions
             .iter()
@@ -595,28 +591,32 @@ pub(crate) fn materialize_scene_actor_alias_stubs(
                 .collect()
         })
         .unwrap_or_default();
-    let matches_fill = |placed: &byroredux_plugin::esm::cell::PlacedRef| {
-        fills.iter().any(|fill| match fill {
-            AliasFillType::ForcedReference(reference) => placed.form_id == *reference,
-            AliasFillType::UniqueActor(base) => placed.base_form_id == *base,
-            AliasFillType::LocationAliasReference {
-                ref_type: Some(ref_type),
-                ..
-            } => placed.location_ref_types.contains(ref_type),
-            _ => false,
-        })
-    };
-    let mut missing = Vec::new();
-    for form_id in index.cells.iter_all_ref_ids() {
-        if let Some((_cell_ref, placed)) = index.cells.locate_refr(form_id) {
-            let placed_ref: &byroredux_plugin::esm::cell::PlacedRef = &placed;
-            if matches_fill(placed_ref) && !existing.contains(&placed_ref.form_id) {
-                missing.push(placed_ref.clone());
+    // What each alias names: a reference, an actor base's placements, or a Location Ref Type's.
+    let facts = index.placement_facts();
+    let mut named: Vec<u32> = Vec::new();
+    for fill in &fills {
+        match fill {
+            AliasFillType::ForcedReference(reference) => named.push(*reference),
+            AliasFillType::UniqueActor(base) => {
+                named.extend(facts.actors.iter().filter(|(_, actor)| actor == base).map(|(reference, _)| *reference));
             }
+            AliasFillType::LocationAliasReference { ref_type: Some(ref_type), .. } => named.extend(
+                facts
+                    .location_ref_types
+                    .iter()
+                    .filter(|(_, types)| types.contains(ref_type))
+                    .map(|(reference, _)| *reference),
+            ),
+            _ => {}
         }
     }
-    missing.sort_by_key(|placed| placed.form_id);
-    missing.dedup_by_key(|placed| placed.form_id);
+    named.sort_unstable();
+    named.dedup();
+    let missing: Vec<byroredux_plugin::esm::cell::PlacedRef> = named
+        .into_iter()
+        .filter(|form_id| !existing.contains(form_id))
+        .filter_map(|form_id| index.cells.locate_refr(form_id).map(|(_, placed)| placed.into_owned()))
+        .collect();
 
     let mut spawned = 0;
     let mut scripted = 0;

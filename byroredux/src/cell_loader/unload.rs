@@ -1,6 +1,6 @@
 //! Cell teardown — despawn entities + free GPU resources.
 
-use byroredux_core::ecs::components::{CellRoot, CellFormId, Children, Inventory, ItemInstanceId, Parent};
+use byroredux_core::ecs::components::{CellRoot, Children, Inventory, ItemInstanceId, Parent};
 use byroredux_core::ecs::resources::ItemInstancePool;
 use byroredux_core::ecs::storage::EntityId;
 use byroredux_core::ecs::{ActiveCamera, AnimatedTextureFlip, MeshHandle, ParticleEmitter, TextureHandle, World};
@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use byroredux_physics::register_pending_newcomers;
 use crate::components::{
-    CellRootIndex, CinematicReAdoption, LoadedCellIndex, MaterialTextureHandles, NormalMapHandle,
+    CellRootIndex, CinematicReAdoption, MaterialTextureHandles, NormalMapHandle,
     TerrainTileSlot, WaterNoiseMapHandles,
 };
 
@@ -296,7 +296,7 @@ impl UnloadPhaseTimings {
 pub fn unload_cell(world: &mut World, ctx: &mut VulkanContext, cell_root: EntityId) {
     let retained = cinematic_retained_entities(world);
     let protected = player_owned_entities(world);
-    let _ = unload_cell_inner(world, ctx, cell_root, &retained, &protected, false);
+    let _ = unload_cell_inner(world, ctx, cell_root, &retained, &protected);
     let _ = finish_unload_batch(world, ctx);
 }
 
@@ -313,15 +313,11 @@ pub fn unload_cell(world: &mut World, ctx: &mut VulkanContext, cell_root: Entity
 /// they are computed once here — not once per root — per #3690. What each
 /// root does with them (strip `CellRoot` only from *its own* retained
 /// victims, #3254) still happens per root, inside [`unload_cell_inner`].
-///
-/// If `is_exterior` is true, the cell is part of an exterior streaming unload
-/// and the reference release will be logged as "exterior" (MRS-IDX-006).
 #[tracing::instrument(name = "unload_cells", skip_all, fields(cell_count = cell_roots.len()))]
 pub fn unload_cells(
     world: &mut World,
     ctx: &mut VulkanContext,
     cell_roots: &[EntityId],
-    is_exterior: bool,
 ) -> UnloadPhaseTimings {
     let mut timings = UnloadPhaseTimings::default();
     if cell_roots.is_empty() {
@@ -342,7 +338,7 @@ pub fn unload_cells(
     let protected = player_owned_entities(world);
     timings.ownership_index = phase_started.elapsed();
     for &cell_root in cell_roots {
-        timings.absorb(unload_cell_inner(world, ctx, cell_root, &retained, &protected, is_exterior));
+        timings.absorb(unload_cell_inner(world, ctx, cell_root, &retained, &protected));
     }
     timings.finalization = finish_unload_batch(world, ctx);
     timings
@@ -401,33 +397,8 @@ fn unload_cell_inner(
     cell_root: EntityId,
     retained: &HashSet<EntityId>,
     protected: &HashSet<EntityId>,
-    is_exterior: bool,
 ) -> UnloadPhaseTimings {
     let mut timings = UnloadPhaseTimings::default();
-
-    // MRS-IDX-006 — release the plugin's held references for this cell
-    // before the cell's entities are despawned. Get the cell FormID from
-    // the cell_root's CellFormId component.
-    if let Some(cell_form_id) = world.get::<CellFormId>(cell_root).map(|c| c.0) {
-        // Try to get mutable access to the EsmIndex via LoadedCellIndex.
-        // This succeeds for interior unload (no other Arc holders).
-        // For exterior, the streaming worker holds another Arc, so get_mut fails.
-        // In that case we log and skip — references will be cleaned on next load.
-        if let Some(mut loaded_index) = world.try_resource_mut::<LoadedCellIndex>() {
-            if let Some(index) = loaded_index.get_mut() {
-                let released = index.cells.release_cell_references_by_form_id(cell_form_id);
-                if released > 0 {
-                    let kind = if is_exterior { "exterior" } else { "interior" };
-                    log::debug!("Released {} plugin references for cell {:#08X} ({})", released, cell_form_id, kind);
-                }
-            } else {
-                let kind = if is_exterior { "exterior (shared)" } else { "interior (shared)" };
-                log::warn!("Could not release cell {:#08X} references: EsmIndex is shared ({})", cell_form_id, kind);
-            }
-        } else {
-            log::warn!("Could not release cell {:#08X} references: LoadedCellIndex not found", cell_form_id);
-        }
-    }
 
     let victims = prepare_cell_eviction(world, cell_root, retained, protected, &mut timings);
     let victim_count = victims.len();

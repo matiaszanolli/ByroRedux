@@ -34,7 +34,7 @@ impl EsmCellIndex {
     /// The space `refr_form_id` is placed in, by the load order — see
     /// [`SpaceKey`]. `None` for a reference no cell holds.
     pub fn space_of_refr(&self, refr_form_id: u32) -> Option<SpaceKey> {
-        Some(match self.locate_refr(refr_form_id)?.0 {
+        Some(match self.cell_for_refr_form_id(refr_form_id)? {
             CellRef::Interior { editor_id } if !editor_id.is_empty() => {
                 SpaceKey::Interior(editor_id.to_ascii_lowercase())
             }

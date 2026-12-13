@@ -1186,18 +1186,9 @@ pub(crate) fn populate_quest_trigger_approaches(
     world: &mut byroredux_core::ecs::world::World,
     index: &byroredux_plugin::esm::records::EsmIndex,
 ) -> usize {
-    let mut candidates = Vec::new();
-    for form_id in index.cells.iter_all_ref_ids() {
-        if let Some((_cell_ref, placed)) = index.cells.locate_refr(form_id)
-            && placed.primitive.is_some()
-            && let Some(instance) = placed.script_instance.as_ref()
-        {
-            candidates.push((placed.form_id, placed.position, instance.clone()));
-        }
-    }
-
     let mut installed = 0;
-    for (reference_form_id, position, instance) in candidates {
+    for trigger in &index.placement_facts().triggers {
+        let instance = &trigger.scripts;
         for script in instance
             .scripts
             .iter()
@@ -1215,7 +1206,7 @@ pub(crate) fn populate_quest_trigger_approaches(
             let translation = byroredux_scripting::translate_pex_detailed(
                 &bytes,
                 index.game,
-                Some(&instance),
+                Some(instance),
                 None,
             );
             byroredux_scripting::record_compatibility_report(
@@ -1245,9 +1236,9 @@ pub(crate) fn populate_quest_trigger_approaches(
             }
             byroredux_scripting::papyrus_demo::quest_advance::install_quest_trigger_approach(
                 world,
-                reference_form_id,
+                trigger.reference,
                 byroredux_core::math::Vec3::from_array(
-                    byroredux_core::math::coord::zup_to_yup_pos(position),
+                    byroredux_core::math::coord::zup_to_yup_pos(trigger.position),
                 ),
                 advance,
             );

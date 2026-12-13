@@ -922,7 +922,7 @@ pub fn drain_streaming_state(
         .chain(authored_cover_root)
         .collect();
     // Full drain of streaming state: exterior unload
-    let unload_timings = cell_loader::unload_cells(world, ctx, &roots, true);
+    let unload_timings = cell_loader::unload_cells(world, ctx, &roots);
     // Logged rather than fed to `TelemetryState::record_unload_phases`:
     // that records the steady-state eviction ring's per-boundary
     // histograms, and a one-off whole-resident-set teardown would skew
@@ -1342,6 +1342,7 @@ pub(crate) fn advance_streaming_apply(
                     state.tex_provider.as_ref(),
                     Some(&mut state.mat_provider),
                     None,
+                    job.cell_references.take(),
                     budget,
                 ) {
                     Ok(Some(cell_job)) => {
@@ -1486,6 +1487,7 @@ pub fn consume_streaming_payload(
         state.tex_provider.as_ref(),
         Some(&mut state.mat_provider),
         None,
+        payload.cell_references.take(),
     ) {
         Ok(Some(info)) => {
             state.refusal_retry.note_applied(

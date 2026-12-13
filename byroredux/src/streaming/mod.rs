@@ -192,6 +192,9 @@ pub struct LoadCellPayload {
     /// variant carries no string pool, and a failed one is not a negative
     /// cache entry (the placeholder import stays reachable, #3735).
     pub grown_trees: Vec<crate::cell_loader::references::StagedVariant>,
+    /// The cell's placements, read back from the plugins here so the frame
+    /// thread does not (MRS-IDX-010); `None` when the worker found no cell.
+    pub cell_references: Option<Vec<byroredux_plugin::esm::cell::PlacedRef>>,
 }
 
 /// Main-thread continuation for one worker payload.
@@ -203,6 +206,8 @@ pub(crate) struct StreamingCellApplyJob {
     pub(crate) coord: (i32, i32),
     pub(crate) generation: u64,
     pub(crate) phase: StreamingCellApplyPhase,
+    /// The worker's [`LoadCellPayload::cell_references`], until the cell begins.
+    pub(crate) cell_references: Option<Vec<byroredux_plugin::esm::cell::PlacedRef>>,
     /// #6106 — scene-geometry uploads the pool refused during this cell's own apply work,
     /// accumulated across its slices (not other systems' uploads between them).
     pub(crate) geometry_refusals: u64,
@@ -226,6 +231,7 @@ impl StreamingCellApplyJob {
             coord: (payload.gx, payload.gy),
             generation: payload.generation,
             phase: StreamingCellApplyPhase::FinishImports(payload.parsed.into_iter()),
+            cell_references: payload.cell_references,
             geometry_refusals: 0,
         }
     }

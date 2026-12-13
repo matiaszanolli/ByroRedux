@@ -181,6 +181,37 @@ impl Default for RefSource {
     }
 }
 
+/// A reference its cell let go of (MRS-IDX-006): where it stood among the cell's
+/// references and which record to read it back from. Sixteen bytes in place of
+/// a [`PlacedRef`] and whatever that carries out of line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReleasedRef {
+    pub form_id: u32,
+    /// Its index among the cell's references before the release.
+    pub position: u32,
+    offset: u32,
+    plugin: u16,
+    pub group_type: u8,
+}
+
+impl ReleasedRef {
+    /// The entry standing in for `placed`, which stood at `position`.
+    pub(crate) fn new(position: u32, placed: &PlacedRef) -> Self {
+        Self {
+            form_id: placed.form_id,
+            position,
+            offset: placed.source.offset,
+            plugin: placed.source.plugin,
+            group_type: placed.group_type,
+        }
+    }
+
+    /// The record to decode.
+    pub fn source(&self) -> RefSource {
+        RefSource { plugin: self.plugin, offset: self.offset }
+    }
+}
+
 impl PlacedRef {
     /// Whether this reference is persistent: placed in its cell's *Persistent
     /// Children* group (GRUP type 8), or created at run time
@@ -189,6 +220,19 @@ impl PlacedRef {
     /// checked" persistent "to be used in a script" (GECK *Reference*).
     pub fn is_persistent(&self) -> bool {
         self.group_type == 8 || self.group_type == 0xFF
+    }
+
+    /// Whether a released cell still holds this reference. The persistent ones
+    /// (MRS-IDX-006); one no plugin file backs, which nothing could read back;
+    /// and a load door, map marker or audio marker, which the walks over every
+    /// cell read where it stands. Those last three are persistent on every
+    /// vanilla master; the test is for a mod that places one otherwise.
+    pub(crate) fn stays_resident(&self) -> bool {
+        self.is_persistent()
+            || !self.source.is_backed()
+            || self.teleport.is_some()
+            || self.map_marker.is_some()
+            || self.audio_marker.is_some()
     }
 
     /// A bare placement of `base_form_id` at a Z-up pose: unit scale and no

@@ -1,123 +1,103 @@
-/// MRS-IDX-006 — the record index MUST NOT hold the placed references of
-/// cells other than the loaded ones and the persistent references.
-/// The locator stands in for them (Q2).
-/// A test pins it.
-use super::super::*;
+//! MRS-IDX-006 — after a load order is parsed, the index holds no unloaded cell's references but the ones that stay
+//! resident, and what the walks over every cell read is the same from the released index (MRS-IDX-009).
 
-use crate::esm::records;
-use crate::esm::reader::GameKind;
-use crate::esm::cell::PluginSource;
-use crate::esm::records::PluginBacking;
+use super::super::*;
+use super::locator::{fixture_children, parse, plugin_with_cell, plugin_with_cell_groups, refr};
+use crate::esm::records::{EsmIndex, NpcRecord, PkinRecord};
 use std::sync::Arc;
 
-fn record(tag: &[u8; 4], id: u32, flags: u32, subs: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
-    let size: usize = subs.iter().map(|(_, bytes)| 6 + bytes.len()).sum();
-    let mut out = tag.to_vec();
-    out.extend_from_slice(&(size as u32).to_le_bytes());
-    out.extend_from_slice(&flags.to_le_bytes());
-    out.extend_from_slice(&id.to_le_bytes());
-    out.extend_from_slice(&[0; 8]);
-    for (tag, bytes) in subs {
-        out.extend_from_slice(*tag);
-        out.extend_from_slice(&(bytes.len() as u16).to_le_bytes());
-        out.extend_from_slice(bytes);
-    }
-    out
+/// An interior with one persistent reference, and in its temporary group an actor that links to the prop after the
+/// load door, the door, and that prop with the door as its enable parent.
+fn session_plugin() -> Vec<u8> {
+    let link = [0u32.to_le_bytes(), 0x102u32.to_le_bytes()].concat();
+    let enable_parent = [0x103u32.to_le_bytes(), 0u32.to_le_bytes()].concat();
+    let ref_type = 0x8000u32.to_le_bytes();
+    let [_, _, door]: [Vec<u8>; 3] = fixture_children().try_into().expect("three placements");
+    plugin_with_cell_groups(
+        0x100,
+        "Room",
+        &[refr(0x104, 0, 0x503, [7.0, 8.0, 9.0], &[])],
+        &[
+            refr(0x101, 0, 0x500, [10.0, 20.0, 30.0], &[(b"XLKR", &link), (b"XLRT", &ref_type)]),
+            door,
+            refr(0x102, 0, 0x501, [1.0, 2.0, 3.0], &[(b"XESP", &enable_parent)]),
+        ],
+    )
 }
 
-fn group(kind: u32, label: [u8; 4], records: &[Vec<u8>]) -> Vec<u8> {
-    let size = 24 + records.iter().map(Vec::len).sum::<usize>();
-    let mut out = b"GRUP".to_vec();
-    out.extend_from_slice(&(size as u32).to_le_bytes());
-    out.extend_from_slice(&label);
-    out.extend_from_slice(&kind.to_le_bytes());
-    out.extend_from_slice(&[0; 8]);
-    records.iter().for_each(|r| out.extend_from_slice(r));
-    out
+fn session_index(bytes: &[u8]) -> EsmIndex {
+    let mut index = parse(bytes, 0, PluginSource::Memory(Arc::from(bytes)));
+    index.npcs.insert(0x500, NpcRecord { form_id: 0x500, ..Default::default() });
+    index
 }
 
-fn refr(id: u32, flags: u32, base: u32, position: [f32; 3], extras: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
-    let mut data = [0u8; 24];
-    for (axis, value) in position.iter().enumerate() {
-        data[axis * 4..axis * 4 + 4].copy_from_slice(&value.to_le_bytes());
-    }
-    let name = base.to_le_bytes();
-    let mut subs: Vec<(&[u8; 4], &[u8])> = vec![(b"NAME", &name), (b"DATA", &data)];
-    subs.extend_from_slice(extras);
-    record(b"REFR", id, flags, &subs)
-}
-
-fn plugin_with_cell(cell_id: u32, name: &str, children: &[Vec<u8>]) -> Vec<u8> {
-    let edid = [name.as_bytes(), &[0]].concat();
-    let cell = record(b"CELL", cell_id, 0, &[(b"EDID", &edid), (b"DATA", &[1])]);
-    let kids = group(6, cell_id.to_le_bytes(), &[group(9, cell_id.to_le_bytes(), children)]);
-    let hedr = [1.0f32.to_le_bytes(), [0; 4], [0; 4]].concat();
-    let mut bytes = record(b"TES4", 0, 0, &[(b"HEDR", &hedr)]);
-    bytes.extend(group(0, *b"CELL", &[group(2, [0; 4], &[group(3, [0; 4], &[cell, kids])])]));
-    bytes
-}
-
-/// Build a small plugin with one interior cell and some placed references.
-fn fixture_children() -> Vec<Vec<u8>> {
-    let mut teleport = Vec::new();
-    teleport.extend_from_slice(&0x7000u32.to_le_bytes());
-    teleport.extend_from_slice(&[0u8; 24]);
-    teleport.extend_from_slice(&0u32.to_le_bytes());
-    vec![
-        refr(0x101, 0, 0x500, [10.0, 20.0, 30.0], &[]),
-        refr(0x102, 0, 0x501, [1.0, 2.0, 3.0], &[]),
-        refr(0x103, 0, 0x502, [0.0, 0.0, 5.0], &[(b"XTEL", &teleport)]),
-    ]
-}
-
-/// MRS-IDX-006 — the record index MUST NOT hold the placed references of
-/// cells other than the loaded ones and the persistent references.
-/// The locator stands in for them (Q2).
 #[test]
 fn session_index_holds_no_unloaded_cells_references() {
-    let bytes = plugin_with_cell(0x100, "Room", &fixture_children());
-    let options = records::ParseOptions {
-        game: Some(GameKind::Fallout4),
-        backing: Some(PluginBacking { index: 0, source: PluginSource::Memory(Arc::from(bytes.as_slice())) }),
-        ..Default::default()
-    };
-    let mut index = records::parse_esm_with_options(&bytes, None, options).expect("the fixture parses").cells;
+    let bytes = session_plugin();
+    let whole = session_index(&bytes);
+    let mut index = session_index(&bytes);
 
-    // Before release, references exist and can be read while cell is held
-    assert_eq!(index.cells["room"].references.len(), 3);
-    let before: Vec<String> = [0x101, 0x102, 0x103]
-        .iter()
-        .map(|id| format!("{:?}", index.locate_refr(*id).expect("held").1))
-        .collect();
+    assert_eq!(index.release_unloaded_references(), 2);
+    let cell = &index.cells.cells["room"];
+    let held: Vec<u32> = cell.references.iter().map(|placed| placed.form_id).collect();
+    assert_eq!(held, [0x104, 0x103], "the persistent reference and the load door stay");
+    assert_eq!(cell.reference_count(), 4);
+    // The cell reads back what the walk read, in its order.
+    assert_eq!(
+        format!("{:?}", index.cells.references_of(cell)),
+        format!("{:?}", std::borrow::Cow::Borrowed(whole.cells.cells["room"].references.as_slice()))
+    );
+    assert_eq!(index.release_unloaded_references(), 0, "nothing is left to let go");
+}
 
-    // Release the cell references (MRS-IDX-006 mechanism)
-    let released = index.release_cell_references(CellRef::Interior { editor_id: "Room" });
-    assert_eq!(released, 3, "three references released");
+/// MRS-IDX-009 — the walks over every cell read the placement facts, which a release leaves as they were.
+#[test]
+fn a_released_index_gives_the_walks_the_same_facts() {
+    let bytes = session_plugin();
+    let whole = session_index(&bytes);
+    let mut index = session_index(&bytes);
+    index.release_unloaded_references();
 
-    // After release, the cell holds no references
-    let cell = &index.cells["room"];
-    assert!(cell.references.is_empty(), "cell references empty after release");
-    assert!(cell.references_released, "cell references_released flag set");
-
-    // Released references resolve through the locator, not from the cell
-    for (id, expected) in [0x101, 0x102, 0x103].iter().zip(&before) {
-        let (cell, placed) = index.locate_refr(*id).expect("the locator resolves an unloaded reference");
-        // The cell should report the correct cell ref
-        assert_eq!(cell, CellRef::Interior { editor_id: "Room" });
-        // The placement should be owned (decoded from plugin file), not borrowed from cell
-        assert!(matches!(placed, std::borrow::Cow::Owned(_)), "decoded, not borrowed from the cell");
-        // The decoded placement should match what was read before release
-        assert_eq!(&format!("{placed:?}"), expected, "reference {id:X} reads as it did when held");
+    // Read before the release, and read again from the released cells.
+    let before = index.placement_facts();
+    let again = PlacementFacts::collect(&index.cells, |base| index.npcs.contains_key(&base), |_| false);
+    for facts in [before, &again] {
+        let whole = whole.placement_facts();
+        assert_eq!(format!("{:?}", facts.links), format!("{:?}", whole.links));
+        assert_eq!(format!("{:?}", facts.enable), format!("{:?}", whole.enable));
+        assert_eq!(facts.location_ref_types, whole.location_ref_types);
+        assert_eq!(facts.link_poses, whole.link_poses);
+        assert_eq!(facts.actors, [(0x101, 0x500)]);
+        assert_eq!((facts.links.len(), facts.enable.len(), facts.location_ref_types.len()), (1, 1, 1));
+        assert_eq!(facts.link_poses[&0x102].position, [1.0, 2.0, 3.0], "a released link target keeps its pose");
     }
+}
 
-    // Misses still return none
-    assert!(index.locate_refr(0x9999).is_none(), "a miss stays a miss");
+/// A pack-in's template cell is a prefab the loader instances anywhere, and a worldspace's persistent cell stays
+/// loaded: neither lets its references go. An exterior cell does.
+#[test]
+fn a_release_spares_pack_in_templates_and_persistent_cells() {
+    let bytes = plugin_with_cell(0x100, "Prefab", &fixture_children());
+    let parsed = || parse(&bytes, 0, PluginSource::Memory(Arc::from(bytes.as_slice())));
+    let cell = || parsed().cells.cells.remove("prefab").expect("the fixture's cell");
+    let mut index = parsed();
+    index.cells.packins.insert(
+        0x900,
+        PkinRecord {
+            form_id: 0x900,
+            editor_id: String::new(),
+            full_name: String::new(),
+            contents: vec![0x100],
+            version: 0,
+            flags: 0,
+            filter: String::new(),
+        },
+    );
+    index.cells.worldspace_persistent_cells.insert("wastes".into(), cell());
+    index.cells.exterior_cells.entry("wastes".into()).or_default().insert((0, 0), cell());
 
-    // cell_for_refr still works for the cell
-    assert_eq!(index.cell_for_refr_form_id(0x103), Some(CellRef::Interior { editor_id: "Room" }));
-
-    // Door's destination survives the round trip
-    let door = index.locate_refr(0x103).unwrap().1;
-    let teleport = door.teleport.as_ref().expect("the door's destination survives the round trip");
-    assert_eq!(teleport.destination, 0x7000);
+    assert_eq!(index.release_unloaded_references(), 2, "only the exterior cell's two that are not the door");
+    assert_eq!(index.cells.cells["prefab"].references.len(), 3);
+    assert_eq!(index.cells.worldspace_persistent_cells["wastes"].references.len(), 3);
+    assert_eq!(index.cells.exterior_cells["wastes"][&(0, 0)].references.len(), 1);
 }

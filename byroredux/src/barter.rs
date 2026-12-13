@@ -126,11 +126,8 @@ impl BarterRules {
             BarterModel::PriceFactor(factor) => (Some(factor), None),
             BarterModel::SkillLines(lines) => (None, Some(lines)),
         };
-        let placements = || index.cells.iter_all_ref_ids()
-            .filter_map(|form_id| index.cells.locate_refr(form_id))
-            .map(|(_, placed)| placed);
         let fallout = lines.map(|lines| FalloutTrade {
-            stock: placements().filter_map(|placed| Some((placed.form_id, placed.merchant_container?))).collect(),
+            stock: index.placement_facts().merchant_containers.iter().copied().collect(),
             buy_base: lines.buy_base,
             buy_mult: lines.buy_mult,
             sell_base: lines.sell_base,
@@ -149,8 +146,10 @@ impl BarterRules {
             .collect();
         let mut wanted: HashSet<u32> = vendors.values().map(|vendor| vendor.container).collect();
         wanted.extend(fallout.iter().flat_map(|legacy| legacy.stock.values().copied()));
-        let containers = placements().filter(|placed| wanted.contains(&placed.form_id))
-            .map(|placed| (placed.form_id, placed.base_form_id)).collect();
+        let containers = wanted
+            .iter()
+            .filter_map(|&form_id| Some((form_id, index.cells.locate_refr(form_id)?.1.base_form_id)))
+            .collect();
         let lists = vendors
             .values()
             .filter(|vendor| vendor.buy_sell_list != 0)

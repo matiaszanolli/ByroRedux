@@ -139,13 +139,6 @@ impl LoadedCellIndex {
     pub fn from_arc(index: Arc<EsmIndex>) -> Self {
         Self(index)
     }
-
-    /// Get mutable access to the inner index for the unload path.
-    /// Returns `Some` if this is the only `Arc` reference (interior unload),
-    /// `None` if other references exist (exterior streaming active).
-    pub fn get_mut(&mut self) -> Option<&mut EsmIndex> {
-        Arc::get_mut(&mut self.0)
-    }
 }
 
 impl std::ops::Deref for LoadedCellIndex {

@@ -185,7 +185,7 @@ impl App {
                 .map(|((_gx, _gy), slot)| slot.cell_root)
                 .collect();
             // Shutdown path: not a streaming unload
-            cell_loader::unload_cells(&mut self.world, ctx, &roots, false);
+            cell_loader::unload_cells(&mut self.world, ctx, &roots);
             ctx.flush_pending_destroys();
         }
         if let Some(mut state) = self.streaming.take() {

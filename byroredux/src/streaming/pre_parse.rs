@@ -216,6 +216,7 @@ where
             timings: StreamingWorkerTimings::default(),
             parsed: HashMap::new(),
             grown_trees: Vec::new(),
+            cell_references: None,
         }
     })
 }
@@ -681,6 +682,7 @@ pub(crate) fn pre_parse_cell(
                 timings: StreamingWorkerTimings::default(),
                 parsed,
                 grown_trees: Vec::new(),
+                cell_references: None,
             }
         }
     };
@@ -692,8 +694,13 @@ pub(crate) fn pre_parse_cell(
             timings: StreamingWorkerTimings::default(),
             parsed,
             grown_trees: Vec::new(),
+            cell_references: None,
         };
     };
+
+    // MRS-IDX-010 — the index has let go of the cell's placements; they are
+    // read back here, off the frame thread, and travel with the payload.
+    let cell_references = wctx.record_index.cells.references_of(cell).into_owned();
 
     // Unique lowercased model paths in this cell. Reuse across
     // duplicate placements — chairs, lanterns, rocks all share one
@@ -732,7 +739,7 @@ pub(crate) fn pre_parse_cell(
     // Refs a present bake may absorb, held back until the first pass shows whether it drew (#6342).
     let mut deferred_absorbed: Vec<(u32, &str)> = Vec::new();
     let mut decisions: std::collections::HashMap<&str, PreflightDecision> = HashMap::new();
-    for refr in &cell.references {
+    for refr in cell_references.iter() {
         let Some(object) = wctx.record_index.cells.statics.get(&refr.base_form_id) else {
             continue;
         };
@@ -917,7 +924,7 @@ pub(crate) fn pre_parse_cell(
             crate::cell_loader::references::grow_cell_variants(
                 preview,
                 &wctx.record_index,
-                &cell.references,
+                &cell_references,
                 tex_provider.as_ref(),
                 cached_keys,
                 batch_keys,
@@ -937,6 +944,7 @@ pub(crate) fn pre_parse_cell(
         },
         parsed,
         grown_trees,
+        cell_references: Some(cell_references),
     }
 }
 
@@ -1045,7 +1053,7 @@ mod absorbed_ref_tests {
         assert!(gate(Some(RecordType::STAT)) && gate(Some(RecordType::SCOL)));
         assert!(!gate(Some(RecordType::FURN)) && !gate(None));
         let source = byroredux_core::source_scan::strip_test_modules(include_str!("pre_parse.rs"));
-        let loop_body = source.split_once("for refr in &cell.references").expect("the preflight loop").1;
+        let loop_body = source.split_once("for refr in cell_references.iter()").expect("the preflight loop").1;
         assert!(
             loop_body.contains("deferred_absorbed.push(")
                 && source.contains("drawn_absorbed_refs(cell.active_absorbed_ref_bakes()"),
@@ -1056,5 +1064,74 @@ mod absorbed_ref_tests {
                 && loop_body.contains("precombine_can_replace_record"),
             "the preflight loop must hold back a STAT/SCOL ref the bakes absorb (#6097 / #6342)"
         );
+    }
+}
+
+#[cfg(test)]
+mod off_thread_tests {
+    use super::*;
+    use crate::cell_loader::load_order::{parse_record_indexes_in_load_order, temporary_cell_plugin};
+    use crate::worker_pool::WorkerPool;
+
+    /// MRS-IDX-010 — a cell streaming in has its references read back from its plugin by the
+    /// cell-stream worker, which hands them to the frame thread with the payload.
+    #[test]
+    fn incoming_references_decode_off_the_frame_thread() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = temporary_cell_plugin(dir.path(), "stream", &[0x2001, 0x2002]);
+        let (mut index, load_order) = parse_record_indexes_in_load_order(&[path.to_str().unwrap()]).unwrap();
+        // The fixture's one cell, moved out to the exterior grid streaming reads.
+        let cell = index.cells.cells.drain().next().expect("one cell").1;
+        index.cells.exterior_cells.entry("wastes".into()).or_default().insert((0, 0), cell);
+        index.release_unloaded_references();
+        assert!(index.cells.exterior_cells["wastes"][&(0, 0)].references.is_empty());
+
+        let wctx = ExteriorWorldContext {
+            record_index: Arc::new(index),
+            load_order: Arc::new(load_order),
+            plugin_path: String::new(),
+            plugin_paths: Vec::new(),
+            worldspace_key: "wastes".into(),
+            climate: None,
+            default_weather: None,
+            default_weather_source: Default::default(),
+            default_water_height: None,
+            default_water_type_form: None,
+        };
+        let pool = WorkerPool::default();
+        let handle: PoolHandle = (*pool).clone();
+        let (request_tx, request_rx) = mpsc::channel();
+        let (payload_tx, payload_rx) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            cell_pre_parse_worker(request_rx, payload_tx, handle, Arc::new(AtomicBool::new(false)))
+        });
+        request_tx
+            .send(LoadCellRequest {
+                gx: 0,
+                gy: 0,
+                generation: 1,
+                queued_at: Instant::now(),
+                wctx: Arc::new(wctx),
+                tex_provider: Arc::new(TextureProvider::new()),
+                cached_keys: Arc::default(),
+                tree_preview: None,
+            })
+            .unwrap();
+        drop(request_tx);
+        let payload = payload_rx.recv().expect("the worker answers");
+        worker.join().unwrap();
+
+        let handed_over: Vec<u32> = payload
+            .cell_references
+            .expect("the worker hands the references over")
+            .iter()
+            .map(|placed| placed.form_id)
+            .collect();
+        assert_eq!(handed_over, [0x2001, 0x2002]);
+        // Both frame-thread paths spawn from what the worker handed over.
+        let frame_thread = include_str!("../streaming_helpers.rs");
+        for hand_over in ["job.cell_references.take()", "payload.cell_references.take()"] {
+            assert!(frame_thread.contains(hand_over), "`{hand_over}` moved out of streaming_helpers.rs");
+        }
     }
 }

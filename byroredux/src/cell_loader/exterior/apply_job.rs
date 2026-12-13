@@ -21,6 +21,9 @@ pub(crate) struct ExteriorCellApplyJob {
     /// of `baked_hashes`, built when the own-refs phase first needs it: the
     /// inputs are fixed once the precombined phase completes (#6127).
     absorbed: Option<HashSet<u32>>,
+    /// The cell's own placements, read once from the index (which has let go
+    /// of them, MRS-IDX-006) and kept while the job spawns them.
+    cell_references: Vec<byroredux_plugin::esm::cell::PlacedRef>,
     references: Option<Box<ReferenceLoadJob>>,
     /// The cell's own refs' result centre, once they have all spawned.
     own_refs_center: Option<Vec3>,
@@ -74,6 +77,7 @@ impl ExteriorCellApplyJob {
         tex_provider: &TextureProvider,
         mat_provider: Option<&mut MaterialProvider>,
         terrain_blas_accumulator: Option<&mut Vec<(u32, u32, u32)>>,
+        decoded_references: Option<Vec<byroredux_plugin::esm::cell::PlacedRef>>,
         budget: &mut FrameTimeBudget,
     ) -> anyhow::Result<Option<Self>> {
         // #1668 — surface GLOB runtime values once per streaming session so
@@ -109,12 +113,16 @@ impl ExteriorCellApplyJob {
         // The cell's terrain, decoded once for this spawn (MRS-IDX-003).
         let land = cell.terrain();
         let has_land = land.is_some();
+        // MRS-IDX-010 — a streamed cell arrives with the references the worker
+        // read; a blocking load reads them here.
+        let cell_references =
+            decoded_references.unwrap_or_else(|| index.references_of(cell).into_owned());
         log::info!(
             "  Cell ({},{}) '{}': {} references{}",
             gx,
             gy,
             cell.editor_id,
-            cell.references.len(),
+            cell_references.len(),
             if has_land { " + LAND" } else { "" },
         );
 
@@ -275,6 +283,7 @@ impl ExteriorCellApplyJob {
             precombined,
             baked_hashes,
             absorbed: None,
+            cell_references,
             references: None,
             own_refs_center: None,
             persistent_refs,
@@ -359,7 +368,7 @@ impl ExteriorCellApplyJob {
             let label = format!("exterior({},{})", self.gx, self.gy);
             let first_entity = world.next_entity_id();
             let progress = load_references_budgeted(
-                &cell.references,
+                &self.cell_references,
                 index,
                 &wctx.record_index,
                 &wctx.record_index.races,

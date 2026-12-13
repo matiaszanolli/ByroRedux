@@ -88,21 +88,20 @@ impl Resource for AuthoredMapMarkers {}
 impl AuthoredMapMarkers {
     pub fn from_index(index: &EsmIndex) -> Self {
         let mut markers = Self::default();
-        for form_id in index.cells.iter_all_ref_ids() {
-            if let Some((_cell_ref, placed)) = index.cells.locate_refr(form_id) {
-                let Some(flags) = placed.map_marker else {
-                    continue;
-                };
-                markers.all.insert(placed.form_id);
-                if flags & 0x04 != 0 {
-                    markers.show_all_hidden.insert(placed.form_id);
-                }
-                if flags & 0x01 != 0 {
-                    markers.visible.insert(placed.form_id);
-                }
-                if flags & 0x02 != 0 {
-                    markers.fast_travel.insert(placed.form_id);
-                }
+        // Every cell keeps its map marker references.
+        for (_, placed) in index.cells.held_references() {
+            let Some(flags) = placed.map_marker else {
+                continue;
+            };
+            markers.all.insert(placed.form_id);
+            if flags & 0x04 != 0 {
+                markers.show_all_hidden.insert(placed.form_id);
+            }
+            if flags & 0x01 != 0 {
+                markers.visible.insert(placed.form_id);
+            }
+            if flags & 0x02 != 0 {
+                markers.fast_travel.insert(placed.form_id);
             }
         }
         markers

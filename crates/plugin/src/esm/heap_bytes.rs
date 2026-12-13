@@ -113,7 +113,7 @@ pub struct IndexHeapBytes {
     pub placed_refs_loaded: usize,
     /// Placed references in persistent cells (worldspace_persistent_cells).
     pub placed_refs_persistent: usize,
-    /// Placed references in released cells (references_released == true).
+    /// What released cells hold: the references they keep and an entry per released one.
     pub placed_refs_released: usize,
     /// Decoded terrain (row 4).
     pub terrain: usize,
@@ -149,27 +149,19 @@ impl EsmIndex {
                 .sum(),
             ..Default::default()
         };
-        // Interior cells
-        for cell in self.cells.cells.values() {
-            let cell_bytes = vec(&cell.references) + cell.references.iter().map(PlacedRef::heap_bytes).sum::<usize>();
-            if cell.references_released {
-                bytes.placed_refs_released += cell_bytes;
-            } else {
+        // Interior and exterior cells
+        let interiors = self.cells.cells.values();
+        let exteriors = self.cells.exterior_cells.values().flat_map(|grids| grids.values());
+        for cell in interiors.chain(exteriors) {
+            let cell_bytes = vec(&cell.references)
+                + cell.references.iter().map(PlacedRef::heap_bytes).sum::<usize>()
+                + std::mem::size_of_val(&*cell.released);
+            if cell.released.is_empty() {
                 bytes.placed_refs_loaded += cell_bytes;
+            } else {
+                bytes.placed_refs_released += cell_bytes;
             }
             bytes.terrain += cell.landscape.as_ref().map_or(0, StoredLandscape::heap_bytes);
-        }
-        // Exterior cells
-        for grids in self.cells.exterior_cells.values() {
-            for cell in grids.values() {
-                let cell_bytes = vec(&cell.references) + cell.references.iter().map(PlacedRef::heap_bytes).sum::<usize>();
-                if cell.references_released {
-                    bytes.placed_refs_released += cell_bytes;
-                } else {
-                    bytes.placed_refs_loaded += cell_bytes;
-                }
-                bytes.terrain += cell.landscape.as_ref().map_or(0, StoredLandscape::heap_bytes);
-            }
         }
         // Worldspace persistent cells (never released)
         for cell in self.cells.worldspace_persistent_cells.values() {

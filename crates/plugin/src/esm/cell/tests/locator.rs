@@ -35,7 +35,7 @@ fn group(kind: u32, label: [u8; 4], records: &[Vec<u8>]) -> Vec<u8> {
 }
 
 /// A REFR of `base` placed at `position`, with the optional sub-records a test asks for.
-fn refr(id: u32, flags: u32, base: u32, position: [f32; 3], extras: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+pub(super) fn refr(id: u32, flags: u32, base: u32, position: [f32; 3], extras: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
     let mut data = [0u8; 24];
     for (axis, value) in position.iter().enumerate() {
         data[axis * 4..axis * 4 + 4].copy_from_slice(&value.to_le_bytes());
@@ -47,17 +47,23 @@ fn refr(id: u32, flags: u32, base: u32, position: [f32; 3], extras: &[(&[u8; 4],
 }
 
 /// A plugin holding one interior cell `cell_id` named `name`, with `children` placed under its temporary group.
-fn plugin_with_cell(cell_id: u32, name: &str, children: &[Vec<u8>]) -> Vec<u8> {
+pub(super) fn plugin_with_cell(cell_id: u32, name: &str, children: &[Vec<u8>]) -> Vec<u8> {
+    plugin_with_cell_groups(cell_id, name, &[], children)
+}
+
+/// [`plugin_with_cell`] with `persistent` references under the cell's persistent group as well.
+pub(super) fn plugin_with_cell_groups(cell_id: u32, name: &str, persistent: &[Vec<u8>], temporary: &[Vec<u8>]) -> Vec<u8> {
     let edid = [name.as_bytes(), &[0]].concat();
     let cell = record(b"CELL", cell_id, 0, &[(b"EDID", &edid), (b"DATA", &[1])]);
-    let kids = group(6, cell_id.to_le_bytes(), &[group(9, cell_id.to_le_bytes(), children)]);
+    let label = cell_id.to_le_bytes();
+    let kids = group(6, label, &[group(8, label, persistent), group(9, label, temporary)]);
     let hedr = [1.0f32.to_le_bytes(), [0; 4], [0; 4]].concat();
     let mut bytes = record(b"TES4", 0, 0, &[(b"HEDR", &hedr)]);
     bytes.extend(group(0, *b"CELL", &[group(2, [0; 4], &[group(3, [0; 4], &[cell, kids])])]));
     bytes
 }
 
-fn parse(bytes: &[u8], plugin: u16, source: PluginSource) -> EsmIndex {
+pub(super) fn parse(bytes: &[u8], plugin: u16, source: PluginSource) -> EsmIndex {
     let options = ParseOptions {
         game: Some(GameKind::Fallout4),
         backing: Some(PluginBacking { index: plugin, source }),
@@ -67,7 +73,7 @@ fn parse(bytes: &[u8], plugin: u16, source: PluginSource) -> EsmIndex {
 }
 
 /// The placements the tests use: a plain one, one with a flag and an item count, one with a teleport.
-fn fixture_children() -> Vec<Vec<u8>> {
+pub(super) fn fixture_children() -> Vec<Vec<u8>> {
     let mut teleport = Vec::new();
     teleport.extend_from_slice(&0x7000u32.to_le_bytes());
     teleport.extend_from_slice(&[0u8; 24]);
@@ -95,8 +101,8 @@ fn a_reference_decoded_again_equals_the_one_the_walk_read() {
     }
 }
 
-/// MRS-IDX-007 — a reference whose cell released its references resolves through the locator, to the same
-/// placement and the same cell, and the cell holds none.
+/// MRS-IDX-007 — a reference its cell let go resolves through the locator, to the same placement and the same cell.
+/// The load door stays held.
 #[test]
 fn unloaded_cell_reference_resolves_through_the_locator() {
     let bytes = plugin_with_cell(0x100, "Room", &fixture_children());
@@ -107,14 +113,15 @@ fn unloaded_cell_reference_resolves_through_the_locator() {
         .collect();
 
     let released = index.release_cell_references(CellRef::Interior { editor_id: "Room" });
-    assert_eq!(released, 3);
+    assert_eq!(released, 2, "the load door stays");
     let cell = &index.cells["room"];
-    assert!(cell.references.is_empty() && cell.references_released, "the cell holds no references");
+    let held: Vec<u32> = cell.references.iter().map(|placed| placed.form_id).collect();
+    assert_eq!((held, cell.released.len()), (vec![0x103], 2));
 
     for (id, expected) in [0x101, 0x102, 0x103].iter().zip(&before) {
         let (cell, placed) = index.locate_refr(*id).expect("the locator resolves an unloaded reference");
         assert_eq!(cell, CellRef::Interior { editor_id: "Room" });
-        assert!(matches!(placed, std::borrow::Cow::Owned(_)), "decoded, not borrowed from the cell");
+        assert_eq!(matches!(placed, std::borrow::Cow::Borrowed(_)), *id == 0x103, "only the door is still held");
         assert_eq!(&format!("{placed:?}"), expected, "reference {id:X} reads as it did when held");
     }
     // The three kinds of lookup the PRD names all go through `locate_refr`: the cell of a reference, a door's
@@ -135,7 +142,7 @@ fn a_cell_no_decoder_backs_keeps_its_references() {
     assert!(index.cells["room"].references.iter().all(|placed| !placed.source.is_backed()));
     assert_eq!(index.release_cell_references(CellRef::Interior { editor_id: "Room" }), 0);
     assert_eq!(index.cells["room"].references.len(), 3);
-    assert!(!index.cells["room"].references_released);
+    assert!(index.cells["room"].released.is_empty());
 }
 
 /// A plugin read from its file decodes what a plugin read from memory does.
@@ -199,24 +206,27 @@ fn a_merged_index_decodes_each_reference_from_the_plugin_that_won_it() {
         .collect();
     assert_eq!(sources, [0, 1, 0, 1], "0x102 is the patch's, 0x101 and 0x103 the master's");
 
-    assert_eq!(index.release_cell_references(CellRef::Interior { editor_id: "Room" }), 4);
+    assert_eq!(index.release_cell_references(CellRef::Interior { editor_id: "Room" }), 3, "all but the load door");
     for (id, expected) in [0x101, 0x102, 0x103, 0x105].iter().zip(&held) {
         assert_eq!(&format!("{:?}", index.locate_refr(*id).expect("decoded").1), expected, "reference {id:X}");
     }
 }
 
-/// Two interiors may share an editor ID, and the second is then held under its FormID key. Releasing that one by
-/// FormID must empty it and not its namesake (INC-09).
+/// Two interiors may share an editor ID, and the second is then held under its FormID key. Each reads its own
+/// references back (INC-09).
 #[test]
-fn releasing_by_form_id_empties_that_interior_and_not_its_namesake() {
+fn namesake_interiors_each_read_their_own_references_back() {
     let first = plugin_with_cell(0x100, "Room", &fixture_children());
     let second = plugin_with_cell(0x200, "Room", &[refr(0x201, 0, 0x504, [4.0, 4.0, 4.0], &[])]);
     let mut index = parse(&first, 0, PluginSource::Memory(Arc::from(first.as_slice()))).cells;
     index.merge_from(parse(&second, 1, PluginSource::Memory(Arc::from(second.as_slice()))).cells);
 
-    assert_eq!(index.release_cell_references_by_form_id(0x200), 1);
-    assert_eq!(index.cells["room"].references.len(), 3, "the namesake keeps its references");
-    assert!(index.cells["cell_00000200"].references.is_empty());
+    assert_eq!(index.release_all_references(), 3);
+    let ids = |key: &str| -> Vec<u32> {
+        index.references_of(&index.cells[key]).iter().map(|placed| placed.form_id).collect()
+    };
+    assert_eq!(ids("room"), [0x101, 0x102, 0x103]);
+    assert_eq!(ids("cell_00000200"), [0x201]);
 }
 
 /// The reader stamps a source only when a decoder backs the plugin.

@@ -1416,7 +1416,9 @@ pub(crate) fn strings_language() -> String {
 }
 
 #[cfg(test)]
-pub(crate) use tests::{build_record, build_tes4_for_game, build_tes4_with_masters, wrap_group};
+pub(crate) use tests::{
+    build_record, build_tes4_for_game, build_tes4_with_masters, temporary_cell_plugin, wrap_group,
+};
 
 #[cfg(test)]
 mod tests {
@@ -2153,6 +2155,11 @@ mod tests {
     /// real partial-override CELLs commonly carry an empty/tombstone-only
     /// children group.
     fn build_cell_with_children(form_id: u32, refrs: &[Vec<u8>]) -> Vec<u8> {
+        build_cell_with_group(form_id, 8, refrs)
+    }
+
+    /// [`build_cell_with_children`] with the children GRUP of the given type.
+    fn build_cell_with_group(form_id: u32, group_type: u32, refrs: &[Vec<u8>]) -> Vec<u8> {
         let mut cell_subs = Vec::new();
         cell_subs.extend_from_slice(b"DATA");
         cell_subs.extend_from_slice(&1u16.to_le_bytes());
@@ -2170,7 +2177,7 @@ mod tests {
         children.extend_from_slice(b"GRUP");
         children.extend_from_slice(&((24 + refr_payload.len()) as u32).to_le_bytes());
         children.extend_from_slice(&form_id.to_le_bytes()); // group label = owning CELL's raw form_id
-        children.extend_from_slice(&8u32.to_le_bytes()); // group_type 8 = persistent children
+        children.extend_from_slice(&group_type.to_le_bytes()); // 8 = persistent, 9 = temporary
         children.extend_from_slice(&[0u8; 8]);
         children.extend_from_slice(&refr_payload);
         cell.extend_from_slice(&children);
@@ -2190,6 +2197,28 @@ mod tests {
         let path = dir.join(format!("{stem}.esm"));
         fs::write(&path, &esm_bytes).unwrap();
         path
+    }
+
+    /// A master on disk with one interior cell `0x1000` placing `ids` as temporary references.
+    pub(crate) fn temporary_cell_plugin(dir: &Path, stem: &str, ids: &[u32]) -> std::path::PathBuf {
+        let refrs: Vec<Vec<u8>> = ids.iter().map(|&id| build_refr_record(id, 0xAAA1, false)).collect();
+        write_cell_plugin(dir, stem, &[], &build_cell_with_group(0x1000, 9, &refrs))
+    }
+
+    /// #8035 — a released cell holds only some of its references, so a loader that read
+    /// `references` would spawn part of the cell. Each reads them through `references_of`.
+    #[test]
+    fn every_cell_loader_reads_through_references_of() {
+        for (loader, source) in [
+            ("load.rs", include_str!("load.rs")),
+            ("exterior/apply_job.rs", include_str!("exterior/apply_job.rs")),
+            ("refr.rs", include_str!("refr.rs")),
+            ("streaming/pre_parse.rs", include_str!("../streaming/pre_parse.rs")),
+        ] {
+            let production = byroredux_core::source_scan::strip_test_modules(source);
+            assert!(production.contains("references_of("), "{loader} no longer reads through `references_of`");
+            assert!(!production.contains("cell.references."), "{loader} reads `references` directly");
+        }
     }
 
     /// #2370 EX-09/17 item 8 — a real 3-plugin chain (base → DLC → mod)

@@ -298,7 +298,7 @@ pub fn build_exterior_world_context(
         |cell| {
             (
                 cell.landscape.is_some(),
-                cell.references.len(),
+                cell.reference_count(),
                 cell.precombined_mesh_hashes.len(),
             )
         },
@@ -441,6 +441,8 @@ pub fn load_one_exterior_cell(
     tex_provider: &TextureProvider,
     mat_provider: Option<&mut MaterialProvider>,
     terrain_blas_accumulator: Option<&mut Vec<(u32, u32, u32)>>,
+    // MRS-IDX-010 — what the worker read, for a streamed cell.
+    decoded_references: Option<Vec<byroredux_plugin::esm::cell::PlacedRef>>,
 ) -> anyhow::Result<Option<OneCellLoadInfo>> {
     let mut mat_provider = mat_provider;
     let mut budget = FrameTimeBudget::unlimited();
@@ -453,6 +455,7 @@ pub fn load_one_exterior_cell(
         tex_provider,
         mat_provider.as_deref_mut(),
         terrain_blas_accumulator,
+        decoded_references,
         &mut budget,
     )?
     else {

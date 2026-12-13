@@ -29,7 +29,13 @@ pub enum PluginSource {
     Memory(Arc<[u8]>),
 }
 
-impl PluginSource {
+/// An open [`PluginSource`]: one file handle for a run of reads.
+pub(crate) enum PluginReader<'a> {
+    File(std::fs::File, &'a std::path::Path),
+    Memory(&'a [u8]),
+}
+
+impl PluginReader<'_> {
     /// `len` bytes from `offset`; a record that ends past the file is an error.
     fn read(&self, offset: usize, len: usize) -> Result<Cow<'_, [u8]>> {
         match self {
@@ -40,14 +46,25 @@ impl PluginSource {
                 })?;
                 Ok(Cow::Borrowed(slice))
             }
-            Self::File(path) => {
-                let file = std::fs::File::open(path.as_path()).with_context(|| format!("open {}", path.display()))?;
+            Self::File(file, path) => {
                 let mut buffer = vec![0u8; len];
-                read_exact_at(&file, &mut buffer, offset as u64)
+                read_exact_at(file, &mut buffer, offset as u64)
                     .with_context(|| format!("read {len} bytes at {offset} of {}", path.display()))?;
                 Ok(Cow::Owned(buffer))
             }
         }
+    }
+}
+
+impl PluginSource {
+    fn open(&self) -> Result<PluginReader<'_>> {
+        Ok(match self {
+            Self::Memory(bytes) => PluginReader::Memory(bytes),
+            Self::File(path) => PluginReader::File(
+                std::fs::File::open(path.as_path()).with_context(|| format!("open {}", path.display()))?,
+                path.as_path(),
+            ),
+        })
     }
 }
 
@@ -87,17 +104,32 @@ impl PluginDecoder {
     /// The placement record at `source`, found under a group of type `group_type`. `Ok(None)` for a record that
     /// places nothing (no base object, or a deletion tombstone).
     pub fn decode(&self, source: RefSource, group_type: u8) -> Result<Option<PlacedRef>> {
+        self.decode_from(&self.open()?, source, group_type)
+    }
+
+    /// Open the plugin once for a run of [`Self::decode_from`] calls.
+    pub(crate) fn open(&self) -> Result<PluginReader<'_>> {
+        self.source.open()
+    }
+
+    /// [`Self::decode`] through an already open `reader` of this plugin.
+    pub(crate) fn decode_from(
+        &self,
+        plugin: &PluginReader<'_>,
+        source: RefSource,
+        group_type: u8,
+    ) -> Result<Option<PlacedRef>> {
         if !source.is_backed() {
             bail!("a reference with no plugin source cannot be decoded");
         }
         let offset = source.offset as usize;
         let header_len = self.variant.record_header_size();
-        let size_field = self.source.read(offset + 4, 4)?;
+        let size_field = plugin.read(offset + 4, 4)?;
         let data_size = u32::from_le_bytes([size_field[0], size_field[1], size_field[2], size_field[3]]) as usize;
         if data_size > MAX_RECORD_BYTES {
             bail!("record at {offset} claims {data_size} bytes");
         }
-        let bytes = self.source.read(offset, header_len + data_size)?;
+        let bytes = plugin.read(offset, header_len + data_size)?;
 
         let mut reader = EsmReader::with_variant(&bytes, self.variant);
         reader.set_shared_form_id_remap(self.remap.clone());

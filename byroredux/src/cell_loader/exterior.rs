@@ -224,7 +224,7 @@ impl ExteriorWorldContext {
         summarize_foreground_cells(cells, coord, suggestion_limit, |cell| {
             (
                 cell.landscape.is_some(),
-                cell.references.len(),
+                cell.reference_count(),
                 cell.precombined_mesh_hashes.len(),
             )
         })

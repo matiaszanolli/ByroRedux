@@ -546,7 +546,7 @@ fn expand_pkin_placements_with_depth(
         // references under the outer transform.
         if let Some(template) = index.cell_by_form_id(child_form_id) {
             let before = out.len();
-            for placed in &template.references {
+            for placed in index.references_of(template).iter() {
                 if placed.initially_disabled {
                     continue;
                 }

@@ -818,6 +818,28 @@ pub struct EsmIndex {
 }
 
 impl EsmIndex {
+    /// What the walks over every cell read from placed references
+    /// (MRS-IDX-009), built on first use.
+    pub fn placement_facts(&self) -> &crate::esm::cell::PlacementFacts {
+        self.cells.placement_facts.get_or_init(|| {
+            crate::esm::cell::PlacementFacts::collect(
+                &self.cells,
+                |base| self.npcs.contains_key(&base) || self.creatures.contains_key(&base),
+                |base| self.containers.get(&base).is_some_and(|container| container.contents.is_empty()),
+            )
+        })
+    }
+
+    /// Let go of every cell's references but the ones it keeps (MRS-IDX-006),
+    /// reading the placement facts first. Call it on a complete index, with
+    /// every plugin merged. A cell's loader then reads them back through
+    /// [`EsmCellIndex::references_of`](crate::esm::cell::EsmCellIndex::references_of).
+    /// Returns how many references were released.
+    pub fn release_unloaded_references(&mut self) -> usize {
+        let _ = self.placement_facts();
+        self.cells.release_all_references()
+    }
+
     /// The record a play of the sound `form` uses: a Skyrim+ `SOUN`'s `SDSC` descriptor when it resolves (its files
     /// and loop setting are the sound, #7804), otherwise the `SOUN` or `SNDR` record itself. `None` for a form that is
     /// no sound record.

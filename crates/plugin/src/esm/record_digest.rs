@@ -163,7 +163,11 @@ pub fn record_digest(index: &EsmIndex) -> RecordDigest {
     let cells = cells(index);
     let placed_refs: Vec<_> = cells
         .iter()
-        .map(|(key, cell)| (key, cell.references.iter().map(RefView).collect::<Vec<_>>()))
+        .map(|(key, cell)| (key, index.cells.references_of(cell)))
+        .collect();
+    let placed_refs: Vec<_> = placed_refs
+        .iter()
+        .map(|(key, references)| (key, references.iter().map(RefView).collect::<Vec<_>>()))
         .collect();
     // Decoded for the digest: this holds a master's terrain decoded, as the index did.
     let terrain_values: Vec<_> = cells.iter().map(|(_, cell)| cell.terrain()).collect();
