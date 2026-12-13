@@ -181,6 +181,14 @@ fn a_condition_above_full_is_stored_as_full() {
     give(&mut world, player, SCRAP, 1);
     give(&mut world, player, CAPS, 10);
 
+    // The planned condition, asserted here because the inventory and the script ledger each cap on their own.
+    let book = CraftingBook::from_index(&index());
+    let recipe = book.branch(SCRIPT, BUTTON).unwrap();
+    assert_eq!(
+        crate::crafting::schematics::health(&world, player, recipe),
+        Ok(Some(1.0))
+    );
+
     press(&world, BUTTON);
 
     let ledger = world.resource::<byroredux_scripting::obscript_ledger::ObScriptLedger>();
