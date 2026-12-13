@@ -159,6 +159,15 @@ for game in $GAMES; do
         sleep 0.1
     done
     gate "$engine_stderr" "loading.screen: begin LSCR=" "cover began from a real LSCR"
+    # "presented before scene teardown" appears up to ~1s after "model stage"; wait for it
+    deadline=$(( $(date +%s) + TIMEOUT ))
+    while ! grep -Fq "loading.screen: presented before scene teardown" "$engine_stderr" 2>/dev/null; do
+        if [[ $(date +%s) -gt $deadline ]]; then
+            fail "$game: timeout waiting for cover to present before teardown"
+        fi
+        kill -0 "$engine_pid" 2>/dev/null || fail "$game: engine exited before cover presented"
+        sleep 0.1
+    done
     gate "$engine_stderr" "loading.screen: presented before scene teardown" "cover presented before teardown"
 
     # 3. Screenshot while the cover is up (bare name; the debug server
