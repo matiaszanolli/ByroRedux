@@ -1187,29 +1187,14 @@ pub(crate) fn populate_quest_trigger_approaches(
     index: &byroredux_plugin::esm::records::EsmIndex,
 ) -> usize {
     let mut candidates = Vec::new();
-    // Walk cell.references directly instead of calling locate_refr per reference
-    // (MRS-IDX-010): avoids allocating two strings per interior reference.
-    // Only decode released cells through the plugin decoder.
-    for cell in index.cells.cells.values().chain(index.cells.exterior_cells.values().flat_map(|g| g.values())) {
-        for placed in cell.references.iter().filter(|r| r.form_id != 0) {
-            if placed.primitive.is_some() && let Some(instance) = placed.script_instance.as_ref() {
-                candidates.push((placed.form_id, placed.position, instance.clone()));
-            }
+    for form_id in index.cells.iter_all_ref_ids() {
+        if let Some((_cell_ref, placed)) = index.cells.locate_refr(form_id)
+            && placed.primitive.is_some()
+            && let Some(instance) = placed.script_instance.as_ref()
+        {
+            candidates.push((placed.form_id, placed.position, instance.clone()));
         }
-        // Also decode released references through the plugin decoder
-        if cell.references_released {
-            let decoder = index.plugin_sources.get(cell.source.plugin as usize)?.as_ref()?;
-            for placed in cell.references.iter().filter(|r| r.form_id != 0) {
-                if let Ok(Some(decoded)) = decoder.decode(cell.source, cell.group_type) {
-                    if decoded.form_id != 0 && decoded.primitive.is_some() && let Some(instance) = placed.script_instance.as_ref() {
-                        // Avoid duplicates from the resident references pass
-                        if !candidates.iter().any(|c| c.0 == decoded.form_id) {
-                            candidates.push((decoded.form_id, placed.position, instance.clone()));
-                        }
-                    }
-}
-}
-}
+    }
 
     let mut installed = 0;
     for (reference_form_id, position, instance) in candidates {
