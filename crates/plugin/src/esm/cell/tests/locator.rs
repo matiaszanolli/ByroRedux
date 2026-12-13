@@ -205,6 +205,20 @@ fn a_merged_index_decodes_each_reference_from_the_plugin_that_won_it() {
     }
 }
 
+/// Two interiors may share an editor ID, and the second is then held under its FormID key. Releasing that one by
+/// FormID must empty it and not its namesake (INC-09).
+#[test]
+fn releasing_by_form_id_empties_that_interior_and_not_its_namesake() {
+    let first = plugin_with_cell(0x100, "Room", &fixture_children());
+    let second = plugin_with_cell(0x200, "Room", &[refr(0x201, 0, 0x504, [4.0, 4.0, 4.0], &[])]);
+    let mut index = parse(&first, 0, PluginSource::Memory(Arc::from(first.as_slice()))).cells;
+    index.merge_from(parse(&second, 1, PluginSource::Memory(Arc::from(second.as_slice()))).cells);
+
+    assert_eq!(index.release_cell_references_by_form_id(0x200), 1);
+    assert_eq!(index.cells["room"].references.len(), 3, "the namesake keeps its references");
+    assert!(index.cells["cell_00000200"].references.is_empty());
+}
+
 /// The reader stamps a source only when a decoder backs the plugin.
 #[test]
 fn the_reader_stamps_a_source_only_for_a_backed_plugin() {

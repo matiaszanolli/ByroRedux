@@ -883,18 +883,10 @@ impl EsmCellIndex {
             return 0;
         };
         match locator {
+            // By the map key, not the cell's editor ID: two interiors may share
+            // an editor ID, and the key is what tells them apart (#7829).
             CellLocator::Interior(key) => {
-                // Release through the cell map directly to avoid confusion from
-                // Release references for the interior cell matching this key.
-                // Two interiors may share an editor ID (LMC-REC-011); releasing by
-                // editor_id could empty the wrong one, so we use the canonical key.
-                let canonical_key = canonical_interior_cell_id(
-                    self.cells.get(&key).map(|c| c.form_id).unwrap_or_default(),
-                    "",
-                );
-                self.release_cell_references(CellRef::Interior {
-                    editor_id: &canonical_key,
-                })
+                self.release_cell_references(CellRef::Interior { editor_id: &key })
             }
             CellLocator::Exterior(world, grid) => {
                 let cell_ref = CellRef::Exterior { worldspace: &world, grid };
@@ -1411,71 +1403,26 @@ impl EsmCellIndex {
         let backed = |placed: &PlacedRef| {
             placed.source.is_backed() && sources.get(placed.source.plugin as usize).is_some_and(Option::is_some)
         };
-        // Extract the editor_id from the cell ref for interior cells.
-        let editor_id = match cell {
-            CellRef::Interior { editor_id } => editor_id,
-            CellRef::Exterior { .. } => return 0, // exterior cells don't have editor_id references to release
-        };
-        // Resolve the target cell: prefer an exact editor_id match, then fall back to
-        // a case-insensitive search.  Two interiors may share an editor ID (LMC-REC-011); the
-        // canonical interior cell ID resolves which one is meant.
-        let canonical_key = canonical_interior_cell_id(
-            self.cells
-                .get(&editor_id.to_ascii_lowercase())
-                .map(|c| c.form_id)
-                .unwrap_or_default(),
-            "",
-        );
-        let target = if self.cells.contains_key(&canonical_key) {
-            // Exact match: the cell under the canonical key is the one meant for release.
-            self.cells.get_mut(&canonical_key)
-        } else {
-            // Fallback: case-insensitive editor_id search (may match the wrong interior
-            // if names overlap, LMC-REC-011).
-            self.cells.values_mut().find(|c| c.editor_id.eq_ignore_ascii_case(editor_id))
+        let target = match cell {
+            CellRef::Interior { editor_id } => {
+                let key = editor_id.to_ascii_lowercase();
+                if self.cells.contains_key(&key) {
+                    self.cells.get_mut(&key)
+                } else {
+                    self.cells.values_mut().find(|c| c.editor_id.eq_ignore_ascii_case(editor_id))
+                }
+            }
+            CellRef::Exterior { worldspace, grid } => {
+                self.exterior_cells.get_mut(worldspace).and_then(|grids| grids.get_mut(&grid))
+            }
         };
         let Some(target) = target else { return 0 };
-        // MRS-IDX-006: decode references through the plugin decoder before clearing,
-        // keeping persistent references (those with `is_backed() == true`).
-        let mut released = 0usize;
-        for placed in &target.references {
-            if !backed(placed) {
-                // Persistent references are kept; non-persistent ones are decoded
-                // through the plugin decoder and only cleared if decoding succeeds.
-                let decoder_opt = self.plugin_sources.get(placed.source.plugin as usize);
-                let decoder = match decoder_opt {
-                    Some(decoder_ref) => decoder_ref.as_ref(),
-                    None => {
-                        log::warn!(
-                            "reference {:#08X}: no decoder plugin available, keeping it",
-                            placed.form_id
-                        );
-                        released += 0; // do not release
-                        continue;
-                    }
-                };
-                if let Ok(decoded) = decoder.expect("decoder available").decode(placed.source, placed.group_type) {
-                    // Decoded successfully — keep the decoded reference count
-                    // (the old reference is replaced; we count it as released).
-                    released += 1;
-                } else {
-                    // Decode mismatch — log but keep the reference (do not clear it
-                    // so the load path can still decode it later).
-                    log::warn!(
-                        "reference {:#08X}: its record could not be decoded again, keeping it",
-                        placed.form_id
-                    );
-                    released += 0; // do not release
-                }
-            } else {
-                // Persistent reference — keep it, do not release.
-                released += 0;
-            }
+        if target.references.iter().any(|placed| !backed(placed)) {
+            return 0;
         }
-        // Now clear non-persistent references
-        let non_persistent_count = target.references.iter().filter(|placed| !backed(placed)).count();
-        target.references.retain(|placed| backed(placed));
-        target.references_released = non_persistent_count > 0;
+        let released = target.references.len();
+        target.references = Vec::new();
+        target.references_released = true;
         released
     }
 }
