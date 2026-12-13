@@ -11,7 +11,7 @@ use byroredux_core::ecs::components::material::Material;
 /// when `model_space_normals` is set — see [`resolve_msn_z_source`] for
 /// the DXGI-format rationale behind reusing `normal_has_alpha` as the
 /// authored-Z signal.
-fn msn_has_authored_z(model_space_normals: bool, normal_has_alpha: bool) -> bool {
+pub(super) fn msn_has_authored_z(model_space_normals: bool, normal_has_alpha: bool) -> bool {
     model_space_normals && normal_has_alpha
 }
 

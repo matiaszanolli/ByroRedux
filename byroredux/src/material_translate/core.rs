@@ -7,9 +7,9 @@ use crate::material_translate::{
     ResolvedPaths,
 };
 use crate::helpers;
-use byroredux_core::ecs::components::material::{EffectFalloff, Material, PbrMaterial};
+use byroredux_core::ecs::components::material::{EffectFalloff, Material};
 use byroredux_nif::import::PbrSource;
-use byroredux_nif::import::{ImportedMaterial, MaterialTextureSet};
+use byroredux_nif::import::ImportedMaterial;
 
 /// Lower an [`ImportedMaterial`] to the canonical [`Material`] (see
 /// [`translate_material_with_provenance`]). Spawn sites that also run the

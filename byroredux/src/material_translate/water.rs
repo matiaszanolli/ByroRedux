@@ -1,64 +1,11 @@
 //! Water material translation — shared by mesh water (NIF) and placed water (CELL/WATR).
 
-use crate::components::{
-    AlphaBlend, IsDecalMesh, MaterialTextureHandles, NoSorter, TwoSided,
-    decal_uses_implicit_alpha_blend,
-};
-use byroredux_core::ecs::components::material::{EffectFalloff, Material, PbrMaterial};
+use byroredux_core::ecs::components::material::Material;
 use byroredux_core::ecs::components::water::{
     WaterFlow, WaterKind, WaterMaterial, WaterPlane, WaterSurfaceMesh, WaterVolume,
 };
 use byroredux_core::ecs::{EntityId, World};
 use byroredux_core::math::{Quat, Vec3};
-use byroredux_nif::import::{ImportedMaterial, MaterialTextureSet, PbrSource};
-
-/// `GpuMaterial.ior` is a discriminated optical scalar. For ordinary
-/// materials it remains the canonical dielectric index of refraction. A
-/// fire-refraction proxy instead stores the authored heat-haze distortion
-/// strength there; the material kind makes the two meanings unambiguous
-/// without adding another field to the hot GPU material record. That
-/// record's size is pinned by `gpu_material_size_is_448_bytes`
-/// (`crates/renderer/src/vulkan/material.rs`) — cited rather than restated
-/// here because the literal has already drifted once: this doc said
-/// "348-byte" through the 348 → 364 → 396 → 432 → 428 B size chain, and #3240's
-/// sweep of that same stale figure out of `bindings.glsl` missed this site
-/// (#3414).
-///
-/// **SKY-D7-02 / #2327 — the non-`FIRE_REFRACTION` discard below is
-/// deliberate, not an oversight.** `refraction_strength` (`BSLightingShaderProperty`'s
-/// SLSF1 `Refraction`-gated scalar, captured for every Skyrim+ material at
-/// `dedicated_shader.rs`'s `apply_bs_lighting_shader` — shared code, so
-/// this covers FO4/FO76/Starfield identically, not just Skyrim) is NOT a
-/// physical index of refraction: nif.xml's own field spec for "Refraction
-/// Strength" states verbatim "**Not based on physically accurate
-/// refractive index**" (range 0-1, "the amount of distortion"). Reusing
-/// its authored value as `ior` for an ordinary dielectric — a real 1.0+
-/// physical IOR the RT refraction path traces against — would be a
-/// category error, not a fix: a surface authored with e.g.
-/// `refraction_strength = 0.3` would get `ior = 0.3`, physically nonsense
-/// (below vacuum) and worse than the `DEFAULT_DIELECTRIC_IOR` fallback it
-/// would replace.
-///
-/// What IS a real, undone gap: ordinary Skyrim+ content that authors the
-/// standalone SLSF1 `Refraction` bit (normal-map-driven distortion,
-/// without `Fire_Refraction`) has zero engine consumer for that authored
-/// intent — building one would mean a new screen-space distortion shader
-/// path for non-fire refractive materials (own canonical field, own
-/// `MAT_FLAG_*` bit, new `triangle.frag` consumer), not a change to this
-/// function. Tracked as future work, not silently fixed here. See
-/// `docs/engine/nifal.md`'s Shader flags section for the canonical-tier
-/// framing.
-fn material_optical_scalar(material_kind: u32, refraction_strength: f32) -> f32 {
-    if material_kind == byroredux_renderer::MATERIAL_KIND_FIRE_REFRACTION {
-        if refraction_strength.is_finite() {
-            refraction_strength.clamp(0.0, 1.0)
-        } else {
-            0.0
-        }
-    } else {
-        byroredux_core::ecs::components::material::DEFAULT_DIELECTRIC_IOR
-    }
-}
 
 /// Apply the authored `BSWaterShaderProperty` optical gates carried in
 /// `water.shader_flags` to the compact canonical material. Shared by mesh

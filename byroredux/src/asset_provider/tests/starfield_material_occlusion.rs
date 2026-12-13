@@ -136,12 +136,16 @@ pub(super) fn assert_database_sources() {
     }
 
     // No later stage fills the role: the merge is its only writer.
-    for (file, source) in [
-        ("material_translate.rs", include_str!("../../material_translate/mod.rs")),
+    let boundary = crate::material_translate::production_sources();
+    let later_stages = [
         ("scene/mesh_entity.rs", include_str!("../../scene/mesh_entity.rs")),
         ("render/static_meshes.rs", include_str!("../../render/static_meshes.rs")),
-    ] {
-        let production = byroredux_core::source_scan::production_text(source);
+    ];
+    let boundary = boundary
+        .iter()
+        .map(|(file, source)| (file.as_str(), source.as_str()));
+    for (file, source) in boundary.chain(later_stages) {
+        let production = byroredux_core::source_scan::production_text_or_whole(source);
         assert!(
             !production.contains("textures.occlusion ="),
             "{file} assigns the occlusion role after the merge"

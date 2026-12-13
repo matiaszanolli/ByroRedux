@@ -3,7 +3,6 @@
 
 use byroredux_core::ecs::components::material::Material;
 use byroredux_renderer::vulkan::material::material_flag::MODEL_SPACE_NORMALS;
-use crate::material_translate::ResolvedPaths;
 
 /// Translate a texture path into a canonical [`Material`] for populations
 /// with no source material record (terrain, LOD, object LOD).

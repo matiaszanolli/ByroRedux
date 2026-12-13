@@ -5,7 +5,7 @@ use crate::components::MaterialTextureHandles;
 use byroredux_core::ecs::components::material::Material;
 use byroredux_core::ecs::{EntityId, World};
 
-use crate::material_translate::constants::{has_own_optics, NORMAL_ALPHA_SPEC_BIT};
+use crate::material_translate::constants::has_own_optics;
 
 /// Does the normal-alpha-as-spec convention apply to this material?
 ///
@@ -28,7 +28,7 @@ pub(crate) fn normal_alpha_spec_applies(
 }
 
 /// Should the per-draw gloss slot be re-pointed at the normal map with the
-/// [`NORMAL_ALPHA_SPEC_BIT`]? The render-side half of the pair whose spawn-side
+/// [`crate::material_translate::NORMAL_ALPHA_SPEC_BIT`]? The render-side half of the pair whose spawn-side
 /// half is [`resolve_normal_alpha_spec_roughness`].
 ///
 /// #2445 (MAT-D3-03) — the `material.is_none()` arm is the point of this

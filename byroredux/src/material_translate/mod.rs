@@ -140,27 +140,69 @@ pub struct ResolvedPaths {
     pub texture_set_flags: u16,
 }
 
-#[cfg(test)]
-mod tests {
-    // Tests are kept in the original file for now
-    // They will be moved in a follow-up
-}
-
 // Re-exports for convenience
 pub(crate) use self::blend::attach_blend_and_facing_markers;
 pub(crate) use self::clamp_mode::translate_texture_clamp_mode;
-pub(crate) use self::constants::{has_own_optics, material_optical_scalar, NORMAL_ALPHA_SPEC_BIT, PARALLAX_ALPHA_HEIGHT_BIT, TINT_ALPHA_WEIGHT_BIT};
+pub(crate) use self::constants::{
+    has_own_optics, NORMAL_ALPHA_SPEC_BIT, PARALLAX_ALPHA_HEIGHT_BIT, TINT_ALPHA_WEIGHT_BIT,
+};
 pub(crate) use self::core::{translate_material, translate_material_with_provenance};
-pub(crate) use self::mirror_gloss::{resolve_unresolved_gloss_neutral_roughness, NEAR_MIRROR_NEUTRAL_ROUGHNESS, NEAR_MIRROR_ROUGHNESS_FLOOR};
+pub(crate) use self::mirror_gloss::{
+    resolve_unresolved_gloss_neutral_roughness, NEAR_MIRROR_NEUTRAL_ROUGHNESS,
+    NEAR_MIRROR_ROUGHNESS_FLOOR,
+};
 pub(crate) use self::msn_z_source::resolve_msn_z_source;
 pub(crate) use self::normal_alpha_spec::{
-    normal_alpha_spec_applies, normal_alpha_spec_binding_applies, normal_alpha_spec_roughness,
-    resolve_normal_alpha_spec_roughness,
+    normal_alpha_spec_binding_applies, resolve_normal_alpha_spec_roughness,
 };
-pub(crate) use self::provenance::MaterialTranslateProvenance;
-pub(crate) use self::texture_only::{translate_texture_only_material, translate_texture_only_material_with_clamp, translate_texture_only_material_with_authored_msn};
+pub(crate) use self::texture_only::{
+    translate_texture_only_material, translate_texture_only_material_with_authored_msn,
+};
 pub(crate) use self::water::{
     apply_water_shader_flag_gates, attach_mesh_water, water_kind_from_cell_record_name,
-    water_kind_from_mesh_geometry, water_kind_from_mesh_name, water_material_from_mesh,
-    water_volume_from_mesh, water_volume_from_phantom, MeshWaterSource,
+    MeshWaterSource,
 };
+
+/// `(name, source)` of every non-test file in this module, for the guards
+/// that assert what the boundary does *not* do. Read from disk so a file
+/// added here cannot fall outside them.
+#[cfg(test)]
+pub(crate) fn production_sources() -> Vec<(String, String)> {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/material_translate");
+    let sources: Vec<(String, String)> = std::fs::read_dir(&dir)
+        .expect("the material_translate directory")
+        .map(|entry| entry.expect("readable dir entry").path())
+        .filter_map(|path| {
+            let file = path.file_name()?.to_str()?.to_owned();
+            (file.ends_with(".rs") && !file.ends_with("_tests.rs")).then(|| {
+                let source = std::fs::read_to_string(&path).expect("readable source");
+                (format!("material_translate/{file}"), source)
+            })
+        })
+        .collect();
+    assert!(
+        sources.iter().any(|(file, _)| file == "material_translate/core.rs"),
+        "the scan did not reach the base-material lowering"
+    );
+    sources
+}
+
+#[cfg(test)]
+#[path = "translate_tests.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "completeness_tests.rs"]
+mod canonical_completeness_harness;
+
+#[cfg(test)]
+#[path = "overlay_pbr_divergence_tests.rs"]
+mod overlay_pbr_divergence_tests;
+
+#[cfg(test)]
+#[path = "unresolved_gloss_neutral_tests.rs"]
+mod unresolved_gloss_neutral_tests;
+
+#[cfg(test)]
+#[path = "hair_class_tests.rs"]
+mod hair_class;
