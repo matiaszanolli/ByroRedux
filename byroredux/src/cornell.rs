@@ -955,6 +955,7 @@ mod tests {
                 textures: Default::default(),
                 material_path: None,
                 source_base_color: None,
+                texture_set_flags: 0,
             },
             0,
         );

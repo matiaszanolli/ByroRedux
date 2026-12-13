@@ -1669,8 +1669,11 @@ void main() {
         uint glossIdx = mat.glossMapIndex & ~NORMAL_ALPHA_SPEC_BIT;
         bool normalAlphaSpec =
             (mat.glossMapIndex & NORMAL_ALPHA_SPEC_BIT) != 0u;
+        // V16 / #7786 — respect TXST DNAM bit 0 (NoSpecular): if the texture
+        // set declares "no specular", suppress the normal-alpha-as-spec mask.
+        bool texsetNoSpecular = (mat.materialFlags & MAT_FLAG_TEXSET_NO_SPECULAR) != 0u;
         vec4 glossTexel = texture(textures[nonuniformEXT(glossIdx)], sampleUV);
-        if (normalAlphaSpec) {
+        if (normalAlphaSpec && !texsetNoSpecular) {
             normalAlphaSpecMask = glossTexel.a;
             specStrength *= normalAlphaSpecMask;
         } else if (mat.roughnessMapIndex == 0u) {

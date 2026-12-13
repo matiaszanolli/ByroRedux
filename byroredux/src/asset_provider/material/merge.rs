@@ -2251,6 +2251,7 @@ mod cdb_flat_color_tests {
             textures: Default::default(),
             material_path: None,
             source_base_color: None,
+            texture_set_flags: 0,
         };
         let lowered = crate::material_translate::translate_material(&material, None, paths, 0);
         assert_eq!(

@@ -185,6 +185,8 @@ pub(crate) struct ResolvedPaths {
     /// keyword-classified scalars from the overlay path instead of trusting
     /// the stale precomputed ones.
     pub source_base_color: Option<String>,
+    /// Texture set flags (from TXST DNAM sub-record). Bit 0 = NoSpecular.
+    pub texture_set_flags: u16,
 }
 
 /// Apply the authored `BSWaterShaderProperty` optical gates carried in
@@ -650,6 +652,7 @@ pub(crate) fn translate_material_with_provenance(
         textures,
         material_path,
         source_base_color,
+        texture_set_flags,
     } = paths;
     let texture_path = textures.base_color.clone();
     // #4229 / FNV-D2-02 — an overlay-resolved base-color path that
@@ -792,7 +795,12 @@ pub(crate) fn translate_material_with_provenance(
             source.effect_shader.as_ref(),
         ) | crate::material_flags::pack_imported_material_flags(source)
             | extra_material_flags
-            | msn_name_flag,
+            | msn_name_flag
+            | if texture_set_flags & 0x1 != 0 {
+                byroredux_renderer::vulkan::material::material_flag::TEXSET_NO_SPECULAR
+            } else {
+                0
+            },
         // #1147 Phase 2b — BGSM v>=8 translucency suite; only meaningful
         // when `pack_imported_material_flags` set MAT_FLAG_BGSM_TRANSLUCENCY.
         translucency_subsurface_color: source.translucency_subsurface_color,
@@ -2283,6 +2291,7 @@ mod tests {
             textures: MaterialTextureSet::default(),
             material_path: None,
             source_base_color: None,
+            texture_set_flags: 0,
         };
         let material = translate_material(&source, None, paths, 0);
 
@@ -2319,6 +2328,7 @@ mod tests {
             textures: MaterialTextureSet::default(),
             material_path: None,
             source_base_color: None,
+            texture_set_flags: 0,
         };
         let material = translate_material(&source, None, paths, 0);
         assert_eq!(material.wetness, source.wetness);
@@ -2347,6 +2357,7 @@ mod tests {
             },
             material_path: None,
             source_base_color: None,
+            texture_set_flags: 0,
         };
         let material = translate_material(&source, Some("SFDisplayGlass:0"), paths, 0);
         assert_eq!(
@@ -2374,6 +2385,7 @@ mod tests {
             },
             material_path: None,
             source_base_color: None,
+            texture_set_flags: 0,
         };
         let material = translate_material(&source, Some("GlassMesh"), paths, 0);
         assert_eq!(
@@ -2394,6 +2406,7 @@ mod tests {
             textures: MaterialTextureSet::default(),
             material_path: None,
             source_base_color: None,
+            texture_set_flags: 0,
         };
         let cutout = ImportedMaterial {
             window_env_mapping: true,
@@ -2440,6 +2453,7 @@ mod tests {
             },
             material_path: None,
             source_base_color: None,
+            texture_set_flags: 0,
         };
         let material = translate_material(&source, Some("OuterGlass02"), paths, 0);
         assert_eq!(
@@ -2459,6 +2473,7 @@ mod tests {
                 textures: MaterialTextureSet::default(),
                 material_path: None,
                 source_base_color: None,
+                texture_set_flags: 0,
             },
             0,
         );
@@ -2483,6 +2498,7 @@ mod tests {
             textures: MaterialTextureSet::default(),
             material_path: None,
             source_base_color: None,
+            texture_set_flags: 0,
         };
         let material = translate_material(&source, None, paths, 0);
         assert_eq!(material.grayscale_to_palette_scale, 0.5);
@@ -2496,6 +2512,7 @@ mod tests {
                 textures: MaterialTextureSet::default(),
                 material_path: None,
                 source_base_color: None,
+                texture_set_flags: 0,
             },
             0,
         );
@@ -3525,6 +3542,7 @@ mod canonical_completeness_harness {
             },
             material_path: Some("Materials/Test/test.bgsm".to_string()),
             source_base_color: None,
+            texture_set_flags: 0,
         }
     }
 
@@ -4035,6 +4053,7 @@ mod canonical_completeness_harness {
             textures: MaterialTextureSet::default(),
             material_path: None,
             source_base_color: None,
+            texture_set_flags: 0,
         };
         let material = translate_material(&source, None, paths, 0);
 
@@ -4054,6 +4073,7 @@ mod canonical_completeness_harness {
             textures: MaterialTextureSet::default(),
             material_path: None,
             source_base_color: None,
+            texture_set_flags: 0,
         };
         let material = translate_material(&source, None, paths, 0);
         assert!(material.shader_type_fields.is_none());
@@ -4076,6 +4096,7 @@ mod canonical_completeness_harness {
             textures: MaterialTextureSet::default(),
             material_path: None,
             source_base_color: None,
+            texture_set_flags: 0,
         };
         let material = translate_material(&source, None, paths, 0);
         assert_eq!(
@@ -4128,6 +4149,7 @@ mod canonical_completeness_harness {
             },
             material_path: None,
             source_base_color: None,
+            texture_set_flags: 0,
         };
         let material = translate_material(&source, Some("Wall01"), paths, 0);
         assert_eq!(
@@ -4210,6 +4232,7 @@ mod overlay_pbr_divergence_tests {
             },
             material_path: None,
             source_base_color: Some("textures/architecture/metal_wall01.dds".to_string()),
+            texture_set_flags: 0,
         };
         let material = translate_material(&source, Some("Plank01"), paths, 0);
         assert_eq!(
@@ -4250,6 +4273,7 @@ mod overlay_pbr_divergence_tests {
             },
             material_path: None,
             source_base_color: Some("textures/architecture/metal_wall01.dds".to_string()),
+            texture_set_flags: 0,
         };
         let unmasked = translate_material(&source, Some("Typewriter"), paths(None), 0);
         assert_eq!(unmasked.roughness, 0.8, "no mask role: the unmasked env-map roughness");
@@ -4295,6 +4319,7 @@ mod overlay_pbr_divergence_tests {
             source_base_color: Some(
                 "textures/foliage/ShrubGenericElderberryLeaves.dds".to_string(),
             ),
+            texture_set_flags: 0,
         };
         let material = translate_material(&source, Some("Elderberry"), paths, 0);
         assert_eq!(material.metalness, 0.0);
@@ -4317,6 +4342,7 @@ mod overlay_pbr_divergence_tests {
             },
             material_path: None,
             source_base_color: Some(same_path),
+            texture_set_flags: 0,
         };
         let material = translate_material(&source, Some("MetalWall01"), paths, 0);
         assert_eq!(material.metalness, 0.9);
@@ -4369,6 +4395,7 @@ mod overlay_pbr_divergence_tests {
                     },
                     material_path: None,
                     source_base_color: overlaid_from.map(str::to_string),
+                    texture_set_flags: 0,
                 };
                 let material = translate_material(&source, Some(mesh_name), paths, 0);
                 (material.roughness, material.metalness)
@@ -4388,6 +4415,7 @@ mod overlay_pbr_divergence_tests {
                 },
                 material_path: None,
                 source_base_color: None,
+                texture_set_flags: 0,
             };
             let mut world = World::new();
             let entity = world.spawn();
@@ -4448,6 +4476,7 @@ mod overlay_pbr_divergence_tests {
             },
             material_path: None,
             source_base_color: Some("textures/architecture/metal_wall01.dds".to_string()),
+            texture_set_flags: 0,
         };
         let material = translate_material(&source, Some("Plank01"), paths, 0);
         assert_eq!(
@@ -4578,6 +4607,7 @@ mod unresolved_gloss_neutral_tests {
                 ..MaterialTextureSet::default()
             },
             material_path: Some("materials/tests/mirror.bgsm".to_string()),
+            texture_set_flags: 0,
             source_base_color: None,
         };
         let (material, provenance) =
@@ -4632,6 +4662,7 @@ mod hair_class {
             textures,
             material_path: None,
             source_base_color: None,
+            texture_set_flags: 0,
         };
         translate_material(source, None, paths, 0).hair
     }

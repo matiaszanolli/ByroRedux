@@ -779,6 +779,15 @@ pub mod material_flag {
     /// the surface it is.
     pub const DAYLIGHT_BACKDROP: u32 = 1 << 26;
 
+    /// FO3/FNV — TXST `DNAM` bit 0 = No Specular. When set on a TextureSet,
+    /// the normal-map alpha should NOT be used as a specular-intensity mask,
+    /// even if `NORMAL_ALPHA_SPEC_BIT` is set on `glossMapIndex`. This mirrors
+    /// the TXST `DNAM` bit 0 semantics for FO3/FNV/Oblivion: a cleared specular
+    /// channel in the texture set overrides the per-material normal-alpha-as-spec
+    /// setting. Propagated CPU-side from `TextureSet.flags & 0x1` into
+    /// `GpuMaterial.materialFlags` bit 27.
+    pub const TEXSET_NO_SPECULAR: u32 = 1 << 27;
+
     /// Bit-shift for the 8-bit `BSEffectShaderProperty.lighting_influence`
     /// byte packed into `material_flags` bits 16–23. Extract in GLSL as
     /// `float((materialFlags >> MAT_FLAG_EFFECT_LI_SHIFT) & 0xFFu) / 255.0`.

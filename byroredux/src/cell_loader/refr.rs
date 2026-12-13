@@ -108,6 +108,10 @@ pub(crate) struct RefrTextureOverlay {
     /// through so the spawn path can walk it once it knows the host
     /// mesh's per-shape material assignments.
     pub(crate) material_swaps: Vec<esm::records::MaterialSwapEntry>,
+    /// FO3/FNV — TXST `DNAM` flags from the REFR's `XATR` texture set
+    /// reference. Bit 0 = No Specular: when set, the normal map's alpha
+    /// channel should NOT be used as a specular mask.
+    pub(crate) texture_set_flags: u16,
 }
 
 impl RefrTextureOverlay {
@@ -405,11 +409,25 @@ pub(crate) fn build_refr_texture_overlay_over(
     inner: &[MaterialSwapRef],
     index: &esm::cell::EsmCellIndex,
 ) -> Option<RefrTextureOverlay> {
-    if placed.material_swap_ref.is_none() && placed.layered_material_swap_refs.is_empty() && inner.is_empty() {
+    let has_material_swaps = placed.material_swap_ref.is_some() || !placed.layered_material_swap_refs.is_empty() || !inner.is_empty();
+    // FO3/FNV — also create an overlay if the REFR has a texture set reference
+    // (`XATR` → TXST), since its `DNAM` flags (bit 0 = No Specular) affect
+    // material rendering.
+    let has_texture_set = placed.extra.texture_set_ref.is_some();
+
+    if !has_material_swaps && !has_texture_set {
         return None;
     }
 
     let mut ov = RefrTextureOverlay::default();
+
+    // FO3/FNV — look up the TXST from the REFR's `XATR` reference and extract
+    // its `DNAM` flags (bit 0 = No Specular).
+    if let Some(txst_form_id) = placed.extra.texture_set_ref {
+        if let Some(txst) = index.texture_sets.get(&txst_form_id) {
+            ov.texture_set_flags = txst.flags;
+        }
+    }
 
     // XMSP — MSWP material-swap table (#971 / FO4-D4-NEW-08). Resolved
     // against `EsmCellIndex.material_swaps`. The table substitutes

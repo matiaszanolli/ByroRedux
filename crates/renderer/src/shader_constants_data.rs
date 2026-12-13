@@ -2144,12 +2144,15 @@ pub const MAT_FLAG_EFFECT_LI_SHIFT: u32 = 16;
 // re-exports this value rather than re-declaring it (#1500 / REN2-15).
 pub const NORMAL_ALPHA_SPEC_BIT: u32 = 0x8000_0000;
 
-// High bit OR'd into `GpuMaterial.parallaxMapIndex` to tell the fragment
-// shader "this height map's values live in the ALPHA channel, not `.r`".
-// Same mechanism and same value as `NORMAL_ALPHA_SPEC_BIT` above, on a
-// different field — named separately because it encodes a different fact and
-// the two are set from different predicates.
-//
+/// TXST `DNAM` bit 0 = "No Specular". When set on a TextureSet, the
+/// normal-map alpha should NOT be used as a specular-intensity mask,
+/// even if `NORMAL_ALPHA_SPEC_BIT` is set on `glossMapIndex`. This mirrors
+/// the TXST `DNAM` bit 0 semantics for FO3/FNV/Oblivion: a cleared specular
+/// channel in the texture set overrides the per-material normal-alpha-as-spec
+/// setting. Propagated CPU-side from `TextureSet.flags & 0x1` into
+/// `GpuMaterial.materialFlags` bit 27 (`MAT_FLAG_TEXSET_NO_SPECULAR`).
+pub const MAT_FLAG_TEXSET_NO_SPECULAR: u32 = 1 << 27;
+
 // #3530 — Oblivion's only authored parallax signal is
 // `NiTexturingProperty`'s `APPLY_HILIGHT2` Apply Mode, and that game ships no
 // separate height texture (`Oblivion - Textures - Compressed.bsa` has zero
@@ -3643,6 +3646,7 @@ pub const SHADER_DEFINES: &[HeaderLine] = &[
     shader_define!(Uint MAT_FLAG_LAMBERTIAN_REFERENCE),
     shader_define!(Uint MAT_FLAG_HAIR),
     shader_define!(Uint MAT_FLAG_DAYLIGHT_BACKDROP),
+    shader_define!(Uint MAT_FLAG_TEXSET_NO_SPECULAR),
     shader_define!(Float HAIR_VIEW_MIN_COVERAGE),
     shader_define!(Uint MAT_FLAG_MSN_HAS_AUTHORED_Z),
     shader_define!(Uint MAT_FLAG_EFFECT_LI_SHIFT),

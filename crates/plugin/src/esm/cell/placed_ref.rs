@@ -393,6 +393,12 @@ pub struct PlacedRefExtra {
     /// with an encounter zone of its own); `None` falls back to its cell's
     /// [`CellData::encounter_zone_form`](crate::esm::cell::CellData::encounter_zone_form). `CalculateEncounterLevel` reads it.
     pub encounter_zone_form: Option<u32>,
+    /// FO3/FNV — the reference's `XATR` sub-record: a TXST (Texture Set)
+    /// FormID that overrides the base mesh's texture set. The TXST's
+    /// `DNAM` flags (bit 0 = No Specular) control whether the normal map's
+    /// alpha channel is used as a specular mask. Parsed for FO3/FNV;
+    /// `None` on other games.
+    pub texture_set_ref: Option<u32>,
 }
 
 /// What a reference with no box reads as.
@@ -424,6 +430,7 @@ impl PlacedRefExtra {
         map_marker: None,
         audio_marker: None,
         encounter_zone_form: None,
+        texture_set_ref: None,
     };
 
     /// Whether no field carries anything. The pattern has no `..`, so a field
@@ -454,6 +461,7 @@ impl PlacedRefExtra {
             map_marker,
             audio_marker,
             encounter_zone_form,
+            texture_set_ref,
         } = self;
         merchant_container.is_none()
             && enable_parent.is_none()
@@ -479,6 +487,7 @@ impl PlacedRefExtra {
             && map_marker.is_none()
             && audio_marker.is_none()
             && encounter_zone_form.is_none()
+            && texture_set_ref.is_none()
     }
 }
 

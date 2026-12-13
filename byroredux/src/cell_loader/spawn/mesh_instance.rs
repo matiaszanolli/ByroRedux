@@ -35,6 +35,11 @@ pub(super) struct ResolvedMeshPaths {
     /// MNAM) changed this shape's `material_path`. `None` when no swap fired;
     /// read through [`ResolvedMeshPaths::material`], never directly.
     swapped_material: Option<byroredux_nif::import::ImportedMaterial>,
+    /// FO3/FNV — TXST `DNAM` flags from the REFR's texture set reference.
+    /// Bit 0 = No Specular: when set, the normal map's alpha channel should
+    /// NOT be used as a specular mask. Propagated to `ResolvedPaths` and
+    /// then to `Material.effect_shader_flags` via `MAT_FLAG_TEXSET_NO_SPECULAR`.
+    texture_set_flags: u16,
 }
 
 impl ResolvedMeshPaths {
@@ -434,6 +439,8 @@ pub(super) fn resolve_mesh_paths_with_pre_merge(
             // `&pool` borrows from `resolve_to_owned` end before
             // the `&mut pool` re-borrow.
             let name_sym = mesh.name.as_deref().map(|n| pool.intern(n));
+            // Extract texture set flags from the REFR overlay (FO3/FNV TXST DNAM).
+            let texture_set_flags = refr_overlay.map(|o| o.texture_set_flags).unwrap_or(0);
             ResolvedMeshPaths {
                 textures,
                 sources,
@@ -441,6 +448,7 @@ pub(super) fn resolve_mesh_paths_with_pre_merge(
                 name_sym,
                 source_base_color,
                 swapped_material,
+                texture_set_flags,
             }
         })
         .collect()
@@ -1148,6 +1156,7 @@ pub(super) fn spawn_mesh_instance(
                 textures: paths.textures.clone(),
                 material_path: paths.material_path.clone(),
                 source_base_color: paths.source_base_color.clone(),
+                texture_set_flags: paths.texture_set_flags,
             },
             texture_sources: paths.sources,
             extra_material_flags,
@@ -2634,6 +2643,7 @@ mod tests {
             name_sym: None,
             source_base_color: None,
             swapped_material: None,
+            texture_set_flags: 0,
         };
         let model = Some(r"meshes\architecture\window.nif");
         assert_eq!(daylight_backdrop_flags(true, model, &cached, 0, &paths), DAYLIGHT_BACKDROP);

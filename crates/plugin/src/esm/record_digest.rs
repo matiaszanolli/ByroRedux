@@ -104,6 +104,7 @@ impl fmt::Debug for RefView<'_> {
                 map_marker,
                 audio_marker,
                 encounter_zone_form,
+                texture_set_ref,
             }
         );
         out.finish()

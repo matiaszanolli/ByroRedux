@@ -124,6 +124,7 @@ fn optional_data(r: &PlacedRef) -> Vec<&'static str> {
         map_marker,
         audio_marker,
         encounter_zone_form,
+        texture_set_ref,
     } = r.extra();
     let mut present = Vec::new();
     macro_rules! note {
@@ -136,7 +137,7 @@ fn optional_data(r: &PlacedRef) -> Vec<&'static str> {
     note!(is_some: merchant_container, enable_parent, reputation_ref, teleport, primitive,
         radius_override, teleport_message_ref, emissive_light_ref,
         material_swap_ref, ownership, script_instance, lock, water_velocity, item_count,
-        map_marker, audio_marker, encounter_zone_form);
+        map_marker, audio_marker, encounter_zone_form, texture_set_ref);
     macro_rules! note_filled {
         ($($field:ident),+) => {
             $(if !$field.is_empty() {

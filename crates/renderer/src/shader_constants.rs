@@ -2244,6 +2244,7 @@ mod tests {
         );
         assert_eq!(MAT_FLAG_HAIR, material_flag::HAIR);
         assert_eq!(MAT_FLAG_DAYLIGHT_BACKDROP, material_flag::DAYLIGHT_BACKDROP);
+        assert_eq!(MAT_FLAG_TEXSET_NO_SPECULAR, material_flag::TEXSET_NO_SPECULAR);
         // Lighting-influence shift — a byte-field offset, not a single-bit flag.
         assert_eq!(MAT_FLAG_EFFECT_LI_SHIFT, material_flag::EFFECT_LI_SHIFT);
         // BGSM_AUTHORED intentionally NOT mirrored to GLSL — see build.rs.
