@@ -16,7 +16,7 @@ pub(super) fn msn_has_authored_z(model_space_normals: bool, normal_has_alpha: bo
 }
 
 /// #2826 (REN-D19-02) — resolves `MAT_FLAG_MSN_HAS_AUTHORED_Z` the same way
-/// [`crate::normal_alpha_spec::resolve_normal_alpha_spec_roughness`] resolves normal-alpha-as-spec:
+/// [`crate::material_translate::normal_alpha_spec::resolve_normal_alpha_spec_roughness`] resolves normal-alpha-as-spec:
 /// once at spawn time, after `MaterialTextureHandles` has been attached,
 /// into the canonical `Material.effect_shader_flags` — never re-derived
 /// per-fragment in the shader.

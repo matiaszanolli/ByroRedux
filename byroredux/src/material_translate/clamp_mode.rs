@@ -3,7 +3,7 @@
 use byroredux_nif::import::ImportedMaterial;
 
 /// The canonical `Material::texture_clamp_mode` for `source` — what
-/// [`crate::core::translate_material`] stores. Exposed for the one spawn path that must
+/// [`crate::material_translate::core::translate_material`] stores. Exposed for the one spawn path that must
 /// resolve its base texture *before* the `Material` exists (object-LOD, whose
 /// translate takes the resolved path as input), so it samples with the same
 /// clamp the component will carry instead of the hardcoded WRAP of

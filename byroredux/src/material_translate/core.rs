@@ -11,6 +11,45 @@ use byroredux_core::ecs::components::material::{EffectFalloff, Material};
 use byroredux_nif::import::PbrSource;
 use byroredux_nif::import::ImportedMaterial;
 
+/// Translate a source-normalized [`ImportedMaterial`] + caller-resolved
+/// paths into the
+/// canonical [`Material`] component.
+///
+/// Resolution performed here (the "single source of truth"):
+///   - all material scalars / colors / flags copied across;
+///   - `effect_shader_flags` packed as the union of the BSEffectShader
+///     SLSF bits ([`crate::material_flags::pack_effect_shader_flags`]), the
+///     BGSM v>2 PBR/translucency/model-space-normals bits
+///     ([`crate::material_flags::pack_imported_material_flags`]), any
+///     `extra_material_flags` the caller supplies (the cell loader's
+///     daylight-backdrop shell bit; `0` for loose-NIF loads),
+///     and the `_msn`-name classifier (#4548): a normal slot whose
+///     resolved path ends `_msn.dds` sets `MODEL_SPACE_NORMALS` here at
+///     the boundary — Bethesda's FaceGen pipeline swaps the generated
+///     head's normal texture to the per-NPC `_msn` without touching the
+///     shared skin material's authored bool, so the texture *name* is
+///     authoritative where the BGSM bit is stale;
+///   - PBR scalars resolved: for NIF-imported content the keyword
+///     classifier already ran at import time (`classify_legacy_pbr` in the
+///     NIF mesh extractors) and populated `source.metalness_override/
+///     roughness_override` as `Some(…)`, so [`Material::resolve_pbr`] here
+///     only clamps. BGSM content also arrives pre-classified as `Some`.
+///     **BGEM and the Starfield material-reference stubs do not**: BGEM
+///     leaves the overrides unset (`merge_bgem_arm`'s NaN sentinels), and
+///     a Starfield stub does too **only when its `.mat` misses the CDB**
+///     (or no CDB is loaded) — #5197 stamps a CDB hit's unset overrides
+///     with `PbrMaterial::NO_SIGNAL_NEUTRAL` in `apply_cdb_material`
+///     (#2707's stub case), so the classifier arm is a live path for BGEM
+///     and CDB misses but never for a CDB hit — exactly the correction
+///     #4284 applied to `resolve_pbr`'s own doc.
+///     Either way every material exits with explicit `(metalness,
+///     roughness)` scalars; no render-time fallback.
+///     `feedback_format_translation.md` Stage 1.
+///     (Structure: classify-at-import + clamp-at-translate. See #1346.)
+///   - glass classified once, alpha-aware
+///     ([`crate::helpers::classify_glass_into_material_with_provenance`]), after the PBR
+///     resolve so the forced glass roughness wins.
+///
 /// Lower an [`ImportedMaterial`] to the canonical [`Material`] (see
 /// [`translate_material_with_provenance`]). Spawn sites that also run the
 /// post-attachment resolvers should call the provenance variant instead, so

@@ -6,11 +6,22 @@ use crate::components::{
 use byroredux_core::ecs::{EntityId, World};
 use byroredux_nif::import::ImportedMaterial;
 
-/// Attach blend and facing markers after material translation.
+/// Derive the blend / decal / facing **marker components** from the raw
+/// [`ImportedMaterial`] — the marker-component counterpart to
+/// [`crate::material_translate::translate_material`]'s `Material` lowering (#2490 / NIFAL-D6-04).
+///
+/// Both spawn sites ran a byte-identical copy of this block:
+/// `scene::nif_loader` (loose-NIF load) and
+/// `cell_loader::spawn::mesh_instance` (REFR cell placement) — the same
+/// duplicated-construction shape that silently diverged the `Material`
+/// literal before this module existed, just for the marker subset. A
+/// blend/decal rule added to one site and not the other renders the same
+/// NIF differently depending on how it was loaded, with no test that can
+/// see the difference.
 ///
 /// The canonical blend factors are passed in rather than re-read from
 /// `raw`: the authored pair reaches this helper only after
-/// [`crate::core::translate_material`] has lowered it, so the explicit branch stays on
+/// [`crate::material_translate::translate_material`] has lowered it, so the explicit branch stays on
 /// the canonical side of the boundary while the fallback pair stays a
 /// property of the decal rule.
 pub fn attach_blend_and_facing_markers(

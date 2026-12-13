@@ -152,7 +152,7 @@ pub(crate) fn normal_alpha_spec_roughness(
 /// through `scene/mesh_entity.rs`; the three
 /// exterior terrain spawners (`terrain.rs`, `terrain_lod.rs`,
 /// `terrain_lod_btr.rs`) deliberately do not — see
-/// [`crate::texture_only::translate_texture_only_material`]'s Phase-2-coverage paragraph for
+/// [`crate::material_translate::texture_only::translate_texture_only_material`]'s Phase-2-coverage paragraph for
 /// why that is inert by construction rather than an omission.
 pub(crate) fn resolve_normal_alpha_spec_roughness(
     world: &mut World,

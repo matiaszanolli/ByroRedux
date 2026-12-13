@@ -1,6 +1,6 @@
 //! NIFAL (NIF Abstraction Layer) — the **material** translation boundary.
 //!
-//! [`crate::core::translate_material`] is the **single base-material** site that turns a raw,
+//! [`crate::material_translate::core::translate_material`] is the **single base-material** site that turns a raw,
 //! per-game [`byroredux_nif::import::ImportedMaterial`] (with BGSM/BGEM already merged into it by
 //! `asset_provider`'s `merge_external_material`) into the engine's
 //! canonical [`byroredux_core::ecs::components::material::Material`] ECS component. Every consumer downstream of
@@ -19,7 +19,7 @@
 //! duplication was itself a translation leak: a field added to one site
 //! and not the other silently diverged the two load paths. Both sites
 //! now call this boundary. Mesh water then passes through the second, explicit
-//! canonical producer [`crate::water::attach_mesh_water`], which translates that resolved
+//! canonical producer [`crate::material_translate::water::attach_mesh_water`], which translates that resolved
 //! [`Material`] plus placement/bounds into [`WaterPlane`] / [`WaterFlow`] /
 //! [`WaterVolume`]. ESM WATR water uses `crate::env_translate::resolve_water_material`;
 //! the two producers deliberately share [`WaterKind`] classification and foam
@@ -30,18 +30,18 @@
 //! "Exactly once" above is true of the **base-material** lowering, and that
 //! is the whole of the boundary for most fields — but it is not the whole
 //! story for the handful that cannot be resolved until texture handles
-//! exist. [`crate::core::translate_material`] runs before `MaterialTextureHandles` is
+//! exist. [`crate::material_translate::core::translate_material`] runs before `MaterialTextureHandles` is
 //! attached, so any field whose value depends on *which textures actually
 //! resolved* is necessarily written in a second pass:
 //!
 //! | Phase | Site | Writes |
 //! |---|---|---|
-//! | 1 — base lowering | [`crate::core::translate_material`] | the `Material` literal: scalars, colours, flags, glass classification, `resolve_pbr` clamping |
-//! | 2 — post-texture-resolution | [`crate::normal_alpha_spec::resolve_normal_alpha_spec_roughness`] | `Material::roughness`, for the Skyrim/Gamebryo normal-alpha-as-spec convention (#1480) |
-//! | 2 — post-texture-resolution | [`crate::msn_z_source::resolve_msn_z_source`] | `MAT_FLAG_MSN_HAS_AUTHORED_Z`, for model-space normal maps (#2826) |
-//! | 2 — post-texture-resolution | [`crate::mirror_gloss::resolve_unresolved_gloss_neutral_roughness`] | `Material::roughness`, when authored BGSM PBR scalars sit at the near-mirror floor and no gloss map *resolved* to modulate them (#3905; the glass classifier's forced mirror panes are exempt, #5230) |
+//! | 1 — base lowering | [`crate::material_translate::core::translate_material`] | the `Material` literal: scalars, colours, flags, glass classification, `resolve_pbr` clamping |
+//! | 2 — post-texture-resolution | [`crate::material_translate::normal_alpha_spec::resolve_normal_alpha_spec_roughness`] | `Material::roughness`, for the Skyrim/Gamebryo normal-alpha-as-spec convention (#1480) |
+//! | 2 — post-texture-resolution | [`crate::material_translate::msn_z_source::resolve_msn_z_source`] | `MAT_FLAG_MSN_HAS_AUTHORED_Z`, for model-space normal maps (#2826) |
+//! | 2 — post-texture-resolution | [`crate::material_translate::mirror_gloss::resolve_unresolved_gloss_neutral_roughness`] | `Material::roughness`, when authored BGSM PBR scalars sit at the near-mirror floor and no gloss map *resolved* to modulate them (#3905; the glass classifier's forced mirror panes are exempt, #5230) |
 //!
-//! All three Phase-2 resolvers are called from **every [`crate::core::translate_material`]
+//! All three Phase-2 resolvers are called from **every [`crate::material_translate::core::translate_material`]
 //! caller that attaches `MaterialTextureHandles`**, immediately after that
 //! attachment (`crate::scene::mesh_entity.rs`, the shared spawn step, #6690).
 //!
@@ -50,7 +50,7 @@
 //! is that third one and is exempt: it attaches no `MaterialTextureHandles`
 //! and runs no BGSM merge. That is **not** "every resolver early-returns
 //! without the component" (#4246): the first two do, but
-//! [`crate::mirror_gloss::resolve_unresolved_gloss_neutral_roughness`] defaults an absent
+//! [`crate::material_translate::mirror_gloss::resolve_unresolved_gloss_neutral_roughness`] defaults an absent
 //! component's gloss-map handle to `0` — exactly the value that satisfies its
 //! "no gloss map resolved" predicate — so it is inert there only because its
 //! `bgsm_pbr_scalars_authored` gate is false without a BGSM merge. Wiring it at
@@ -58,10 +58,10 @@
 //! near-mirror roughness. If placement LOD ever gains texture handles or a BGSM
 //! merge, it gains the resolvers with them.
 //!
-//! The texture-only boundary ([`crate::texture_only::translate_texture_only_material`]) has one
+//! The texture-only boundary ([`crate::material_translate::texture_only::translate_texture_only_material`]) has one
 //! Phase-2 caller too: `crate::cell_loader::terrain_lod_btr.rs` calls
-//! [`crate::msn_z_source::resolve_msn_z_source`] (#4632). Why the terrain spawners skip the other
-//! two is on [`crate::texture_only::translate_texture_only_material`] and in `nifal.md`.
+//! [`crate::material_translate::msn_z_source::resolve_msn_z_source`] (#4632). Why the terrain spawners skip the other
+//! two is on [`crate::material_translate::texture_only::translate_texture_only_material`] and in `nifal.md`.
 //!
 //! All three are idempotent and read only canonical components, so re-running them
 //! cannot change a value — this is a staging constraint, not a mutable-state
@@ -73,11 +73,11 @@
 //!
 //! * **Alpha-bearing normal map** — most Skyrim architecture, since Skyrim
 //!   has no dedicated gloss map and puts its spec mask in the normal
-//!   alpha. [`crate::normal_alpha_spec::normal_alpha_spec_roughness`] returns `None` for exactly this
+//!   alpha. [`crate::material_translate::normal_alpha_spec::normal_alpha_spec_roughness`] returns `None` for exactly this
 //!   case (that alpha is a per-pixel specular-*intensity* mask, never a
 //!   smoothness signal), so **Phase 1's literal is what ships**. Phase 2's
 //!   contribution here is not a roughness write at all: it is the per-draw
-//!   gloss-slot rebind ([`crate::normal_alpha_spec::normal_alpha_spec_binding_applies`], render-side).
+//!   gloss-slot rebind ([`crate::material_translate::normal_alpha_spec::normal_alpha_spec_binding_applies`], render-side).
 //!   That rebind excludes Oblivion's `APPLY_HILIGHT2` route, whose normal
 //!   alpha the parser already claimed as parallax height
 //!   (`Material::parallax_height_in_alpha`, #3530/#3567) — one channel, one

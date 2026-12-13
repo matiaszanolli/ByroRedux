@@ -10,7 +10,7 @@ pub(crate) struct MaterialTranslateProvenance {
     /// mirror (`*mirror*` mesh on a glass-keyword texture, kind-0) forced
     /// metalness 1.0 / roughness 0.04 onto the material. The forced floor is
     /// NOT "a BGSM stuck at the clamp floor", so
-    /// [`crate::mirror_gloss::unresolved_gloss_neutral_roughness`] must leave it alone — the
+    /// [`crate::material_translate::mirror_gloss::unresolved_gloss_neutral_roughness`] must leave it alone — the
     /// value-based inference read exactly 0.04 as #3639's clamp and
     /// neutralised it to 0.5, producing metalness 1.0 / roughness 0.5: a
     /// blurred chrome sheet that is neither the authored values nor the

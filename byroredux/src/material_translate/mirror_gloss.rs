@@ -36,7 +36,7 @@ pub(crate) const NEAR_MIRROR_ROUGHNESS_FLOOR: f32 = 0.04;
 /// no way to ask whether a path will resolve. This runs where the answer
 /// exists — at spawn, off `MaterialTextureHandles`, using the shader's own
 /// predicate — and is the same "resolve once into canonical state, never
-/// re-derive per draw" shape as [`crate::normal_alpha_spec::normal_alpha_spec_roughness`] beside it.
+/// re-derive per draw" shape as [`crate::material_translate::normal_alpha_spec::normal_alpha_spec_roughness`] beside it.
 ///
 /// The floor test is what keeps this a no-op on everything else, including
 /// the population the boundary already neutralised and every material whose
@@ -73,7 +73,7 @@ pub(crate) fn unresolved_gloss_neutral_roughness(
 
 /// Apply [`unresolved_gloss_neutral_roughness`] once at spawn, after
 /// `MaterialTextureHandles` is attached. Sibling of
-/// [`crate::normal_alpha_spec::resolve_normal_alpha_spec_roughness`]; idempotent, since the value it
+/// [`crate::material_translate::normal_alpha_spec::resolve_normal_alpha_spec_roughness`]; idempotent, since the value it
 /// writes fails its own floor test on a rerun.
 pub(crate) fn resolve_unresolved_gloss_neutral_roughness(
     world: &mut World,
