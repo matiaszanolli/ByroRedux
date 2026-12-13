@@ -1782,17 +1782,26 @@ fn starfield_stored_avif_outputs_resolve_on_shipped_master() {
 /// Oblivion 0..=30, FO3/FNV 0..=31), and Skyrim and FO4 name their material
 /// by `MATT` form instead. Counts measured 2026-10-21 (11 Oblivion LTEXs
 /// author no `HNAM`, though xEdit marks it required; all 51 FO3 LTEXs carry
-/// one, #6329), FO4 2026-12-07.
+/// one, #6329), FO4 2026-12-07. The last column, `(friction, restitution)`
+/// → LTEX count, was measured 2026-12-13: it is why neither byte is
+/// translated (see `LandscapeTextureHavok`).
 #[test]
 #[ignore = "needs Oblivion, FO3, FNV, Skyrim SE and FO4 game data on disk"]
 fn ltex_havok_data_decodes_on_shipped_masters() {
-    for (env, default, master, max_material, expected) in [
-        (test_paths::OBLIVION_ENV, test_paths::OBLIVION_DEFAULT, "Oblivion.esm", Some(30u8), 218),
-        (test_paths::FO3_ENV, test_paths::FO3_DEFAULT, "Fallout3.esm", Some(31), 51),
-        (test_paths::FNV_ENV, test_paths::FNV_DEFAULT, "FalloutNV.esm", Some(31), 89),
-        (test_paths::SKYRIM_SE_ENV, test_paths::SKYRIM_SE_DEFAULT, "Skyrim.esm", None, 68),
-        (test_paths::FO4_ENV, test_paths::FO4_DEFAULT, "Fallout4.esm", None, 105),
-    ] {
+    #[rustfmt::skip]
+    let masters: [(&str, &str, &str, Option<u8>, usize, &[((u8, u8), usize)]); 5] = [
+        (test_paths::OBLIVION_ENV, test_paths::OBLIVION_DEFAULT, "Oblivion.esm", Some(30), 218,
+            &[((20, 30), 1), ((30, 30), 217)]),
+        (test_paths::FO3_ENV, test_paths::FO3_DEFAULT, "Fallout3.esm", Some(31), 51,
+            &[((30, 30), 51)]),
+        (test_paths::FNV_ENV, test_paths::FNV_DEFAULT, "FalloutNV.esm", Some(31), 89,
+            &[((30, 30), 89)]),
+        (test_paths::SKYRIM_SE_ENV, test_paths::SKYRIM_SE_DEFAULT, "Skyrim.esm", None, 68,
+            &[((2, 0), 66), ((30, 30), 2)]),
+        (test_paths::FO4_ENV, test_paths::FO4_DEFAULT, "Fallout4.esm", None, 105,
+            &[((20, 20), 11), ((30, 30), 94)]),
+    ];
+    for (env, default, master, max_material, expected, coefficients) in masters {
         let Some(data) = data_dir(env, default) else {
             eprintln!("[LTEX havok] skipping {master}: game data unavailable");
             continue;
@@ -1812,6 +1821,15 @@ fn ltex_havok_data_decodes_on_shipped_masters() {
             havok.len()
         );
         assert_eq!(havok.len(), expected, "{master}: LTEXs carrying Havok data");
+        let mut authored = std::collections::BTreeMap::<(u8, u8), usize>::new();
+        for h in havok.values() {
+            *authored.entry((h.friction, h.restitution)).or_default() += 1;
+        }
+        assert_eq!(
+            authored.into_iter().collect::<Vec<_>>(),
+            coefficients,
+            "{master}: LTEX (friction, restitution)"
+        );
         match max_material {
             Some(max) => {
                 assert_eq!(materials.values().sum::<usize>(), havok.len(), "{master}");

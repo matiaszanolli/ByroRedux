@@ -19,9 +19,13 @@ use crate::esm::reader::{FormIdRemap, split_record_payload};
 /// - Skyrim / FO4 — `MNAM` = a `MATT` FormID (the material), `HNAM` =
 ///   `u8` Friction, `u8` Restitution.
 ///
-/// Friction and restitution are kept as authored (vanilla default 30): no
+/// Friction and restitution are kept as authored and not translated: no
 /// source states the scale the engine applies to turn them into Havok
-/// coefficients, so they are not translated.
+/// coefficients. The base masters hardly vary them from one texture to the
+/// next: Oblivion, FO3 and FNV author 30 / 30 (one Oblivion LTEX has 20 / 30),
+/// Skyrim SE mostly 2 / 0, FO4 30 / 30 or 20 / 20. So `byte / 100`, though
+/// it reads well for 30, is no safe guess: it would leave most Skyrim ground
+/// at friction 0.02.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct LandscapeTextureHavok {
     /// `HNAM` Material Type — Oblivion / FO3 / FNV only.
