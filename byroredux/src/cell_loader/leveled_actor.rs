@@ -46,9 +46,11 @@ pub(crate) struct ActorSpawn {
     /// #7935 — the leveled list's creature template, whose script and AI
     /// packages the generated actor takes in place of its own.
     pub template: Option<u32>,
-    /// #7937 — the leveled list's marker script, which runs on the marker
-    /// reference BEFORE the marker generates. If it calls SetDestroyed, the
-    /// marker is destroyed and base becomes 0 (no actor generated).
+    /// #7937 — the leveled list's marker script (`LVLC` `SCRI`). In the game it
+    /// runs on the marker reference before the marker generates, and a marker it
+    /// destroys generates nothing (CS wiki *Leveled Creature*, *SetDestroyed*).
+    /// The engine only carries the id: nothing attaches or runs the script yet.
+    #[expect(dead_code, reason = "#7937: running the marker script is not implemented")]
     pub marker_script: Option<u32>,
 }
 
