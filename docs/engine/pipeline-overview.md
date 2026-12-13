@@ -100,7 +100,7 @@ loose-NIF path only. The cell-load path uses the flat variant.
 
 Materials cross the canonical boundary in
 `byroredux::material_translate::translate_material`
-(`byroredux/src/material_translate.rs`) — this matches
+(`byroredux/src/material_translate/core.rs`) — this matches
 [NIFAL](nifal.md)'s claim that materials are the converged reference
 slice. `merge_external_material`
 (`byroredux/src/asset_provider/material/merge.rs`, applied to each cached

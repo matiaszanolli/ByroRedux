@@ -115,7 +115,7 @@ The highest-yield surface: a 16-core Ryzen must never be the bottleneck.
 **Output**: `/tmp/audit/performance/dim_3.md`
 
 ### Dimension 4: SSBO sizing & per-frame upload
-**Paths**: `crates/renderer/src/vulkan/scene_buffer/{constants,upload,buffers}.rs`, `crates/renderer/src/vulkan/material.rs`, `byroredux/src/material_translate.rs`, `crates/core/src/ecs/components/material.rs`.
+**Paths**: `crates/renderer/src/vulkan/scene_buffer/{constants,upload,buffers}.rs`, `crates/renderer/src/vulkan/material.rs`, `byroredux/src/material_translate/`, `crates/core/src/ecs/components/material.rs`.
 **First step**: `git log --since=… --format='%h %s' -- crates/renderer/src/vulkan/scene_buffer crates/renderer/src/vulkan/material.rs`; `ctx.scratch` on a bench cell.
 **Guard**: `gpu_instance_is_160_bytes_std430_compatible`, `gpu_instance_does_not_re_expand_with_per_material_fields`; the dirty-gate tests `{instance,indirect,light,material}_hash_tests.rs`, `per_frame_light_upload_does_not_use_siphash` (`light_history.rs`); `bone_world_slot_needs_copy` tests (`upload.rs`); `hash_gpu_material_fields_covers_every_gpu_material_field`.
 **Checklist** (sizes: memory-budget.md — cite its current total; it moved when instance SSBOs became grow-on-demand):

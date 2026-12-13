@@ -56,7 +56,7 @@ are already tracked upstream — record them in the summary, do not re-file.
 - **Re-map before judging.** If the `Location:` file no longer exists but the code does
   (a split, not a fix), resolve to the current submodule and update the finding's path
   before filing. Do NOT mark a path move as STALE. Examples: material logic lives at
-  `byroredux/src/material_translate.rs` (`translate_material`) +
+  `byroredux/src/material_translate/core.rs` (`translate_material`) +
   `crates/core/src/ecs/components/material.rs` (`Material::resolve_pbr`); the per-frame
   particle system is `byroredux/src/systems/particle.rs` (`apply_emitter_params`), fed by
   `crates/nif/src/import/walk/emitter.rs` (`extract_emitter_params` / `extract_emitter_rate`).
@@ -197,7 +197,7 @@ NIF-only):
 - [ ] **DROP**: If Vulkan objects change, the Drop impl is still reverse-order correct
 - [ ] **LOCK_ORDER**: If a RwLock scope changes, TypeId-sorted acquisition is preserved
 - [ ] **FFI**: If the cxx bridge is touched, pointer lifetimes across the boundary are sound
-- [ ] **CANONICAL-BOUNDARY**: If the fix touches `byroredux/src/material_translate.rs` (`translate_material`), `Material::resolve_pbr` (`crates/core/src/ecs/components/material.rs`), or the emitter params in `crates/nif/src/import/walk/emitter.rs` (`extract_emitter_params` / `extract_emitter_rate`), per-game logic stays at the NIFAL parser→`Material` boundary — never pushed into shaders/renderer, never re-derived at render time. See `/audit-nifal`.
+- [ ] **CANONICAL-BOUNDARY**: If the fix touches `byroredux/src/material_translate/` (`translate_material`), `Material::resolve_pbr` (`crates/core/src/ecs/components/material.rs`), or the emitter params in `crates/nif/src/import/walk/emitter.rs` (`extract_emitter_params` / `extract_emitter_rate`), per-game logic stays at the NIFAL parser→`Material` boundary — never pushed into shaders/renderer, never re-derived at render time. See `/audit-nifal`.
 - [ ] **TESTS**: A regression test pins this specific fix
 ```
 

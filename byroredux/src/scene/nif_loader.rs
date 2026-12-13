@@ -1045,10 +1045,10 @@ pub(crate) fn npc_source_geometry_shareable(mesh: &byroredux_nif::import::Import
 /// (the dismemberment-cap gate, the empty-geometry gate, and a failed GPU
 /// upload), so the caller's `count` still means "meshes actually spawned".
 ///
-/// Extracted in place rather than moved to a new file: three tests in this
-/// crate read `nif_loader.rs` as text (#2530's light-spawn pair and
-/// `material_translate.rs`'s marker-boundary check), and a file-level split
-/// would have silently narrowed all three.
+/// Extracted in place rather than moved to a new file: tests in this crate
+/// read `nif_loader.rs` as text (#2530's light-spawn pair and
+/// `mesh_entity.rs`'s shared-step check among them), and a file-level split
+/// would have silently narrowed them.
 #[allow(clippy::too_many_arguments)]
 fn spawn_nif_mesh(
     world: &mut World,

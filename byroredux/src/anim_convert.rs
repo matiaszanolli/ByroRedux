@@ -1120,7 +1120,7 @@ mod clip_duration_weight_tests {
 /// Animation was the boundary #2532's closing comment named as "the next
 /// extension" after it guarded Collision and Lights, and it stayed
 /// unguarded. This is the Material harness's pattern
-/// (`material_translate.rs::canonical_completeness_harness`) applied here:
+/// (`material_translate::canonical_completeness_harness`) applied here:
 /// one source clip with every field the boundary copies set to a
 /// distinctive, non-default value, so a silently dropped field is a
 /// wrong-value failure rather than a false pass against an already-zero

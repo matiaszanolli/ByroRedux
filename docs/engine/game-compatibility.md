@@ -381,7 +381,7 @@ grow/fade size; node passthrough is triaged; and a collision audit
 confirmed all 13 parsed `bhk*Shape` variants now translate (#1277 epic;
 `BhkMultiSphereShape` + `BhkConvexListShape` were the last two leaks). The
 material translate boundary is
-`byroredux/src/material_translate.rs::translate_material`, where per-game
+`byroredux/src/material_translate/core.rs::translate_material`, where per-game
 shader properties resolve to a single PBR `Material` with plain `f32`
 scalars — the governing rule is: never branch the shader/renderer per
 game, translate at the parser→`Material` boundary instead.

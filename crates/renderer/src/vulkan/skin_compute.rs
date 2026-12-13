@@ -2241,7 +2241,7 @@ mod device_address_caching_tests {
     //! per-instance loop would silently restore hundreds of driver round-trips
     //! per frame with nothing failing.
     //!
-    //! Same shape as the source-scan guards in `material_translate.rs` and
+    //! Same shape as the source-scan guards in `material_translate/` and
     //! `shader_constants::tests`.
 
     /// `draw.rs` is the innermost O(visible-instance) loop of the frame. A

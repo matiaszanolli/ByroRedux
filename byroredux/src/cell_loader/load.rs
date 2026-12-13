@@ -1139,7 +1139,7 @@ mod tests {
     /// needs real archives; counting the calls needs only the sources.
     ///
     /// #4635 — the count runs over `#[cfg(test)]`-stripped source (the
-    /// `material_translate.rs` meta-guard cut): the needle literals used
+    /// `core::source_scan` production-text cut): the needle literals used
     /// to self-count inside this test body, so a route deleted whole
     /// (walk + combat together) read as "no regression". Counting the
     /// bare installer names also covers the exterior route

@@ -67,7 +67,7 @@ Code quality, maintainability, hardening opportunities.
 | Exterior/EXAL translation done at render time or per-game in a shader (NIFAL-style boundary violation) | HIGH |
 
 > **NIFAL rows** (the canonical-translation rows above) gate the single
-> `ImportedMaterial → Material` boundary in `byroredux/src/material_translate.rs`
+> `ImportedMaterial → Material` boundary in `byroredux/src/material_translate/`
 > (`translate_material`, whose input is deliberately narrower than `ImportedMesh`). A wrong translation there is silently wrong across
 > *every* game because `Material::metalness` / `roughness` are plain resolved
 > `f32` (`Material::resolve_pbr`, `crates/core/src/ecs/components/material.rs`)

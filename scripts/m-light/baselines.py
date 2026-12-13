@@ -68,7 +68,7 @@ CONFIGS = (
 F1_ROUGHNESS = 0.2
 F3_TOLERANCE = 1e-3
 NEAR_MIRROR_ROUGHNESS_FLOOR = 0.04  # merge.rs: (1 - smoothness).clamp(0.04, 1)
-BGSM_NO_GLOSS_FALLBACK = 0.5        # merge.rs / material_translate.rs fallback
+BGSM_NO_GLOSS_FALLBACK = 0.5        # merge.rs / material_translate fallback
 MATERIAL_KIND_GLASS = 100           # shader_constants_data.rs: the shared glass surface
 MATERIAL_KIND_EFFECT_SHADER = 101   # shader_constants_data.rs: BGEM / effect materials
 # Engine flags naming a file this runner reads back.

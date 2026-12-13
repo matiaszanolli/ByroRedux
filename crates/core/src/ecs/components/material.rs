@@ -989,7 +989,7 @@ pub struct PbrClassifierInputs<'a> {
 /// Keyword-based PBR classifier formerly shared with the (deleted)
 /// `Material::classify_pbr` (the per-draw fallback that was removed in
 /// the NIFAL canonical-material-translation refactor; see
-/// `byroredux/src/material_translate.rs`). Now used only at the
+/// `byroredux/src/material_translate/`). Now used only at the
 /// `translate_material` parse-time boundary for the NIF importer's mesh
 /// extractors (per-`ImportedMesh` translation). Single source of truth for the
 /// rule that texture-path keywords drive metalness / glass / cloth

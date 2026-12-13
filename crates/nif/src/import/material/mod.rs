@@ -935,7 +935,7 @@ pub(super) struct MaterialInfo {
     /// `BSWaterShaderProperty` was bound. Consumed at the translation
     /// boundary, not the renderer: `WaterMaterial.shader_flags` carries the
     /// word, and `apply_water_shader_flag_gates`
-    /// (`byroredux/src/material_translate.rs`, since `45f65380`) turns the
+    /// (`byroredux/src/material_translate/water.rs`, since `45f65380`) turns the
     /// Reflections (6) and Refractions (7) bits into the compact material's
     /// reflection and refraction controls, which `water.frag` honors. The
     /// other bits (Displacement, Depth, Fog, Cubemap, …) are preserved but

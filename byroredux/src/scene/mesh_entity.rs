@@ -140,7 +140,7 @@ pub(crate) fn spawn_mesh_entity(
 
     // Canonical material translation — the single boundary that resolves a raw
     // `ImportedMesh` into the engine `Material` (PBR resolved, glass classified
-    // once, flag union packed). See `material_translate.rs`.
+    // once, flag union packed). See `material_translate/core.rs`.
     //
     // #2571 / OBL-D5-01 — computed ahead of the texture-clamp resolve just below,
     // so every `texture_clamp_mode`/`src_blend_mode`/`dst_blend_mode` read goes

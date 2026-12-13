@@ -61,12 +61,12 @@ Each is just `--area` over these paths (neighbors apply):
 |---|---|
 | `renderer-deep` | `crates/renderer/` `byroredux/src/render/` |
 | `rt-deep` | `crates/renderer/src/vulkan/acceleration/` `crates/renderer/src/vulkan/{svgf,gbuffer,composite}.rs` |
-| `material-deep` | `crates/renderer/src/vulkan/material.rs` `crates/renderer/src/vulkan/scene_buffer/` `byroredux/src/material_translate.rs` |
+| `material-deep` | `crates/renderer/src/vulkan/material.rs` `crates/renderer/src/vulkan/scene_buffer/` `byroredux/src/material_translate/` |
 | `texture-roles-deep` | `crates/nif/src/import/material/` `byroredux/src/asset_provider/material/` `crates/bgsm/` `crates/sfmaterial/` |
 | `upscaler-deep` | `crates/fsr3-sys/` `crates/renderer/src/vulkan/{frame_upscaler,upscaling,presentation,exposure,exposure_meter}.rs` `crates/renderer/src/tonemap.rs` (run with `BYRO_VALIDATION=1`) |
 | `water-deep` | `crates/renderer/src/vulkan/water.rs` `crates/physics/` `byroredux/src/cell_loader/water.rs` `byroredux/src/systems/water.rs` |
 | `volumetrics-deep` / `bloom-deep` / `skin-deep` | `crates/renderer/src/vulkan/volumetrics.rs` / `bloom.rs` / `skin_compute.rs` + `acceleration/blas_skinned.rs` |
-| `nif-deep` / `nifal-deep` | `crates/nif/` / `byroredux/src/material_translate.rs` `crates/nif/src/import/` |
+| `nif-deep` / `nifal-deep` | `crates/nif/` / `byroredux/src/material_translate/` `crates/nif/src/import/` |
 | `esm-deep` / `character-deep` / `physics-deep` | `crates/plugin/` / `crates/core/src/{character,stealth}/` / `crates/physics/` `byroredux/src/ragdoll.rs` |
 | `ui-deep` / `audio-deep` / `save-deep` | `crates/ui/` `crates/menuxml/` `crates/native-ui/` `crates/video/` `crates/core/src/ecs/resources/menu_registry/` `byroredux/src/{hud,scaleform_hud,ui_input,ui_state,objectives,video,menu_stack,menu_drivers,menu_xml_input,menuxml_document,menuxml_dialogue,menuxml_message,scaleform_dialogue,scaleform_messagebox,menuxml_rest,oblivion_rest,mcm_page,ui_translate}.rs` `byroredux/src/{menuxml_inventory,menuxml_container,menuxml_quantity,menuxml_barter,menuxml_oblivion_items,menuxml_pause,menuxml_level_up,level_up,menuxml_loading,menuxml_vats,menuxml_recipe,oblivion_dialogue_ui,scaleform_console,scaleform_items,scaleform_fo4_container,scaleform_rest,scaleform_loading,book_menu}.rs` `byroredux/src/menuxml_loading/` `byroredux/src/app_frame/ui_overlay.rs` / `crates/audio/` `crates/xwma/` `byroredux/src/music/` / `crates/save/` `byroredux/src/save_io/` |
 | `scripting-deep` / `speedtree-deep` | `crates/{scripting,pex,papyrus}/` / `crates/spt/` |

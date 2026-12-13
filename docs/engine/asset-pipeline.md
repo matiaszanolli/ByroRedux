@@ -376,7 +376,7 @@ This is the **single boundary** that turns the raw, per-game
 `ImportedMesh` (BGSM/BGEM already merged) into the engine's canonical
 [`Material`](../../crates/core/src/ecs/components/material.rs) ECS
 component:
-[`material_translate::translate_material()`](../../byroredux/src/material_translate.rs).
+[`material_translate::translate_material()`](../../byroredux/src/material_translate/core.rs).
 It is the **material slice of NIFAL** (the NIF Abstraction Layer, the
 cross-game canonical translation tier — see [nifal.md](nifal.md)). Every
 consumer downstream of `Material` reads game-agnostic, fully-resolved

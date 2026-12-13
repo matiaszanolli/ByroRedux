@@ -39,7 +39,7 @@ partially realised.
 | Tier | What it is | Where it lives | Rule |
 |---|---|---|---|
 | **Raw / `Imported*`** | A faithful, per-game decode of the NIF wire format. May carry `Option`s, raw enum discriminators, per-game quirk fields. **This tier is allowed to be messy** — it mirrors the file. | `crates/nif/src/import/` (`ImportedMesh`, `ImportedNode`, `ImportedLight`, …) | Decode only; never the engine's source of truth. |
-| **`translate()` boundary** | The single function that resolves a raw `Imported*` into the canonical tier. Folds in every per-game quirk so the output is one convention. | One module per category (e.g. `byroredux/src/material_translate.rs`). | Exactly **one** site per category. No duplicate construction sites. |
+| **`translate()` boundary** | The single function that resolves a raw `Imported*` into the canonical tier. Folds in every per-game quirk so the output is one convention. | One module per category (e.g. `byroredux/src/material_translate/`). | Exactly **one** site per category. No duplicate construction sites. |
 | **Canonical** | The resolved, game-agnostic type the engine consumes. No `Option` "resolve-later" fields; every classification decided here. | The ECS component, when one already serves the role. | The single source of truth. |
 
 ### The canonical-type rule
@@ -114,7 +114,7 @@ non-1.0 values now affect rendered output without a format-specific branch.
 ### Mesh water — **converged at the NIFAL/WATAL seam**
 
 Dedicated `WaterShaderProperty` / `BSWaterShaderProperty` meshes cross NIFAL
-through `byroredux/src/material_translate.rs`, rather than constructing water
+through `byroredux/src/material_translate/water.rs`, rather than constructing water
 components independently at their consumers. The live boundary has four
 reviewable helpers:
 
@@ -721,7 +721,7 @@ captured into `ImportedMaterial` for every Skyrim+ material
 (`dedicated_shader.rs::apply_bs_lighting_shader` — shared code across
 Skyrim/FO4/FO76/Starfield, not per-game) but only reaches the canonical
 `Material.ior` field when paired with `Fire_Refraction` too
-(`material_translate.rs::material_optical_scalar`, `material_kind ==
+(`material_translate/constants.rs::material_optical_scalar`, `material_kind ==
 MATERIAL_KIND_FIRE_REFRACTION`). This is deliberate, not a translation
 leak: nif.xml's own spec for "Refraction Strength" states it is "**not
 based on physically accurate refractive index**" (0-1 distortion amount),
@@ -1113,7 +1113,7 @@ The material slice was executed this session as the template. Mechanics:
 
   1. `byroredux/src/asset_provider/material/merge.rs::merge_external_material` resolves
      BGSM/BGEM data into `ImportedMaterial` before canonical lowering.
-  2. `byroredux/src/material_translate.rs::translate_material` is the sole lowering
+  2. `byroredux/src/material_translate/core.rs::translate_material` is the sole lowering
      step. Its live signature takes
      `(&ImportedMaterial, mesh_name: Option<&str>, ResolvedPaths,
      extra_material_flags: u32) -> Material`. In particular, it cannot inspect an
@@ -1134,8 +1134,8 @@ The material slice was executed this session as the template. Mechanics:
      bit any caller passes in.
   4. `Material::resolve_pbr` runs inside the lowering step and guarantees finite,
      clamped canonical PBR scalars before the result reaches ECS consumers.
-  5. `byroredux/src/material_translate.rs::resolve_normal_alpha_spec_roughness`,
-     `::resolve_msn_z_source`, and `::resolve_unresolved_gloss_neutral_roughness`
+  5. `byroredux/src/material_translate/`'s `resolve_normal_alpha_spec_roughness`,
+     `resolve_msn_z_source` and `resolve_unresolved_gloss_neutral_roughness`
      finish the three texture-dependent fields once `MaterialTextureHandles` is
      attached — the second phase, below.
 
@@ -1164,7 +1164,7 @@ The material slice was executed this session as the template. Mechanics:
     `red_tri`, `blue_tri`), exempt by entity name in the spawner guard.
 
   The spawner guard (`every_exterior_spawner_inserts_a_boundary_material`,
-  `material_translate.rs`) owns the current set — it is the source of truth
+  `material_translate/translate_tests.rs`) owns the current set — it is the source of truth
   for the count, not this list. It also records two **scan-level**
   exemptions that are not boundary exemptions: the LOD-water `plane.entity`
   re-insert keeps the `Material` `spawn_lod_water_plane` already translated

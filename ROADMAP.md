@@ -463,10 +463,10 @@ not a stat to report.
 **Tripwire today** (re-measured 2026-10-22 with `git ls-files '*.rs' | xargs wc -l`;
 counts include inline test modules, not dedicated test files). Over the line:
 `crates/physics/src/world/mod.rs` 5 617, `byroredux/src/inventory.rs` 4 442,
-`byroredux/src/material_translate.rs` 4 415, `crates/renderer/src/vulkan/volumetrics.rs` 4 281,
+`crates/renderer/src/vulkan/volumetrics.rs` 4 281,
 `crates/physics/src/water.rs` 4 208.
 `translate/effects.rs`, `fragment/vm.rs` and `condition.rs` are now hub directories (#5800–#5804),
-as is `misc/world/` (#6947).
+as are `misc/world/` (#6947) and `byroredux/src/material_translate/` (a19fc580c).
 Before splitting one, grep for `include_str!` source-shape tests that read it.
 
 ### Pacing discipline

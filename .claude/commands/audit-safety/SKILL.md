@@ -368,7 +368,7 @@ First step: `cargo test -p byroredux-renderer gpu_material gpu_instance gpu_came
   `bindings.glsl` plus its standalone shader copies change together.
 
 ### 7. GPU-Fed Data & Shader Loop Bounds
-Paths: `crates/renderer/shaders/{triangle.frag,include/bindings.glsl}`, `crates/renderer/src/{shader_constants.rs,shader_constants_data.rs}`, `crates/renderer/src/texture_registry/{mod,descriptors}.rs`, `byroredux/src/material_translate.rs`, `byroredux/src/app_frame.rs`, `crates/core/src/ecs/resources/skin_slot_pool.rs`
+Paths: `crates/renderer/shaders/{triangle.frag,include/bindings.glsl}`, `crates/renderer/src/{shader_constants.rs,shader_constants_data.rs}`, `crates/renderer/src/texture_registry/{mod,descriptors}.rs`, `byroredux/src/material_translate/`, `byroredux/src/app_frame.rs`, `crates/core/src/ecs/resources/skin_slot_pool.rs`
 First step: `cargo test -p byroredux-renderer shader_constants && cargo test -p byroredux bone_palette_overflow`
 
 - **RT glass loop bound**: the unbounded-recursion guard is `MAX_REFRACT_PASSTHRUS` (`= 2 + 2 * MAX_RAY_QUALITY_TIER`,

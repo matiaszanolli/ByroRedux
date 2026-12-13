@@ -10,7 +10,7 @@
 ///
 /// `None` (mesh has no `BSEffectShaderProperty`) yields `0`; the
 /// FO3/FNV `BSShaderNoLightingProperty` path also flows through this
-/// helper through `translate_material` (`material_translate.rs`) with a
+/// helper through `translate_material` (`material_translate/core.rs`) with a
 /// `None` arg because that block lacks the SLSF1/SLSF2 vocabulary entirely.
 ///
 /// Bit layout is pinned by `byroredux_renderer::vulkan::material::material_flag::EFFECT_*`

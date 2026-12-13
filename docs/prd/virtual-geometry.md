@@ -187,7 +187,7 @@ inventory when M52 lands.
 | 10 | GPU telemetry | `BYRO_PROFILE` prints a `gpu_geometry phases:` line (main, opaque, blended, water, ground cover) and the one pipeline statistic queried is `FRAGMENT_SHADER_INVOCATIONS` (`crates/renderer/src/vulkan/gpu_timers.rs`); no rasterized-triangle counter exists |
 | 11 | Simplifier / clusterizer | No dependency: no `meshopt` or meshoptimizer entry in any `Cargo.toml` |
 | 12 | Debug views | `render.debug lod` selects `RtLod`, the shading-effect distance tier in `triangle.frag`, not a geometry level (`crates/renderer/src/vulkan/render_debug.rs`) |
-| 13 | Where import and material translate run | Streamed exterior cells import NIFs on the pre-parse worker (`import_nif_with_collision_and_resolver`, `byroredux/src/streaming/pre_parse.rs`); interior and initial cell loads import through `parse_and_import_nif` (`byroredux/src/cell_loader/references/import.rs`) on the cell-load path; material translation, which decides blended and alpha-tested, runs at spawn and draw (`byroredux/src/material_translate.rs` callers in `cell_loader/` and `render/static_meshes.rs`), not on the worker |
+| 13 | Where import and material translate run | Streamed exterior cells import NIFs on the pre-parse worker (`import_nif_with_collision_and_resolver`, `byroredux/src/streaming/pre_parse.rs`); interior and initial cell loads import through `parse_and_import_nif` (`byroredux/src/cell_loader/references/import.rs`) on the cell-load path; material translation, which decides blended and alpha-tested, runs at spawn and draw (`byroredux/src/material_translate/` callers in `cell_loader/` and `render/static_meshes.rs`), not on the worker |
 
 ---
 

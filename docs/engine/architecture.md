@@ -220,7 +220,7 @@ material-only work in
 [`material-abstraction.md`](material-abstraction.md). The first slices landed
 this session: the **material** slice resolves PBR to plain `f32` at the
 `translate_material` boundary in
-[`byroredux/src/material_translate.rs`](../../byroredux/src/material_translate.rs)
+[`byroredux/src/material_translate/`](../../byroredux/src/material_translate/)
 (no `Option` "resolve-it-later" payloads downstream); the **particle** slice
 authors `NiPSysEmitter` base + birth rate + grow/fade size; plus a
 node-passthrough triage and a collision audit (`BhkMultiSphereShape` and

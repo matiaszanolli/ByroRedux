@@ -142,7 +142,7 @@ which replaces this column.
 |---|---|---|---|---|---|
 | 1 | Positions, normals, tangents, UVs, vertex colours, indices | mesh primitive attributes | `UsdGeomMesh` + primvars | F1 / F2 | `ImportedMesh` (`crates/nif/src/import/types/mesh.rs:16`) carries all of them, already in the engine's Y-up frame and in Bethesda units for every game: Starfield's meters are scaled to 70/m by `length_scale` for `bsver >= 170` (`crates/nif/src/import/units.rs:13`), using `BETHESDA_UNITS_PER_METER` = 70 (`crates/core/src/lighting.rs:16`) |
 | 2 | Node hierarchy and transforms | nodes | `Xform` prims | F1 / F2 | `ImportedScene.nodes` (`crates/nif/src/import/types/scene.rs:63`) |
-| 3 | Canonical material scalars and texture roles | `pbrMetallicRoughness` + `KHR_materials_*` | `UsdPreviewSurface` | F1 / F4 | `Material` (`crates/core/src/ecs/components/material.rs:90`), lowered by `translate_material` (`byroredux/src/material_translate.rs:627`, `pub(crate)` in the binary crate) |
+| 3 | Canonical material scalars and texture roles | `pbrMetallicRoughness` + `KHR_materials_*` | `UsdPreviewSurface` | F1 / F4 | `Material` (`crates/core/src/ecs/components/material.rs:90`), lowered by `translate_material` (`byroredux/src/material_translate/core.rs:57`, `pub(crate)` in the binary crate) |
 | 4 | Source material record | — | — | F3 | `ImportedMaterial` (`crates/nif/src/import/types/material.rs:361`), after `merge_external_material`; it derives `Debug, Clone` only and `crates/nif` has no serde dependency, so no serialised form exists ([asset-preprocessing § 3.3](asset-preprocessing.md) row 12 records the same gap for M82) |
 | 5 | Textures | images (PNG/JPEG) | `UsdUVTexture` file | F2 / F3 | The one engine-side CPU DDS decoder is `crates/menuxml/src/tex.rs` (BC1–BC5, DX10 header, uncompressed; "BC6H/BC7 are not decoded", line 13); `tex.dump` writes one PNG per call (`byroredux/src/commands/assets.rs:228`) |
 | 6 | Skin: bones, bind inverses, 4 weights per vertex | `skin` + `JOINTS_0`/`WEIGHTS_0` | UsdSkel | F1 / F2 | `ImportedSkin` (`mesh.rs:404`); `densify_sparse_weights` "Keeps the 4 highest contributions per vertex and re-normalizes" (`crates/nif/src/import/mesh/skin.rs:817`); `global_skin_transform` is "Informational / diagnostic only — the runtime palette does NOT compose it" (`mesh.rs:433`, #4555) |
@@ -737,7 +737,7 @@ Each needs the project owner. The recommendation is the first option.
 4. **Q4 — Exporter surface.** Recommended: a headless mode of the engine
    binary plus `mesh.export` (AEX-SURF-001, -002), because
    `translate_material` is `pub(crate)` inside the `byroredux` binary crate
-   (`material_translate.rs:627`) and a headless mode already exists
+   (`material_translate/core.rs:57`) and a headless mode already exists
    (`--list-cells`). Alternative: a standalone `tools/` binary like
    `byro-texture-upscale`; cleaner to ship, but it first moves material
    translation and the asset provider into a library crate.

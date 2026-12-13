@@ -503,14 +503,14 @@ First step: `cargo test -p byroredux --bin byroredux -- rapier_release persisten
 
 ### 8. NIFAL Canonical Material in the Component Layer
 
-Paths: `crates/core/src/ecs/components/material.rs`, `byroredux/src/material_translate.rs`
+Paths: `crates/core/src/ecs/components/material.rs`, `byroredux/src/material_translate/`
 First step: `cargo test -p byroredux-core resolve_pbr`
 
 `Material` is the landing zone of the NIFAL boundary (upstream is `/audit-nifal`).
 
 - **Plain-`f32` contract**: `metalness` / `roughness` are resolved `f32`, not `Option<f32>` (a regression
   re-introduces per-draw classification — HIGH).
-- **Single mutation site**: `material_translate.rs::translate_material` is the sole `ImportedMesh →
+- **Single mutation site**: `material_translate/core.rs::translate_material` is the sole `ImportedMesh →
   Material` boundary; `Material::resolve_pbr` is the only fill-the-gap helper (shared
   `classify_pbr_keyword`, fills only the unset slot). No per-draw `classify_pbr` fallback survives in
   `byroredux/src/render/static_meshes.rs`.

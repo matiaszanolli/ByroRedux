@@ -97,7 +97,7 @@ of its GLSL mirrors (§5.1).
 | **Per-material lane** | A `GpuMaterial` field, or a bit of its `materialFlags` word, written once per material by the translate step. One GLSL declaration (`include/bindings.glsl`). |
 | **Per-instance side buffer** | A GPU struct array, parallel to the instance SSBO and indexed by the same instance index, declared once in GLSL; the route for per-entity state that changes at runtime (MDL-GPU-005). |
 | **Lane-allocation rule** | The §5.1 table that says which of the above a new piece of GPU-visible state takes; owned by this PRD for M56, M57, M59 and M61. |
-| **Translate step** | The parser → canonical `Material` boundary in `byroredux/src/material_translate.rs` and the NIF import material walker; the only place a per-game difference may be expressed (CLAUDE.md, NIFAL). |
+| **Translate step** | The parser → canonical `Material` boundary in `byroredux/src/material_translate/` and the NIF import material walker; the only place a per-game difference may be expressed (CLAUDE.md, NIFAL). |
 | **RT half** | A layer's contribution to reflection, GI, refraction and water ray hits, resolved through `include/ray_hit.glsl`. |
 | **Surface-response decal** | A projected decal that changes roughness / specular / albedo darkening without a colour texture of its own; the hook M61's puddles use (MDL-DEC-008). |
 
@@ -505,10 +505,10 @@ The siblings' claims under this rule, as their rev 2 texts state them:
   (Skyrim `SLSF2`, FO4 `F4SF2`, nif.xml) and from BGSM `bAnisoLighting`.
   On FO3/FNV the bit MUST NOT be read as anisotropy (it is `Alpha_Decal`,
   nif.xml `BSShaderFlags2`); the `TextureSlotLayout` gate already used for
-  sibling SLSF2 bits is the route `material_translate.rs` names (#3613). A
+  sibling SLSF2 bits is the route `material_translate/core.rs` names (#3613). A
   test MUST pin that no FO3/FNV material comes out anisotropic.
 - **MDL-ANI-002.** No format supplies an anisotropy *strength*
-  (`material_translate.rs` #3613 rationale; Material-Editor `BGSM.cs`
+  (`material_translate/core.rs` #3613 rationale; Material-Editor `BGSM.cs`
   stores a bool). The strength an enabled material receives is decision
   Q4 and MUST be one documented value set at the translate step, never a
   shader constant.

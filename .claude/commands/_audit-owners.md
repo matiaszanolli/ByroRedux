@@ -230,7 +230,7 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `byroredux/src/cell_loader` | per-game; performance | MEDIUM |
 | `byroredux/src/legacy_mask.rs` | nifal, renderer, performance Dim 7, concurrency Dim 7; fo3, fnv | MEDIUM |
 | `byroredux/src/worker_pool/` | concurrency Dim 7, performance Dim 7, ecs, tooling | HIGH |
-| `byroredux/src/material_translate.rs` | nifal | HIGH |
+| `byroredux/src/material_translate/` | nifal | HIGH |
 | `byroredux/src/material_flags.rs` | nifal, starfield; per-game, performance | MEDIUM |
 | `byroredux/src/ragdoll_installed_tests.rs` | physics, nif Dim 5; skyrim, fo4, starfield | MEDIUM |
 | `byroredux/src/ragdoll` | physics; skyrim, fo4, starfield, fo3, fnv | HIGH |

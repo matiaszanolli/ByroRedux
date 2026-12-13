@@ -374,7 +374,7 @@ Lower risk, but a wrong size is the Dim 1 desync trigger — spot-check.
 **Output**: `/tmp/audit/speedtree/dim_5.md`
 
 ### Dimension 6: NIFAL Material Translation for Placeholders
-Paths: `crates/spt/src/import/mod.rs` (`placeholder_billboard_mesh`), `byroredux/src/material_translate.rs`
+Paths: `crates/spt/src/import/mod.rs` (`placeholder_billboard_mesh`), `byroredux/src/material_translate/`
 First step: `cargo test -p byroredux-spt placeholder_billboard_sets_foliage_pbr_overrides`
 The placeholder flows through the single NIFAL boundary; single-boundary / no-fabrication
 findings belong to `/audit-nifal`, not here.

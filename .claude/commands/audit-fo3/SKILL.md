@@ -47,7 +47,7 @@ Read `.claude/commands/_audit-common.md` (layout, methodology, dedup, finding fo
 ### Dimension 1: NIF, Inline-Shader Material & Collision — FO3 Authoring
 **Subagent**: `general-purpose`
 Routing: block decode `/audit-nif`; single-boundary / no-fabrication / particle + collision translation `/audit-nifal`; Disney-BSDF gate (`MAT_FLAG_PBR_BSDF` must be 0, FO3 authors no BGSM) `/audit-renderer`; solver + phantoms `/audit-physics`.
-**Paths**: `crates/nif/src/blocks/shader/`, `crates/nif/src/blocks/particle.rs`, `crates/nif/src/shader_flags.rs`, `crates/nif/src/import/material/`, `crates/nif/src/import/collision/`, `crates/nif/src/import/walk/emitter.rs`, `byroredux/src/material_translate.rs`, `byroredux/src/legacy_mask.rs`
+**Paths**: `crates/nif/src/blocks/shader/`, `crates/nif/src/blocks/particle.rs`, `crates/nif/src/shader_flags.rs`, `crates/nif/src/import/material/`, `crates/nif/src/import/collision/`, `crates/nif/src/import/walk/emitter.rs`, `byroredux/src/material_translate/`, `byroredux/src/legacy_mask.rs`
 **First step**: the Phase 1 lane, plus `git log --since=<date> -- crates/nif/src/import crates/nif/src/blocks/shader`
 - FO3 shader properties use the **`BSShaderFlags` F1 + `BSShaderFlags2` F2 pair** (`fo3nv_f1` / `fo3nv_f2` in `shader_flags.rs`) — never the Skyrim/FO4 vocabularies (same numeric bits, different meaning). Both properties are field-for-field with nif.xml on every BSVER gate (14/24/26/34).
 - Texture precedence: a `BSShaderTextureSet` outranks `NiTexturingProperty` for base + normal (#4235; census: 3 703 NoLighting base co-binds all name the identical path). Clamp mode + parallax pair re-latch with it (#4401; `displacing_the_base_path_re_latches_the_clamp_mode`, `legacy_property_precedence_tests.rs`).
