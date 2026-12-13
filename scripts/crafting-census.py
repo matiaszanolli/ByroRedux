@@ -7,13 +7,14 @@ engine's translation has to handle (no ingredients, no output, default count,
 NULL category), station bench data, condition functions, and the Skyrim LE vs SE
 difference. It never writes, never imports game data, and needs only the stdlib.
 
-    python3 scripts/crafting-census.py [skyrim|le-vs-se|fnv|fnv-stats|fo3|fo4|fo4-omod|fo4-xp|fnv-pins|fo3-pins|fo4-pins|starfield|starfield-perks|starfield-pins|fo76|hash|all]
+    python3 scripts/crafting-census.py [skyrim|le-vs-se|fnv|fnv-stats|fo3|fo4|fo4-omod|fo4-xp|fo4-stats|fnv-pins|fo3-pins|fo4-pins|starfield|starfield-perks|starfield-pins|fo76|hash|all]
 
 Data roots come from the environment, defaulting to this machine's Steam library:
     BYRO_STEAM (…/steamapps/common), SKYRIM_LE_DATA (the Wine install's Data dir).
 Output is deterministic for a given install, so a diff against the published
 tables is the regression check.
 """
+import glob
 import hashlib
 import os
 import re
@@ -346,20 +347,29 @@ def fo4():
     _constructible(f"{FO4}/Fallout4.esm", "Fallout4.esm", b"INTV", "Fallout4")
 
 
-def ba2_file(path, name):
-    """One file out of a BA2 general archive, by its lower-case archive path."""
+def ba2_entries(path, wanted):
+    """(lower-case archive path, bytes) of each file of a BA2 general archive that `wanted(path)` accepts;
+    nothing for a texture archive."""
     with open(path, "rb") as f:
         magic, version, kind, count, names_at = struct.unpack("<4sI4sIQ", f.read(24))
-        assert magic == b"BTDX" and kind == b"GNRL", path
+        assert magic == b"BTDX", path
+        if kind != b"GNRL":
+            return
         f.read({2: 8, 3: 12}.get(version, 0))
         records = [struct.unpack("<I4sIIQIII", f.read(36)) for _ in range(count)]
         f.seek(names_at)
-        for record in records:
-            entry = f.read(struct.unpack("<H", f.read(2))[0]).decode("latin1").lower()
-            if entry == name:
+        names = [f.read(struct.unpack("<H", f.read(2))[0]).decode("latin1").lower() for _ in range(count)]
+        for record, name in zip(records, names):
+            if wanted(name):
                 offset, packed, unpacked = record[4:7]
                 f.seek(offset)
-                return zlib.decompress(f.read(packed)) if packed else f.read(unpacked)
+                yield name, zlib.decompress(f.read(packed)) if packed else f.read(unpacked)
+
+
+def ba2_file(path, name):
+    """One file out of a BA2 general archive, by its lower-case archive path."""
+    for _name, data in ba2_entries(path, lambda entry: entry == name):
+        return data
     sys.exit(f"{name} is not in {path}")
 
 
@@ -386,6 +396,38 @@ def fo4_xp():
         if "XP can be gained" in text:
             print(f"Fallout4 - Interface.ba2 fallout4_en.dlstrings {string_id:08X}:")
             print("\n".join(f"  {line}" for line in text.splitlines() if line.strip()))
+
+
+def fo4_stats():
+    """Whether a shipped script raises one of the six crafting stats (corpus §6, #7761): every PEX in the
+    installed archives that names one and whether it also names IncrementStat, and every quest whose script
+    properties name one."""
+    stats = ["Chems Crafted", "Food Cooked", "Weapons Improved", "Armor Improved", "Objects Built",
+             "Items Scrapped"]
+    scripts, callers, naming = 0, 0, {}
+    for path in sorted(glob.glob(f"{FO4}/*.ba2")):
+        for name, data in ba2_entries(path, lambda entry: entry.endswith(".pex")):
+            scripts += 1
+            low = data.lower()  # Papyrus strings are case-insensitive
+            calls = b"incrementstat" in low
+            callers += calls
+            named = [stat for stat in stats if stat.lower().encode() in low]
+            if named:
+                naming[f"{os.path.basename(path)} {name}"] = (named, calls)
+    print(f"compiled scripts scanned: {scripts}; naming IncrementStat: {callers}")
+    for script, (named, calls) in naming.items():
+        print(f"{script}: names {', '.join(named)}; {'also' if calls else 'no'} IncrementStat")
+    for m in ("Fallout4.esm", "DLCRobot.esm", "DLCworkshop01.esm", "DLCCoast.esm", "DLCworkshop02.esm",
+              "DLCworkshop03.esm", "DLCNukaWorld.esm"):
+        if not os.path.exists(f"{FO4}/{m}"):
+            continue
+        for _t, fid, body in load(f"{FO4}/{m}", [b"QUST"]):
+            fields = dict(subs(body or b""))
+            low = fields.get(b"VMAD", b"").lower()
+            named = [stat for stat in stats if stat.lower().encode() in low]
+            if named:
+                edid = fields[b"EDID"].rstrip(b"\0").decode("latin1")
+                print(f"{m}: quest {edid} {fid:08X} script properties name {', '.join(named)}")
 
 
 def starfield():
@@ -680,6 +722,7 @@ def hashes():
 
 
 JOBS = {"skyrim": skyrim, "le-vs-se": le_vs_se, "fnv": fnv, "fnv-stats": fnv_stats, "fo3": fo3, "fo4": fo4, "fo4-omod": fo4_omod, "fo4-xp": fo4_xp,
+        "fo4-stats": fo4_stats,
         "starfield": starfield, "starfield-perks": starfield_perks, "fo76": fo76, "hash": hashes,
         "fnv-pins": fnv_pins, "fo3-pins": fo3_pins, "fo4-pins": fo4_pins, "starfield-pins": starfield_pins}
 
