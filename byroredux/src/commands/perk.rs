@@ -181,7 +181,7 @@ mod tests {
         let (world, _) = world();
         let out = PerkComposeCommand.execute(&world, "9 100 player").lines.join("\n");
         assert!(out.contains("hook 9 (Adjust Experience Points)"), "{out}");
-        assert!(out.contains("consumed: byroredux/src/combat.rs::award_kill_experience"), "{out}");
+        assert!(out.contains("consumed: byroredux/src/combat/experience.rs::award_kill_experience"), "{out}");
         assert!(out.contains("100 -> 110"), "{out}");
         assert!(out.contains(&format!("applied  perk {SWIFT_LEARNER:08X}")), "{out}");
         assert!(out.contains(&format!("skipped  perk {WRONG_RANK:08X}")) && out.contains("authored for rank 2, held at rank 1"), "{out}");

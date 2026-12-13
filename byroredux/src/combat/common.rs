@@ -649,11 +649,14 @@ pub(crate) fn apply_health_damage(
     Some((before, values.current(health_form_id)))
 }
 
-/// Register combat input systems in the scheduler.
+/// Register combat systems in the scheduler.
 ///
 /// Input systems: Attack/Block/ReadyWeapon edges, melee/gun resolution.
 /// These produce HitEvent for downstream damage systems.
+/// NPC combat AI: chase, strike, and ambient package suspension.
 pub(crate) fn register_combat(scheduler: &mut byroredux_core::ecs::Scheduler) {
     // Input systems: Attack/Block/ReadyWeapon edges, melee/gun resolution
     crate::boot::schedule::update::combat::combat_input::register_combat_input_systems(scheduler);
+    // NPC combat AI
+    crate::boot::schedule::update::combat::npc_combat_ai::register_npc_combat_ai_systems(scheduler);
 }

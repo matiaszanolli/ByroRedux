@@ -919,7 +919,13 @@ mod system_access_declaration_tests {
     const METRICS_SRC: &str = include_str!("../../systems/metrics.rs");
     // #4994 — cross-file hops the within-file follower cannot reach.
     const WATER_SRC: &str = include_str!("../../../../crates/physics/src/water.rs");
-    const COMBAT_SRC: &str = include_str!("../../../combat/mod.rs");
+    const COMBAT_SRC: &str = include_str!("../../../src/combat/mod.rs");
+const COMBAT_DAMAGE_SRC: &str = include_str!("../../../src/combat/damage.rs");
+const COMBAT_EXPERIENCE_SRC: &str = include_str!("../../../src/combat/experience.rs");
+const COMBAT_INPUT_SRC: &str = include_str!("../../../src/combat/input.rs");
+const COMBAT_DEATH_SRC: &str = include_str!("../../../src/combat/death.rs");
+const COMBAT_DEFENSE_SRC: &str = include_str!("../../../src/combat/defense.rs");
+const COMBAT_COMMON_SRC: &str = include_str!("../../../src/combat/common.rs");
     const LIMBS_SRC: &str = include_str!("../../limbs.rs");
     const VATS_COMPONENTS_SRC: &str = include_str!("../../components/vats.rs");
     const COMBAT_AI_SRC: &str = include_str!("../../systems/combat_ai.rs");
@@ -1095,7 +1101,7 @@ mod system_access_declaration_tests {
         (CAMERA_SRC, "fly_camera_system"),
         (INPUT_ACTIONS_SRC, "refresh_action_state"),
         // #4994 — cross-file hops out of character.rs.
-        (COMBAT_SRC, "queue_dead_actor_reconciliation"),
+        (COMBAT_DEATH_SRC, "queue_dead_actor_reconciliation"),
         (PHYSICS_SYNC_SRC, "set_kinematic_translation"),
         (PHYSICS_SYNC_SRC, "set_linear_velocity"),
         (WATER_SRC, "weather_wave_adjustment"),
@@ -1322,11 +1328,11 @@ mod system_access_declaration_tests {
         assert_declares_everything_it_acquires(
             &[
                 (COMBAT_AI_SRC, "npc_combat_ai_system_inner"),
-                (COMBAT_SRC, "attack_reach_bu"),
-                (COMBAT_SRC, "attack_damage_against"),
-                (COMBAT_SRC, "wielded_weapon_base_damage"),
-                (COMBAT_SRC, "weapon_ignores_resistance"),
-                (COMBAT_SRC, "attack_cooldown_seconds"),
+                (COMBAT_INPUT_SRC, "attack_reach_bu"),
+                (COMBAT_DAMAGE_SRC, "attack_damage_against"),
+                (COMBAT_COMMON_SRC, "wielded_weapon_base_damage"),
+                (COMBAT_COMMON_SRC, "weapon_ignores_resistance"),
+                (COMBAT_INPUT_SRC, "attack_cooldown_seconds"),
                 (LIMBS_SRC, "melee_arm_penalty"),
                 (LIMBS_SRC, "locomotion_mult"),
                 (LIMBS_SRC, "crippled_leg_mult"),
@@ -1385,7 +1391,7 @@ mod system_access_declaration_tests {
     fn combat_damage_system_declares_everything_it_acquires() {
         assert_declares_everything_it_acquires(
             &[
-                (COMBAT_SRC, "combat_damage_system"),
+                (COMBAT_DAMAGE_SRC, "combat_damage_system"),
                 (PERK_ENTRY_POINTS_SRC, "compose_damage_threshold"),
                 // `armor::mitigate` -> `totals` -> the smithing quality of each worn piece.
                 (ARMOR_SRC, "mitigate"),
@@ -1409,14 +1415,14 @@ mod system_access_declaration_tests {
 
     // #7362 — `grant_experience`'s cross-file tails, shared by the two script XP systems.
     const XP_SOURCES_EXPERIENCE: [(&str, &str); 5] = [
-        (COMBAT_SRC, "scripted_experience_system"),
+        (COMBAT_EXPERIENCE_SRC, "scripted_experience_system"),
         (NOTIFICATIONS_SRC, "push"),
         (MUSIC_SRC, "raise_sting"),
         (STORY_EVENTS_SRC, "raise_level_story_event"),
         (OBSCRIPT_MORE_SRC, "in_chargen"),
     ];
     const XP_SOURCES_SKILL: [(&str, &str); 5] = [
-        (COMBAT_SRC, "scripted_skill_system"),
+        (COMBAT_EXPERIENCE_SRC, "scripted_skill_system"),
         (NOTIFICATIONS_SRC, "push"),
         (MUSIC_SRC, "raise_sting"),
         (STORY_EVENTS_SRC, "raise_level_story_event"),
@@ -1454,7 +1460,7 @@ mod system_access_declaration_tests {
                 (CHARACTER_SRC, "player_may_fight"),
                 // The aim ray, the touch reach and the shooter's own bodies.
                 (INTERACTION_SRC, "camera_ray"),
-                (COMBAT_SRC, "actor_in_reach"),
+                (COMBAT_INPUT_SRC, "actor_in_reach"),
                 (PROJECTILES_SRC, "bodies_of"),
             ],
             "player_cast_system",
@@ -1489,7 +1495,7 @@ mod system_access_declaration_tests {
     #[test]
     fn skill_use_system_declares_everything_it_acquires() {
         assert_declares_everything_it_acquires(
-            &[(COMBAT_SRC, "skill_use_system"), (OBLIVION_SKILL_USE_SRC, "skill_use_system")],
+            &[(COMBAT_EXPERIENCE_SRC, "skill_use_system"), (OBLIVION_SKILL_USE_SRC, "skill_use_system")],
             "skill_use_system",
         );
     }
@@ -1515,7 +1521,7 @@ mod system_access_declaration_tests {
     #[test]
     fn reconcile_pending_dead_actors_system_declares_everything_it_acquires() {
         assert_declares_everything_it_acquires(
-            &[(COMBAT_SRC, "reconcile_pending_dead_actors_system")],
+            &[(COMBAT_DEATH_SRC, "reconcile_pending_dead_actors_system")],
             "reconcile_pending_dead_actors_system",
         );
     }
@@ -1537,14 +1543,14 @@ mod system_access_declaration_tests {
     fn combat_input_system_declares_everything_it_acquires() {
         assert_declares_everything_it_acquires(
             &[
-                (COMBAT_SRC, "combat_input_system"),
+                (COMBAT_INPUT_SRC, "combat_input_system"),
                 (CHARACTER_SRC, "player_may_fight"), // #7337
-                (COMBAT_SRC, "attack_damage_against"),
+                (COMBAT_DAMAGE_SRC, "attack_damage_against"),
                 (LIMBS_SRC, "melee_arm_penalty"),
                 // A gun's shot (`fire_player_gun`, which spends ammo through `remove_items`) and a sneak
                 // strike (`sneak_strike` → `unaware_of_player`).
-                (COMBAT_SRC, "fire_player_gun"),
-                (COMBAT_SRC, "sneak_strike"),
+                (COMBAT_INPUT_SRC, "fire_player_gun"),
+                (COMBAT_COMMON_SRC, "sneak_strike"),
                 (DETECTION_TICK_SRC, "unaware_of_player"),
                 (FRAGMENT_EFFECTS_SRC, "remove_items"),
             ],
@@ -1649,7 +1655,7 @@ mod system_access_declaration_tests {
                 (EXTENSION_COMMANDS_SRC, "apply_pending_world_commands"),
                 // Actor-value commands can cause bleedout or a live death.
                 (BLEEDOUT_SRC, "spare_from_death"),
-                (COMBAT_SRC, "queue_dead_actor_reconciliation"),
+                (COMBAT_DEATH_SRC, "queue_dead_actor_reconciliation"),
                 (STORY_EVENTS_SRC, "raise_kill_story_event"),
                 (STORY_MANAGER_SRC, "raise_story_event"),
                 (OBSCRIPT_STATE_SRC, "note_death"),

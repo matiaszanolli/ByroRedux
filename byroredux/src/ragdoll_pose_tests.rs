@@ -331,7 +331,7 @@ fn starts_dead_spawn_parks_xrgd_before_queuing_reconciliation() {
 
 #[test]
 fn reconciliation_poses_before_ragdoll_activation() {
-    let source = include_str!("combat/mod.rs");
+    let source = include_str!("combat/death.rs");
     let start = source.find("pub(crate) fn reconcile_dead_actor").unwrap();
     let reconcile = &source[start..source[start..].find("\n}\n").unwrap() + start];
     let pose = reconcile

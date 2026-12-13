@@ -5,7 +5,7 @@
 use byroredux_core::ecs::{Access, Scheduler, Stage, Transform};
 
 /// NPC combat AI, with its declared access.
-pub(super) fn register_npc_combat_ai_systems(scheduler: &mut Scheduler) {
+pub(crate) fn register_npc_combat_ai_systems(scheduler: &mut Scheduler) {
     // MQ101's dragon-attack/keep-escape combat gate (stages 270+, ROADMAP.md
     // "MQ101 end-to-end playability"): `Effect::StartCombat` arms
     // `AiCombatState`; this system chases and strikes exactly like the

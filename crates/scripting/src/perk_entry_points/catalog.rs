@@ -85,7 +85,7 @@ pub fn hook(dialect: PerkEntryPointDialect, index: u8) -> Option<&'static Hook> 
 
 // Generated once from xEdit `wbPERKEntryPoints` (FNV) and `wbEntryPointsEnum` (TES5); states are the PRD's.
 pub(super) const FALLOUT3_NV_HOOKS: &[Hook] = &[
-    Hook { index: 0, name: "Calculate Weapon Damage", state: HookState::Consumed { site: "byroredux/src/combat.rs::attack_damage_against" }, subjects: Some(&["Weapon", "Target"]) },
+    Hook { index: 0, name: "Calculate Weapon Damage", state: HookState::Consumed { site: "byroredux/src/combat/damage.rs::attack_damage_against" }, subjects: Some(&["Weapon", "Target"]) },
     Hook { index: 1, name: "Calculate My Critical Hit Chance", state: HookState::Pending { id: UNCLASSIFIED }, subjects: Some(&["Weapon", "Target"]) },
     Hook { index: 2, name: "Calculate My Critical Hit Damage", state: HookState::Pending { id: UNCLASSIFIED }, subjects: Some(&["Weapon", "Target"]) },
     Hook { index: 3, name: "Calculate Weapon Attack AP Cost", state: HookState::Pending { id: "PERK-HOOK-005" }, subjects: Some(&["Weapon"]) },
@@ -98,8 +98,8 @@ pub(super) const FALLOUT3_NV_HOOKS: &[Hook] = &[
     // (games FO3, kind engine, source the GECK *Entry Point* note, test `vats_hit_chance_composes_the_to_hit_perks`).
     // The builtin-fixes catalog is not built, so this comment is the citation until it exists.
     Hook { index: 8, name: "Calculate To Hit Chance", state: HookState::Consumed { site: "byroredux/src/systems/vats.rs::perk_hit_chance" }, subjects: Some(&["Weapon", "Target"]) },
-    Hook { index: 9, name: "Adjust Experience Points", state: HookState::Consumed { site: "byroredux/src/combat.rs::award_kill_experience" }, subjects: Some(&[]) },
-    Hook { index: 10, name: "Adjust Gained Skill Points", state: HookState::Consumed { site: "byroredux/src/combat.rs::grant_experience" }, subjects: Some(&[]) },
+    Hook { index: 9, name: "Adjust Experience Points", state: HookState::Consumed { site: "byroredux/src/combat/experience.rs::award_kill_experience" }, subjects: Some(&[]) },
+    Hook { index: 10, name: "Adjust Gained Skill Points", state: HookState::Consumed { site: "byroredux/src/combat/experience.rs::grant_experience" }, subjects: Some(&[]) },
     Hook { index: 11, name: "Adjust Book Skill Points", state: HookState::Pending { id: UNCLASSIFIED }, subjects: Some(&[]) },
     Hook { index: 12, name: "Modify Recovered Health", state: HookState::Pending { id: UNCLASSIFIED }, subjects: Some(&[]) },
     Hook { index: 13, name: "Calculate Inventory AP Cost", state: HookState::Inert { source: "GECK Entry Point: \"Not Implemented\"" }, subjects: Some(&[]) },
@@ -110,7 +110,7 @@ pub(super) const FALLOUT3_NV_HOOKS: &[Hook] = &[
     Hook { index: 18, name: "Get Bad Karma", state: HookState::Inert { source: "GECK Entry Point: \"Not Implemented\"" }, subjects: Some(&[]) },
     Hook { index: 19, name: "Get Good Karma", state: HookState::Inert { source: "GECK Entry Point: \"Not Implemented\"" }, subjects: Some(&[]) },
     Hook { index: 20, name: "Ignore Locked Terminal", state: HookState::Pending { id: UNCLASSIFIED }, subjects: Some(&[]) },
-    Hook { index: 21, name: "Add Leveled List On Death", state: HookState::Consumed { site: "byroredux/src/combat.rs::add_death_leveled_lists" }, subjects: Some(&["Target"]) },
+    Hook { index: 21, name: "Add Leveled List On Death", state: HookState::Consumed { site: "byroredux/src/combat/death.rs::add_death_leveled_lists" }, subjects: Some(&["Target"]) },
     Hook { index: 22, name: "Get Max Carry Weight", state: HookState::Consumed { site: "byroredux/src/encumbrance.rs::encumbrance_system" }, subjects: Some(&[]) },
     Hook { index: 23, name: "Modify Addiction Chance", state: HookState::Pending { id: UNCLASSIFIED }, subjects: Some(&[]) },
     Hook { index: 24, name: "Modify Addiction Duration", state: HookState::Pending { id: UNCLASSIFIED }, subjects: Some(&[]) },
@@ -145,9 +145,9 @@ pub(super) const FALLOUT3_NV_HOOKS: &[Hook] = &[
     Hook { index: 53, name: "Modify Weapon Strength Req", state: HookState::Pending { id: UNCLASSIFIED }, subjects: Some(&["Weapon"]) },
     Hook { index: 54, name: "Modify Aiming Move Speed", state: HookState::Pending { id: UNCLASSIFIED }, subjects: Some(&["Weapon"]) },
     Hook { index: 55, name: "Modify Light Items", state: HookState::Pending { id: UNCLASSIFIED }, subjects: Some(&[]) },
-    Hook { index: 56, name: "Modify Damage Threshold (defender)", state: HookState::Consumed { site: "byroredux/src/combat.rs::apply_damage_threshold" }, subjects: Some(&["Weapon", "Target"]) },
+    Hook { index: 56, name: "Modify Damage Threshold (defender)", state: HookState::Consumed { site: "byroredux/src/combat/common.rs::apply_damage_threshold" }, subjects: Some(&["Weapon", "Target"]) },
     Hook { index: 57, name: "Modify Chance for Ammo Item", state: HookState::Pending { id: UNCLASSIFIED }, subjects: Some(&["Weapon"]) },
-    Hook { index: 58, name: "Modify Damage Threshold (attacker)", state: HookState::Consumed { site: "byroredux/src/combat.rs::apply_damage_threshold" }, subjects: Some(&["Weapon", "Target"]) },
+    Hook { index: 58, name: "Modify Damage Threshold (attacker)", state: HookState::Consumed { site: "byroredux/src/combat/common.rs::apply_damage_threshold" }, subjects: Some(&["Weapon", "Target"]) },
     Hook { index: 59, name: "Modify Throwing Velocity", state: HookState::Pending { id: UNCLASSIFIED }, subjects: Some(&["Weapon"]) },
     Hook { index: 60, name: "Chance for Item on Fire", state: HookState::Pending { id: UNCLASSIFIED }, subjects: Some(&["Weapon"]) },
     Hook { index: 61, name: "Has Unarmed Forward Power Attack", state: HookState::Pending { id: UNCLASSIFIED }, subjects: Some(&[]) },
@@ -166,7 +166,7 @@ pub(super) const FALLOUT3_NV_HOOKS: &[Hook] = &[
 ];
 
 pub(super) const SKYRIM_HOOKS: &[Hook] = &[
-    Hook { index: 0, name: "Calculate Weapon Damage", state: HookState::Consumed { site: "byroredux/src/combat.rs::attack_damage_against" }, subjects: None },
+    Hook { index: 0, name: "Calculate Weapon Damage", state: HookState::Consumed { site: "byroredux/src/combat/damage.rs::attack_damage_against" }, subjects: None },
     Hook { index: 1, name: "Calculate My Critical Hit Chance", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 2, name: "Calculate My Critical Hit Damage", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 3, name: "Calculate Mine Explode Chance", state: HookState::Inert { source: "CK Perk Entry Point: \"Not Used\"" }, subjects: None },
@@ -175,7 +175,7 @@ pub(super) const SKYRIM_HOOKS: &[Hook] = &[
     Hook { index: 6, name: "Mod Recovered Health", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 7, name: "Get Should Attack", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 8, name: "Mod Buy Prices", state: HookState::Consumed { site: "byroredux/src/barter.rs::price_terms" }, subjects: None },
-    Hook { index: 9, name: "Add Leveled List On Death", state: HookState::Consumed { site: "byroredux/src/combat.rs::add_death_leveled_lists" }, subjects: None },
+    Hook { index: 9, name: "Add Leveled List On Death", state: HookState::Consumed { site: "byroredux/src/combat/death.rs::add_death_leveled_lists" }, subjects: None },
     Hook { index: 10, name: "Get Max Carry Weight", state: HookState::Consumed { site: "byroredux/src/encumbrance.rs::encumbrance_system" }, subjects: None },
     Hook { index: 11, name: "Mod Addiction Chance", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 12, name: "Mod Addiction Duration", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
@@ -186,7 +186,7 @@ pub(super) const SKYRIM_HOOKS: &[Hook] = &[
     Hook { index: 16, name: "Ignore Broken Lock", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 17, name: "Mod Enemy Critical Hit Chance", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     // M65 (SNK-PERK-005): `SkyrimSE.exe` `0x1407f1b69` runs it with the weapon and the target.
-    Hook { index: 18, name: "Mod Sneak Attack Mult", state: HookState::Consumed { site: "byroredux/src/combat.rs::sneak_strike" }, subjects: Some(&["Weapon", "Target"]) },
+    Hook { index: 18, name: "Mod Sneak Attack Mult", state: HookState::Consumed { site: "byroredux/src/combat/common.rs::sneak_strike" }, subjects: Some(&["Weapon", "Target"]) },
     Hook { index: 19, name: "Mod Max Placeable Mines", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 20, name: "Mod Bow Zoom", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 21, name: "Mod Recover Arrow Chance", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
@@ -203,7 +203,7 @@ pub(super) const SKYRIM_HOOKS: &[Hook] = &[
     Hook { index: 32, name: "Mod Armor Weight", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 33, name: "Mod Incoming Stagger", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 34, name: "Mod Target Stagger", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
-    Hook { index: 35, name: "Mod Attack Damage", state: HookState::Consumed { site: "byroredux/src/combat.rs::attack_damage_against" }, subjects: None },
+    Hook { index: 35, name: "Mod Attack Damage", state: HookState::Consumed { site: "byroredux/src/combat/damage.rs::attack_damage_against" }, subjects: None },
     Hook { index: 36, name: "Mod Incoming Damage", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 37, name: "Mod Target Damage Resistance", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 38, name: "Mod Spell Cost", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
@@ -281,7 +281,7 @@ pub(super) const FALLOUT4_HOOKS: &[Hook] = &[
     Hook { index: 6, name: "Mod Recovered Health", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 7, name: "Set Should Attack", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 8, name: "Mod Buy Prices", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
-    Hook { index: 9, name: "Add Leveled List On Death", state: HookState::Consumed { site: "byroredux/src/combat.rs::add_death_leveled_lists" }, subjects: Some(&["Target"]) },
+    Hook { index: 9, name: "Add Leveled List On Death", state: HookState::Consumed { site: "byroredux/src/combat/death.rs::add_death_leveled_lists" }, subjects: Some(&["Target"]) },
     Hook { index: 10, name: "Set Max Carry Weight", state: HookState::Consumed { site: "byroredux/src/encumbrance.rs::encumbrance_system" }, subjects: Some(&[]) },
     Hook { index: 11, name: "Mod Addiction Chance", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 12, name: "Mod Addiction Duration", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
@@ -290,7 +290,7 @@ pub(super) const FALLOUT4_HOOKS: &[Hook] = &[
     Hook { index: 15, name: "Ignore Running During Detection", state: HookState::Consumed { site: "byroredux/src/detection/tick.rs::player_inputs" }, subjects: None },
     Hook { index: 16, name: "Ignore Broken Lock", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 17, name: "Mod Enemy Critical Hit Chance", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
-    Hook { index: 18, name: "Mod Sneak Attack Mult", state: HookState::Consumed { site: "byroredux/src/combat.rs::sneak_strike" }, subjects: Some(&["Weapon", "Target"]) },
+    Hook { index: 18, name: "Mod Sneak Attack Mult", state: HookState::Consumed { site: "byroredux/src/combat/common.rs::sneak_strike" }, subjects: Some(&["Weapon", "Target"]) },
     Hook { index: 19, name: "Mod Max Placeable Mines", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 20, name: "Mod Bow Zoom", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 21, name: "Mod Recover Arrow Chance", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
@@ -307,7 +307,7 @@ pub(super) const FALLOUT4_HOOKS: &[Hook] = &[
     Hook { index: 32, name: "Mod Armor Weight", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 33, name: "Mod Incoming Stagger", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 34, name: "Mod Target Stagger", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
-    Hook { index: 35, name: "Mod Weapon Attack Damage", state: HookState::Consumed { site: "byroredux/src/combat.rs::attack_damage_against" }, subjects: Some(&["Weapon", "Target"]) },
+    Hook { index: 35, name: "Mod Weapon Attack Damage", state: HookState::Consumed { site: "byroredux/src/combat/damage.rs::attack_damage_against" }, subjects: Some(&["Weapon", "Target"]) },
     Hook { index: 36, name: "Mod Incoming Weapon Damage", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 37, name: "Mod Target Damage Resistance", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 38, name: "Mod Spell Cost", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },

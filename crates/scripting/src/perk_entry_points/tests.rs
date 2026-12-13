@@ -1247,8 +1247,14 @@ mod dialect_boundary {
     /// No consumer outside the module names a hook constant of a dialect (the translation boundary).
     #[test]
     fn no_consumer_outside_the_module_names_a_dialect_hook() {
+        // Combat was split into multiple files; include all that might reference perk entry points.
+        let combat_src = concat!(
+            include_str!("../../../../byroredux/src/combat/damage.rs"),
+            include_str!("../../../../byroredux/src/combat/experience.rs"),
+            include_str!("../../../../byroredux/src/combat/common.rs"),
+        );
         for (name, src) in [
-            ("byroredux/src/combat.rs", include_str!("../../../../byroredux/src/combat.rs")),
+            ("byroredux/src/combat/damage.rs", combat_src),
             ("byroredux/src/encumbrance.rs", include_str!("../../../../byroredux/src/encumbrance.rs")),
             ("byroredux/src/barter.rs", include_str!("../../../../byroredux/src/barter.rs")),
             ("byroredux/src/systems/vats.rs", include_str!("../../../../byroredux/src/systems/vats.rs")),
