@@ -470,12 +470,19 @@ in `exterior_cells`.
 ```
 
 Each `CellData` holds:
-- `references: Vec<PlacedRef>` — all REFR/ACHR placed in the cell, unless
-  `references_released` is set: then the cell holds none and the locator
-  (`EsmCellIndex::locate_refr`) decodes a placement from its plugin on request.
-  Each placement carries a `RefSource` (plugin index + record offset) for that;
-  a plugin parsed without `ParseOptions::backing` carries none, and its
-  placements stay held (MRS-IDX-006, -007).
+- `references: Vec<PlacedRef>` — the REFR/ACHR the cell holds. A parse the
+  tools or tests run holds all of them. The engine's shared parse releases most
+  (`EsmIndex::release_unloaded_references`, MRS-IDX-006) and lists them in
+  `released`, with where each is stored; the persistent ones, load doors, map
+  and audio markers, unbacked ones, worldspace persistent cells and pack-in
+  template cells stay held. **Do not read `references` for a cell's content**:
+  `EsmCellIndex::references_of` returns every placement in order, decoding the
+  released ones; `EsmCellIndex::locate_refr` finds one by FormID; a walk over
+  every cell reads `EsmIndex::placement_facts()` (MRS-IDX-009).
+- `released: Box<[ReleasedRef]>` — see above. Each placement carries a
+  `RefSource` (plugin index + record offset); a plugin parsed without
+  `ParseOptions::backing` carries none, so its placements stay held
+  (MRS-IDX-006, -007).
 - `lighting: Option<CellLighting>` — from the XCLL sub-record
 - `landscape: Option<LandscapeData>` — LAND heightmap + splat (exterior only)
 - `water_height: Option<f32>`

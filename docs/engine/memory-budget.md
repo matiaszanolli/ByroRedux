@@ -1955,6 +1955,54 @@ sample of released references (one in 97).
   plugin whole (MRS-IDX-008); and exterior streaming's decode is not yet off the
   frame thread (MRS-IDX-010).
 
+### Phase 6 slices 2 and 3: cells release (2026-12-13)
+
+The index now lets go of unloaded cells' references. `SharedParseCache` calls
+`EsmIndex::release_unloaded_references` once, on the index it has just parsed
+and not yet shared, so nothing needs to mutate the shared index later (#8040:
+the release on cell unload never ran, because the session holds a second `Arc`).
+The tools' and tests' direct parse releases nothing.
+
+- **What stays held.** Persistent references; references no plugin backs; load
+  doors, map markers and audio markers, which are persistent on all five wave 1
+  masters and are kept in case a mod places one otherwise; worldspace persistent
+  cells; and pack-in template cells, which are prefabs instanced wherever a
+  `PKIN` is placed. The last is a departure from MRS-IDX-006's wording.
+- **What a release leaves behind.** A 16-byte `ReleasedRef` per reference: its
+  FormID, its position in the cell, and where it is stored.
+- **A cell load reads its references back** through
+  `EsmCellIndex::references_of` (#8035), with one open file per plugin. An
+  exterior cell streaming in is read by the cell-stream worker (MRS-IDX-010).
+- **Walks over every cell** read `PlacementFacts` (MRS-IDX-009, #8037): one
+  table per fact, built from the held references just before the release.
+
+Measured on FO4 `MedTekResearch01` against the parent commit (`a19fc580c`) with
+`mem-residency.sh`, three warm runs a side with the allocator return on:
+
+| | Before | After |
+|---|---:|---:|
+| Placed references the index holds (`mem:` rows), MiB | 206.6 | 37.2 |
+| Heap in use after load (`alloc_in_use_mib`) | 1 706–1 722 | 1 518–1 526 |
+| RSS after load (`rss_mib`), MiB | 2 101–2 112 | 1 954–1 960 |
+| Cell load, total, s | 7.48–7.65 | 5.71–5.88 |
+| of which finalization (the walks), s | 2.59–2.65 | 0.65–0.68 |
+| of which the parse, s | 2.15–2.21 | 2.35–2.47 |
+
+- **The default run's RSS does not move** (two runs a side: 2 134 and 2 152 MiB
+  before, 2 119 and 2 179 MiB after). The freed pages stay with the allocator
+  (`alloc_free_mib` rises by about 190), and MRS-ALC-001 keeps the return off.
+- **What the release costs.** About 140 ms in the parse (building the facts
+  110 ms, releasing 30 ms); the facts hold 7 MiB and the locator 28.5 MiB
+  (46.2 MiB in slice 1's table: its entries are smaller now). Reading a cell's
+  references back is inside the `references` phase's run-to-run spread.
+- **Parity.** Entities (21 860), textures, VRAM, colliders and the
+  `spawn-probe:` line equal the parent's, as do the walks' installed counts
+  (2 024 activate-parent edges, 81 vendors, 1 028 scene PACK references, 63 975
+  linked routes over 77 274 references).
+- **Not built.** MRS-G-007's `mem:` line (held references split loaded and
+  persistent, a zero count of others, the locator's bytes) is not printed yet,
+  so A16 is not run. Exteriors and the other masters were not measured here.
+
 ---
 
 ## NIF Import Cache

@@ -952,6 +952,17 @@ impl SharedParseCache {
         let (parsed, index_bytes) = crate::memory_report::allocator::retained_by(|| {
             let (mut index, load_order) = parse(plugin_paths)?;
             apply_exterior_processing(&mut index);
+            // MRS-IDX-006 — the session keeps no unloaded cell's references.
+            // Released here, while the index is still owned: each cell's
+            // loader reads them back from its plugin.
+            let started = std::time::Instant::now();
+            let released = index.release_unloaded_references();
+            if released > 0 {
+                log::info!(
+                    "Released {released} placed references until their cells load ({:.0} ms)",
+                    started.elapsed().as_secs_f64() * 1000.0
+                );
+            }
             anyhow::Ok((Arc::new(index), Arc::new(load_order)))
         });
         let (index, load_order) = parsed?;
@@ -2203,6 +2214,27 @@ mod tests {
     pub(crate) fn temporary_cell_plugin(dir: &Path, stem: &str, ids: &[u32]) -> std::path::PathBuf {
         let refrs: Vec<Vec<u8>> = ids.iter().map(|&id| build_refr_record(id, 0xAAA1, false)).collect();
         write_cell_plugin(dir, stem, &[], &build_cell_with_group(0x1000, 9, &refrs))
+    }
+
+    /// MRS-IDX-006 (#8040) — the engine's index comes through the shared parse, so that is where
+    /// unloaded cells' references are let go. The direct parse the tools use keeps them all.
+    #[test]
+    fn the_shared_parse_releases_cell_references_and_reads_them_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = temporary_cell_plugin(dir.path(), "release", &[0x2001, 0x2002]);
+        let paths = [path.to_str().unwrap()];
+
+        let (whole, _) = parse_record_indexes_in_load_order(&paths).unwrap();
+        let (shared, _) = parse_record_indexes_shared(&paths).unwrap();
+
+        let held = |index: &esm::records::EsmIndex| -> usize {
+            index.cells.cells.values().map(|cell| cell.references.len()).sum()
+        };
+        assert_eq!((held(&whole), held(&shared)), (2, 0));
+        let cell = shared.cells.cells.values().next().expect("the one interior");
+        assert_eq!(cell.reference_count(), 2);
+        let ids: Vec<u32> = shared.cells.references_of(cell).iter().map(|placed| placed.form_id).collect();
+        assert_eq!(ids, [0x2001, 0x2002]);
     }
 
     /// #8035 — a released cell holds only some of its references, so a loader that read
