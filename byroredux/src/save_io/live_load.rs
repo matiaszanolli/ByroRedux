@@ -1480,7 +1480,7 @@ fn removed_mod_report(
         translation
             .absent_fields
             .iter()
-            .filter(|((plugin, _), _)| translation.absent.get(plugin).is_some())
+            .filter(|((plugin, _), _)| translation.absent.contains_key(plugin))
             .map(|((plugin, local), _)| {
                 let plugin_name = name(plugin);
                 format!("{} (local id {}): read as absent", plugin_name, local.0)

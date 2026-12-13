@@ -22,12 +22,34 @@ const GAIT_HYSTERESIS: f32 = 0.15; // 15% hysteresis
 /// based on their current speed, heading, and stance.
 /// Runs in Stage::PrePhysics after movement so it sees the post-movement speed.
 pub(crate) fn gait_selection_system(world: &World, _dt: f32) {
-    // Read all actors with locomotion sets
-    let Some(locomotion_query) = world.query::<LocomotionSet>() else {
+    // The query guards end with this call, so the write below never re-enters
+    // a lock this system still holds (#8039).
+    let changes = changed_gaits(world);
+    if changes.is_empty() {
+        return;
+    }
+    let Some(mut walk_anims) = world.query_mut::<WalkAnimation>() else {
         return;
     };
+    for (entity, clip_handle) in changes {
+        if let Some(walk_anim) = walk_anims.get_mut(entity) {
+            walk_anim.walk_handle = clip_handle;
+            // The walk_animation_system will handle the take/restore
+        }
+    }
+}
+
+/// The actors whose selected clip differs from the one they hold.
+fn changed_gaits(world: &World) -> Vec<(EntityId, u32)> {
+    // Read all actors with locomotion sets and walk animation
+    let Some(locomotion_query) = world.query::<LocomotionSet>() else {
+        return Vec::new();
+    };
+    let Some(walk_anim_query) = world.query::<WalkAnimation>() else {
+        return Vec::new();
+    };
     let Some(transform_query) = world.query::<byroredux_core::ecs::Transform>() else {
-        return;
+        return Vec::new();
     };
 
     // Get sneaking entities
@@ -36,25 +58,19 @@ pub(crate) fn gait_selection_system(world: &World, _dt: f32) {
         .map(|q| q.iter().map(|(e, _)| e).collect())
         .unwrap_or_default();
 
+    let mut changes = Vec::new();
     for (entity, locomotion_set) in locomotion_query.iter() {
-        // Skip if no Transform component
+        // Skip if no walk animation component (e.g., creatures without walk anim)
+        let Some(walk_anim) = walk_anim_query.get(entity) else {
+            continue;
+        };
         let Some(transform) = transform_query.get(entity) else {
             continue;
         };
 
-        // Get WalkAnimation data: last position and walk handle
-        let walk_anim = world.get::<WalkAnimation>(entity);
-
-        let Some(walk_anim) = walk_anim else {
-            // No walk animation component (e.g., creatures without walk anim)
-            continue;
-        };
-
-        let last_pos = walk_anim.last_pos;
-        let walk_handle = walk_anim.walk_handle;
-
         // Get current speed from WalkAnimation's last_pos delta
         let current_pos = transform.translation;
+        let last_pos = walk_anim.last_pos;
         let speed_xz = Vec3::new(
             current_pos.x - last_pos.x,
             0.0,
@@ -65,16 +81,13 @@ pub(crate) fn gait_selection_system(world: &World, _dt: f32) {
         let sneaking = sneaking_entities.contains(&entity);
 
         // Select gait
-        if let Some((clip_handle, _speed_mult)) = locomotion_set.select_gait(speed_xz, 0.0, sneaking) {
-            // Update WalkAnimation if gait changed
-            if walk_anim.walk_handle != clip_handle {
-                world.insert_or_replace(WalkAnimation {
-                    walk_handle: clip_handle,
-                    ..walk_anim
-                });
-            }
+        if let Some((clip_handle, _speed_mult)) = locomotion_set.select_gait(speed_xz, 0.0, sneaking)
+            && walk_anim.walk_handle != clip_handle
+        {
+            changes.push((entity, clip_handle));
         }
     }
+    changes
 }
 
 /// Gait selection system factory for scheduler.
@@ -133,4 +146,43 @@ pub(crate) fn resolve_locomotion_set(
     // Insert the locomotion set
     world.insert(entity, locomotion_set);
     world.insert(entity, crate::components::WalkSpeed(walk_speed));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::components::{GaitClip, GaitType};
+    use byroredux_core::ecs::Transform;
+
+    /// The system reads and then writes `WalkAnimation`; doing both under one
+    /// guard panics in the lock tracker once an actor has a locomotion set.
+    #[test]
+    fn a_faster_actor_takes_the_run_clip() {
+        let mut world = World::new();
+        let actor = world.spawn();
+        let clip = |handle, speed, gait_type| Some(GaitClip { handle, speed, gait_type });
+        world.insert(
+            actor,
+            LocomotionSet {
+                walk: clip(1, 100.0, GaitType::Walk),
+                run: clip(2, 200.0, GaitType::Run),
+                ..Default::default()
+            },
+        );
+        world.insert(actor, Transform::from_translation(Vec3::new(200.0, 0.0, 0.0)));
+        world.insert(
+            actor,
+            WalkAnimation {
+                walk_handle: 1,
+                walking: false,
+                last_pos: Vec3::ZERO,
+                captured: None,
+                transition_secs: 0.0,
+            },
+        );
+
+        gait_selection_system(&world, 1.0);
+
+        assert_eq!(world.get::<WalkAnimation>(actor).unwrap().walk_handle, 2);
+    }
 }

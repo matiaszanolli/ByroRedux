@@ -7,7 +7,6 @@ use byroredux_core::settings::{SettingChange, SettingEntry};
 use byroredux_core::ui_labels::UiLabels;
 
 use crate::setting_control::draw_setting_control;
-use crate::views::{ResearchPreviewView, ResearchProjectView, ResearchSnapshot};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GameMenuPage {
@@ -27,8 +26,6 @@ pub enum GameMenuPage {
     LevelUp,
     /// The Mod Configuration page (LMC-UI-002): the registered mods' own option pages.
     ModConfiguration,
-    /// Starfield research at an Industrial Workbench.
-    Research,
 }
 
 /// Persistent navigation state for the player-facing native menu.
@@ -84,7 +81,6 @@ pub fn draw_game_menu(
         GameMenuPage::SleepWait => "Rest",
         GameMenuPage::LevelUp => "Level Up",
         GameMenuPage::ModConfiguration => "Mod Configuration",
-        GameMenuPage::Research => "Research",
     };
     Window::new(title)
         .id(Id::new("game_menu_window"))
@@ -107,7 +103,6 @@ pub fn draw_game_menu(
             GameMenuPage::CharGen => egui::vec2(620.0, 560.0),
             GameMenuPage::SleepWait => egui::vec2(360.0, 144.0),
             GameMenuPage::LevelUp => egui::vec2(460.0, 395.0),
-            GameMenuPage::Research => egui::vec2(900.0, 620.0),
         })
         .frame(
             Frame::window(&ctx.global_style())
@@ -136,7 +131,6 @@ pub fn draw_game_menu(
             GameMenuPage::ModConfiguration => {
                 super::mcm::draw(ui, labels, snapshot.mcm.as_ref(), &mut state.page, &mut state.mcm, outputs)
             }
-            GameMenuPage::Research => draw_research_page(ui, labels, snapshot.research.as_ref(), state, outputs),
         });
 }
 
@@ -268,109 +262,6 @@ fn draw_crafting_preview(ui: &mut egui::Ui, labels: &UiLabels, preview: &Craftin
     ui.add_space(8.0);
     ui.horizontal(|ui| {
         if ui.button(labels.text("Craft")).clicked() {
-            outputs.crafting_actions.push(CraftingAction::Confirm { token: preview.token });
-        }
-        if ui.button(labels.text("Cancel")).clicked() {
-            outputs.crafting_actions.push(CraftingAction::Cancel);
-        }
-    });
-}
-
-/// The research page: the bench's name and its projects.
-fn draw_research_page(
-    ui: &mut egui::Ui,
-    labels: &UiLabels,
-    research: Option<&ResearchSnapshot>,
-    state: &mut GameMenuState,
-    outputs: &mut PageOutputs,
-) {
-    let Some(research) = research else {
-        ui.label("There is no research to do here.");
-        ui.add_space(12.0);
-        if wide_button(ui, labels.text("Close")).clicked() {
-            outputs.resume_game = true;
-            state.visible = false;
-        }
-        return;
-    };
-    ui.heading(research.bench_name.clone());
-    ui.add_space(8.0);
-    if let Some(preview) = &research.preview {
-        draw_research_preview(ui, labels, preview, outputs);
-    } else {
-        draw_research_projects(ui, labels, &research.projects, outputs);
-    }
-    ui.add_space(12.0);
-    if wide_button(ui, labels.text("Close")).clicked() {
-        outputs.resume_game = true;
-        state.visible = false;
-    }
-}
-
-fn draw_research_projects(
-    ui: &mut egui::Ui,
-    labels: &UiLabels,
-    projects: &[ResearchProjectView],
-    outputs: &mut PageOutputs,
-) {
-    egui::ScrollArea::vertical()
-        .id_salt("native_research_projects")
-        .max_height(470.0)
-        .show(ui, |ui| {
-            ui.set_min_width(840.0);
-            if projects.is_empty() {
-                ui.label("No research projects available at this bench.");
-            }
-            for project in projects {
-                ui.horizontal_wrapped(|ui| {
-                    let title = if project.complete {
-                        format!("{} ✓", project.name)
-                    } else {
-                        project.name.clone()
-                    };
-                    let colour = if project.contributable {
-                        Color32::from_rgb(225, 222, 210)
-                    } else {
-                        Color32::from_gray(120)
-                    };
-                    ui.label(RichText::new(title).strong().color(colour));
-                    let progress = format!("{} / {}", project.progress.0, project.progress.1);
-                    ui.label(RichText::new(progress).color(Color32::from_gray(150)));
-                    if !project.materials.is_empty() {
-                        let needs: Vec<String> = project.materials.iter()
-                            .map(|(name, points, have)| format!("{} {}×{}", name, points, have))
-                            .collect();
-                        ui.label(RichText::new(needs.join(", ")).color(Color32::from_gray(150)));
-                    }
-                    if let Some(reason) = &project.blocked {
-                        ui.label(RichText::new(reason).small().color(Color32::from_rgb(190, 140, 120)));
-                    } else if project.contributable && !project.complete {
-                        if ui
-                            .add_enabled(project.contributable, egui::Button::new(labels.text("Contribute")))
-                            .clicked()
-                        {
-                            outputs.crafting_actions.push(CraftingAction::Preview { recipe: project.form_id });
-                        }
-                    }
-                });
-                if project.complete {
-                    ui.label(RichText::new("COMPLETE").color(Color32::from_rgb(100, 200, 100)));
-                }
-            }
-        });
-}
-
-fn draw_research_preview(ui: &mut egui::Ui, labels: &UiLabels, preview: &ResearchPreviewView, outputs: &mut PageOutputs) {
-    ui.label(RichText::new(&preview.name).strong());
-    for material in &preview.consume {
-        ui.label(format!("{} {} / {}", material.0, material.1, material.2));
-    }
-    for line in &preview.receive {
-        ui.label(format!("-> {line}"));
-    }
-    ui.add_space(8.0);
-    ui.horizontal(|ui| {
-        if ui.button(labels.text("Contribute")).clicked() {
             outputs.crafting_actions.push(CraftingAction::Confirm { token: preview.token });
         }
         if ui.button(labels.text("Cancel")).clicked() {

@@ -1882,7 +1882,9 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // and wind, and lists its worldspaces with their climates.
         // Memory residency MRS-IDX-008 (8f082597c) re-measure: +11 LOC, no new target — `esm_dim8_bench`
         // parses a mapped plugin.
-        ("plugin", 76, 12062),
+        // FO3/FNV `XATR` re-measure: +1 LOC, no new target — `esm_dim8_bench`
+        // names the new `PlacedRefExtra` field.
+        ("plugin", 76, 12063),
         // M47.3 result scripts — `obscript_tools avcodes` aligns the Fallout
         // misc-stat codes and `live` names the quests a script advanced
         // (no new target; the existing triage tool grew).

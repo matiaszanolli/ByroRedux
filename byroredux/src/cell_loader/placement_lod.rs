@@ -623,6 +623,8 @@ pub(super) fn spawn_placement_groups(
                     // overlay (same exemption as #3465's Phase-2 resolvers);
                     // `owned_textures` is always the mesh's own path.
                     source_base_color: None,
+                    // Nor does it read the reference's texture set flags.
+                    texture_set_flags: 0,
                 },
                 0,
             );

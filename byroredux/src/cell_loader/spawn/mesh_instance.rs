@@ -1520,6 +1520,7 @@ mod tests {
             name_sym: None,
             source_base_color: None,
             swapped_material: None,
+            texture_set_flags: 0,
         };
         paths.textures.base_color = Some(texture_path.into());
 

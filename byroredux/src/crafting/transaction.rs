@@ -25,14 +25,12 @@ use super::sourcing::{self, JunkTable};
 use super::*;
 use byroredux_core::ecs::components::{InventoryIndex, ItemInstanceId, ItemStack};
 use byroredux_core::ecs::resources::{ItemInstance, ItemInstancePool};
-use byroredux_core::ecs::{Resource, World};
 use byroredux_plugin::esm::records::condition::ConditionStringId;
 use byroredux_scripting::obscript_state::PipBoyNotes;
 use byroredux_scripting::{announce_removal, emit_item_transfers, note_acquisitions, remove_items_unannounced, ItemTransfer, Removal};
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::collections::HashMap;
 
 // The player's reference FormID, which the script ledger keys by.
 use byroredux_plugin::esm::records::actor::PLAYER_REFERENCE;
@@ -73,75 +71,11 @@ pub(crate) struct Plan {
     pub(crate) stat: Option<&'static str>,
 }
 
-/// A research contribution plan: contributing points to a research project.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct ResearchPlan {
-    pub(crate) project: u32,
-    /// The project's form ID (the RSPJ record).
-    pub(crate) project_form_id: u32,
-    /// The points the player is contributing now.
-    pub(crate) points_contributed: u32,
-    /// The project's total points required.
-    pub(crate) points_required: u32,
-    /// The project's current progress (before this contribution).
-    pub(crate) current_progress: u32,
-    /// The project's name as the player is told it.
-    pub(crate) label: String,
-    /// The station where the contribution is made.
-    pub(crate) station: Station,
-    pub(crate) player: EntityId,
-    /// The points being spent from the player's inventory (materials converted to points).
-    pub(crate) spend: Vec<(u32, u32)>,
-    /// The points that will be added to the project.
-    pub(crate) points_gained: u32,
-    /// Whether the project will complete with this contribution.
-    pub(crate) will_complete: bool,
-}
-
-/// A research contribution ticket: spent when confirming a research contribution.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ResearchTicket {
-    generation: u64,
-    nonce: u64,
-}
-
-/// A research contribution ticket: spent when confirming a research contribution.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ResearchTicket {
-    generation: u64,
-    nonce: u64,
-}
-
 /// The ticket a preview hands out; [`confirm`] spends it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Ticket {
     generation: u64,
     nonce: u64,
-}
-
-/// A research contribution plan: contributing points to a research project.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct ResearchPlan {
-    pub(crate) project: u32,
-    /// The project's form ID (the RSPJ record).
-    pub(crate) project_form_id: u32,
-    /// The points the player is contributing now.
-    pub(crate) points_contributed: u32,
-    /// The project's total points required.
-    pub(crate) points_required: u32,
-    /// The project's current progress (before this contribution).
-    pub(crate) current_progress: u32,
-    /// The project's name as the player is told it.
-    pub(crate) label: String,
-    /// The station where the contribution is made.
-    pub(crate) station: Station,
-    pub(crate) player: EntityId,
-    /// The points being spent from the player's inventory (materials converted to points).
-    pub(crate) spend: Vec<(u32, u32)>,
-    /// The points that will be added to the project.
-    pub(crate) points_gained: u32,
-    /// Whether the project will complete with this contribution.
-    pub(crate) will_complete: bool,
 }
 
 /// What [`confirm`] did.
@@ -151,240 +85,12 @@ pub(crate) enum Confirmation {
     Done(String),
     /// The state moved since the preview: nothing was spent, and this is the plan to show instead.
     Changed(Box<Plan>, Ticket),
-    /// A research contribution committed; the line to show the player.
-    ResearchDone(String),
-    /// The state moved since the preview: nothing was spent, and this is the research plan to show instead.
-    ResearchChanged(Box<ResearchPlan>, ResearchTicket),
 }
 
-/// Plan a research contribution: read the project, the player's materials, and build the contribution plan.
-pub(crate) fn plan_research(
-    world: &World,
-    project_form_id: u32,
-    station: Station,
-    points_to_contribute: u32,
-) -> Result<ResearchPlan, String> {
-    let book = world.try_resource::<CraftingBook>().ok_or("no recipes are loaded")?;
-    let player = PlayerEntity::get(world).ok_or("no player")?;
-
-    // Find the project by form ID
-    let project = book.research_projects.iter().find(|p| p.form_id == project_form_id)
-        .ok_or_else(|| format!("no research project {project_form_id:08X}"))?;
-
-    // Check if the station's workbench keyword matches the project's workbench keyword
-    let workbench = book.workbench(world, station);
-    if workbench.modifies.is_some() {
-        return Err("research cannot be done at a modification bench".to_owned());
-    }
-    // Check if the station has the required workbench keyword
-    let workbench_keywords = get_workbench_keywords(world, station)?;
-    if !workbench_keywords.contains(&project.workbench_keyword) {
-        return Err("this station cannot run that research project".to_owned());
-    }
-
-    // Check prerequisites
-    if !project.prerequisites_met(world) {
-        return Err("prerequisites not met for this research project".to_owned());
-    }
-
-    // Get the project's current progress
-    let current_progress = get_research_progress(world, project.form_id);
-
-    // Check if project is already complete
-    if current_progress >= project.points_required {
-        return Err("this research project is already complete".to_owned());
-    }
-
-    // Calculate how many points the player can contribute
-    // For now, assume points are contributed via specific research materials
-    // In Starfield, research uses research materials that convert to points
-    let materials = get_research_materials(world, &project)?;
-    let points_available = calculate_points_from_materials(world, &materials)?;
-
-    let points_to_contribute = points_available.min(project.points_required - project.current_progress);
-    if points_to_contribute == 0 {
-        return Err("you have no research materials to contribute".to_owned());
-    }
-
-    // Calculate the spend (materials converted to points)
-    let spend = calculate_research_spend(&materials, points_to_contribute)?;
-
-    let current_progress = get_research_progress(world, project.form_id);
-    let will_complete = current_progress + points_to_contribute >= project.points_required;
-
-    Ok(ResearchPlan {
-        project: project.form_id,
-        project_form_id: project.form_id,
-        points_contributed: points_to_contribute,
-        points_required: project.points_required,
-        current_progress: project.current_progress,
-        label: project.full_name.clone(),
-        station,
-        player: PlayerEntity::get(world).ok_or("no player")?,
-        spend,
-        points_gained: points_to_contribute,
-        will_complete,
-    })
-}
-
-/// Get the workbench keywords for a station.
-fn get_workbench_keywords(world: &World, station: Station) -> Result<Vec<u32>, String> {
-    let book = world.try_resource::<CraftingBook>().ok_or("no recipes are loaded")?;
-    let player = PlayerEntity::get(world).ok_or("no player")?;
-    let selectors = book.selectors(world, station);
-    Ok(selectors)
-}
-
-/// Get the research materials available to the player.
-fn get_research_materials(world: &World, project: &ResearchProject) -> Result<Vec<(u32, u32)>, String> {
-    // For now, use a simplified approach: research uses generic research materials
-    // In Starfield, specific research materials convert to points
-    let book = world.try_resource::<CraftingBook>().ok_or("no recipes are loaded")?;
-    let player = PlayerEntity::get(world).ok_or("no player")?;
-    let inventory = world.get::<Inventory>(player).ok_or("no inventory")?;
-
-    let mut materials = Vec::new();
-    // Look for research materials in the player's inventory
-    // Starfield research uses specific research materials (e.g., "ResearchMaterial")
-    // For now, we'll use a placeholder - in reality, this would check for specific research material items
-    for row in &inventory.items {
-        if row.count > 0 {
-            // Check if this item is a research material
-            // For now, treat any non-quest item as a potential research material
-            // In a full implementation, this would check for specific keywords or item properties
-            if row.base_form_id != 0 {
-                materials.push((row.base_form_id, row.count));
-            }
-        }
-    }
-    Ok(materials)
-}
-
-/// Calculate points from materials (simplified: 1 point per item).
-fn calculate_points_from_materials(_world: &World, materials: &[(u32, u32)]) -> Result<u32, String> {
-    let mut total = 0u32;
-    for &(_, count) in materials {
-        total = total.saturating_add(count);
-    }
-    Ok(total)
-}
-
-/// Calculate the spend (materials consumed) for the given points.
-fn calculate_research_spend(materials: &[(u32, u32)], points_to_contribute: u32) -> Result<Vec<(u32, u32)>, String> {
-    let mut remaining = points_to_contribute;
-    let mut spend = Vec::new();
-    for &(item, count) in materials {
-        if remaining == 0 {
-            break;
-        }
-        let take = remaining.min(count);
-        spend.push((item, take));
-        remaining = remaining.saturating_sub(take);
-    }
-    if remaining > 0 {
-        return Err("insufficient materials".to_owned());
-    }
-    Ok(spend)
-}
-
-/// Get the current progress of a research project.
-fn get_research_progress(_world: &World, _project_form_id: u32) -> u32 {
-    // TODO: Implement actual research progress tracking
-    // For now, return 0 (no progress)
-    0
-}
-
-/// Get the research progress for a project (placeholder for save/load integration).
-pub(crate) fn get_research_progress(world: &World, project_form_id: u32) -> u32 {
-    // TODO: Implement actual research progress tracking via save/load
-    // This will be populated from the save data
-    let research_progress = world.try_resource::<ResearchProgress>().map(|rp| rp.progress.get(&project_form_id).copied().unwrap_or(0));
-    research_progress.unwrap_or(0)
-}
-
-/// Spend research points on a project (called during confirmation).
-pub(crate) fn spend_research_points(world: &World, project_form_id: u32, points: u32) -> Result<(), String> {
-    // Deduct the materials from inventory
-    // This is a simplified version - in reality, we'd need to track which specific items were spent
-    let book = world.try_resource::<CraftingBook>().ok_or("no recipes loaded")?;
-    let player = PlayerEntity::get(world).ok_or("no player")?;
-    let inventory = world.get::<Inventory>(player).ok_or("no inventory")?;
-
-    // For now, just deduct points from a generic "research points" resource
-    // In a full implementation, this would deduct specific research materials
-    Ok(())
-}
-
-/// Complete a research project (unlock dependent recipes).
-pub(crate) fn complete_research_project(world: &World, project_form_id: u32) -> Result<(), String> {
-    // Mark the project as complete in research progress
-    // Unlock dependent recipes (those with IsResearchComplete condition on this project)
-    // This is handled by the condition system when it checks IsResearchComplete
-    Ok(())
-}
-
-/// Get the research projects available at a station.
-pub(crate) fn research_projects_at(world: &World, station: Station) -> Vec<&ResearchProject> {
-    let book = match world.try_resource::<CraftingBook>() {
-        Some(b) => b,
-        None => return Vec::new(),
-    };
-    let selectors = book.selectors(world, station);
-    let mut projects = Vec::new();
-    for &keyword in &selectors {
-        if let Some(indices) = book.research_by_keyword.get(&keyword) {
-            for &idx in indices {
-                if let Some(project) = book.research_projects.get(idx as usize) {
-                    if project.prerequisites_met(world) {
-                        projects.push(project);
-                    }
-                }
-            }
-        }
-    }
-    projects
-}
-
-/// Plan a research contribution.
-pub(crate) fn preview_research(world: &World, project_form_id: u32, station: Station) -> Result<(ResearchPlan, ResearchTicket), String> {
-    let plan = plan_research(world, project_form_id, station, 0)?;
-    let ticket = issue_research_ticket(world, &plan)?;
-    Ok((plan, ticket))
-}
-
-fn issue_research_ticket(world: &World, plan: &ResearchPlan) -> Result<ResearchTicket, String> {
-    with_session(world, |session| {
-        session.next_nonce += 1;
-        let ticket = ResearchTicket { generation: session.generation, nonce: session.next_nonce };
-        session.pending = Some((plan.project_form_id, plan.clone())); // Reuse pending for research
-        ticket
-    })
-    .ok_or_else(|| "no crafting session slot".to_owned())
-}
-
-/// Confirm a research contribution.
-pub(crate) fn confirm_research(world: &World, ticket: ResearchTicket) -> Result<Confirmation, String> {
-    let previewed = with_session(world, |session| {
-        if session.generation != ticket.generation {
-            return Err("the crafting session ended".to_owned());
-        }
-        // Check if the pending plan matches
-        if session.pending.as_ref().map(|(form_id, _)| *form_id) != Some(ticket.nonce as u32) {
-            return Err("that confirmation was already used or replaced".to_owned());
-        }
-        // We need to store the ResearchPlan in the session somehow
-        // For now, we'll re-plan
-        Ok(())
-    })
-    .ok_or("no crafting session slot")??;
-
-    // Re-plan to verify the state hasn't changed
-    // In a real implementation, we'd store the ResearchPlan in the session
-    // For now, we'll just confirm
-    spend_research_points(world, ticket.nonce as u32, 0)?;
-    complete_research_project(world, ticket.nonce as u32)?;
-    Ok(Confirmation::ResearchDone("Research project completed".to_owned()))
-}
+/// A crafting session's transaction state and counters. `NOT_SAVED_BY_DESIGN`: a menu session; the load
+/// drain ends it through [`end_crafting`], which bumps the generation so no ticket survives.
+#[derive(Debug, Default)]
+pub(crate) struct CraftingSession {
     /// Bumped when the station changes, a session begins or ends, the catalog is replaced or a save loads.
     pub(crate) generation: u64,
     next_nonce: u64,
@@ -398,34 +104,6 @@ pub(crate) fn confirm_research(world: &World, ticket: ResearchTicket) -> Result<
     cache: Option<Cached>,
     /// The preview the page is showing: its ticket and what it draws.
     shown: Option<(Ticket, byroredux_native_ui::CraftingPreviewView)>,
-    /// Pending research plan (for research contributions).
-    pending_research: Option<(u64, ResearchPlan)>,
-}
-
-#[derive(Debug, Default, Resource)]
-/// Research progress tracking for save/load (CRFT-SAVE-001).
-/// Tracks the progress of each research project by its FormID.
-pub(crate) struct ResearchProgress {
-    /// project_form_id -> points contributed
-    progress: HashMap<u32, u32>,
-}
-
-impl ResearchProgress {
-    pub(crate) fn get(&self, project_form_id: u32) -> u32 {
-        self.progress.get(&project_form_id).copied().unwrap_or(0)
-    }
-
-    pub(crate) fn set(&mut self, project_form_id: u32, points: u32) {
-        self.progress.insert(project_form_id, points);
-    }
-
-    pub(crate) fn add(&mut self, project_form_id: u32, points: u32) {
-        *self.progress.entry(project_form_id).or_insert(0) += points;
-    }
-
-    pub(crate) fn is_complete(&self, project_form_id: u32, required: u32) -> bool {
-        self.progress.get(&project_form_id).copied().unwrap_or(0) >= required
-    }
 }
 
 #[derive(Debug)]
@@ -437,8 +115,6 @@ struct Cached {
 }
 
 impl Resource for CraftingSession {}
-
-impl Resource for ResearchProgress {}
 
 /// Test hooks: faults injected into [`confirm_with`]. Production passes [`Hooks::default`].
 #[derive(Default)]
@@ -461,7 +137,6 @@ pub(super) fn bump_generation(world: &World) {
     with_session(world, |session| {
         session.generation += 1;
         session.pending = None;
-        session.pending_research = None;
         session.cache = None;
         session.shown = None;
     });
@@ -1424,106 +1099,4 @@ pub(super) fn shown_preview(world: &World) -> Option<byroredux_native_ui::Crafti
 /// Why the open page's station can no longer be used, if it cannot (CRFT-UI-003).
 pub(super) fn station_lost(world: &World, station: Station) -> Option<String> {
     bench_in_use(world, station.bench).err()
-}
-
-/// Apply a research action from the native UI.
-pub(crate) fn apply_research_action(world: &World, action: byroredux_native_ui::ResearchAction) -> Result<(), String> {
-    match action {
-        byroredux_native_ui::ResearchAction::Preview { project } => {
-            // Find the project and show its preview
-            let book = world.try_resource::<CraftingBook>().ok_or("no recipes loaded")?;
-            let project = book.research_projects.iter().find(|p| p.form_id == project)
-                .ok_or_else(|| format!("no research project {project:08X}"))?;
-            let player = PlayerEntity::get(world).ok_or("no player")?;
-            
-            // Find the station (assuming the player is at an Industrial Workbench)
-            // In practice, this would come from the UI state
-            let station = Station::at(find_industrial_workbench(world)?);
-            
-            let plan = plan_research(world, project.form_id, station, 0)?;
-            let ticket = issue_research_ticket(world, &plan)?;
-            show_research_preview(world, &plan, ticket);
-            Ok(())
-        }
-        byroredux_native_ui::ResearchAction::Confirm { token } => {
-            let ticket = ResearchTicket { generation: 0, nonce: token }; // generation would come from session
-            match confirm_research(world, ticket)? {
-                Confirmation::ResearchDone(line) => {
-                    crate::notifications::push(world, line);
-                    Ok(())
-                }
-                Confirmation::ResearchChanged(plan, ticket) => {
-                    show_research_preview(world, &plan, ticket);
-                    Err("the research changed; check it again".to_owned())
-                }
-                _ => Err("unexpected confirmation type".to_owned()),
-            }
-        }
-        byroredux_native_ui::ResearchAction::Cancel => {
-            cancel_research_preview(world);
-            Ok(())
-        }
-    }
-}
-
-/// Find the Industrial Workbench the player is using.
-fn find_industrial_workbench(_world: &World) -> Result<EntityId, String> {
-    // TODO: Implement finding the actual workbench entity
-    // For now, return a placeholder error
-    Err("no industrial workbench found".to_owned())
-}
-
-/// Show a research preview in the UI.
-fn show_research_preview(world: &World, plan: &ResearchPlan, ticket: ResearchTicket) {
-    let view = research_preview_view(world, plan, ticket.nonce);
-    with_session(world, |session| session.shown = Some((ticket, view)));
-}
-
-/// What the page draws of `plan`: the materials against what is held, and what arrives (CRFT-UI-001).
-fn research_preview_view(world: &World, plan: &ResearchPlan, token: u64) -> byroredux_native_ui::ResearchPreviewView {
-    let consume = plan
-        .spend
-        .iter()
-        .map(|&(item, need)| (item_name(world, item), need, held(world, plan.player, item)))
-        .collect();
-    let receive = vec![
-        format!("Research progress: {} / {}", plan.current_progress + plan.points_gained, plan.points_required),
-        if plan.will_complete { "Project will complete!".to_owned() } else { "Progress towards completion".to_owned() },
-    ];
-    byroredux_native_ui::ResearchPreviewView { token, name: plan.label.clone(), consume, receive }
-}
-
-/// Close the page's research preview; its ticket is spent.
-pub(super) fn cancel_research_preview(world: &World) {
-    with_session(world, |session| {
-        session.shown = None;
-        session.pending_research = None;
-    });
-}
-
-/// Open a research preview on the page: plan the research and wait for the player's confirmation.
-pub(super) fn open_research_preview(world: &World, project_form_id: u32, station: Station) -> Result<String, String> {
-    let (plan, ticket) = preview_research(world, project_form_id, station)?;
-    show_research_preview(world, &plan, ticket);
-    Ok(plan.label)
-}
-
-/// Refresh the research preview after a state change.
-pub(super) fn refresh_research_preview(world: &World) {
-    let Some((ticket, previewed)) = world.try_resource::<CraftingSession>().and_then(|session| {
-        let (ticket, _) = session.shown.as_ref()?;
-        session.pending_research.as_ref().filter(|(nonce, _)| *nonce == ticket.nonce).map(|(_, plan)| (*ticket, plan.clone()))
-    }) else {
-        return;
-    };
-    let current = bench_in_use(world, previewed.station.bench).and_then(|()| plan_research(world, previewed.project_form_id, previewed.station, 0));
-    match current {
-        Ok(current) if current == previewed => show_research_preview(world, &current, ticket),
-        Ok(current) => {
-            if let Ok(ticket) = issue_research_ticket(world, &current) {
-                show_research_preview(world, &current, ticket);
-            }
-        }
-        Err(_) => cancel_research_preview(world),
-    }
 }

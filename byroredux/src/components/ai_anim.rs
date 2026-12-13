@@ -384,10 +384,11 @@ impl LocomotionSet {
                 if speed > run_max * (1.0 - HYSTERESIS) {
                     return self.get_clip(GaitType::Sprint);
                 }
-            } else if current == GaitType::SneakRun && desired_gait == GaitType::SneakWalk {
-                if speed > walk_max * 0.5 * (1.0 - HYSTERESIS) {
-                    return self.get_clip(GaitType::SneakRun);
-                }
+            } else if current == GaitType::SneakRun
+                && desired_gait == GaitType::SneakWalk
+                && speed > walk_max * 0.5 * (1.0 - HYSTERESIS)
+            {
+                return self.get_clip(GaitType::SneakRun);
             }
         }
 

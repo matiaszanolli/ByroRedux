@@ -413,7 +413,7 @@ pub(crate) fn build_refr_texture_overlay_over(
     // FO3/FNV — also create an overlay if the REFR has a texture set reference
     // (`XATR` → TXST), since its `DNAM` flags (bit 0 = No Specular) affect
     // material rendering.
-    let has_texture_set = placed.extra.texture_set_ref.is_some();
+    let has_texture_set = placed.texture_set_ref.is_some();
 
     if !has_material_swaps && !has_texture_set {
         return None;
@@ -423,10 +423,8 @@ pub(crate) fn build_refr_texture_overlay_over(
 
     // FO3/FNV — look up the TXST from the REFR's `XATR` reference and extract
     // its `DNAM` flags (bit 0 = No Specular).
-    if let Some(txst_form_id) = placed.extra.texture_set_ref {
-        if let Some(txst) = index.texture_sets.get(&txst_form_id) {
-            ov.texture_set_flags = txst.flags;
-        }
+    if let Some(txst) = placed.texture_set_ref.and_then(|id| index.texture_sets.get(&id)) {
+        ov.texture_set_flags = txst.flags;
     }
 
     // XMSP — MSWP material-swap table (#971 / FO4-D4-NEW-08). Resolved
