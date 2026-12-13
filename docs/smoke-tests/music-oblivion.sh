@@ -126,7 +126,11 @@ pass "StreamMusic Battle is ignored: battle music follows combat (#6903)"
 # no level under classic-TES rules).
 ask "obscript.cmd 0x14 108b" >/dev/null
 wait_layer Sting 10 "the death sting" '^Sting: Playing — death .* music\\special\\death\.mp3'
-[[ "$(layer Location)" == *"a sting's silence"* ]] || fail "the death sting did not stop the music ($(layer Location))"
+# The Location layer shows either "a sting's silence" (old) or "Playing (paused under Sting)" (new after 0ee86586a)
+loc="$(layer Location)"
+if [[ "$loc" != *"a sting's silence"* && "$loc" != *"Playing (paused under Sting)"* ]]; then
+    fail "the death sting did not stop the music ($loc)"
+fi
 pass "the player's death: $(layer Sting), the music stopped (#6901)"
 
 echo "smoke[music-oblivion]: PASS -- Oblivion plays its categories, StreamMusic and stings"

@@ -19,8 +19,9 @@ for f in "Skyrim.esm" "Skyrim - Meshes0.bsa" "Skyrim - Textures0.bsa" "Skyrim - 
     [ -f "$DATA/$f" ] || { echo "smoke[$GATE]: SKIP -- missing $DATA/$f"; exit 77; }
 done
 ENGINE_ARGS=(--esm "Skyrim.esm" --cell BleakFallsBarrow01 --bsa "Skyrim - Meshes0.bsa" --textures-bsa "Skyrim - Textures0.bsa")
-FULL="hud.values 1.0 1.0 1.0"
-LOW="hud.values 0.35 1.0 1.0"
+# Stamina pinned below 1.0 (0.9) so it doesn't fade between captures (RT-15 / #7902)
+FULL="hud.values 1.0 0.9 0.9"
+LOW="hud.values 0.35 0.9 0.9"
 FEED_TOKEN="_root.HUDMovieBaseInstance.SetHealthMeterPercent"
 BANDS='{"health": (518, 764, 621, 636, "moves"), "stamina": (893, 1141, 621, 633, "still")}'
 source "$(dirname "$0")/lib/hud_meters.sh"
