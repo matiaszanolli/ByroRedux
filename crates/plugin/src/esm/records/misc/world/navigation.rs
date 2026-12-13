@@ -107,12 +107,11 @@ pub struct NavmRecord {
     /// Creation-Engine `NVNM` bytes, retained when the body could not be
     /// decoded.
     ///
-    /// `Some` for Fallout 4, whose body layout diverges from Skyrim's after
-    /// the shared header (measured: 0 of 7,894 `Fallout4.esm` blobs reconcile
-    /// under the Skyrim body layout; OpenMW skips the FO4 form for the same
-    /// reason). Kept verbatim so a later decoder has the bytes without a
-    /// re-parse, and so a consumer can tell "packed form, not yet decoded"
-    /// from "empty". `None` once the body decoded into the typed fields above.
+    /// `Some` when the stream is not one [`parse_navm`] knows: Starfield's
+    /// version 17, or a truncated or revised body. Kept verbatim so a later
+    /// decoder has the bytes without a re-parse, and so a consumer can tell
+    /// "packed form, not yet decoded" from "empty". `None` once the body
+    /// decoded into the typed fields above.
     /// The record index keeps it only when the parse asks
     /// (`ParseOptions::keep_navmesh_bodies`, MRS-IDX-001); [`parse_navm`] on
     /// its own always fills it.
@@ -123,7 +122,8 @@ pub struct NavmRecord {
     pub door_triangles: Vec<NavmDoorTriangle>,
     /// Triangle indices flagged as combat cover — `NVCA` on the typed form,
     /// the fifth counted list on the packed form. Both are bare `u16`
-    /// indices into [`triangles`](Self::triangles). #3300.
+    /// indices into [`triangles`](Self::triangles). #3300. Empty on the
+    /// Fallout 4 form, whose cover rows are not decoded (see [`parse_navm`]).
     pub cover_triangles: Vec<u16>,
     /// `NVGD` — the typed form's grid acceleration structure: a
     /// `divisor x divisor` lattice over the mesh's bounds, each cell listing
@@ -273,7 +273,7 @@ pub struct NavmExternalConnection {
 /// reconciliation rather than on a version check.
 ///
 /// ```text
-/// u32 unknown0, u32 unknown1, u32 worldspace
+/// u32 version, u32 pathing_cell_crc, u32 worldspace
 /// worldspace != 0 ? (i16 grid_y, i16 grid_x) : u32 cell_form
 /// u32 n; [f32; 3] * n         vertices
 /// u32 n; 16 B    * n          triangles (same 16-byte row as NVTR)
@@ -291,11 +291,38 @@ pub struct NavmExternalConnection {
 /// still walked but not stored on this form; the Gamebryo form's equivalent
 /// (`NVGD`) is decoded into [`NavmRecord::grid_accel`].
 ///
-/// **Fallout 4 keeps its blob.** The header decodes there (verified below),
-/// but 0 of 7,894 `Fallout4.esm` bodies reconcile under this layout; OpenMW
-/// skips the FO4 form for the same reason. Rather than version-gate, the
-/// decoder simply requires `consumed == len` and falls back to retaining the
-/// bytes, which also protects against a future format revision.
+/// # The Fallout 4 body (version 15, #7797)
+///
+/// Same header, same list order, with a wider triangle and link row and a
+/// different cover block. Field layout is xEdit's `wbDefinitionsFO4.pas`
+/// (`wbNVNM`):
+///
+/// ```text
+/// u32 n; [f32; 3] * n         vertices
+/// u32 n; 21 B    * n          triangles: 6 x u16 as above, f32 height,
+///                             u8 unknown, u16 flags, u16 cover flags
+/// u32 n; 11 B    * n          external connections (NVEX row + u8 edge)
+/// u32 n; 10 B    * n          door triangles (same row as Skyrim)
+/// u32 n; 8 B     * n          cover rows           — walked, not stored
+/// u32 n; 4 B     * n          cover-triangle rows  — walked, not stored
+/// u32 n; 18 B    * n          waypoints            — walked, not stored
+/// u32 divisor, 8 * f32, then divisor^2 counted u16 index lists
+/// ```
+///
+/// Checked on `Fallout4.esm`: all 7,894 bodies consume to the byte, every
+/// vertex, triangle-neighbour and link index is in range, and all 283,269
+/// external links name a triangle that exists in their target mesh. The edge
+/// link flags are the same three bits as the other games'.
+///
+/// **FO4 cover triangles are not decoded.** xEdit names the 4-byte row
+/// `(u16 cover, i16 triangle)`, but the shipped data does not fit: the second
+/// word is always a valid cover-row index, and the first is often past the
+/// triangle count. No documented reading of it is known, so
+/// [`NavmRecord::cover_triangles`] stays empty.
+///
+/// The body layout is chosen by the blob's own version word, and either way
+/// the decoder requires `consumed == len` and otherwise retains the bytes,
+/// so a layout it does not know (Starfield's 17) is never half-read.
 ///
 /// # Evidence for the header branch
 ///
@@ -320,7 +347,7 @@ pub struct NavmExternalConnection {
 /// `Skyrim.esm` and 1,564/1,564 on `Dragonborn.esm`, while `(x, y)` matches
 /// only the diagonal coincidences (210 and 59).
 ///
-/// # Decode coverage (`examples/dump_navmesh`, 2026-08-13)
+/// # Decode coverage (`examples/dump_navmesh`, 2026-12-13)
 ///
 /// | Plugin | `NAVM` | geometry decoded | blob kept | cell/grid known |
 /// |---|---:|---:|---:|---:|
@@ -329,7 +356,7 @@ pub struct NavmExternalConnection {
 /// | `Dawnguard.esm` | 1,922 | 1,863 | 0 | 1,863 |
 /// | `Fallout3.esm` | 7,198 | 7,198 | 0 | 7,198 |
 /// | `FalloutNV.esm` | 4,771 | 4,771 | 0 | 4,771 |
-/// | `Fallout4.esm` | 7,894 | 0 | 7,894 | **7,894** |
+/// | `Fallout4.esm` | 7,894 | 7,894 | 0 | 7,894 |
 /// | `Oblivion.esm` | 0 | — | — | — |
 ///
 /// Every triangle in every decoded mesh indexes a vertex that exists
@@ -338,8 +365,7 @@ pub struct NavmExternalConnection {
 /// The shortfalls are accounted for, not unexplained: the 59 Dawnguard and 1
 /// Dragonborn tiles that yield nothing are **deleted-record overrides**
 /// (header flag `0x20`) carrying no sub-records at all, so there is nothing
-/// to decode. Fallout 4 keeps every blob but still locates every tile,
-/// because its divergence begins after the shared header.
+/// to decode.
 pub fn parse_navm(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>) -> NavmRecord {
     let mut out = NavmRecord {
         form_id,
@@ -396,7 +422,10 @@ pub fn parse_navm(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>)
             // both forms go through one decoder.
             b"NVTR" => {
                 out.triangles = rows_exact(data, 16)
-                    .map(|it| it.map(decode_nvtr_row).collect::<Vec<_>>())
+                    .map(|it| {
+                        it.map(|r| decode_nvtr_row(r, NVTR_FLAGS_AT))
+                            .collect::<Vec<_>>()
+                    })
                     .filter(|v| data_words.is_none_or(|w| w[2] as usize == v.len()))
                     .unwrap_or_default();
             }
@@ -430,7 +459,7 @@ pub fn parse_navm(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>)
             // #2738 — decode the Creation-Engine packed form into the same
             // canonical fields the Gamebryo typed form fills, so consumers
             // never branch per game. Retains the blob when the body doesn't
-            // reconcile (Fallout 4).
+            // reconcile.
             b"NVNM" => decode_nvnm(data, &mut out),
             _ => {}
         }
@@ -478,6 +507,15 @@ pub fn parse_navm_for_index(
 /// and `Dragonborn.esm` is single-digit.
 const NVNM_MAX_DIVISOR: u32 = 64;
 
+/// `NVNM` version word of the Fallout 4 body. Every mesh in `Fallout4.esm` and
+/// its DLC masters carries it; Skyrim's carry 12 and Starfield's 17.
+const NVNM_VERSION_FALLOUT4: u32 = 15;
+
+/// Offset of the flag word pair in a 16-byte `NVTR` / Skyrim `NVNM` triangle,
+/// and in Fallout 4's 21-byte one.
+const NVTR_FLAGS_AT: usize = 12;
+const FALLOUT4_FLAGS_AT: usize = 17;
+
 /// Decode a Creation-Engine `NVNM` blob into `out`'s canonical fields.
 ///
 /// The header (worldspace + cell-or-grid) is decoded for **every** game that
@@ -487,12 +525,14 @@ const NVNM_MAX_DIVISOR: u32 = 64;
 /// the whole stream reconciles to the blob length exactly; otherwise the
 /// bytes are retained and the geometry fields stay empty.
 ///
+/// The version word picks the body layout (see [`NVNM_VERSION_FALLOUT4`]).
+///
 /// See [`parse_navm`] for the layout and the evidence behind the branch.
 fn decode_nvnm(data: &[u8], out: &mut NavmRecord) {
     let mut cur = SubReader::new(data);
     let header = (|| {
-        cur.u32().ok()?; // unknown — tracks NVER on the typed form
-        cur.u32().ok()?; // unknown — location-ish; not established by the corpus
+        let version = cur.u32().ok()?;
+        cur.u32().ok()?; // pathing-cell CRC
         let worldspace = cur.u32().ok()?;
         // Interior tiles name their cell; exterior tiles name their grid,
         // y before x. Both are four bytes, so this branch is invisible to a
@@ -504,10 +544,10 @@ fn decode_nvnm(data: &[u8], out: &mut NavmRecord) {
             let x = i32::from(cur.i16().ok()?);
             (None, Some((x, y)))
         };
-        Some((worldspace, cell_form, grid))
+        Some((version, worldspace, cell_form, grid))
     })();
 
-    let Some((worldspace, cell_form, grid)) = header else {
+    let Some((version, worldspace, cell_form, grid)) = header else {
         // Not even the header reconciles — retain and report nothing.
         out.packed_geometry = Some(data.to_vec());
         return;
@@ -517,6 +557,13 @@ fn decode_nvnm(data: &[u8], out: &mut NavmRecord) {
         out.cell_form = cell_form;
     }
     out.grid = grid;
+
+    let fallout4 = version == NVNM_VERSION_FALLOUT4;
+    let (triangle_stride, flags_at, link_stride) = if fallout4 {
+        (21, FALLOUT4_FLAGS_AT, 11)
+    } else {
+        (16, NVTR_FLAGS_AT, 10)
+    };
 
     let body = (|| {
         let vertices: Vec<[f32; 3]> = rows(cur.counted(12).ok()?, 12)
@@ -528,13 +575,16 @@ fn decode_nvnm(data: &[u8], out: &mut NavmRecord) {
                 ]
             })
             .collect();
-        // Byte-identical to the Gamebryo `NVTR` row, so the same decoder
-        // serves both. Skyrim splits the trailing `u32` into a cover marker
-        // and cover flags; carrying it whole keeps one canonical field.
-        let triangles: Vec<NavmTriangle> =
-            rows(cur.counted(16).ok()?, 16).map(decode_nvtr_row).collect();
-        // Likewise identical to `NVEX`.
-        let external: Vec<NavmExternalConnection> = rows(cur.counted(10).ok()?, 10)
+        // Skyrim's row is byte-identical to the Gamebryo `NVTR` row; Fallout
+        // 4 puts a height and one unknown byte before the flags. Both split
+        // the flag `u32` into triangle flags and cover flags; carrying it
+        // whole keeps one canonical field.
+        let triangles: Vec<NavmTriangle> = rows(cur.counted(triangle_stride).ok()?, triangle_stride)
+            .map(|r| decode_nvtr_row(r, flags_at))
+            .collect();
+        // Likewise the `NVEX` row. Fallout 4 appends the source edge, which
+        // the triangle's own link flag already names.
+        let external: Vec<NavmExternalConnection> = rows(cur.counted(link_stride).ok()?, link_stride)
             .filter_map(decode_nvex_row)
             .collect();
         // #3300 — captured rather than skipped. These go through the same
@@ -555,9 +605,18 @@ fn decode_nvnm(data: &[u8], out: &mut NavmRecord) {
                 door_form_id: u32::from_le_bytes([r[6], r[7], r[8], r[9]]),
             })
             .collect();
-        let covers: Vec<u16> = rows(cur.counted(2).ok()?, 2)
-            .map(|r| u16::from_le_bytes([r[0], r[1]]))
-            .collect();
+        let covers: Vec<u16> = if fallout4 {
+            // Cover rows, cover-triangle rows, waypoints: walked so the
+            // stream reconciles, not stored (see `parse_navm`).
+            for stride in [8, 4, 18] {
+                cur.counted(stride).ok()?;
+            }
+            Vec::new()
+        } else {
+            rows(cur.counted(2).ok()?, 2)
+                .map(|r| u16::from_le_bytes([r[0], r[1]]))
+                .collect()
+        };
         let divisor = cur.u32().ok()?;
         if divisor > NVNM_MAX_DIVISOR {
             return None;
@@ -577,14 +636,15 @@ fn decode_nvnm(data: &[u8], out: &mut NavmRecord) {
             out.door_triangles = doors;
             out.cover_triangles = covers;
         }
-        // Header understood, body not (Fallout 4). Keep the bytes; the
-        // association above is still usable for streaming.
+        // Header understood, body not. Keep the bytes; the association
+        // above is still usable for streaming.
         None => out.packed_geometry = Some(data.to_vec()),
     }
 }
 
-/// Decode one 16-byte triangle row, shared by `NVTR` and the `NVNM` body.
-fn decode_nvtr_row(r: &[u8]) -> NavmTriangle {
+/// Decode one triangle row, shared by `NVTR` and both `NVNM` bodies: three
+/// vertex and three neighbour `u16`s, then the flag `u32` at `flags_at`.
+fn decode_nvtr_row(r: &[u8], flags_at: usize) -> NavmTriangle {
     let w = |i: usize| u16::from_le_bytes([r[i * 2], r[i * 2 + 1]]);
     // 0xFFFF is the authored "no neighbour across this edge" sentinel — a
     // border triangle. Modelling it as `None` keeps a consumer from walking
@@ -596,7 +656,7 @@ fn decode_nvtr_row(r: &[u8]) -> NavmTriangle {
     NavmTriangle {
         vertices: [w(0), w(1), w(2)],
         edge_neighbours: [link(3), link(4), link(5)],
-        flags: le_u32_at(r, 12).unwrap_or(0),
+        flags: le_u32_at(r, flags_at).unwrap_or(0),
     }
 }
 
@@ -657,7 +717,8 @@ fn decode_nvgd(data: &[u8]) -> Option<NavmGridAccel> {
     })
 }
 
-/// Decode one 10-byte external-connection row, shared by `NVEX` and `NVNM`.
+/// Decode one external-connection row, shared by `NVEX` and `NVNM`. Reads the
+/// leading 10 bytes, so Fallout 4's 11-byte row passes through it too.
 fn decode_nvex_row(r: &[u8]) -> Option<NavmExternalConnection> {
     Some(NavmExternalConnection {
         unknown: le_u32_at(r, 0)?,
@@ -858,8 +919,8 @@ mod navm_tests {
         divisor: u32,
     ) -> Vec<u8> {
         let mut d = Vec::new();
-        d.extend_from_slice(&7u32.to_le_bytes()); // unknown 0
-        d.extend_from_slice(&0u32.to_le_bytes()); // unknown 1
+        d.extend_from_slice(&12u32.to_le_bytes()); // version (Skyrim)
+        d.extend_from_slice(&0u32.to_le_bytes()); // pathing-cell CRC
         d.extend_from_slice(&worldspace.to_le_bytes());
         match location {
             Ok(cell) => d.extend_from_slice(&cell.to_le_bytes()),
@@ -953,10 +1014,90 @@ mod navm_tests {
         assert_eq!(r.grid, None);
     }
 
-    /// #2738 — Fallout 4 diverges after the shared header (0 of 7,894
-    /// `Fallout4.esm` bodies reconcile). The decode is gated on exact
-    /// reconciliation rather than a version check, so an unrecognised body
-    /// keeps its bytes while the header still locates the tile.
+    /// A version-15 body with one of everything, in the Fallout 4 layout.
+    fn nvnm_fo4() -> Vec<u8> {
+        let mut d = Vec::new();
+        let word = |d: &mut Vec<u8>, w: u32| d.extend_from_slice(&w.to_le_bytes());
+        word(&mut d, NVNM_VERSION_FALLOUT4);
+        word(&mut d, 0xA5E9_A03C); // pathing-cell CRC
+        word(&mut d, 0); // interior
+        word(&mut d, 0x0001_A2B3); // parent cell
+        word(&mut d, 3);
+        for c in [1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0] {
+            d.extend_from_slice(&c.to_le_bytes());
+        }
+        word(&mut d, 1); // one triangle, 21 bytes
+        for w in [0u16, 1, 2, 0, u16::MAX, u16::MAX] {
+            d.extend_from_slice(&w.to_le_bytes());
+        }
+        d.extend_from_slice(&128.0f32.to_le_bytes()); // height
+        d.push(0x7F); // unknown
+        d.extend_from_slice(&0x0801u16.to_le_bytes()); // flags: edge 0-1 linked
+        d.extend_from_slice(&0x0012u16.to_le_bytes()); // cover flags
+        word(&mut d, 1); // one external link, 11 bytes
+        word(&mut d, 0);
+        word(&mut d, 0x0002_EE41);
+        d.extend_from_slice(&5u16.to_le_bytes());
+        d.push(0); // source edge
+        word(&mut d, 1); // one door triangle
+        d.extend_from_slice(&0u16.to_le_bytes());
+        word(&mut d, 0xE48B_73F3);
+        word(&mut d, 0x0003_0001);
+        for stride in [8usize, 4, 18] {
+            word(&mut d, 2); // cover rows, cover-triangle rows, waypoints
+            d.extend(std::iter::repeat_n(0xAB, 2 * stride));
+        }
+        word(&mut d, 1); // divisor
+        d.extend_from_slice(&[0u8; 32]);
+        word(&mut d, 1); // one segment list holding triangle 0
+        d.extend_from_slice(&0u16.to_le_bytes());
+        d
+    }
+
+    /// #7797 — the Fallout 4 body lands in the same canonical fields.
+    #[test]
+    fn fallout4_packed_mesh_decodes_into_the_canonical_fields() {
+        let r = parse_navm(1, &[sub(b"NVNM", nvnm_fo4())], &None);
+
+        assert_eq!(r.cell_form, Some(0x0001_A2B3));
+        assert_eq!(r.vertices.len(), 3);
+        assert_eq!(r.vertices[2], [7.0, 8.0, 9.0]);
+        assert_eq!(r.triangles.len(), 1);
+        assert_eq!(r.triangles[0].vertices, [0, 1, 2]);
+        assert_eq!(r.triangles[0].edge_neighbours, [Some(0), None, None]);
+        assert_eq!(
+            r.triangles[0].flags, 0x0012_0801,
+            "flags low, cover flags high, as on the 16-byte row"
+        );
+        assert_eq!(
+            r.external_connections,
+            vec![NavmExternalConnection { unknown: 0, mesh_form: 0x0002_EE41, triangle: 5 }]
+        );
+        assert_eq!(r.door_triangles.len(), 1);
+        assert_eq!(r.door_triangles[0].door_form_id, 0x0003_0001);
+        assert_eq!(r.door_triangles[0].triangle, 0);
+        assert!(r.cover_triangles.is_empty(), "not decoded on this form");
+        assert!(r.indices_are_in_range());
+        assert!(r.packed_geometry.is_none());
+    }
+
+    /// The layout follows the version word, and an unreconciled body is kept
+    /// whole rather than half-read: the FO4 bytes labelled with a version this
+    /// decoder reads as Skyrim's, or with Starfield's 17, yield no geometry.
+    #[test]
+    fn a_body_under_another_version_keeps_its_blob_but_still_locates() {
+        for version in [12u32, 17] {
+            let mut blob = nvnm_fo4();
+            blob[..4].copy_from_slice(&version.to_le_bytes());
+            let r = parse_navm(1, &[sub(b"NVNM", &blob)], &None);
+            assert_eq!(r.cell_form, Some(0x0001_A2B3), "version {version}");
+            assert!(!r.has_decoded_geometry(), "version {version}");
+            assert_eq!(r.packed_geometry.as_deref(), Some(&blob[..]));
+        }
+    }
+
+    /// The decode is gated on exact reconciliation, so a short body keeps its
+    /// bytes while the header still locates the tile.
     #[test]
     fn a_body_that_does_not_reconcile_keeps_its_blob_but_still_locates() {
         let mut blob = nvnm(0x0000_003C, Err((4, 9)), &[[0.0, 0.0, 0.0]], &[], &[], 1);

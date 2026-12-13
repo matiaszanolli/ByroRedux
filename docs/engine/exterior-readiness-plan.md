@@ -1128,7 +1128,7 @@ grep. REGN's `Sound.music` field now has a real consumer (items 1 + 5,
    [`navmesh-pathfinding.md`](navmesh-pathfinding.md) §9 Phase 4 for the
    full writeup, including the per-system detail. EX-16 item 3 is now
    fully wired end-to-end for single-tile pathing on every game except
-   FO4 (blocked on the separate `NVNM` body decode).
+   FO4 (blocked on the separate `NVNM` body decode, landed 2026-12-13, #7797).
 
    **Filed as its own issue (2026-08-24)**: #3300 — the two open decode
    questions (cross-tile join field, door/cover triangle semantics).

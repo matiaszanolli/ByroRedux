@@ -56,18 +56,14 @@ locomotion systems that already call `step_toward`
 
 **Explicitly out of scope**, and why:
 
-- **Fallout 4.** Nobody has decoded FO4's body layout (0/7,894 reconcile
-  under Skyrim's), and a default parse no longer keeps the undecoded blob
-  (`NavmRecord::packed_geometry` is kept only when
-  `ParseOptions::keep_navmesh_bodies` asks for it, MRS-IDX-001). A
-  pathfinder over FO4 content degrades to today's straight-line locomotion
-  until that decode lands — a separate, already-tracked gap, not this
-  document's problem to solve.
+- **Starfield.** Its `NVNM` body (version 17) is undecoded, so a pathfinder
+  over Starfield content degrades to straight-line locomotion. (Fallout 4's
+  version-15 body decodes since #7797; see `parse_navm` for its layout.)
 - **Doors and cover.** `parse_navm` decodes both forms' door and cover data
   into `NavmRecord` (#3300): the Gamebryo typed form's `NVDP`/`NVCA`/`NVGD`
-  and the Skyrim-layout `NVNM` lists land in `door_triangles`,
-  `cover_triangles` and `grid_accel` (FO4's packed body is undecoded,
-  above). Nothing outside the plugin crate reads them, so a
+  and the packed `NVNM` lists land in `door_triangles` and
+  `cover_triangles` (cover stays empty on FO4, whose rows are not
+  decoded). Nothing outside the plugin crate reads them, so a
   navmesh triangle's door/cover semantics are decoded but unused: pathfinding
   and locomotion have no door or cover awareness. A path can cross a triangle flagged as a door
   boundary without knowing an actor should visibly interact with a door
@@ -433,11 +429,9 @@ add indexing then, against real evidence.
    the actor actually routed through the shared-edge waypoint rather
    than a straight line that happens to look similar for a naively
    chosen start/goal pair.
-5. **Not this document's job, sequenced after**: FO4 `NVNM` body decode
-   (unblocks Phase 1+ for FO4 content) and a real door-triangle decode
-   (unblocks door-aware pathing) are both separate, already-identified
-   prerequisites for full coverage — neither blocks landing Phases 1–4 for
-   the five games that already have decoded geometry.
+5. **Sequenced after, and since landed**: the FO4 `NVNM` body decode (#7797)
+   and the door-triangle decode (#3300) were separate prerequisites for full
+   coverage. Door-aware pathing itself is still unbuilt.
 
 ## 10. What this document does NOT decide
 

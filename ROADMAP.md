@@ -80,8 +80,8 @@ all-slots fence wait that dominates GPU-bound frames (#5365, the throughput half
   the live path is `parse_esm_with_load_order` (#5609).
 - AI beyond locomotion: CastMagic (no FO3/FNV package uses it), Find's remaining object
   types and UseWeapon's weapon-class types are unbuilt; `pack.ambient` names each decline.
-  NAVM pathfinding covers the five pre-FO4 games including cross-tile joins
-  (#3802); FO4's compressed `NVNM` body is still undecoded.
+  Pathfinding covers Oblivion (`PGRD`) through FO4 including cross-tile joins
+  (#3802; FO4's `NVNM` body since #7797, its cover triangles still undecoded).
 - FO76/Starfield actors have no walk-clip source (FO4's run through its Havok
   2014 behavior graphs).
 - A restyled dialogue menu (M48): the native page names the speaker, cues who is

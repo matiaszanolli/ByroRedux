@@ -221,7 +221,7 @@ Bars are eyeballed weight, not a computed metric — read the rows, not the bars
 | `[ ]` | Ragdoll — FO4 / FO76 / Starfield | — | Blocked on `BhkSystemBinary` |
 | `[ ]` | Havok cloth / hair physics | Skyrim+ | Parser arm exists; no sim |
 | `[ ]` | Destruction (DEST records) | — | |
-| `[~]` | Navmesh pathfinding | NAVM/NAVI | Geometry + cross-cell links decoded for Oblivion-era typed `NVVX`/`NVTR`/`NVEX` **and** the Skyrim-era packed `NVNM` (#2738); FO4 keeps its blob (body layout diverges) though every tile still locates. **No path graph, no A\*, no actor consumer yet** |
+| `[~]` | Navmesh pathfinding | NAVM/NAVI | Geometry + cross-cell links decoded for FO3/FNV typed `NVVX`/`NVTR`/`NVEX` **and** the packed `NVNM` of Skyrim (#2738) and FO4 (#7797). A\* within and across resident tiles feeds the six locomotion procedures. No funnel pass or door/cover awareness; FO4 cover triangles and Starfield's body are undecoded |
 | `[ ]` | Water buoyancy / swimming | — | |
 
 ## 9. Scripting & game logic
