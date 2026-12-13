@@ -407,7 +407,7 @@ mod tests {
         assert_eq!("roughness".parse(), Ok(RenderDebugMode::MaterialRoughness));
         assert_eq!("material_metalness".parse(), Ok(RenderDebugMode::MaterialMetalness));
         assert!(RenderDebugMode::USER_MODES.contains(&RenderDebugMode::MaterialMetalness));
-        let frag = include_str!("../../shaders/triangle.frag");
+        let frag = crate::MAIN_PASS_SOURCE;
         let view = frag.find("} else if (viewMaterialRoughness || viewMaterialMetalness) {").expect("view branch");
         let branch = &frag[view..view + frag[view..].find("return;").expect("early return")];
         assert!(branch.contains("viewMaterialRoughness ? roughness : metalness"));

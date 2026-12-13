@@ -26,6 +26,13 @@ pub mod radiance_cache;
 pub mod shader_constants;
 #[cfg(test)]
 pub(crate) mod source_scan;
+/// triangle.frag followed by the GI walk it shares with the radiance cache's update pass, for the
+/// contracts that read the main pass as one text.
+#[cfg(test)]
+pub(crate) const MAIN_PASS_SOURCE: &str = concat!(
+    include_str!("../shaders/triangle.frag"),
+    include_str!("../shaders/include/path_walk.glsl"),
+);
 pub mod texture_registry;
 pub mod tonemap;
 pub mod vertex;

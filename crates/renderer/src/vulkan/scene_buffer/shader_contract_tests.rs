@@ -365,7 +365,7 @@ fn the_gi_aperture_test_takes_the_path_origin_into_render_origin_space() {
         lighting.contains("does the ray from `origin` (render-origin relative)"),
         "pathCrossesSkyAperture documents the space it expects"
     );
-    let triangle = include_str!("../../../shaders/triangle.frag");
+    let triangle = crate::MAIN_PASS_SOURCE;
     assert!(
         triangle.contains("vec3 fragWorldPos = fragWorldPosRel + renderOrigin.xyz;")
             && triangle.contains("pathEnvironmentRadiance(pathOrigin, pathDir)"),
@@ -906,10 +906,7 @@ fn ray_hit_albedo_composes_every_raster_albedo_role() {
             include_str!("../../../shaders/include/raytrace.glsl"),
         ),
         ("water.frag", include_str!("../../../shaders/water.frag")),
-        (
-            "triangle.frag",
-            include_str!("../../../shaders/triangle.frag"),
-        ),
+        ("triangle.frag + path_walk.glsl", crate::MAIN_PASS_SOURCE),
     ] {
         assert!(
             !src.contains("rayHitAlbedo(mat, baseSample.rgb)")
@@ -926,7 +923,7 @@ fn ray_hit_albedo_composes_every_raster_albedo_role() {
             + include_str!("../../../shaders/water.frag")
                 .matches("rayHitAlbedo(")
                 .count()
-            + include_str!("../../../shaders/triangle.frag")
+            + crate::MAIN_PASS_SOURCE
                 .matches("rayHitAlbedo(")
                 .count(),
         4,
@@ -1180,7 +1177,7 @@ fn correctness_debug_views_bypass_non_transport_frame_graph_terms() {
 /// one-segment/one-hit workload.
 #[test]
 fn gi_zero_budget_is_a_true_no_ray_floor() {
-    let triangle = include_str!("../../../shaders/triangle.frag");
+    let triangle = crate::MAIN_PASS_SOURCE;
     assert!(
         triangle.contains("&& rayBudget.maxPathSegments > 0u")
             && triangle.contains("&& rayBudget.maxShadedHits > 0u"),
@@ -1275,7 +1272,7 @@ fn secondary_ray_material_hits_resolve_parallax_uvs() {
     let raytrace = include_str!("../../../shaders/include/raytrace.glsl");
     let lighting = include_str!("../../../shaders/include/lighting.glsl");
     let shadow_transport = include_str!("../../../shaders/include/shadow_transport.glsl");
-    let triangle = include_str!("../../../shaders/triangle.frag");
+    let triangle = crate::MAIN_PASS_SOURCE;
     let water = include_str!("../../../shaders/water.frag");
 
     for needle in [
@@ -2766,6 +2763,8 @@ fn every_shader_struct_is_classified() {
             "Reservoir",
             Guarded("reservoir_glsl_is_scalars_at_the_host_stride"),
         ),
+        // The GI walk's result, never written to a buffer.
+        ("BoundedPath", ShaderLocal),
         // RadianceCacheEntry (radiance_cache.glsl) has a Rust mirror in
         // crates/renderer/src/radiance_cache.rs (quantize/hash/level); the
         // std430-size guard is the follow-up once the entry count is pinned.
@@ -4489,7 +4488,7 @@ fn camera_shaped_uniform_blocks() -> Vec<(String, String)> {
 /// semantically valid shader rollback that would otherwise compile cleanly.
 #[test]
 fn bounded_path_uses_ggx_bsdf_transport_and_directional_environment() {
-    let frag = include_str!("../../../shaders/triangle.frag");
+    let frag = crate::MAIN_PASS_SOURCE;
     let pbr = include_str!("../../../shaders/include/pbr.glsl");
     let lighting = include_str!("../../../shaders/include/lighting.glsl");
 
@@ -4540,7 +4539,7 @@ fn bounded_path_uses_ggx_bsdf_transport_and_directional_environment() {
 /// bounded path's hit evaluation and sampling.
 #[test]
 fn lambertian_reference_flag_reaches_light_loop_primary_weight_and_gi_walk() {
-    let frag = include_str!("../../../shaders/triangle.frag");
+    let frag = crate::MAIN_PASS_SOURCE;
     let pbr = include_str!("../../../shaders/include/pbr.glsl");
     let lighting = include_str!("../../../shaders/include/lighting.glsl");
     assert_eq!(
@@ -4582,7 +4581,7 @@ fn lambertian_reference_flag_reaches_light_loop_primary_weight_and_gi_walk() {
 ///   form and the assertions below pin that, not the widening.
 #[test]
 fn phase2_gi_energy_contracts() {
-    let frag = include_str!("../../../shaders/triangle.frag");
+    let frag = crate::MAIN_PASS_SOURCE;
     let lighting = include_str!("../../../shaders/include/lighting.glsl");
 
     for line in [
@@ -4601,8 +4600,8 @@ fn phase2_gi_energy_contracts() {
     );
     assert_eq!(
         frag.matches("tracedDiffuseWeight = 1.0;").count(),
-        2,
-        "RLT-GI-004: a cache hit and a cache miss both traced a path"
+        1,
+        "RLT-GI-004: a traced path sets the weight whether or not the cache resolved it"
     );
     assert!(!frag.contains("+ indirect) * combinedAO"), "RLT-GI-004: traced share x SSAO is back");
     assert!(!frag.contains("indirect * combinedAO"), "RLT-GI-004: traced share x SSAO is back");
@@ -4639,7 +4638,7 @@ fn phase2_gi_energy_contracts() {
 /// its hot path does not broadcast a dielectric F0 only to read `.r` back.
 #[test]
 fn schlick_fresnel_uses_multiply_chain_and_scalar_glass_path() {
-    let frag = include_str!("../../../shaders/triangle.frag");
+    let frag = crate::MAIN_PASS_SOURCE;
     let pbr = include_str!("../../../shaders/include/pbr.glsl");
     let shadow = include_str!("../../../shaders/include/shadow_transport.glsl");
 
@@ -5486,7 +5485,7 @@ fn bounded_path_lights_two_diffuse_vertices_at_tiers_two_and_three() {
             budget.max_path_segments
         );
     }
-    let frag = include_str!("../../../shaders/triangle.frag");
+    let frag = crate::MAIN_PASS_SOURCE;
     let bounces = frag
         .split("const int MAX_DIFFUSE_BOUNCES = ")
         .nth(1)
@@ -5524,7 +5523,7 @@ fn bounded_path_preserves_the_accepted_segment_and_diffuse_budgets() {
     // The structural shape of the bounded loop still matters: both the hard
     // compile-time ceiling and the adaptive runtime limit must be enforced,
     // and no uploaded value may exceed the ceiling.
-    let frag = include_str!("../../../shaders/triangle.frag");
+    let frag = crate::MAIN_PASS_SOURCE;
     assert!(
         frag.contains("const int MAX_DIFFUSE_BOUNCES = 2;"),
         "the accepted two-diffuse-event color-bleed path must remain enabled"
@@ -6735,7 +6734,7 @@ fn every_terrain_splat_sampler_uses_explicit_gradients() {
 /// inlined into an expression is invisible to it by construction.
 #[test]
 fn the_gi_visible_light_cap_is_wired_to_the_live_path_budget() {
-    const FRAG: &str = include_str!("../../../shaders/triangle.frag");
+    const FRAG: &str = crate::MAIN_PASS_SOURCE;
     const LIGHTING: &str = include_str!("../../../shaders/include/lighting.glsl");
     const RAYTRACE: &str = include_str!("../../../shaders/include/raytrace.glsl");
 
@@ -8115,7 +8114,7 @@ fn traced_mirror_material_debug_uses_the_production_reflection_reach() {
 
 #[test]
 fn sky_probe_occlusion_and_gi_share_the_sky_escape_reach() {
-    let triangle = include_str!("../../../shaders/triangle.frag");
+    let triangle = crate::MAIN_PASS_SOURCE;
     assert!(triangle.contains("RT_SKY_ESCAPE_MAX_DIST, VISIBILITY_MASK_ALL_OPAQUE"));
     assert!(triangle.contains("pathOrigin, 0.0, pathDir, RT_SKY_ESCAPE_MAX_DIST)"));
 }
@@ -9050,7 +9049,12 @@ fn every_pbr_reader_takes_the_maps() {
         .collect();
     assert_eq!(
         readers,
-        ["include/lighting.glsl", "include/material_pbr.glsl", "triangle.frag"]
+        [
+            "include/lighting.glsl",
+            "include/material_pbr.glsl",
+            "include/path_walk.glsl",
+            "triangle.frag"
+        ]
     );
     let code = |name: &str| {
         let found = sources.iter().find(|(n, _)| n == name);
@@ -9067,83 +9071,51 @@ fn every_pbr_reader_takes_the_maps() {
     assert!(frag.contains("&& mat.multiLayerEnvmapStrength > 0.3 && mat.metalnessMapIndex == 0u"));
     // The path loop: its copy of the hit's record is patched before either
     // consumer, the emitter shading (lighting.glsl) and the bounce sample.
+    let walk = code("include/path_walk.glsl");
+    let at = |needle: &str| walk.find(needle).unwrap_or_else(|| panic!("{needle:?}"));
     let traced = at("applyRayHitPbrMaps(hitMat, hitUV);");
     assert!(at("hitInst, hitMat, hitUV, hitBase, blocked);") < traced);
     assert!(traced < at("hitDirect = pathHitRadiance("));
     assert!(traced < at("hitAlbedo, hitMat.metalness, hitMat.roughness, hitMat.ior,"));
-    assert_eq!(frag.matches("pathHitRadiance(").count(), 1);
+    assert_eq!(walk.matches("pathHitRadiance(").count(), 1);
     for (name, text) in &sources {
         assert!(
-            name == "triangle.frag"
+            name == "include/path_walk.glsl"
                 || name == "include/lighting.glsl"
-                || name == "radiance_cache_update.comp"
                 || !text.contains("pathHitRadiance("),
             "{name} shades a path hit without taking the maps"
         );
     }
 }
 
-/// RCG-CACHE-002 — the update pass calls `pathHitRadiance` with the same
-/// arguments as the main pass's path walk. This pins the contract so a future
-/// change to either caller is caught.
+/// RCG-CACHE-002 / RCG-UPD-004 — the update pass sees and shades what the main pass does: both
+/// run the walk in include/path_walk.glsl, neither keeps a hit shader of its own, and both key
+/// the cache on the walk's first shaded surface.
 #[test]
-fn radiance_cache_update_calls_path_hit_radiance_with_same_signature() {
+fn the_radiance_cache_update_pass_runs_the_main_pass_walk() {
     let sources = all_shader_code();
-    
-    // Debug: print all shader names to verify radiance_cache_update.comp is included
-    eprintln!("Shader names: {:?}", sources.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>());
-    
     let code = |name: &str| {
         let found = sources.iter().find(|(n, _)| n == name);
         found.map(|(_, c)| c.as_str()).expect("listed shader")
     };
-
-    let update = code("radiance_cache_update.comp");
-    let frag = code("triangle.frag");
-    let lighting = code("include/lighting.glsl");
-
-    // Debug: check raw strings
-    eprintln!("update raw contains: {}", update.contains("pathHitRadiance("));
-    eprintln!("frag raw contains: {}", frag.contains("pathHitRadiance("));
-    
-    // Both call sites must exist
-    assert!(update.contains("pathHitRadiance("), "update pass must call pathHitRadiance");
-    // Count occurrences using simple string matching (not regex)
-    let update_count = update.match_indices("pathHitRadiance(").count();
-    let frag_count = frag.match_indices("pathHitRadiance(").count();
-    eprintln!("update count: {}, frag count: {}", update_count, frag_count);
-    assert_eq!(update_count, 1, "exactly one call in update pass");
-    assert_eq!(frag_count, 1, "exactly one call in main pass (bounded path)");
-    // include/lighting.glsl defines it
-    assert!(lighting.contains("vec3 pathHitRadiance("), "function signature in lighting.glsl");
-
-    // Debug: print the actual call sites to verify argument patterns
-    let update_call_pos = update.find("pathHitRadiance(").unwrap();
-    eprintln!("update call: {}", &update[update_call_pos..update_call_pos+120]);
-    
-    let frag_call_pos = frag.find("pathHitRadiance(").unwrap();
-    eprintln!("frag call: {}", &frag[frag_call_pos..frag_call_pos+120]);
-
-    // Verify argument order at each call site matches the signature:
-    // pathHitRadiance(p, n, viewDir, mat, baseColor, dbgFlags, visibleLightLimit)
-
-    // Check update pass argument pattern (single line)
-    assert!(update.contains("pathHitRadiance(hitPos, hitN, viewDir, hitMat, hitAlbedo, 0u, visibleLightLimit)"), "update pass call signature");
-
-    // Check main pass argument pattern (multi-line) - check each argument appears in order
-    assert!(frag.contains("hitPos"), "main pass: hitPos");
-    assert!(frag.contains("hitN"), "main pass: hitN");
-    assert!(frag.contains("viewDir"), "main pass: viewDir");
-    assert!(frag.contains("hitMat"), "main pass: hitMat");
-    assert!(frag.contains("hitAlbedo"), "main pass: hitAlbedo");
-    assert!(frag.contains("dbgFlags"), "main pass: dbgFlags");
-    assert!(frag.contains("visibleLightLimit"), "main pass: visibleLightLimit");
-
-    // Verify the signature in lighting.glsl
-    assert!(lighting.contains("vec3 pathHitRadiance("), "function signature exists");
-    assert!(lighting.contains("vec3 p, vec3 n, vec3 viewDir,"), "signature: p, n, viewDir");
-    assert!(lighting.contains("GpuMaterial mat, vec3 baseColor,"), "signature: mat, baseColor");
-    assert!(lighting.contains("uint dbgFlags, uint visibleLightLimit"), "signature: dbgFlags, visibleLightLimit");
+    for file in ["triangle.frag", "radiance_cache_update.comp"] {
+        let text = code(file);
+        assert!(text.contains("#include \"include/path_walk.glsl\""), "{file}");
+        assert_eq!(text.matches("traceBoundedPath(").count(), 1, "{file} walks one path");
+        assert!(!text.contains("pathHitRadiance("), "{file} shades path hits of its own");
+    }
+    let walk = code("include/path_walk.glsl");
+    for needle in [
+        "rayHitHasCoverage(",
+        "applyRayHitPbrMaps(hitMat, hitUV);",
+        "hitMat.materialKind == MATERIAL_KIND_GLASS",
+        "rayHitEmission(",
+        "pathHitRadiance(",
+    ] {
+        assert!(walk.contains(needle), "the walk lost `{needle}`");
+    }
+    assert!(code("triangle.frag").contains("radianceCacheQuery(path.surfacePos"));
+    assert!(code("radiance_cache_update.comp").contains("radianceCacheUpdateHit(path.surfacePos"));
 }
 
 /// #7767 — a ray treats a lit blended surface as stopping its coverage's share,
@@ -9172,7 +9144,7 @@ fn a_ray_takes_a_lit_blend_by_its_coverage() {
     assert!(walk.contains("transmission *= 1.0 - blocked;"), "the surface walk passes the rest through");
     let sun = glsl_fn_body(code("volumetrics_inject.comp"), "float sunRayVisibilityAlphaAware(");
     assert!(sun.contains("visibility *= 1.0 - blocked;"), "the froxel sun walk passes the rest through");
-    assert!(code("triangle.frag").contains(".x >= blocked)) {"), "the path tracer accepts by coverage");
+    assert!(code("include/path_walk.glsl").contains(".x >= blocked)) {"), "the path tracer accepts by coverage");
     for file in ["include/raytrace.glsl", "water.frag"] {
         assert!(code(file).contains("rayHitStopsSharpRay(blocked)"), "{file}");
     }

@@ -94,6 +94,7 @@ layout(location = 7) out vec4 outTransparencyAndSun; // R: FSR T&C, GBA: far-fie
 // `lighting.glsl` pulls in `groundcover_light.glsl` and declares the two
 // §12.5 globals this shader sets below (#4057).
 #include "include/lighting.glsl"
+#include "include/path_walk.glsl"
 #include "include/material_sampling.glsl"
 #include "include/hair_frame.glsl"
 
@@ -5020,168 +5021,11 @@ void main() {
             vec3 giOrigin = offsetRayOriginForDirection(
                 fragWorldPos, N_geom, giDir);
 
-            // Bounded material-aware path. Two diffuse events provide real
-            // second-bounce illumination and colour bleeding. GGX and glass
-            // events redirect throughput without consuming that diffuse
-            // budget, so illumination can cross polished metal or a closed
-            // bottle/pane before reaching a diffuse receiver. Segment and
-            // locally-lit-hit caps keep worst-case ray-query work unchanged.
-            // #5848 — shader-local by design: a per-segment walk-shape
-            // ceiling, deliberately NOT one of the budget-table entries
-            // (MAX_PATH_SEGMENTS / MAX_SHADED_HITS bound the work; this
-            // bounds one segment's event-chain shape).
-            const int MAX_DIFFUSE_BOUNCES = 2;
-            int pathSegmentLimit = int(clamp(rayBudget.maxPathSegments, 1u, uint(MAX_PATH_SEGMENTS)));
-            int shadedHitLimit = int(clamp(rayBudget.maxShadedHits, 1u, uint(MAX_SHADED_HITS)));
-            vec3 pathOrigin = giOrigin;
-            vec3 pathDir = giDir;
-            vec3 throughput = primaryDiffuseWeight;
-            vec3 pathRadiance = vec3(0.0);
-            int diffuseBounces = 0;
-            int shadedHits = 0;
-            vec3 firstBounceHitPos = vec3(0.0);
-            bool firstBounceHit = false;
-
-            for (int segment = 0; segment < int(MAX_PATH_SEGMENTS); ++segment) {
-                if (segment >= pathSegmentLimit) break;
-                rayQueryEXT giRQ;
-                rayQueryInitializeEXT(
-                    giRQ, topLevelAS, gl_RayFlagsOpaqueEXT, 0xFF,
-                    pathOrigin, 0.0, pathDir, RT_SKY_ESCAPE_MAX_DIST);
-                while (rayQueryProceedEXT(giRQ)) {}
-
-                if (rayQueryGetIntersectionTypeEXT(giRQ, true)
-                    == gl_RayQueryCommittedIntersectionNoneEXT) {
-                    pathRadiance += throughput * pathEnvironmentRadiance(pathOrigin, pathDir);
-                    break;
-                }
-
-                int hitIdx = rayQueryGetIntersectionInstanceCustomIndexEXT(giRQ, true);
-                int hitPrim = rayQueryGetIntersectionPrimitiveIndexEXT(giRQ, true);
-                float hitDist = rayQueryGetIntersectionTEXT(giRQ, true);
-                vec3 hitPos = pathOrigin + pathDir * hitDist;
-
-                // Capture first bounce hit position for radiance cache lookup
-                if (segment == 0) {
-                    firstBounceHitPos = hitPos;
-                    firstBounceHit = true;
-                }
-
-                GpuInstance hitInst = instances[hitIdx];
-                GpuMaterial hitMat = materials[hitInst.materialId];
-                vec3 rawHitN = getHitTriNormal(uint(hitIdx), uint(hitPrim));
-                bool frontFace = dot(pathDir, rawHitN) < 0.0;
-                vec3 hitN = frontFace ? rawHitN : -rawHitN;
-
-                vec2 hitBary = rayQueryGetIntersectionBarycentricsEXT(giRQ, true);
-                vec2 hitUV = resolveRayHitUV(
-                    uint(hitIdx), uint(hitPrim), hitBary, pathDir, hitMat);
-                vec4 hitBase;
-                float blocked;
-                bool covered = rayHitHasCoverage(
-                    uint(hitIdx), uint(hitPrim), hitBary,
-                    hitInst, hitMat, hitUV, hitBase, blocked);
-                // #7767 — a lit blend is hit with the probability of its
-                // coverage (stochastic transparency); the path's own
-                // accumulation averages it.
-                if (!covered || (blocked < 1.0
-                        && hash2_pixel_frame(uvec2(gl_FragCoord.xy),
-                            uint(giSeed) + uint(segment + 1) * 0x27D4EB2Fu).x >= blocked)) {
-                    pathOrigin = offsetRayOriginForDirection(
-                        hitPos, rawHitN, pathDir);
-                    continue;
-                }
-                // SMM-PBR-004 — this hit's shading and next bounce read the
-                // maps at its texture coordinate.
-                applyRayHitPbrMaps(hitMat, hitUV);
-
-                vec3 hitEmission = rayHitEmission(hitMat, hitUV, hitBase.rgb, 0.0);
-                if (hitMat.materialKind == MATERIAL_KIND_EFFECT_SHADER) {
-                    pathRadiance += throughput * hitEmission;
-                    break;
-                }
-
-                if (hitMat.materialKind == MATERIAL_KIND_GLASS) {
-                    vec3 glassTint = clamp(
-                        hitBase.rgb
-                        * vec3(hitMat.diffuseR, hitMat.diffuseG, hitMat.diffuseB),
-                        vec3(0.05), vec3(1.0));
-                    float ior = max(hitMat.ior, 1.0);
-                    float eta = frontFace ? (1.0 / ior) : ior;
-                    float cosTheta = clamp(dot(-pathDir, hitN), 0.0, 1.0);
-                    float f0 = dielectricF0FromIor(ior);
-                    float fresnel = fresnelSchlickScalar(cosTheta, f0);
-                    vec3 transmittedDir = refract(pathDir, hitN, eta);
-                    vec2 eventRand = hash2_pixel_frame(
-                        uvec2(gl_FragCoord.xy),
-                        uint(giSeed) + uint(segment + 1) * 0x9E3779B9u);
-                    if (dot(transmittedDir, transmittedDir) < 1e-6
-                        || eventRand.x < fresnel) {
-                        pathDir = normalize(reflect(pathDir, hitN));
-                    } else {
-                        pathDir = normalize(transmittedDir);
-                        throughput *= mix(vec3(1.0), glassTint, 0.25);
-                    }
-                    pathOrigin = offsetRayOriginForDirection(
-                        hitPos, rawHitN, pathDir);
-                    continue;
-                }
-
-                vec3 hitAlbedo = clamp(
-                    rayHitAlbedo(hitMat, hitUV, hitBase.rgb, 0.0, dbgFlags),
-                    vec3(0.0), vec3(1.0));
-                vec3 viewDir = -pathDir;
-                // The first two material hits get GI_VISIBLE_LIGHT_CAP then 1
-                // strongest local lights. Later specular hits still carry
-                // environment and emission, but cannot expand the accepted
-                // shadow-query cap.
-                //
-                // #4017 — this is the LIVE instance of the cap. #3880 promoted
-                // `GI_VISIBLE_LIGHT_CAP` into the generated header on the
-                // strength of `giHitIrradiance`'s copy, but that function had
-                // had no caller since `f8efde63` and has now been deleted, so
-                // the promotion was anchored to unreachable code while the
-                // number that actually runs sat here as a bare `2u`. The gate
-                // #3880 widened matches declarations (`const T` /
-                // object-like `#define`), and a literal inlined into an
-                // expression is invisible to it by construction — so it could
-                // never have closed this copy on its own.
-                vec3 hitDirect = vec3(0.0);
-                if (shadedHits < min(int(MAX_SHADED_HITS), shadedHitLimit)) {
-                    uint visibleLightLimit =
-                        shadedHits == 0 ? GI_VISIBLE_LIGHT_CAP : 1u;
-                    hitDirect = pathHitRadiance(
-                        hitPos, hitN, viewDir,
-                        hitMat, hitAlbedo, dbgFlags, visibleLightLimit);
-                    shadedHits++;
-                }
-                pathRadiance += throughput * (hitDirect + hitEmission);
-
-                vec2 bounceRand = hash2_pixel_frame(
-                    uvec2(gl_FragCoord.xy),
-                    uint(giSeed) + uint(segment + 1) * 0x85EBCA6Bu);
-                vec2 lobeRand = hash2_pixel_frame(
-                    uvec2(gl_FragCoord.xy),
-                    uint(giSeed) + uint(segment + 1) * 0xC2B2AE35u);
-                vec3 bsdfWeight;
-                bool sampledSpecular;
-                if (!samplePathBsdf(
-                        hitN, viewDir,
-                        hitAlbedo, hitMat.metalness, hitMat.roughness, hitMat.ior,
-                        (hitMat.materialFlags & MAT_FLAG_LAMBERTIAN_REFERENCE) != 0u,
-                        lobeRand.x, bounceRand,
-                        pathDir, bsdfWeight, sampledSpecular)) break;
-
-                if (!sampledSpecular) {
-                    diffuseBounces++;
-                    if (diffuseBounces >= MAX_DIFFUSE_BOUNCES) break;
-                }
-                throughput *= bsdfWeight;
-                if (max(max(throughput.r, throughput.g), throughput.b) < 0.02) break;
-
-                pathOrigin = offsetRayOriginForDirection(
-                    hitPos, rawHitN, pathDir);
-            }
+            // The walk is shared with the radiance cache's update pass
+            // (include/path_walk.glsl), so both trace the same scene.
+            BoundedPath path = traceBoundedPath(
+                giOrigin, giDir, primaryDiffuseWeight,
+                uvec2(gl_FragCoord.xy), uint(giSeed), dbgFlags);
             // One complete bounded path is one Monte Carlo sample for this
             // pixel. Clamp its luminance, not the reservoir weight and not
             // individual RGB channels, immediately before the signal enters
@@ -5190,34 +5034,32 @@ void main() {
             // spatial filtering then turns those impulses into wall-sized
             // cloudy stains. Scaling all channels together preserves hue and
             // leaves normal-energy samples exactly unchanged.
-            vec3 boundedPathSample = max(pathRadiance, vec3(0.0));
+            vec3 boundedPathSample = max(path.radiance, vec3(0.0));
+            // RCG PRD Phase 2 — radiance cache lookup at the first surface the
+            // path shaded (RCG-CACHE-001), where the update pass writes. The
+            // entry is the light leaving that surface, so on a hit it takes
+            // the place of everything the walk gathered from there on, under
+            // the throughput the path arrived with. On a miss the bounded-path
+            // result stands (RCG-COV-003).
+            vec4 cachedRadiance;
+            bool cacheResolved = path.hasSurface
+                && radianceCacheQuery(path.surfacePos, cameraPos.xyz, cachedRadiance);
+            if (cacheResolved) {
+                boundedPathSample = path.surfaceThroughput * cachedRadiance.rgb;
+                atomicAdd(rayBudget.rtCacheResolved, 1u);
+            } else {
+                atomicAdd(rayBudget.rtCacheMisses, 1u);
+            }
             float boundedPathLum = pathLuminance(boundedPathSample);
             if (boundedPathLum > GI_SAMPLE_LUMINANCE_CLAMP && (renderDebug.z & 2u) == 0u) {
                 boundedPathSample *= GI_SAMPLE_LUMINANCE_CLAMP / boundedPathLum;
             }
             indirect = boundedPathSample;
-            // RCG PRD Phase 2 — radiance cache lookup at the first bounce hit.
-            // The footprint gate and the distance fade are removed: every
-            // eligible pixel traces, and the path ends in a cache lookup at
-            // the first bounce hit (RCG-CACHE-001). On a hit, the
-            // cached outgoing radiance replaces the bounded path sample. On
-            // a miss, the bounded-path result stands (the cache is populated
-            // by update/resolve passes; RCG-COV-003).
-            vec4 cachedRadiance;
-            vec3 cacheQueryPos = firstBounceHit ? firstBounceHitPos : fragWorldPos;
-            if (radianceCacheQuery(cacheQueryPos, cameraPos.xyz, cachedRadiance)) {
-                indirect = cachedRadiance.rgb;
-                tracedDiffuseWeight = 1.0;
-                atomicAdd(rayBudget.rtCacheResolved, 1u);
-            } else {
-                indirect = boundedPathSample;
-                // A path was traced, so this share resolved its own occlusion even when it
-                // returned black: `pathHitRadiance` has no ambient term and a path also ends
-                // black on a rejected BSDF sample or low throughput. Weighting by the sample's
-                // value would hand every occluded pixel the whole unoccluded sky (#7816).
-                tracedDiffuseWeight = 1.0;
-                atomicAdd(rayBudget.rtCacheMisses, 1u);
-            }
+            // A path was traced, so this share resolved its own occlusion even when it
+            // returned black: `pathHitRadiance` has no ambient term and a path also ends
+            // black on a rejected BSDF sample or low throughput. Weighting by the sample's
+            // value would hand every occluded pixel the whole unoccluded sky (#7816).
+            tracedDiffuseWeight = 1.0;
     }
 
     // Sample ambient occlusion from the SSAO texture. With per-FIF AO

@@ -2315,9 +2315,8 @@ authoritative rather than re-derived.
 The world-space hash-grid radiance cache of the [Radiance Cache and GI Coverage PRD](../prd/radiance-cache-gi-coverage.md).
 `RadianceCachePipeline` (`crates/renderer/src/vulkan/radiance_cache.rs`) allocates one device-local SSBO at
 renderer init. The update and resolve compute dispatches are gated behind
-`renderer_config.rt_test_lod_telemetry` so the scaffold dispatches (test-pattern
-writes + same-frame eviction) do not run and waste GPU time until the traced
-update pass lands in a follow-up revision. One copy is shared across frames in
+`renderer_config.rt_test_lod_telemetry` while the resolve pass does not yet
+accumulate (RCG-UPD-002), so a default frame pays no dispatch. One copy is shared across frames in
 flight: the passes are ordered on the graphics queue, so there is no per-frame
 duplicate.
 

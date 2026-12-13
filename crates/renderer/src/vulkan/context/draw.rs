@@ -202,40 +202,6 @@ impl VulkanContext {
             &mut t,
         );
 
-        // Radiance cache update + resolve (RCG PRD). Runs after the
-        // TLAS is built (cluster cull above) and before the main render pass
-        // reads the cache at its bounce hits. Gated behind
-        // `rt_test_lod_telemetry` so the scaffold dispatches (test-pattern
-        // writes + same-frame eviction) do not run and waste GPU time until
-        // the traced update pass lands in a follow-up revision.
-        let rc = &mut self.radiance_cache;
-        if self.renderer_config.rt_test_lod_telemetry {
-            // SAFETY: `cmd` is this slot's recording command buffer, outside a
-            // render pass, and `frame < MAX_FRAMES_IN_FLIGHT`; the cache is only
-            // ever used on the graphics queue.
-            unsafe {
-                rc.dispatch(
-                    &self.device,
-                    cmd,
-                    frame,
-                    self.gpu_timers.as_mut(),
-                    self.frame_extents.render,
-                    self.texture_registry.descriptor_set(frame),
-                    self.scene_buffers.descriptor_set(frame),
-                );
-                // Barrier: resolve writes → fragment reads on the cache SSBO.
-                // SAFETY: `cmd` is recording; a global memory barrier names no handles.
-                memory_barrier(
-                    &self.device,
-                    cmd,
-                    vk::PipelineStageFlags::COMPUTE_SHADER,
-                    vk::AccessFlags::SHADER_WRITE,
-                    vk::PipelineStageFlags::FRAGMENT_SHADER,
-                    vk::AccessFlags::SHADER_READ,
-                );
-            }
-        }
-
         // #5212 — the MERGED app + combustion-surface list, not a shadow of the
         // outer `lights` (see `merged_lights_feeds_the_scene_static_signals`).
         let merged_lights = frame_lights.as_slice();
@@ -289,6 +255,8 @@ impl VulkanContext {
         // list just uploaded, so it records here: after the upload fixed the
         // list's length, before the geometry pass draws them.
         self.record_groundcover_models(cmd, frame, gpu_instances.len() as u32);
+        // After the sky bake above, which its escaped paths sample.
+        self.record_radiance_cache(cmd, frame);
 
         self.scratch.frame_lights_scratch = frame_lights;
         self.scratch.gpu_instances_scratch = gpu_instances;

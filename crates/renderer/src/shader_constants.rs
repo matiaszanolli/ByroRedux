@@ -273,7 +273,10 @@ mod tests {
         ("triangle.frag", "REFRACT_MAX_REACH"),
         ("triangle.frag", "AMBIENT_FILL"),
         ("triangle.frag", "AMBIENT_AO_FLOOR"),
-        ("triangle.frag", "MAX_DIFFUSE_BOUNCES"),
+        // The shared GI walk's event-chain shape (#5848).
+        ("include/path_walk.glsl", "MAX_DIFFUSE_BOUNCES"),
+        // A stage switch for include/pbr.glsl, not a value.
+        ("radiance_cache_update.comp", "BYRO_NO_DERIVATIVES"),
         // ReSTIR reservoir tuning — one stage, no CPU mirror.
         ("triangle.frag", "RESERVOIR_W_CLAMP"),
         ("triangle.frag", "NUM_RESERVOIRS"),
@@ -2665,8 +2668,8 @@ mod tests {
         // stripped so reformatting a call across lines cannot defeat the pin.
         for (name, src, needles) in [
             (
-                "triangle.frag",
-                include_str!("../shaders/triangle.frag"),
+                "triangle.frag + path_walk.glsl",
+                crate::MAIN_PASS_SOURCE,
                 &[
                     "rayHitAlbedo(tMat,tUV,tAlbedo,refrMip,dbgFlags)",
                     "rayHitAlbedo(hitMat,hitUV,hitBase.rgb,0.0,dbgFlags)",

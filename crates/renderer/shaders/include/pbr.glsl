@@ -333,6 +333,10 @@ DisneyDiffuseSplit disneyDiffuseSplit(
 // 1.0.
 #define SPECULAR_AA_THRESHOLD 0.2
 
+// Screen derivatives exist only in the fragment stage, so a compute includer
+// (the radiance cache's update pass) defines BYRO_NO_DERIVATIVES. It has no
+// pixel footprint to filter against.
+#ifndef BYRO_NO_DERIVATIVES
 float specularAaRoughness(vec3 N, float roughness) {
     vec3 dNdx = dFdx(N);
     vec3 dNdy = dFdy(N);
@@ -345,6 +349,7 @@ float specularAaRoughness(vec3 N, float roughness) {
     float filteredAlpha2 = clamp(alpha2 + kernelAlpha2, 0.025 * 0.025 * 0.025 * 0.025, 1.0);
     return sqrt(sqrt(filteredAlpha2));
 }
+#endif
 
 // Karis analytic split-sum environment BRDF (the Lazarov / Karis
 // approximation). Returns the (scale, bias) pair such that the

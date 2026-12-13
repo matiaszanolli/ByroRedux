@@ -152,6 +152,10 @@ mod supplemental_lane_guard {
             include_str!("../../shaders/include/ray_hit.glsl"),
         ),
         (
+            "include/path_walk.glsl",
+            include_str!("../../shaders/include/path_walk.glsl"),
+        ),
+        (
             "include/material_sampling.glsl",
             include_str!("../../shaders/include/material_sampling.glsl"),
         ),

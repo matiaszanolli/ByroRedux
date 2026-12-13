@@ -10,6 +10,7 @@
 
 use super::super::descriptors::memory_barrier;
 use crate::vulkan::gpu_timers::TimerPass;
+use crate::vulkan::radiance_cache::UpdateInputs;
 use super::frame_params::{
     next_clean_skin_frames, should_skip_skin_gpu_refresh, FrameInputs, FrameSlot,
 };
@@ -708,6 +709,44 @@ impl VulkanContext {
             .as_ref()
             .and_then(|accel| accel.tlas_handle(frame))
             .filter(|_| self.tlas_built_this_frame)
+    }
+
+    /// Radiance cache update + resolve (RCG PRD), ahead of the main render
+    /// pass's bounce-hit lookups. Recorded once this frame's TLAS and sky bake
+    /// are in. Behind `--rt-test-lod-telemetry` while the resolve pass does not
+    /// accumulate (RCG-UPD-002): a default frame looks the empty cache up,
+    /// misses and keeps its own path sample.
+    pub(super) fn record_radiance_cache(&mut self, cmd: vk::CommandBuffer, frame: usize) {
+        if !self.renderer_config.rt_test_lod_telemetry {
+            return;
+        }
+        // The update pass traces. No TLAS this frame, or no geometry globals
+        // behind it (#5188), means no pass.
+        if self.ray_query_tlas(frame).is_none() || !self.scene_buffers.tlas_written[frame] {
+            return;
+        }
+        let inputs = UpdateInputs {
+            extent: self.frame_extents.render,
+            texture_set: self.texture_registry.descriptor_set(frame),
+            scene_set: self.scene_buffers.descriptor_set(frame),
+            stride: self
+                .scene_buffers
+                .current_ray_budget(self.renderer_config.rt_test_ray_quality_tier)
+                .cache_update_stride,
+        };
+        // SAFETY: `cmd` is this slot's recording command buffer, outside a
+        // render pass; `frame < MAX_FRAMES_IN_FLIGHT`; the cache is only used
+        // on the graphics queue; the sets are this slot's and its TLAS was
+        // built above.
+        unsafe {
+            self.radiance_cache.dispatch(
+                &self.device,
+                cmd,
+                frame,
+                self.gpu_timers.as_mut(),
+                &inputs,
+            );
+        }
     }
 
     /// EXAL ground-cover §11.1 terrain-attribute sampling bench (#4052).
