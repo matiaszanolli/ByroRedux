@@ -386,9 +386,14 @@ def run_cell(i, game, profile, cell, role, note):
         rec["status"], rec["why"], rec["port_refused"] = "error", why, True
         return rec
     log = open(OUT / f"{tag}.engine.log", "w")
+    # Freeze simulation for sealed cells on direct route to avoid moving geometry confounds (RT-16 / #7903)
+    extra_env = {}
+    if ROUTE == "direct" and role == "sealed":
+        extra_env["BYRO_BENCH_HOLD_FREEZE_SIM"] = "1"
     env = dict(os.environ, BYRO_DEBUG_SERVER="1", BYRO_DEBUG_PORT=str(port),
                BYROREDUX_SETTINGS_PATH=str(OUT / f"{tag}.settings.toml"),
-               RUST_LOG=os.environ.get("BYRO_INTERIOR_LOG", "warn,byroredux::cell_loader::transition=info,byroredux::app_step=info"))  # app_step logs "Cell transition applied"
+               RUST_LOG=os.environ.get("BYRO_INTERIOR_LOG", "warn,byroredux::cell_loader::transition=info,byroredux::app_step=info"),
+               **extra_env)  # app_step logs "Cell transition applied"
     for v in ("WAYLAND_DISPLAY", "XDG_SESSION_TYPE"):
         env.pop(v, None)
     proc = subprocess.Popen(runner() + [BIN, "--game", profile, "--cell", cell, "--bench-frames", "60",

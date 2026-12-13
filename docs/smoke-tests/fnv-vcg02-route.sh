@@ -20,7 +20,7 @@ set -euo pipefail
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/fixture.sh"
 smoke_load_fixture fnv-vcg02-route fnv
-smoke_require_fixture_fields VR_CELL VR_QUEST VR_SUNNY VR_SUNNY_TOPIC VR_TRIGGER VR_BOTTLES VR_RIFLE
+smoke_require_fixture_fields VR_CELL VR_QUEST VR_SUNNY VR_SUNNY_TOPIC VR_TRIGGER VR_BOTTLES VR_RIFLE VR_MET_VARIABLE
 smoke_require_data
 
 ROOT_DIR="$SMOKE_ROOT_DIR"
@@ -106,7 +106,11 @@ debug_command "script.activate $VR_SUNNY" /dev/null
 wait_for 60 "Sunny's greeting to open" dialogue.status "npc [0-9]+: topic"
 debug_command "dialogue.select $VR_SUNNY_TOPIC" /dev/null
 wait_for 60 "VCG02 stage 10" "quest.show $VR_QUEST" "current-stage: (1[0-9]|[2-9][0-9])"
-pass "Sunny agreed to teach the player (VCG02 stage 10)"
+# Record the meeting (VFreeformGoodsprings.bMetSunny) — the opener's End result script sets it
+player_id=$(ask player.status | grep -o 'player=[0-9]*' | head -1 | cut -d= -f2)
+[[ -n "$player_id" ]] || fail "player.status reported no player entity"
+ask "cond $player_id $VR_MET_VARIABLE" | grep -q "= 1" || fail "the meeting was not recorded (bMetSunny != 1)"
+pass "Sunny agreed to teach the player (VCG02 stage 10); meeting recorded"
 
 # ── 3 — Sunny walks to a load door of the saloon and passes it ───────────────
 wait_for 90 "Sunny routing through a load door" "actor.where $VR_SUNNY" "routing via door entity [0-9]+"
