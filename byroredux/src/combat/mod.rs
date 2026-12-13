@@ -11,13 +11,14 @@ mod damage;
 mod defense;
 mod death;
 mod experience;
+mod common;
 
 pub(crate) use input::*;
 pub(crate) use damage::*;
 pub(crate) use defense::*;
 pub(crate) use death::*;
 pub(crate) use experience::*;
+pub(crate) use common::*;
 
 // Re-export constants from their owning modules
 pub(crate) use input::{MELEE_REACH_BU, MELEE_SWING_CORRIDOR_RADIUS_BU, MELEE_COOLDOWN_SECONDS, UNARMED_DAMAGE};
-pub(crate) use damage::{MELEE_REACH_BU as _, MELEE_SWING_CORRIDOR_RADIUS_BU as _, MELEE_COOLDOWN_SECONDS as _, UNARMED_DAMAGE as _};
