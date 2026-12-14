@@ -1,6 +1,6 @@
 //! The tree generator: geometry from a definition (TREE PRD Phase 2, design
 //! `docs/engine/exal-trees.md` §8). It grows the trunk and branches, sweeps
-//! their bark mesh and places leaf cards. Fronds are not built (Phase 3).
+//! their bark mesh and places leaf cards and fronds.
 //!
 //! The input is a [`TreeInputs`], which carries no name, path, form ID or
 //! content hash, so the generator cannot treat one model differently from
@@ -14,6 +14,7 @@
 //! (TREE-GEN-020, TREE-DEC-010).
 
 mod bark;
+mod fronds;
 mod leaves;
 mod outcome;
 pub mod params;
@@ -27,6 +28,7 @@ mod skeleton;
 pub(crate) mod tests;
 
 pub use bark::{BarkMesh, LevelRange};
+pub use fronds::{Frond, FrondMesh};
 pub use leaves::{Card, LeafMesh};
 pub use outcome::{Missing, Outcome, Part, TextureNames, TextureSources, TreeTextures};
 pub use params::{
@@ -195,6 +197,7 @@ pub struct Tree {
     /// Y-up, the origin at the foot of the trunk.
     pub bark: BarkMesh,
     pub leaves: LeafMesh,
+    pub fronds: FrondMesh,
     /// What the variant should have and does not; any makes it Partial.
     pub missing: Vec<Missing>,
     /// What the settings call for and no texture source allows
@@ -252,9 +255,13 @@ pub fn generate(
             omitted.push(Part::Foliage);
         }
     }
+    let mut fronds = FrondMesh::default();
     if inputs.definition.fronds_enabled {
         if inputs.textures.fronds {
-            missing.push(Missing::FrondGeometry);
+            fronds = fronds::build(inputs, choices, &skeleton, &mut spend)?;
+            if fronds.fronds.is_empty() {
+                missing.push(Missing::FrondGeometry);
+            }
         } else {
             omitted.push(Part::Fronds);
         }
@@ -262,13 +269,14 @@ pub fn generate(
     // The cards are placed first: the bark takes what they leave, drawn with
     // less detail if it must be.
     let bark = bark::build(inputs, &skeleton, &spend)?;
-    if !bound_is_finite(bark.positions.iter().chain(&leaves.positions)) {
+    if !bound_is_finite(bark.positions.iter().chain(&leaves.positions).chain(&fronds.positions)) {
         return Err(Fallback::NotFinite);
     }
     Ok(Tree {
         branches: skeleton.branches,
         bark,
         leaves,
+        fronds,
         missing,
         omitted,
     })

@@ -125,6 +125,7 @@ pub fn import_generated(
     let mut handle = |found: &Option<String>| found.as_deref().map(|path| pool.intern(path));
     let bark_texture = handle(&textures.bark.found);
     let leaf_texture = handle(&textures.foliage.found);
+    let frond_texture = handle(&textures.fronds.found);
 
     let mut meshes = Vec::new();
     if !tree.bark.positions.is_empty() {
@@ -145,6 +146,16 @@ pub fn import_generated(
             &tree.leaves.uvs,
             &tree.leaves.indices,
             leaf_material(leaf_texture),
+        ));
+    }
+    if !tree.fronds.positions.is_empty() {
+        meshes.push(mesh(
+            "SptTreeFronds",
+            &tree.fronds.positions,
+            &tree.fronds.normals,
+            &tree.fronds.uvs,
+            &tree.fronds.indices,
+            frond_material(frond_texture),
         ));
     }
 
@@ -193,6 +204,23 @@ fn leaf_material(texture: Option<FixedString>) -> ImportedMaterial {
         },
         // Cutout alpha, as every vanilla leaf sheet is drawn, and either face
         // can face the camera.
+        alpha_test: true,
+        alpha_threshold: 0.5,
+        alpha_test_func: 6,
+        two_sided: true,
+        metalness_override: Some(0.0),
+        roughness_override: Some(LEAF_ROUGHNESS),
+        ..Default::default()
+    }
+}
+
+fn frond_material(texture: Option<FixedString>) -> ImportedMaterial {
+    ImportedMaterial {
+        textures: MaterialTextureSet {
+            base_color: texture,
+            ..Default::default()
+        },
+        // Cutout alpha, like leaf cards.
         alpha_test: true,
         alpha_threshold: 0.5,
         alpha_test_func: 6,

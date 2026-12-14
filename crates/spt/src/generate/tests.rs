@@ -50,6 +50,22 @@ pub(crate) struct Synth {
     fronds_enabled: u8,
     frond_map: String,
     frond_quads: Vec<Quad>,
+    // Frond parameters (TREE-GEN-004).
+    frond_level: u32,
+    frond_blades: u32,
+    frond_blades_per: u32,
+    frond_profile_curve: String,
+    frond_profile_segments: u32,
+    frond_lod_count: u32,
+    frond_lod_max_area: u32,
+    frond_lod_min_area: u32,
+    frond_lod_fuzziness: u32,
+    frond_lod_retention: u32,
+    frond_size_factor: u32,
+    frond_min_offset_angle: u32,
+    frond_max_offset_angle: u32,
+    frond_min_length_segments: u32,
+    frond_min_profile_segments: u32,
     /// The record and archive side of [`TreeInputs`].
     leaf: LeafShape,
     textures: TextureSources,
@@ -112,6 +128,22 @@ impl Synth {
             fronds_enabled: 0,
             frond_map: "Frond.tga".to_owned(),
             frond_quads: Vec::new(),
+            // Frond parameters (TREE-GEN-004).
+            frond_level: 2,
+            frond_blades: 1,
+            frond_blades_per: 1,
+            frond_profile_curve: profile(0.0, 1.0),
+            frond_profile_segments: 8,
+            frond_lod_count: 0,
+            frond_lod_max_area: 0,
+            frond_lod_min_area: 0,
+            frond_lod_fuzziness: 0,
+            frond_lod_retention: 0,
+            frond_size_factor: 100,
+            frond_min_offset_angle: 45,
+            frond_max_offset_angle: 90,
+            frond_min_length_segments: 2,
+            frond_min_profile_segments: 4,
             leaf: LeafShape::default(),
             textures: TextureSources {
                 bark: true,
@@ -170,6 +202,22 @@ impl Synth {
         }
         flag(&mut out, 13007, self.fronds_enabled);
         text(&mut out, 14002, &self.frond_map);
+        // Frond parameters (TREE-GEN-004).
+        value(&mut out, 13002, self.frond_level);
+        value(&mut out, 13003, self.frond_blades);
+        value(&mut out, 13004, self.frond_blades_per);
+        text(&mut out, 13005, &self.frond_profile_curve);
+        value(&mut out, 13006, self.frond_profile_segments);
+        value(&mut out, 13009, self.frond_lod_count);
+        value(&mut out, 13010, self.frond_lod_max_area);
+        value(&mut out, 13011, self.frond_lod_min_area);
+        value(&mut out, 13012, self.frond_lod_fuzziness);
+        value(&mut out, 13013, self.frond_lod_retention);
+        value(&mut out, 14004, self.frond_size_factor);
+        value(&mut out, 14005, self.frond_min_offset_angle);
+        value(&mut out, 14006, self.frond_max_offset_angle);
+        value(&mut out, 14007, self.frond_min_length_segments);
+        value(&mut out, 14008, self.frond_min_profile_segments);
         for l in &self.levels {
             word(&mut out, LEVEL_OPEN);
             text(&mut out, 6000, &l.disturbance);
@@ -268,7 +316,8 @@ fn every_parameter_in_the_table_is_read_and_nothing_else() {
     assert_eq!(read.definition.foliage.placement.count, 100.0);
     assert_eq!(read.definition.foliage.maps.len(), 2);
     assert_eq!(read.textures.bark, "C:\\Trees\\Bark.tga");
-    assert_eq!(read.textures.frond_maps, ["Frond.tga"]);
+    // Frond maps are only included when fronds are enabled (TREE-GEN-031).
+    assert_eq!(read.textures.frond_maps, Vec::<String>::new());
     assert_eq!(read.main_seed, 1234);
     // Children come from the block before.
     let counts: Vec<_> = read
@@ -1361,8 +1410,9 @@ fn outcomes_follow_what_is_enabled_and_what_resolves() {
         s.fronds_enabled = 1;
         s.textures.fronds = true;
     });
-    assert_eq!(Outcome::of(&fronds), Outcome::Partial);
-    assert_eq!(fronds.expect("tree").missing, [Missing::FrondGeometry]);
+    // Frond geometry is now built (TREE-GEN-004), so outcome is Generated.
+    assert_eq!(Outcome::of(&fronds), Outcome::Generated);
+    assert!(fronds.expect("tree").missing.is_empty());
     let sourceless = case(|s| s.fronds_enabled = 1);
     assert_eq!(Outcome::of(&sourceless), Outcome::Generated);
     assert_eq!(sourceless.expect("tree").omitted, [Part::Fronds]);
@@ -1392,16 +1442,22 @@ fn texture_names_resolve_to_the_sources_the_generator_is_told() {
         }
     );
     assert_eq!(found.foliage.tried, ["Leaf.dds", "trees\\leaves\\Leaf.dds"]);
-    assert_eq!(found.fronds.tried.len(), 2, "both folders, no quad");
+    // When fronds are not enabled, no frond resolution is attempted (TREE-GEN-031).
+    assert_eq!(found.fronds.tried.len(), 0);
     assert!(!names.resolve(None, &exists).sources().foliage);
     assert!(!names.resolve(Some(""), &exists).sources().foliage);
 
     // A frond quad on a leaf sheet that resolves is a frond source.
-    let mut with_quad = names.clone();
-    with_quad.frond_quads = 1;
+    // This requires fronds to be enabled so that frond_maps are included.
+    // Create a TextureNames with fronds enabled and a frond quad.
+    let mut with_quad = TextureNames {
+        bark: "C:\\Trees\\Bark.tga".to_owned(),
+        frond_maps: vec!["Frond.tga".to_owned()],
+        frond_quads: 1,
+    };
     let found = with_quad.resolve(Some("Leaf.dds"), &exists);
     assert!(found.sources().fronds);
-    assert_eq!(found.fronds.tried.len(), 4);
+    assert_eq!(found.fronds.tried.len(), 4, "frond map folders + leaf sheet folders");
 }
 
 #[test]

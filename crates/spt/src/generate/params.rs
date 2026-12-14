@@ -165,6 +165,21 @@ params! {
     FROND_QUADS: Vec<Quad> = 10004, as_quads, Provisional;
     FRONDS_ENABLED: bool = 13007, as_flag, Provisional;
     FROND_MAP: String = 14002, as_text, Provisional;
+    FROND_LEVEL: u32 = 13002, SptValue::as_u32, Provisional;
+    FROND_BLADES: u32 = 13003, SptValue::as_u32, Provisional;
+    FROND_BLADES_PER: u32 = 13004, SptValue::as_u32, Provisional;
+    FROND_PROFILE_CURVE: Curve = 13005, as_curve, Provisional;
+    FROND_PROFILE_SEGMENTS: u32 = 13006, SptValue::as_u32, Provisional;
+    FROND_LOD_COUNT: u32 = 13009, SptValue::as_u32, Provisional;
+    FROND_LOD_MAX_AREA: u32 = 13010, SptValue::as_u32, Provisional;
+    FROND_LOD_MIN_AREA: u32 = 13011, SptValue::as_u32, Provisional;
+    FROND_LOD_FUZZINESS: u32 = 13012, SptValue::as_u32, Provisional;
+    FROND_LOD_RETENTION: u32 = 13013, SptValue::as_u32, Provisional;
+    FROND_SIZE_FACTOR: u32 = 14004, SptValue::as_u32, Provisional;
+    FROND_MIN_OFFSET_ANGLE: u32 = 14005, SptValue::as_u32, Provisional;
+    FROND_MAX_OFFSET_ANGLE: u32 = 14006, SptValue::as_u32, Provisional;
+    FROND_MIN_LENGTH_SEGMENTS: u32 = 14007, SptValue::as_u32, Provisional;
+    FROND_MIN_PROFILE_SEGMENTS: u32 = 14008, SptValue::as_u32, Provisional;
     BARK_V_RANDOM: bool = 15002, as_flag, Provisional;
     BARK_TWIST: f32 = 15003, as_float, Provisional;
     FLARE_COUNT: u32 = 16003, SptValue::as_u32, Provisional;
@@ -326,6 +341,33 @@ pub struct Foliage {
     pub maps: Vec<LeafMap>,
 }
 
+/// One frond texture map.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FrondMap {
+    pub region: Quad,
+}
+
+/// The frond settings.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fronds {
+    pub level: u32,
+    pub blades: u32,
+    pub blades_per: u32,
+    pub profile_curve: Curve,
+    pub profile_segments: u32,
+    pub lod_count: u32,
+    pub lod_max_area: u32,
+    pub lod_min_area: u32,
+    pub lod_fuzziness: u32,
+    pub lod_retention: u32,
+    pub size_factor: u32,
+    pub min_offset_angle: u32,
+    pub max_offset_angle: u32,
+    pub min_length_segments: u32,
+    pub min_profile_segments: u32,
+    pub maps: Vec<FrondMap>,
+}
+
 /// Everything the generator reads from a definition. It holds no name or
 /// path (TREE-GEN-023): those are in [`DefinitionRead`].
 #[derive(Debug, Clone, PartialEq)]
@@ -336,6 +378,7 @@ pub struct Definition {
     pub levels: Vec<BranchLevel>,
     pub flare: Flare,
     pub foliage: Foliage,
+    pub fronds: Fronds,
     /// The settings call for fronds.
     pub fronds_enabled: bool,
 }
@@ -473,8 +516,55 @@ impl Definition {
             .map(|entry| reader.take(Some(entry), &FROND_MAP, None))
             .collect::<Result<Vec<_>, _>>()?;
         let frond_quads = reader
-            .take(first(FROND_QUADS.info.tag), &FROND_QUADS, None)?
-            .len();
+            .take(first(FROND_QUADS.info.tag), &FROND_QUADS, None)?;
+
+        // Parse frond parameters (TREE-GEN-004).
+        let frond_level = reader.take(first(FROND_LEVEL.info.tag), &FROND_LEVEL, None)?;
+        let frond_blades = reader.take(first(FROND_BLADES.info.tag), &FROND_BLADES, None)?;
+        let frond_blades_per = reader.take(first(FROND_BLADES_PER.info.tag), &FROND_BLADES_PER, None)?;
+        let frond_profile_curve = reader.take(first(FROND_PROFILE_CURVE.info.tag), &FROND_PROFILE_CURVE, None)?;
+        let frond_profile_segments = reader.take(first(FROND_PROFILE_SEGMENTS.info.tag), &FROND_PROFILE_SEGMENTS, None)?;
+        let frond_lod_count = reader.take(first(FROND_LOD_COUNT.info.tag), &FROND_LOD_COUNT, None)?;
+        let frond_lod_max_area = reader.take(first(FROND_LOD_MAX_AREA.info.tag), &FROND_LOD_MAX_AREA, None)?;
+        let frond_lod_min_area = reader.take(first(FROND_LOD_MIN_AREA.info.tag), &FROND_LOD_MIN_AREA, None)?;
+        let frond_lod_fuzziness = reader.take(first(FROND_LOD_FUZZINESS.info.tag), &FROND_LOD_FUZZINESS, None)?;
+        let frond_lod_retention = reader.take(first(FROND_LOD_RETENTION.info.tag), &FROND_LOD_RETENTION, None)?;
+        let frond_size_factor = reader.take(first(FROND_SIZE_FACTOR.info.tag), &FROND_SIZE_FACTOR, None)?;
+        let frond_min_offset_angle = reader.take(first(FROND_MIN_OFFSET_ANGLE.info.tag), &FROND_MIN_OFFSET_ANGLE, None)?;
+        let frond_max_offset_angle = reader.take(first(FROND_MAX_OFFSET_ANGLE.info.tag), &FROND_MAX_OFFSET_ANGLE, None)?;
+        let frond_min_length_segments = reader.take(first(FROND_MIN_LENGTH_SEGMENTS.info.tag), &FROND_MIN_LENGTH_SEGMENTS, None)?;
+        let frond_min_profile_segments = reader.take(first(FROND_MIN_PROFILE_SEGMENTS.info.tag), &FROND_MIN_PROFILE_SEGMENTS, None)?;
+
+        // Build FrondMap structs from frond quads (one per frond map, like leaf maps).
+        let mut frond_map_iter = frond_quads.into_iter();
+        let frond_maps_struct: Vec<FrondMap> = frond_maps
+            .iter()
+            .map(|_| {
+                FrondMap {
+                    region: frond_map_iter.next().unwrap_or(WHOLE_TEXTURE),
+                }
+            })
+            .collect();
+        let frond_quads_count = frond_maps_struct.len();
+
+        let fronds = Fronds {
+            level: frond_level,
+            blades: frond_blades,
+            blades_per: frond_blades_per,
+            profile_curve: frond_profile_curve,
+            profile_segments: frond_profile_segments,
+            lod_count: frond_lod_count,
+            lod_max_area: frond_lod_max_area,
+            lod_min_area: frond_lod_min_area,
+            lod_fuzziness: frond_lod_fuzziness,
+            lod_retention: frond_lod_retention,
+            size_factor: frond_size_factor,
+            min_offset_angle: frond_min_offset_angle,
+            max_offset_angle: frond_max_offset_angle,
+            min_length_segments: frond_min_length_segments,
+            min_profile_segments: frond_min_profile_segments,
+            maps: frond_maps_struct,
+        };
 
         Ok(DefinitionRead {
             definition: Definition {
@@ -487,12 +577,13 @@ impl Definition {
                     distance,
                     maps,
                 },
+                fronds,
                 fronds_enabled,
             },
             textures: TextureNames {
                 bark,
-                frond_maps,
-                frond_quads,
+                frond_maps: if fronds_enabled { frond_maps } else { Vec::new() },
+                frond_quads: if fronds_enabled { frond_quads_count } else { 0 },
             },
             main_seed,
             reads: reader.reads,
