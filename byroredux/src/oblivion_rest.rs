@@ -8,6 +8,7 @@ use byroredux_plugin::esm::{
     records::oblivion_actor_values::OBLIVION_ACTOR_VALUES,
 };
 use byroredux_scripting::obscript_more::PendingSleep;
+use byroredux_scripting::obscript_quests::ObScriptQuestTimers;
 use byroredux_scripting::oblivion_skill_use::{
     LEVEL_PICKS, LevelUp, SleepSource, apply_level_menu_picks,
 };
@@ -186,12 +187,22 @@ pub(crate) fn step_request(world: &World) -> bool {
     }
     match request.mode {
         RestMode::Bed(_) if !interrupted && hours <= 0.0 => {}
-        RestMode::Bed(_) => crate::systems::script_requests::finish_sleep(
-            world,
-            SleepSource::Bed(request.player),
-            hours,
-            interrupted,
-        ),
+        RestMode::Bed(_) => {
+            // #8034 — when a bed sleep is confirmed, clear the MenuMode elapsed
+            // timers so quest scripts see the sleep on the next frame regardless of
+            // their cadence. Without this, the timer may already be past the
+            // interval or not reset, making the chance of seeing the sleep about
+            // frame time over cadence.
+            if let Some(mut timers) = world.try_resource_mut::<ObScriptQuestTimers>() {
+                timers.menu_mode_elapsed.clear();
+            }
+            crate::systems::script_requests::finish_sleep(
+                world,
+                SleepSource::Bed(request.player),
+                hours,
+                interrupted,
+            );
+        }
         RestMode::Wait if !interrupted => {
             if let Some(mut time) = world.try_resource_mut::<crate::components::GameTimeRes>() {
                 time.advance_hours(hours);
