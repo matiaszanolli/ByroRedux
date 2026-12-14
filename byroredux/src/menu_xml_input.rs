@@ -209,6 +209,81 @@ mod tests {
         menu_document_takes_pointer_input(HudGameProfile::fallout3(), data_dir(FO3_ENV, FO3_DEFAULT));
     }
 
+    /// GUI-XML-001 / -002 on Oblivion (#6668): every menu document its inventory lists loads through
+    /// the game's `MenuProfile`, and each target a document shows as authored takes exactly one
+    /// activation per press and release, and is reachable from the keyboard.
+    ///
+    /// The documents with no target as authored are listed: the HUD layers, loading screens and
+    /// credits are display only; the three character-generation stubs ship as "NOT USED - SEE
+    /// skills_menu.xml INSTEAD"; `levelup_menu.xml` enables its buttons once its driver feeds it,
+    /// which `installed_oblivion_rest_documents_display_and_route_their_actions` clicks.
+    #[test]
+    #[ignore = "needs Oblivion game data on disk"]
+    fn oblivion_menu_documents_load_and_take_pointer_input() {
+        use byroredux_plugin::esm::test_paths::oblivion_data_dir;
+        let assets = HudAssets::open_in(HudGameProfile::oblivion(), &oblivion_data_dir())
+            .expect("the Oblivion menu archives");
+        let inventory = include_str!("../../docs/data/game-ui/menu-inventory-oblivion.tsv");
+        let documents = inventory
+            .lines()
+            .skip(1)
+            .filter_map(|row| {
+                let columns: Vec<&str> = row.split('\t').collect();
+                matches!(columns[3], "top-level menu" | "hud").then_some(columns[2])
+            })
+            .flat_map(|paths| paths.split(';'))
+            .filter(|path| *path != "none");
+
+        let (mut loaded, mut without_targets) = (0, Vec::new());
+        for path in documents {
+            let screen = ScreenTraits::new(1280.0, 720.0);
+            let mut menu = MenuRenderer::load_with_profile(&assets, path, screen, HudGameProfile::oblivion().menu)
+                .unwrap_or_else(|error| panic!("{path} loads through the Oblivion profile: {error:?}"));
+            loaded += 1;
+            let mut pressed = 0;
+            for target in menu.hit_targets() {
+                let (x, y) = (target.rect.x + target.rect.w / 2.0, target.rect.y + target.rect.h / 2.0);
+                // A target drawn under another leaves that point to the one on top.
+                if menu.hit_test(x, y).map(|hit| hit.tile) != Some(target.tile) {
+                    continue;
+                }
+                for event in [down(x, y), up(x, y)] {
+                    assert!(route(&mut menu, &event), "{path}");
+                }
+                let activated: Vec<usize> = menu.take_activations().iter().map(|hit| hit.tile).collect();
+                assert_eq!(activated, [target.tile], "{path}: one activation for the target pressed");
+                pressed += 1;
+            }
+            if pressed == 0 {
+                without_targets.push(path);
+                continue;
+            }
+            for event in [key(UiNamedKey::ArrowDown), key(UiNamedKey::Enter)] {
+                route(&mut menu, &event);
+            }
+            assert_eq!(menu.take_activations().len(), 1, "{path}: the keyboard reaches a target");
+        }
+        assert_eq!(loaded, 64, "inventoried Oblivion documents");
+        assert_eq!(
+            without_targets,
+            [
+                "menus\\main\\hud_info_menu.xml",
+                "menus\\main\\hud_reticle.xml",
+                "menus\\loading_menu.xml",
+                "menus\\loading_bar_ingame_menu.xml",
+                "menus\\loading_ingame_menu.xml",
+                "menus\\main\\hud_subtitle_menu.xml",
+                "menus\\levelup_menu.xml",
+                "menus\\birthsign_menu.xml",
+                "menus\\chargen\\attributes_menu.xml",
+                "menus\\chargen\\specilization_menu.xml",
+                "menus\\breath_meter_menu.xml",
+                "menus\\options\\credits_menu.xml",
+                "menus\\main\\safe_zone.xml",
+            ]
+        );
+    }
+
     /// The keyboard half, and the input-owner rule, without game data.
     #[test]
     fn keys_map_to_menu_navigation_and_input_goes_to_the_owner() {

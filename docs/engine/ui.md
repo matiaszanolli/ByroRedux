@@ -1405,6 +1405,17 @@ one activation for it, and a pair outside every tile yields none. The first live
 surface for a non-HUD menu is the FNV dialogue document (Phase 4, above), which
 routes the frame's input through `route` / `owns_input`.
 
+Oblivion is checked across its whole inventory (#6668):
+`menu_xml_input::tests::oblivion_menu_documents_load_and_take_pointer_input`
+loads all 64 documents of `menu-inventory-oblivion.tsv` through the game's
+`MenuProfile` and asserts that each target a document shows as authored takes
+one activation from a press and release, and that the keyboard reaches one. It
+lists the 13 documents with no such target: display-only layers, three stubs
+that ship as "NOT USED", and `levelup_menu.xml`, whose buttons its driver
+enables (`installed_oblivion_rest_documents_display_and_route_their_actions`).
+It does not stand in for native code, so a list a driver fills is not
+exercised by it.
+
 #### Race menu (GUI-PAGE-002 / 003)
 
 As built (checked 2026-11-27); the promise and what is still open are the
