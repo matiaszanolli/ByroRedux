@@ -143,6 +143,12 @@ void main() {
         if (length(dirB) < 1e-5) dirB = WATER_WAVE_FALLBACK_DIR_B;
         dirA = normalize(dirA);
         dirB = normalize(dirB);
+        // #6419 — the shore-refraction shape parameters are owned in core and
+        // read by name here and in the CPU crest sampler, never retyped.
+        if (refraction > 0.0) {
+            dirA = normalize(mix(dirA, shoreDir, refraction * WATER_SHORE_RIPPLE_TURN_SHARE));
+            dirB = normalize(mix(dirB, shoreDir, refraction * WATER_SHORE_RIPPLE_TURN_SHARE));
+        }
         float spatialA = max(abs(water.tune.x), WATER_WAVE_SPATIAL_FLOOR_A);
         float spatialB = max(abs(water.tune.y), WATER_WAVE_SPATIAL_FLOOR_B);
         float frequency = max(abs(water.misc.y), 0.0);

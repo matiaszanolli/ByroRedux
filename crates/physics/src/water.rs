@@ -41,7 +41,8 @@ use byroredux_core::ecs::components::water::{
     WaterBedField, WaterContact, WaterCurrentVolume, WaterFlow, WaterKind, WaterMaterial,
     WaterPlane, WaterSurfaceMesh, WaterVolume, WATERLINE_HYSTERESIS, WATER_SHORE_REFRACT_DEPTH,
     carrier_wave, WATER_SHORE_MIN_UPHILL_LEN, WATER_SHORE_REFRACT_MAX,
-    WATER_SWELL_BREAK_RATIO, WATER_SWELL_SHOAL_GAIN_MAX, WATER_WAVE_AMPLITUDE_MAX, WATER_WAVE_DEFAULT_SCROLL_A,
+    WATER_SHORE_RIPPLE_TURN_SHARE, WATER_SWELL_BREAK_RATIO, WATER_SWELL_SHOAL_GAIN_MAX,
+    WATER_SWELL_SHORE_TOWARD_RAMP, WATER_WAVE_AMPLITUDE_MAX, WATER_WAVE_DEFAULT_SCROLL_A,
     WATER_WAVE_DEFAULT_SCROLL_B, WATER_WAVE_FALLBACK_DIR_A, WATER_WAVE_FALLBACK_DIR_B,
     WATER_WAVE_MIX_A, WATER_WAVE_MIX_B, WATER_WAVE_PHASE_B_RATE, WATER_WAVE_RATE_MAX,
     WATER_WAVE_RATE_MIN, WATER_WAVE_SPATIAL_FLOOR_A, WATER_WAVE_SPATIAL_FLOOR_B,
@@ -486,6 +487,15 @@ pub fn local_current(kind: WaterKind, flow: WaterFlow, bed: Option<&WaterBedFiel
     }
 }
 
+/// Turn `dir` toward `shore_dir` by `share` (0..1). Mirrors the
+/// `mix(dir, shore_dir, share)` used in `water.vert`.
+fn turn_toward(dir: [f32; 2], shore_dir: [f32; 2], share: f32) -> [f32; 2] {
+    [
+        dir[0] + (shore_dir[0] - dir[0]) * share,
+        dir[1] + (shore_dir[1] - dir[1]) * share,
+    ]
+}
+
 /// The authored ripple's open-water amplitude: the material's amplitude times
 /// the weather's wind scale, clamped as `water.vert` clamps the uploaded
 /// `tune.w`. The crest sampler caps it further by the water under it; the
@@ -577,8 +587,16 @@ pub fn authored_wave_height_over_bed(
     // `water.vert`. Deriving the CPU directions before adding weather would
     // make buoyancy/submersion sample a different crest orientation whenever
     // atmospheric wind is active.
-    let dir_a = direction(scroll_a, WATER_WAVE_FALLBACK_DIR_A);
-    let dir_b = direction(scroll_b, WATER_WAVE_FALLBACK_DIR_B);
+    let mut dir_a = direction(scroll_a, WATER_WAVE_FALLBACK_DIR_A);
+    let mut dir_b = direction(scroll_b, WATER_WAVE_FALLBACK_DIR_B);
+
+    // #6419 — apply shore refraction to the ripple directions so the CPU crest
+    // sampler stays in sync with `water.vert` (which mixes toward shoreDir by
+    // `refraction * WATER_SHORE_RIPPLE_TURN_SHARE`).
+    if refraction > 0.0 && shore_len > WATER_SHORE_MIN_UPHILL_LEN {
+        dir_a = turn_toward(dir_a, shore_dir, refraction * WATER_SHORE_RIPPLE_TURN_SHARE);
+        dir_b = turn_toward(dir_b, shore_dir, refraction * WATER_SHORE_RIPPLE_TURN_SHARE);
+    }
     // #7563 — the rate multiplies the session time, so it comes from the
     // plane's wind-free motion: a gusting rate would slew the phase by
     // `time × d(rate)/dt`. `water.vert` reads the same speeds.

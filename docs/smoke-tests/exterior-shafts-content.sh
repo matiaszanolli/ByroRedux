@@ -12,7 +12,7 @@
 # hour the contrast is at least 0.05 and more than twice |value - repeat value|. Noon is printed, not judged.
 #
 # Each region was chosen at a strong part of its shaft, so a pass says the froxel sun shadow still acts there. It
-# does not say the shaft shows in the finished frame; Oblivion's does not. Never re-select a region from the captures
+# does not say the shaft shows in the finished frame; Oblivion's barely does. Never re-select a region from the captures
 # being measured. How the views were found, and what limits each: the fog design's "Content shaft pose scouting".
 #
 # Usage: docs/smoke-tests/exterior-shafts-content.sh [fnv|fo3|obl|sky|fo4|all]
@@ -54,7 +54,7 @@ else
 fi
 
 # fixture <game> -> sets DATA_DIR and ARGS for the fixture cell, and its VLM-SH-012 view (named by the owner
-# 2026-11-27): VIEW_POS, VIEW_FORWARD, LOW_HOUR and REGION (x0,y0,x1,y1 in the 1280x720 capture, ends excluded).
+# 2026-11-27, Oblivion's 2026-12-13): VIEW_POS, VIEW_FORWARD, LOW_HOUR and REGION (x0,y0,x1,y1 in the 1280x720 capture, ends excluded).
 # The comment above each view names the occluder.
 fixture() {
     case "$1" in
@@ -72,11 +72,9 @@ fixture() {
     obl) DATA_DIR="$GAMES/Oblivion/Data"
          ARGS=(--esm "$DATA_DIR/Oblivion.esm" --grid 0,0 --radius 1 --wrld Tamriel
                --bsa "$DATA_DIR/Oblivion - Meshes.bsa" --textures-bsa "$DATA_DIR/Oblivion - Textures - Compressed.bsa")
-         # TreeSugarMapleForestSU (REFR 0006276B) and neighbouring trees. TEMPORARY: the engine draws them as
-         # SpeedTree placeholder billboards, so measure this view again when real tree geometry replaces them.
-         # FAILS since 50abc1c22 (2026-11-28): the occluder was the placeholder's old leaf sheet. Needs a new
-         # view named by the owner; see the fog design's "Exterior shafts re-run (2026-12-05, #6726)".
-         VIEW_POS=2048,3380,-1848 VIEW_FORWARD=-0.80671,0.57358,0.14224 LOW_HOUR=17.5 REGION=432,149,532,181 ;;
+         # TreeWhitePineForest01 (REFR 00181823) on a ridge, against open sky. TEMPORARY: the engine draws it as
+         # a SpeedTree placeholder billboard, so measure this view again when real tree geometry replaces it.
+         VIEW_POS=6500,4899,1500 VIEW_FORWARD=-0.93661,0.30902,0.16515 LOW_HOUR=17.5 REGION=578,63,678,95 ;;
     sky) DATA_DIR="$GAMES/Skyrim Special Edition/Data"
          ARGS=(--esm "$DATA_DIR/Skyrim.esm" --grid 2,-4 --radius 1 --wrld Tamriel
                --bsa "$DATA_DIR/Skyrim - Meshes0.bsa" --bsa "$DATA_DIR/Skyrim - Meshes1.bsa")

@@ -693,6 +693,10 @@ pub const WATER_SWELL_SHOAL_GAIN_MAX: f32 = 1.6;
 pub const WATER_SHORE_REFRACT_DEPTH: f32 = 900.0;
 /// The largest share of the swell that the shore wave takes.
 pub const WATER_SHORE_REFRACT_MAX: f32 = 0.7;
+/// The share of the shore refraction by which the authored ripple pair (`dirA` /
+/// `dirB`) turns toward the shore: `refraction * WATER_SHORE_RIPPLE_TURN_SHARE`.
+/// A chosen value; the swell turns by the full refraction (#6419).
+pub const WATER_SHORE_RIPPLE_TURN_SHARE: f32 = 0.6;
 /// Refractive index of clean water, the default for a plane that authors none
 /// (`WaterMaterial::default`) and the one index the underwater god-ray march in
 /// `composite.frag` refracts the sun by (#6418). The CPU submersion state does not

@@ -32,13 +32,88 @@
 use byroredux_core::ecs::components::ActorValues;
 use byroredux_core::ecs::World;
 use byroredux_menuxml::menu::MenuAssets;
-use byroredux_menuxml::profile::{FontArchive, MenuProfile};
+use byroredux_menuxml::profile::{FontArchive, MenuProfile, MenuFamily};
 use byroredux_menuxml::tex::Rgba8;
 use byroredux_menuxml::{MenuRenderer, ScreenTraits};
 
 use crate::asset_provider::{open_with_numeric_siblings, Archive};
 use crate::inventory::PlayerVitals;
 use crate::systems::PlayerEntity;
+
+/// Parse a game INI file for HUD colour settings (GUI-HUD-006).
+/// Returns (red, green, blue) as f32 in 0..255 range.
+fn parse_hud_color_ini(data_dir: &std::path::Path) -> (f32, f32, f32) {
+    let ini_path = data_dir.join("Fallout_default.ini");
+    if !ini_path.is_file() {
+        // Default from shipped Fallout_default.ini: [Interface] iSystemColorHUDMainRed=26, Green=255, Blue=128
+        return (26.0, 255.0, 128.0);
+    }
+    let Ok(bytes) = std::fs::read(&ini_path) else {
+        return (26.0, 255.0, 128.0);
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    let mut red = 26.0;
+    let mut green = 255.0;
+    let mut blue = 128.0;
+    let mut in_interface = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') && line.ends_with(']') {
+            in_interface = line.eq_ignore_ascii_case("[Interface]");
+            continue;
+        }
+        if !in_interface {
+            continue;
+        }
+        if let Some((key, value)) = line.split_once('=') {
+            let key = key.trim();
+            let value = value.trim();
+            match key {
+                "iSystemColorHUDMainRed" => {
+                    if let Ok(v) = value.parse::<f32>() {
+                        red = v.clamp(0.0, 255.0);
+                    }
+                }
+                "iSystemColorHUDMainGreen" => {
+                    if let Ok(v) = value.parse::<f32>() {
+                        green = v.clamp(0.0, 255.0);
+                    }
+                }
+                "iSystemColorHUDMainBlue" => {
+                    if let Ok(v) = value.parse::<f32>() {
+                        blue = v.clamp(0.0, 255.0);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    (red, green, blue)
+}
+
+/// The HUD colour tint for FO3/FNV (GUI-HUD-006).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct HudColor {
+    pub red: f32,
+    pub green: f32,
+    pub blue: f32,
+}
+
+impl HudColor {
+    /// Default from shipped Fallout_default.ini.
+    pub const DEFAULT: Self = Self { red: 26.0, green: 255.0, blue: 128.0 };
+
+    /// Normalize to 0..1 range for the renderer's tint.
+    pub fn normalized(&self) -> [f32; 3] {
+        [self.red / 255.0, self.green / 255.0, self.blue / 255.0]
+    }
+}
+
+impl Default for HudColor {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
 
 /// One HUD bar's source: a label plus the AVIF editor id its fraction
 /// derives from.
@@ -628,6 +703,39 @@ pub(crate) fn launch_hud(
                     .unwrap_or(0.0);
                 if px_per_degree == 0.0 {
                     log::warn!("hud: compass strip '{compass_strip}' unavailable — compass fixed at north");
+                }
+            }
+
+            // Apply HUD colour tint for FO3/FNV (GUI-HUD-006).
+            // The Fallout_default.ini [Interface] iSystemColorHUDMain* settings
+            // tint the HUD art instead of rendering art-native white.
+            let hud_color = if matches!(profile.menu.family, MenuFamily::Fallout) {
+                // Extract data directory from misc_path (parent of the BSA file).
+                let data_dir = std::path::Path::new(&misc_path).parent().unwrap_or(std::path::Path::new("."));
+                let (r, g, b) = parse_hud_color_ini(data_dir);
+                Some(HudColor { red: r, green: g, blue: b })
+            } else {
+                None
+            };
+            if let Some(color) = hud_color {
+                let [r, g, b] = color.normalized();
+                // Apply to the assembled meters and compass.
+                for name in ASSEMBLED_METERS {
+                    renderer.set_override(name, "red", r);
+                    renderer.set_override(name, "green", g);
+                    renderer.set_override(name, "blue", b);
+                }
+                renderer.set_override("hud_compass", "red", r);
+                renderer.set_override("hud_compass", "green", g);
+                renderer.set_override("hud_compass", "blue", b);
+                // Also apply to the HUD root and common art containers.
+                renderer.set_override("HUDMainMenu", "red", r);
+                renderer.set_override("HUDMainMenu", "green", g);
+                renderer.set_override("HUDMainMenu", "blue", b);
+                for container in ["HitPoints", "ActionPoints"] {
+                    renderer.set_override(container, "red", r);
+                    renderer.set_override(container, "green", g);
+                    renderer.set_override(container, "blue", b);
                 }
             }
 

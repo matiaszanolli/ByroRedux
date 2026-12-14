@@ -1376,19 +1376,20 @@ mod tests {
             // read by name here and in the CPU crest sampler, never retyped.
             "uphillLen > WATER_SHORE_MIN_UPHILL_LEN",
             "smoothstep(0.0, WATER_SWELL_SHORE_TOWARD_RAMP, dot(swellDir, shoreDir))",
+            "refraction * WATER_SHORE_RIPPLE_TURN_SHARE",
         ] {
             assert!(vert.contains(needle), "water.vert lost `{needle}`");
         }
         for scrambling in ["dot(absolutePos.xz, swellDir)", "dot(absolutePos.xz, dirA)", "dot(absolutePos.xz, dirB)"] {
             assert!(!vert.contains(scrambling), "water.vert multiplies a position by a varying heading: `{scrambling}`");
         }
-        for retyped in ["uphillLen > 0.1", "smoothstep(0.0, 0.5, dot(swellDir"] {
+        for retyped in ["uphillLen > 0.1", "smoothstep(0.0, 0.5, dot(swellDir", "refraction * 0.6"] {
             assert!(!vert.contains(retyped), "water.vert retypes a shore constant: `{retyped}`");
         }
         let cpu = crate::source_scan::production_text(include_str!(
             "../../../physics/src/water.rs"
         ));
-        for retyped in ["shore_len > 0.1", "cosine / 0.5"] {
+        for retyped in ["shore_len > 0.1", "cosine / 0.5", "refraction * 0.6"] {
             assert!(!cpu.contains(retyped), "the CPU crest sampler retypes a shore constant: `{retyped}`");
         }
         let frag = include_str!("../../shaders/water.frag");

@@ -620,6 +620,7 @@
 #define WATER_BED_VALID_ALPHA_TOL 0.0001
 #define WATER_SHORE_REFRACT_DEPTH 900.0
 #define WATER_SHORE_REFRACT_MAX 0.7
+#define WATER_SHORE_RIPPLE_TURN_SHARE 0.6
 #define WATER_CLEAN_IOR 1.33
 // Underwater god-ray march budgets and tuning (#6526)
 #define UNDERWATER_GODRAY_STEPS 24u
