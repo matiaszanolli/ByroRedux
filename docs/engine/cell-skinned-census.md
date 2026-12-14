@@ -132,7 +132,7 @@ tentacle trap, and `furnitureIdleFlavor1Slave` moves the Fallout 4 armour workbe
 | Sequence-driven | NIF sequences are played by name on the reference: `PlayGroup` (TES4 CS / GECK wiki, *PlayGroup*) and `PlayGamebryoAnimation`, "a legacy nif file based animation" (CK wiki, *PlayGamebryoAnimation - ObjectReference*). Some movable statics play one continuous animation (GECK wiki, *Movable Static*) |
 | Graph-driven | `PlayAnimation` sends a named event to the object's animation graph (CK wiki, *PlayAnimation - ObjectReference*) |
 | Physics-driven, Havok bodies | Movable statics are subject to Havok physics (GECK wiki, *Movable Static*). **Open** (#7737): no source here says how a placed model's bodies and constraints drive its bones; see [§5.2](#52-what-the-local-sources-do-say-7737-7738) for what the sources do say. An original-game capture of a hanging reference would settle it |
-| Physics-driven, `BSClothExtraData` | The payload is a Havok Cloth packfile and the block carries Havok Cloth's simulate operator ([§5.2](#52-what-the-local-sources-do-say-7737-7738), #7738). **Open**: what the solver does with it (no description of it is available here) |
+| Physics-driven, `BSClothExtraData` | The payload is a Havok Cloth packfile ([§5.2](#52-what-the-local-sources-do-say-7737-7738), #7738). A community tool's documentation describes a particle simulation whose result poses the cloth bones ([§5.3](#53-public-documentation-on-havok-cloth-7738)). **Open**: how the solver steps it, and the payload's member layout |
 | Undriven skin (§6 row 1) | **Open** (#7739): whether the source engine skins it at all; draws the bind pose either way |
 | Rest differs from bind (§6 row 4) | The node pose (#7740), inferred from the files, not observed in the original game: see below |
 
@@ -169,9 +169,10 @@ original-game capture of such a model has been taken.
   `hclGatherSomeVerticesOperator`.
 
 So the solver the source engine runs is Havok Cloth. Nothing in `reference/` describes it: `havok-2013` has only the
-version patches of the `hcl` classes (`Common/Compat/Patches/*/hclPatches_*.cxx`), no cloth source. The class names say
-a simulate operator moves particles and a bone-deform operator is part of every payload, which is a reading of the
-names, not a description of what it writes.
+version patches of the `hcl` classes (`Common/Compat/Patches/*/hclPatches_*.cxx`), no cloth source, and the local wiki
+dumps have no page on it. The class names say a simulate operator moves particles and a bone-deform operator is part of
+every payload, which is a reading of the names, not a description of what it writes. [§5.3](#53-public-documentation-on-havok-cloth-7738)
+has what public documentation adds.
 
 **Havok bodies on bone nodes (#7737).** What the sources say, none of it about a placed model:
 
@@ -185,6 +186,44 @@ names, not a description of what it writes.
   mechanism, and no source ties it to a model placed as a movable static.
 
 Nothing settles #7737, so it stays open.
+
+### 5.3 Public documentation on Havok Cloth (#7738)
+
+Read on 2026-12-14.
+
+- **Havok's own material**: the [product page](https://www.havok.com/havok-cloth/), the
+  [product sheet](https://www.havok.com/wp-content/uploads/2025/03/havokcloth-productsheet.pdf) and a
+  [Preview Tool walkthrough](https://www.havok.com/blog/introduction-havok-cloth-preview-tool/) (Havok 2025.1). The
+  walkthrough names constraint stiffnesses, damping, drag and lift, and transitions between simulation and skinning.
+  None of the three says how the solver steps or what an operator does.
+- **Starfield Geometry Bridge** ([node reference](https://starfieldgeometrybridge.github.io/docs/user-manual/4-cloth-physics-nodes/),
+  [guide](https://starfieldgeometrybridge.github.io/docs/user-manual/4.1-cloth-physics-guide/)), a community Blender
+  add-on that writes Starfield cloth. Its authoring model:
+  - a particle at each vertex of a simulation mesh, with mass, radius and friction;
+  - fixed particles "copy movements from" a bone;
+  - constraints: standard link (holds a link at its default length), stretch link, bone plane and local range (keeps a
+    particle near its initial position);
+  - capsule and tapered-capsule colliders, each following a bone, plus gravity and a per-second damping;
+  - cloth bones driven by "the closest triangle from simulation".
+- **[DexesTTP's notes](https://github.com/Dexesttp/physics-project/blob/master/doc/cloth_data_notes.md)** (2016) on one
+  Fallout 4 clothing payload, unpacked to XML with hkxpack: gravity, damping and substeps; particle mass, radius,
+  friction and a fixed list; links as two particles, a rest length and a stiffness; bend and local-range sets; substeps,
+  solve iterations and constraint order on the simulate operator; vertex-particle pairs on the move-particles operator;
+  triangle-bone pairs and local bone transforms on the bone-deform operator. The author marks many members as guesses or
+  unknown.
+- **Reimplementations, nothing taken from them.** [havok-cloth](https://github.com/Kalmarv/havok-cloth) (GPL-3.0) reads
+  Sekiro and Elden Ring tagfiles, not Bethesda's data. It says its arithmetic follows the order "the games' code
+  performs it" and is checked against memory captures from the running games.
+  [HkxSimSharp](https://github.com/BladesawStudios/HkxSimSharp) (AGPL-3.0) does not say how its behaviour was obtained
+  or which Havok versions it matches. Both licences keep their code out of this MIT repository.
+
+**What this answers.** The add-on's account says what moves what: particles on a simplified mesh are simulated under
+constraints and collisions, fixed particles follow bones, and the cloth bones are posed from that mesh. DexesTTP's
+member list holds matching data. Both are about clothing or hair, not a placed static like the 43 Starfield models.
+
+**Still undescribed:** how the solver integrates, iterates and applies each constraint type in the Fallout 4 and
+Starfield versions, and the payload's member layout as a whole. #7738 stays open, and these models stay rigid
+(CSS-NG-001).
 
 ## 6. Sites the feature touches
 
