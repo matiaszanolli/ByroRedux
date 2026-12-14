@@ -12,7 +12,7 @@ parameter stream as tag-length-value data, and (2) emits a **placeholder billboa
 so TREE cells render *something* instead of failing or going treeless. It also holds a tree
 **generator**, which the engine calls only with the `render.tree_geometry_preview` setting on (off by
 default; Dim 3), and the offline tool that compares its output with the reference billboards (both
-under Settled facts; no numbered dimension covers the generator or the tool themselves).
+under Settled facts; Dim 7 covers the generator, no numbered dimension covers the tool itself).
 
 **Settled facts** (verify against code, then treat as premises):
 - `.spt` is a procedural tree *definition* (parameters, BezierSpline curves, texture names) —
@@ -153,13 +153,13 @@ with no panic or non-finite vertex; un-decoded trees render a billboard, never a
 
 ## Parameters (from $ARGUMENTS)
 
-- `--focus <dimensions>`: comma-separated numbers. Default: all 6.
+- `--focus <dimensions>`: comma-separated numbers. Default: all 7.
 - `--depth shallow|deep`: `shallow` = walker contract + wiring from source; `deep` = also run the
   corpus harness. Default `deep`.
 
 ## Extra Per-Finding Fields
 
-- **Dimension**: Walker Byte-Accounting | Placeholder Fallback | TREE→Billboard Wiring | Per-Game Variants | Tag Dictionary | NIFAL Material Translation
+- **Dimension**: Walker Byte-Accounting | Placeholder Fallback | TREE→Billboard Wiring | Per-Game Variants | Tag Dictionary | NIFAL Material Translation | Generator
 
 ## Phase 1: Setup
 
@@ -393,20 +393,24 @@ findings belong to `/audit-nifal`, not here.
 **Output**: `/tmp/audit/speedtree/dim_6.md`
 
 ### Dimension 7: Generator
-
-Paths: `crates/spt/src/generate/`
-
-The tree generator grows trunks, branches, and leaf cards from `.spt` definitions.
-This dimension checks that generator output is valid, consistent, and matches
-the expected format (TREE-GEN-001 through TREE-GEN-031). Specific checks include:
-- Valid parameter parsing and constraint checking (TREE-DEC-012)
-- LOD transition distances and geometry budgets
-- Material stage assignment across LOD levels
-- Wind parameter generation and persistence
-- Fallback handling for budget-exceeded or non-finite trees
-- Variant seed stability across repeated growth
-
-First step: `cargo test -p byroredux-spt parse_synthetic_spt`
+Paths: `crates/spt/src/generate/`, `crates/spt/src/import/generated.rs`
+First step: `cargo test -p byroredux-spt generate::`
+The premises and the finding bar are the **Generator** item under Settled facts; a wrong-looking shape
+is not by itself a finding.
+**Guards** (`generate/tests.rs` unless named): `every_parameter_in_the_table_is_read_and_nothing_else`,
+`a_variant_over_budget_loses_wood_detail_from_the_thinnest_level_up`,
+`passing_a_budget_is_a_fallback_naming_it`, `a_walk_that_stopped_is_a_fallback_naming_the_tag`,
+`hostile_values_never_panic_or_emit_a_non_finite_vertex`, `damaged_files_never_panic`,
+`the_same_inputs_give_the_same_bytes_on_any_thread`,
+`the_same_inputs_give_the_same_bytes_in_another_process`, `the_pick_does_not_move_between_builds`
+(`generate/prepared.rs`).
+**Checklist**:
+- The file is read only through the `Param` table (`params.rs`); a Consumed entry has a census check behind it.
+- Counts are checked against `Limits` (`Limits::FULL` carries the TREE PRD §8.1 values) before
+  allocation; output is finite or the variant is a named `Fallback`.
+- One definition, record inputs and seed give the same bytes on any thread and in any process.
+- The generator builds no detail levels and no wind data (see **Not here** above); their absence is not a gap.
+**Output**: `/tmp/audit/speedtree/dim_7.md`
 
 ## Phase 3: Output
 

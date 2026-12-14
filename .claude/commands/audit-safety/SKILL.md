@@ -20,20 +20,18 @@ a dimension whose Paths have no commits since the last `AUDIT_SAFETY_*` report.
 
 Census recipe: `grep -rwo unsafe <crate>/src | wc -l` for tokens, `grep -rnE 'unsafe[[:space:]]*\{' <crate>/src`
 for blocks — **read the hits**: word counts also match prose and source-scan strings (`byroredux` reports 10 tokens and
-only 6 real blocks). Re-measured 2026-12-09 at 4d8be3be9: since the 12-07 census (dbb7d35cf: 1061 tokens, 742 blocks, 128 `unsafe fn`, 48 `unsafe impl`) the
-renderer gained 7 blocks, two `unsafe fn` and three impls; no other crate's count moved. The blocks are the geometry read-back
-`extend_from_bytes` and its copy / read helpers in `vulkan/buffer.rs` (+3, #7721 44973ee6b), the `try_or_cleanup_submit!` macro in
-`vulkan/mod.rs` (+1, #7905), and the ignored headless cloud-deck harness `vulkan/cloud_noise/metrics.rs` (3 blocks, `unsafe fn measure` / `run`;
-test-only); the 15 → 6 drop in `texture_registry/mod.rs` is the bindless descriptor layer moving to `texture_registry/descriptors.rs` (9, #7916), not
-removed surface. Earlier per-sync deltas are in this file's git history:
+only 6 real blocks). Re-measured 2026-12-14 at c9ff6783c against the 12-09 census (4d8be3be9): the renderer lost three blocks
+net (the radiance cache's recording moved out of `context/draw.rs` into `record_radiance_cache` and the pipeline, c1c27b971),
+and `crates/plugin` gained its first two production blocks (the mmap reader, 8f082597c; Dim 2). No `unsafe fn` or
+`unsafe impl` count moved. Earlier per-sync deltas are in this file's git history:
 
-- `crates/renderer/src`: **1075** word tokens — 749 `unsafe {`
-  blocks, 130 declared `unsafe fn` (`grep -E '^\s*(pub(\([a-z]+\))?\s+)?unsafe fn'`; the loose `grep 'unsafe fn'` reads ~231: prose and source-scan
+- `crates/renderer/src`: **1072** word tokens — 746 `unsafe {` grep hits (741
+  blocks once the five comment and string-literal hits are dropped), 130 declared `unsafe fn` (`grep -E '^\s*(pub(\([a-z]+\))?\s+)?unsafe fn'`; the loose `grep 'unsafe fn'` reads ~231: prose and source-scan
   strings; the newest are the harness's `measure` / `run`, then the four radiance-cache fns (`dispatch` / `write_header` / `record_telemetry_readback` / `destroy`), `create_blas_storage` and `dispatch_local_fire`, and before them `texture::submit_initial_layouts`, #6146, and the local-grid / linear-capture record fns, and `TerrainPatchPass::record`, and `record_terrain_patch_blas` / `destroy_terrain_patch_blas` / the private `record_patch_blas_frame` in `blas_terrain_patch.rs`), 51 `unsafe impl` (49 `NoUninit`, the
   `buffer.rs` primitive macro and `[T; N]` blanket included, plus the two `AnyBitPattern` of the #7721 read-back, `u32` in `buffer.rs` and `Vertex` in `vertex.rs` (Dim 2); newest `NoUninit`: `BladeFragPush` in `groundcover.rs`, `GpuSkyAperturePlane` in `scene_buffer/gpu_types.rs`, `TerrainPatchPush` in `terrain_patch.rs`, `FarSunProjection` in `composite.rs`; earlier: `NoUninit for ScatterPush` / `BladePush` / `BenchPush`, #6033 02b828fff, then #6270
   dedf6c0d6 added `Push` (shadow filter), `AtrousPush`, `WaterPush`, `PresentationPushConstants` and both skin push structs
   and routed those casts plus the geometry / morph-weight / bind-inverse bulk views through `byte_view`, dropping their
-  hand-rolled `from_raw_parts` blocks), ~878 `SAFETY` mentions. Growth since 10-15 is new
+  hand-rolled `from_raw_parts` blocks), ~875 `SAFETY` mentions. Growth since 10-15 is new
   passes — `vulkan/shadow_filter.rs` (10 blocks + `unsafe fn destroy`) and the SKYAL cloud-shadow bake
   `vulkan/sky_cube/cloud_shadow.rs` (7 now, + `unsafe fn record` / `destroy`, c231f5b5f); since 10-31 the world-space combustion local
   grid `vulkan/volumetrics/local_grid.rs` (12 blocks now, #6533 / d3e3acc7b) and the M-LIGHT scene-linear capture
@@ -62,7 +60,8 @@ removed surface. Earlier per-sync deltas are in this file's git history:
   `CStr::from_ptr` block with `device_name_as_c_str`), and two `std::env::set_var` calls in `boot/cli.rs` / `boot/mod.rs` (`unsafe` since edition 2024; each
   commented as main-thread, before the process starts a thread: `init_logging` first thing in `boot::run`, then the `--boot` expansion, both ahead of the worker pool's threads — any `set_var` / `remove_var` reachable after a thread starts is the finding), `tools/byro-launcher/src/preflight.rs` 2 blocks (one is `describe`'s whole-body wrapper) + 1 `unsafe fn` (Vulkan loader probe; its two name reads
   are bounded `*_as_c_str()` since #5717),
-  `crates/plugin` test-only env-var edits, `crates/cxx-bridge` one `unsafe extern "C++"`,
+  `crates/plugin` 8 blocks (2 production in `src/esm/plugin_file.rs`, Dim 2; 6 test-only env-var edits in
+  `src/esm/test_paths.rs`), `crates/cxx-bridge` one `unsafe extern "C++"`,
   **`crates/xwma` 19 blocks** (new, 04c6eef82, #7413: 14 FFI call sites in `src/codec.rs` plus `unsafe impl Send for Codec`, 1 in `src/lib.rs`'s
   test module and 4 in `tests/corpus/process.rs`; Dim 1),
   and **`crates/bink2` 15 blocks, all in `src/simd.rs`** (new since 11-09, 8e11d49a4: AVX2 kernels behind a runtime
@@ -127,7 +126,7 @@ First step: `grep -nE 'unsafe|# Safety|extern "C' crates/fsr3-sys/src/lib.rs cra
   fn appears (then it becomes a live CRITICAL surface).
 
 ### 2. Memory Corruption / UB
-Paths: `crates/core/src/ecs/query.rs`, `crates/nif/src/{stream,header}.rs`, `crates/bink2/src/simd.rs`, `crates/renderer/src/vulkan/{buffer,scene_buffer/gpu_types,material}.rs`, `crates/renderer/src/mesh/geometry_ssbo.rs`, `crates/scripting/src/{json_util,jcontainers}.rs`, `Cargo.toml`
+Paths: `crates/core/src/ecs/query.rs`, `crates/nif/src/{stream,header}.rs`, `crates/bink2/src/simd.rs`, `crates/renderer/src/vulkan/{buffer,scene_buffer/gpu_types,material}.rs`, `crates/renderer/src/mesh/geometry_ssbo.rs`, `crates/scripting/src/{json_util,jcontainers}.rs`, `crates/plugin/src/esm/plugin_file.rs`, `Cargo.toml`
 First step: `grep -rnE 'transmute|from_raw_parts|set_len|from_utf8_unchecked|unsafe impl' crates byroredux tools --include='*.rs' | grep -v test`
 
 - **ECS cached-pointer contract** (#35/#1367): audit lives in `/audit-ecs` Dim 3 (four derefs, Miri job); report a
@@ -166,6 +165,13 @@ First step: `grep -rnE 'transmute|from_raw_parts|set_len|from_utf8_unchecked|uns
   reader shares `MAX_OBSCRIPT_VM_NESTING` (#7823, 8458f4d8c), `fontconfig.txt` is capped at 16 libraries / 1024 map lines /
   a 128 MiB shared inflate budget (#7826, aa8cc32bc), and the loose `.mat` graph walk stops at `MAX_PARENT_DEPTH` with one root
   (#7846, b5f837f55). A new native that sizes a container from a script or file integer needs the same ceiling.
+- **Mapped plugin bytes** (`crates/plugin/src/esm/plugin_file.rs`, MRS-IDX-008, 8f082597c): `PluginFile` is a read-only
+  `memmap2::Mmap`, so `bytes()` hands out `&[u8]` backed by the file for as long as the parse, preflight or content hash
+  holds it. The two blocks are the map and `release`'s `unchecked_advise_range` (`DontNeed`, unix only, rounded down to
+  `RELEASE_GRANULE`). The map's `SAFETY` comment rests on two assumptions to check, not to take: the engine never writes a
+  loaded plugin, and an outside tool replaces one by rename (an in-place rewrite changes bytes under a live slice; a
+  truncation is SIGBUS). Later re-reads of one placement do not use the map (`PluginSource::File`,
+  `esm/cell/placed_source.rs`, `read_exact_at`), so a short file is an `Err` there. Record offsets are `/audit-esm`.
 - **pex opcode decode** is no longer an unsafe surface: `OpCode::from_u8` is a safe table lookup and the crate inherits
   the workspace `forbid` (13831994c). Decoder correctness is `/audit-papyrus`.
 - **Bink 2 SIMD kernels** (`crates/bink2/src/simd.rs`, 15 blocks): each kernel is a safe `#[target_feature(enable = "avx2")]`
@@ -283,9 +289,9 @@ First step: `grep -rn undocumented_unsafe_blocks crates` (expect the one `deny` 
   (`cargo clippy -p byroredux-renderer --no-deps -- -D clippy::undocumented_unsafe_blocks`) re-lints the renderer on
   its own closure, so an upstream crate's new-toolchain clippy failure can no longer disarm the gate — confirm both survive. Confirm the `deny` is
   present and unescaped. The gate was red at f4dbde87b on the
-  radiance-cache blocks and clean again at dbb7d35cf. The lint sees `unsafe {}` blocks only: the 48 renderer `unsafe impl`s need a justification found by reading; `unsafe fn` bodies are covered
+  radiance-cache blocks and clean again at dbb7d35cf. The lint sees `unsafe {}` blocks only: the 51 renderer `unsafe impl`s need a justification found by reading; `unsafe fn` bodies are covered
   since edition 2024 (*unsafe_op_in_unsafe_fn* forces an inner `unsafe {}`), but the fn's own `# Safety` contract is still by reading. Crates outside the renderer have no such lint — sweep comment-less blocks
-  there by hand (re-checked 2026-11-22: every block in `fsr3-sys`, `nif`, `core`, `pex`, `byro-launcher`, `byroredux` and `bink2` carries a `SAFETY:` comment, `bink2` since 1de2673b7; `xwma`'s 19 checked 2026-11-28); a
+  there by hand (re-checked 2026-11-22: every block in `fsr3-sys`, `nif`, `core`, `byro-launcher`, `byroredux` and `bink2` carries a `SAFETY:` comment, `bink2` since 1de2673b7; `xwma`'s 19 checked 2026-11-28, `plugin`'s two mmap blocks 2026-12-14); a
   comment-less block is MEDIUM.
 - The audit's value is therefore the *truth* of each invariant, not its presence: for each new or changed block, does the
   stated precondition (device live, handles from this device, not in flight, pointer valid for the call) hold at THIS call
@@ -315,17 +321,21 @@ verification" (`/audit-concurrency` guardrail); report emitted validation errors
   (`acceleration/tests/blas_static_tests.rs`) pins the layout and the five call sites.
 - **Depth-capture format (#3570)**: `depth_capture_record_copy` / `depth_capture_finish_readback` (`context/depth_capture.rs`)
   consult the live depth format; D16 devices refuse rather than misdecode as f32.
-- **Radiance-cache scaffold (65abea8bd, `vulkan/radiance_cache.rs`, `shaders/radiance_cache_{update,resolve}.comp`)** runs
-  every frame. Fixed in dbb7d35cf, guard against regression: the buffer is zero-filled and given its header at creation
-  (`initialize_buffer`) and `write_header` is recorded before the update dispatch, because every shader masks its slot
-  with `cacheEntryCount` and `robust_buffer_access` is off (`the_header_is_written_before_anything_reads_it`); the size
-  covers the 32 B std430 offset of `entries[]` (`the_buffer_covers_the_header_and_every_entry`); `TRANSFER_SRC` usage
-  for the telemetry copy; the triangle set-2 layout is FRAGMENT-visible; both `validate_set_layout` errors go through
-  `try_or_cleanup!`. Both tests are source / arithmetic checks: GPU-assisted validation of the shaders' indexing has not
-  run to completion (it segfaulted on lavapipe and did not finish on a 4070 Ti, cause unknown). Still true:
-  `CACHE_ENTRY_STRIDE` reserves 64 B where the SPIR-V `ArrayStride` is 48 (over-allocation, commented at the constant).
-  The telemetry readback keeps each slot's 8 bytes apart (`telemetry_slot_offset`, #7871 cd6d248ce, `each_frame_slot_reads_back_its_own_telemetry`),
-  so a harvest after its own fence never reads the other slot's in-flight copy. Its barriers are `/audit-concurrency` Dim 2.
+- **Radiance cache (RCG, 65abea8bd; `vulkan/radiance_cache.rs`, `shaders/radiance_cache_{update,resolve}.comp`,
+  `shaders/include/radiance_cache.glsl`)** records only under `--rt-test-lod-telemetry` and only with this frame's TLAS
+  written (`record_radiance_cache`, `context/dispatch_skin_and_cluster.rs`; 925f3ac9e, c1c27b971), so the CI validation
+  lane never runs it. The update pass now traces real paths (3212c17c1); the resolve pass does not accumulate yet. Guard
+  against regression (dbb7d35cf): the buffer is zero-filled and given its header at creation (`initialize_buffer`) and
+  `write_header` is recorded before the update dispatch, because every shader masks its slot with `cacheEntryCount` and
+  `robust_buffer_access` is off (`the_header_is_written_before_anything_reads_it`); the size covers the 32 B std430 offset
+  of `entries[]` (`the_buffer_covers_the_header_and_every_entry`); `TRANSFER_SRC` usage for the telemetry copy; the
+  shared set-2 layout is FRAGMENT | COMPUTE visible; both `validate_set_layout` errors go through `try_or_cleanup!`. Both
+  tests are source / arithmetic checks. c1c27b971 reports a validation-clean Cornell capture with the flag on; no completed
+  GPU-assisted run over the shaders' indexing is recorded. Still true: `CACHE_ENTRY_STRIDE` reserves 64 B where the GLSL
+  struct is 48 B under std430 (over-allocation, noted at the constant; the include's "64 B" comments are wrong). The
+  telemetry readback keeps each slot's 8 bytes apart (`telemetry_slot_offset`, #7871 cd6d248ce,
+  `each_frame_slot_reads_back_its_own_telemetry`), so a harvest after its own fence never reads the other slot's in-flight
+  copy. Its barriers are `/audit-concurrency` Dim 2.
 - `VK_KHR_ray_query` is enabled and feature-gated before any ray-query use.
 - **Compute layout hygiene**: images used as storage-write + sampled-read stay in `GENERAL`; `initialize_layouts`
   transitions every mip / FIF slot once; caustic / volumetric-inject CLEAR-before-COMPUTE (a missing clear is
@@ -368,7 +378,7 @@ First step: `cargo test -p byroredux-renderer gpu_material gpu_instance gpu_came
   `bindings.glsl` plus its standalone shader copies change together.
 
 ### 7. GPU-Fed Data & Shader Loop Bounds
-Paths: `crates/renderer/shaders/{triangle.frag,include/bindings.glsl}`, `crates/renderer/src/{shader_constants.rs,shader_constants_data.rs}`, `crates/renderer/src/texture_registry/{mod,descriptors}.rs`, `byroredux/src/material_translate/`, `byroredux/src/app_frame.rs`, `crates/core/src/ecs/resources/skin_slot_pool.rs`
+Paths: `crates/renderer/shaders/{triangle.frag,radiance_cache_update.comp,include/bindings.glsl,include/path_walk.glsl}`, `crates/renderer/src/{shader_constants.rs,shader_constants_data.rs}`, `crates/renderer/src/texture_registry/{mod,descriptors}.rs`, `byroredux/src/material_translate/`, `byroredux/src/app_frame.rs`, `crates/core/src/ecs/resources/skin_slot_pool.rs`
 First step: `cargo test -p byroredux-renderer shader_constants && cargo test -p byroredux bone_palette_overflow`
 
 - **RT glass loop bound**: the unbounded-recursion guard is `MAX_REFRACT_PASSTHRUS` (`= 2 + 2 * MAX_RAY_QUALITY_TIER`,
@@ -378,6 +388,8 @@ First step: `cargo test -p byroredux-renderer shader_constants && cargo test -p 
   orthonormal basis (`include/math_common.glsl`) replaces the degenerate `cross(N, up)` near vertical (#820).
   `GLASS_RAY_BUDGET` is now the tier-3 ceiling for telemetry, **not** a runaway cap (`glass_ray_limit` stays in
   the GPU ABI for comparison only), so an unenforced budget at a call site is not a hang risk.
+- **GI path loop**: the bounded walk is `shaders/include/path_walk.glsl`, shared by `triangle.frag` and the radiance
+  cache's update pass, looping to `int(MAX_PATH_SEGMENTS)` (generated from `shader_constants_data.rs`).
 - **NaN/Inf reaching the GPU**: `translate_material` seeds `f32::NAN` into `Material.metalness`/`roughness`;
   `Material::resolve_pbr` (`/audit-ecs` Dim 8) is the only place that clamps them. Every renderer-bound `Material`
   producer must run `resolve_pbr()` or build already-finite values. Collision translate

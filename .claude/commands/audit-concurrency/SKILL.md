@@ -160,7 +160,7 @@ First step: `git log --since=<last-report-date> --format='%h %s' -- crates/rende
   readback commit through `discard_` / `promote_skip_clear_latches` after `queue_submit` returns `Ok` (#6811, 8f95465c4;
   `the_linear_capture_copy_is_promoted_after_submit_not_at_record_time`) — the screenshot and depth-capture twins still arm at record time;
   `sky_cube.rs::record_bake` runs mid-frame (`context/build_and_upload_instances.rs`) — check its
-  publish barrier before the first consumer. Evidence is a `BYRO_VALIDATION` capture, not reading.
+  publish barrier before the first consumer (FRAGMENT, plus COMPUTE since c1c27b971 for the radiance cache's update pass). Evidence is a `BYRO_VALIDATION` capture, not reading.
 - **Passes new since 2026-10-15.** The direct-shadow filter (`shadow_filter.rs`, dispatched inside
   `record_svgf_pass`, or on the SVGF-absent fallback; both go through `record_shadow_filter`, which also brackets
   its own GPU timer pair since fc83608d3) reads the current frame's ReSTIR reservoir buffer that `triangle.frag` wrote (FRAGMENT_WRITE →
@@ -175,17 +175,22 @@ First step: `git log --since=<last-report-date> --format='%h %s' -- crates/rende
 - **Exposure meter** (`exposure_meter.rs`): post-bloom composite → `exposure_meter.comp` → this frame's
   `ExposureResource` slot, sampled unconditionally by `presentation.frag` and the FSR dispatch — the slot
   write must be published before both consumers, in fixed mode too.
-- **Radiance cache (RCG scaffold, 65abea8bd; barriers dbb7d35cf).** `RadianceCachePipeline::dispatch` (`radiance_cache.rs`),
-  called from `context/draw.rs` right after `dispatch_skin_and_cluster` every frame: entry barrier (previous frame's
-  compute / transfer writes and fragment reads) → `cmd_update_buffer` header → TRANSFER → COMPUTE | FRAGMENT → update
-  dispatch → COMPUTE → COMPUTE → resolve dispatch over the whole table → COMPUTE → TRANSFER, header copy to a host
-  readback, TRANSFER → HOST (harvested in `sync_and_acquire_frame.rs`), then `draw.rs`'s COMPUTE → FRAGMENT barrier for
-  `triangle.frag`'s set 2 lookup (the update pass writes a test pattern; no ray-traced update yet). One device-local
-  SSBO serves both frame slots, riding the all-slots wait (rider 17 in `sync.rs`); the telemetry readback is 8 bytes per slot
-  (`telemetry_slot_offset`, #7871 cd6d248ce, `each_frame_slot_reads_back_its_own_telemetry`), so it needs no rider and a harvest after its
-  own fence never reads the other slot's copy — a shared readback offset is the regression. The entry barrier rests on reading, not validation: removing it raised no hazard on
-  lavapipe, while removing the post-header barrier raised READ_AFTER_WRITE. Resource usage and initialisation are
-  `/audit-safety` Dim 5.
+- **Radiance cache (RCG, 65abea8bd; barriers dbb7d35cf; traced update 3212c17c1 / c1c27b971).**
+  `VulkanContext::record_radiance_cache` (`context/dispatch_skin_and_cluster.rs`; `context/draw.rs` calls it after the sky
+  bake and the ground-cover model tier) records only under `--rt-test-lod-telemetry` and only with this frame's TLAS
+  written (925f3ac9e), so neither a default run nor the CI validation lane exercises it. `RadianceCachePipeline::dispatch`
+  (`radiance_cache.rs`): entry barrier (previous frame's compute / transfer writes and fragment reads) → `cmd_update_buffer`
+  header → TRANSFER → COMPUTE | FRAGMENT → update dispatch (traced paths through `include/path_walk.glsl`; binds the
+  texture, scene and cache sets; skipped when `cache_update_stride` is 0) → COMPUTE → COMPUTE → resolve dispatch over the
+  whole table (no accumulation yet) → COMPUTE → TRANSFER, header copy to a host readback, TRANSFER → HOST (harvested in
+  `sync_and_acquire_frame.rs` under the same flag) → COMPUTE → FRAGMENT for `triangle.frag`'s set 2 lookup. The update
+  pass is a COMPUTE reader of this frame's TLAS and sky bake, so both publishes must reach `COMPUTE_SHADER`. One
+  device-local SSBO serves both frame slots, riding the all-slots wait (rider 17 in `sync.rs`); the telemetry readback is
+  8 bytes per slot (`telemetry_slot_offset`, #7871 cd6d248ce, `each_frame_slot_reads_back_its_own_telemetry`), so it needs
+  no rider and a harvest after its own fence never reads the other slot's copy — a shared readback offset is the
+  regression. The entry barrier rested on reading, not validation, when measured on the pre-3212c17c1 scaffold: removing it
+  raised no hazard on lavapipe, while removing the post-header barrier raised READ_AFTER_WRITE. Resource usage and
+  initialisation are `/audit-safety` Dim 5.
 - **Combustion local grid (#6533, d3e3acc7b).** `volumetrics/local_grid.rs` `record_frame` (the `volumetrics_local_sim.comp`
   atlas sim, Stage B2 of `VolumetricsPipeline::dispatch`) runs BEFORE the froxel injection, which reads this frame's atlas
   and writes the irradiance field; Stage F's `composite_barriers` (atlas state + optical + irradiance, COMPUTE → FRAGMENT)
@@ -246,7 +251,7 @@ First step: `git log --since=<last-report-date> --format='%h %s' -- crates/rende
 
 ### Dimension 3: ECS Lock Ordering & Deadlock (system level)
 Paths: `crates/core/src/ecs/{world,lock_tracker}.rs`, `byroredux/src/systems/`, `byroredux/src/extensions/`, `byroredux/src/memory_report/`, `.github/workflows/ci.yml`
-First step: `BYRO_LOCK_ORDER_CHECK=1 cargo test -p byroredux` and the same with `-p byroredux-scripting` — the binary's graph is where every recent cycle lived (#4982–#4984, #5025, #5371, #5372, #5535, #5954, #6101, #6208, #6209, #6561, #6618, #7063, #7093, the two pre-baseline questions of the 2026-11-22 ECS audit (fad27f4fe, f3c78ac2f, below), the door pair of 4288659fa, #7802 and #7806, and the untracked `live_body` / `live_forms` pool-before-component cycle that kept the lane red from 98aa53db9 to 4c1d54cc0; core alone stays green) — then CI's form, the `cargo test (lock-order detector enabled)` step of the `cargo-test` job (`cargo test --workspace --no-fail-fast` with `BYRO_LOCK_ORDER_CHECK=1`, the same package selection as the plain step so the binaries are reused; the separate *lock-order-check* job and its `--exclude byroredux-ui` are gone, 0f2156f7c). A nonzero failure count is a hard regression; the lane was red for exactly that from the XCT door-fade test (98aa53db9, 2026-11-14) until 4c1d54cc0, so a red detector step is a real inversion, not CI noise. Re-run the First step for the current state; no past green count stands in for it. The last red states were the `ActorValues` → `ActorValueNames` → `ActorValues` cycle in `obscript_effects::tests::actor_value_commands_translate_the_code_and_set_mod_damage_and_restore` (#7063, fixed in 4cad5d974: `reset_health` in `obscript_actor_values.rs` drops the `ActorValueNames` guard before `clear_actor_value_damage`) and the `Door` → `TwoStateActivator` → `Door` cycle that failed eight door tests (`systems::door::tests::*` plus `interaction::tests::door_prompts_and_motion_share_the_lock_order`): the `door.state` command (`commands/door.rs`, 180080de7) held a `world.get::<Door>` guard across `world.get::<TwoStateActivator>`, the reverse of the sorted `query_2_mut::<TwoStateActivator, Door>` in `door_motion_system`. Regression guard: fixed in 04d1e99ae (#7093, the command now reads the activator, lock and form ID first and `Door` last), pinned by `door_state_and_door_motion_share_the_lock_order` (`commands/door.rs`, fails alone under the detector against the old order). The scripting lane was red again after that measurement: `worn_form` held `EquipmentSlots` while taking `Inventory`, a pair `query_2_mut_mut` locks in `TypeId` order, which moves with the unified feature set, so only the `-p byroredux-scripting` lane failed (#7468, fixed in 5f5dbc586) — a green workspace lane does not clear the per-crate ones. The converse held from 86e8a2f8b (#7837, 2026-12-09): `inventory::tests::a_non_playable_item_is_not_listed_and_stays_on_its_source` held two `Inventory` guards across `world.get::<EquipmentSlots>`, the reverse of `transfer_loot`'s `TypeId`-sorted pair in the workspace build, so only CI's workspace lane failed while `-p byroredux` stayed green (#7992; the test drops its guards first)
+First step: `BYRO_LOCK_ORDER_CHECK=1 cargo test -p byroredux` and the same with `-p byroredux-scripting` — the binary's graph is where every recent cycle lived (#4982–#4984, #5025, #5371, #5372, #5535, #5954, #6101, #6208, #6209, #6561, #6618, #7063, #7093, the two pre-baseline questions of the 2026-11-22 ECS audit (fad27f4fe, f3c78ac2f, below), the door pair of 4288659fa, #7802 and #7806, and the untracked `live_body` / `live_forms` pool-before-component cycle that kept the lane red from 98aa53db9 to 4c1d54cc0; core alone stays green) — then CI's form, the `cargo test (lock-order detector enabled)` step of the `cargo-test` job (`cargo test --workspace --no-fail-fast` with `BYRO_LOCK_ORDER_CHECK=1`, the same package selection as the plain step so the binaries are reused; the separate *lock-order-check* job and its `--exclude byroredux-ui` are gone, 0f2156f7c). A nonzero failure count is a hard regression; the lane was red for exactly that from the XCT door-fade test (98aa53db9, 2026-11-14) until 4c1d54cc0, so a red detector step is a real inversion, not CI noise. Re-run the First step for the current state; no past green count stands in for it. The last red states were the `ActorValues` → `ActorValueNames` → `ActorValues` cycle in `obscript_effects::tests::actor_value_commands_translate_the_code_and_set_mod_damage_and_restore` (#7063, fixed in 4cad5d974: `reset_health` in `obscript_actor_values.rs` drops the `ActorValueNames` guard before `clear_actor_value_damage`) and the `Door` → `TwoStateActivator` → `Door` cycle that failed eight door tests (`systems::door::tests::*` plus `interaction::tests::door_prompts_and_motion_share_the_lock_order`): the `door.state` command (`commands/door.rs`, 180080de7) held a `world.get::<Door>` guard across `world.get::<TwoStateActivator>`, the reverse of the sorted `query_2_mut::<TwoStateActivator, Door>` in `door_motion_system`. Regression guard: fixed in 04d1e99ae (#7093, the command now reads the activator, lock and form ID first and `Door` last), pinned by `door_state_and_door_motion_share_the_lock_order` (`commands/door.rs`, fails alone under the detector against the old order). The scripting lane was red again after that measurement: `worn_form` held `EquipmentSlots` while taking `Inventory`, a pair `query_2_mut_mut` locks in `TypeId` order, which moves with the unified feature set, so only the `-p byroredux-scripting` lane failed (#7468, fixed in 5f5dbc586) — a green workspace lane does not clear the per-crate ones. The converse held from 86e8a2f8b (#7837, 2026-12-09): `inventory::tests::a_non_playable_item_is_not_listed_and_stays_on_its_source` held two `Inventory` guards across `world.get::<EquipmentSlots>`, the reverse of `transfer_loot`'s `TypeId`-sorted pair in the workspace build, so only CI's workspace lane failed while `-p byroredux` stayed green (#7992, 0389e0ac4; the test drops its guards first)
 Machinery — TypeId-sorted pairs, tracker-scope arming, `lock_tracker` internals (check-before-insert,
 `GRAPH` poison recovery, recursive-read warning) and poison resolution — is `/audit-ecs` Dim 1; do not
 re-audit it here. This dimension owns how *systems* use it.
@@ -375,7 +380,7 @@ The access model and the mechanical declaration guard (`system_access_declaratio
 `sys.accesses` (`byroredux/src/commands/world_info.rs`) is the operator view of the same report.
 **Checklist**:
 - **Confirm the proof is live**: the two tests above are not `#[ignore]`d, the report's non-vacuity floors
-  (≥9 parallel systems, ≥7 pairs) still hold, and `PARALLEL_SYSTEMS.len()` equals the `add_to_with_access` registration count (`the_parallel_system_table_covers_every_parallel_registration`). Registration lives in `byroredux/src/boot/schedule/`: `register_update_systems` is five contiguous order segments called in file order (#6359, 4ab5766e3), and since #5802's wave the segment functions, `register_post_update_systems` and `register_late_systems` are flat lists of calls into one file per subsystem (`update/<domain>/`, `post_update/`, `late/` — #6703 22e0f71fc, #6704 49aa54e36; the Late hub pin fell 858 → 16), each hub pinned by `per_frame_driver_functions_stay_within_their_size_pins` (code lines only, #6720). Order that file position used to carry is now a named constraint beside the later system: `Scheduler::run_before` / `run_after`, applied by `resolve_order` (#6702, 065aac9c4; an unknown name, a forbidden cross-stage/phase edge or a cycle panics at `build_scheduler`). A moved system keeps its declared access (`Access::with` lets a subsystem export its own declarations, #6701), so after any such move diff `system_names()` / `access_report()`. The ordering guards in `boot/schedule/mod.rs` (`schedule_order`) read the BUILT schedule, not registration text (#6684, 2a02c5446): `runs_before` counts two parallel systems in one stage as unordered, and a renamed or env-gated-off name panics rather than passing (`BYRO_NO_AI_LOCOMOTION` drops the AI movers). The kill-switch / timing pins stay text scans because they cover env-gated source branches.
+  (≥8 parallel systems, ≥6 pairs) still hold, and `PARALLEL_SYSTEMS.len()` equals the `add_to_with_access` registration count (`the_parallel_system_table_covers_every_parallel_registration`). Registration lives in `byroredux/src/boot/schedule/`: `register_update_systems` is five contiguous order segments called in file order (#6359, 4ab5766e3), and since #5802's wave the segment functions, `register_post_update_systems` and `register_late_systems` are flat lists of calls into one file per subsystem (`update/<domain>/`, `post_update/`, `late/` — #6703 22e0f71fc, #6704 49aa54e36; the Late hub pin fell 858 → 16), each hub pinned by `per_frame_driver_functions_stay_within_their_size_pins` (code lines only, #6720). `register_pre_physics_systems` (`pre_physics.rs`, `Stage::PrePhysics`, after PostUpdate and before Physics, 8f082597c) is exclusive-only: `push_kinematic_blocking`, `player_controller_system` (moved out of Early's parallel batch), then the AI movers as `NamedSystem`-wrapped closures with the gait / walk-animation / transition and graph-locomotion drivers. Transform propagation runs only in PostUpdate, so a `Transform` written in PrePhysics reaches `GlobalTransform` a frame later unless the writer publishes it. Order that file position used to carry is now a named constraint beside the later system: `Scheduler::run_before` / `run_after`, applied by `resolve_order` (#6702, 065aac9c4; an unknown name, a forbidden cross-stage/phase edge or a cycle panics at `build_scheduler`). A moved system keeps its declared access (`Access::with` lets a subsystem export its own declarations, #6701), so after any such move diff `system_names()` / `access_report()`. The ordering guards in `boot/schedule/mod.rs` (`schedule_order`) read the BUILT schedule, not registration text (#6684, 2a02c5446): `runs_before` counts two parallel systems in one stage as unordered, and a renamed or env-gated-off name panics rather than passing (`BYRO_NO_AI_LOCOMOTION` drops the AI movers). The kill-switch / timing pins stay text scans because they cover env-gated source branches.
 - **Blind spots of the guard** (audit by hand): since #6685 (c98a4552f) the scan is a `syn` syntax-tree walk
   (`byroredux/src/acquisition_scan.rs`, test-only; `syn` is a dev-dependency of the bin) — comments, strings and
   `#[cfg(test)]` items cannot match, a helper's acquisitions are followed through the call (depth-limited), a
@@ -384,12 +389,13 @@ The access model and the mechanical declaration guard (`system_access_declaratio
   `.with(delegate)` paths). A listed `(source, entry)` pair whose source no longer defines `entry` fails the scan instead
   of reading nothing (#7489, a906dbdea, when `refresh_action_state` moved to `input_actions.rs`), and the effect scan's
   `FRAGMENT_EFFECTS_SRC` is held to every file under `fragment/effects/` by `fragment_effects_src_covers_every_effect_file`
-  (#7478, 1223ccccb, as `condition_src_covers_every_condition_file` does for the evaluator). It still reads turbofish `query` / `query_mut` / `resource` / `resource_mut` (+ `try_`),
+  (#7478, 1223ccccb, as `condition_src_covers_every_condition_file` does for the evaluator); `COMBAT_SRC`, the concat of
+  the `combat/` production files (split in c1b44da3d), has no such guard, so a new file there is unscanned until listed. It still reads turbofish `query` / `query_mut` / `resource` / `resource_mut` (+ `try_`),
   `world.get` / `get_mut` / `has`, `PlayerEntity::get`, `drain_into_resource` (#6707) and generic `remove_component` /
   `insert_component` (#4994, #4821) — not `query_2_mut`, `resource_2_mut` or inferred types; it follows calls
   within a listed file but cross-file hops only where `PARALLEL_SYSTEMS` lists them (#4994,
-  `cross_file_hops_and_get_forms_reach_their_acquisitions`); closures; exclusive systems (twenty-two have their own
-  completeness scan, `*_declares_everything_it_acquires`, `npc_dialogue_selection_declares_everything_the_spoken_fragment_path_acquires` or
+  `cross_file_hops_and_get_forms_reach_their_acquisitions`); closures; exclusive systems (twenty-three have their own
+  completeness scan, `player_controller_system` among them via `PLAYER_CONTROLLER_SURFACE`; `*_declares_everything_it_acquires`, `npc_dialogue_selection_declares_everything_the_spoken_fragment_path_acquires` or
   `extension_custom_event_dispatch_declares_its_snapshot_queues_and_commands`, new with #7480, 1223ccccb, which also widened the
   combat AI / combat input hop lists for #7479 — `npc_combat_ai_system`, `interaction_system`, `container_loot_system` and `combat_damage_system` (#6546,
   5129240c4: M43 made their rows under-declare; a new read in one of these must reach its row in the same change — `supports_rest`'s `CharacterRuleset` read is declared on `interaction_system` since #7212, 188bb4535, and `combat_damage_system`'s #7195 unarmed-creature rule (2c5c264dc) adds `CreatureActor` / `EquippedWeapon` reads its row already declared; #7809 (ed8e66a66, the death item: `PendingDeathItem` on the damage row, an `Inventory` write and `CharacterLevel` read on the scripted-combat exclusive) and #7865 (8fde9b0a1, `FleeState` / `ActorControlState` / `AiSuspended` / `Bleedout` reads on the combat-input and detection rows) each landed their declarations with the new read; #7318, 40b2cda36, listed its kill-branch hops `raise_kill_story_event` / `note_death` / `entity_global_form_id` / `mod_misc_stat` / `challenges::note` and the `interaction_system` hops `jail::player_in_jail` / `supports_rest`, whose rows had missed `KillRecords`, `MiscStats`, `ChallengeState`, `OnDeathEvent` and the cell contexts), `papyrus_provider_system` (`papyrus_activations` is a second scan root, so its `NativeActivation` read is seen, #7311 2d62dccad), `legacy_obscript_load_order_system`,
@@ -405,7 +411,7 @@ The access model and the mechanical declaration guard (`system_access_declaratio
   An under-declared parallel system makes `known_conflict_count() == 0` unsound (the same-session
   `fly_camera_system` `GlobalTransform` write is the precedent, commit ac1d44f5c; #5641, 17a84f442, was the drowning
   death in `player_controller_system` raising the KILL story event without declaring `StoryEvent` + the cell-context
-  reads — now a `raise_kill_story_event` hop in `PARALLEL_SYSTEMS`; the cross-crate hop behind it, the scripting crate's
+  reads — now a `raise_kill_story_event` hop in `PLAYER_CONTROLLER_SURFACE`; the cross-crate hop behind it, the scripting crate's
   `note_death` — a `KillRecords` write plus `SceneAliasCandidate` / `CreatureActor` / `FormIdComponent` / `FormIdPool` /
   `PapyrusPlayerEntity` reads — is a listed hop too, #6217 ef48dbd03; a new CTDA arm's reads must be declared on
   `npc_dialogue_selection` the same way, 561541d6c; `player_controller_system` reached `LimbEffects` through `limbs::locomotion_mult` undeclared
@@ -414,13 +420,13 @@ The access model and the mechanical declaration guard (`system_access_declaratio
   `StoryEvent` marker, a second for the same entity appends to `PendingScriptStoryEvents` (marker guard released first, so the
   two never nest). `raise_story_event` lives in the scripting crate and has no turbofish at the call site, so #6447 (1ebb38bce)
   added it as a listed cross-file hop (`STORY_MANAGER_SRC`) and `player_controller_system`'s row now declares
-  `writes_resource::<PendingScriptStoryEvents>()` — verified red without the declaration; the other rows reaching
-  `raise_kill_story_event` are exclusives. Regression guard: any new parallel producer of a story event must declare the queue write.
+  `writes_resource::<PendingScriptStoryEvents>()` — verified red without the declaration; every row reaching
+  `raise_kill_story_event` is now an exclusive. Regression guard: any new parallel producer of a story event must declare the queue write.
 - **Cross-stage sequencing is invisible to the analyzer** (`analyze_pair` reasons within one stage). A
   consumer in an earlier stage than its single producer silently reads last frame's value while every KPI
   stays green. Pinned today: `player_wind_read_is_declared_and_weather_writer_is_exclusive` (WindField:
-  weather is an Early exclusive registered after the parallel player controller, so the controller reads
-  the previous frame's wind by design, #3111/#4186), `billboard_runs_after_camera_follow_in_late`,
+  weather stays an Early exclusive, and the player controller, now in PrePhysics, reads this frame's wind; the
+  accepted one-frame lag of #4186 ended with 8f082597c), `billboard_runs_after_camera_follow_in_late`,
   `footstep_runs_after_camera_follow_in_late`, `submersion_runs_after_camera_follow_and_before_water_audio`
   (#3652/#3180/#4185 — each was a real one-frame-stale bug; `stage_results_run_before_and_after_the_quest_ticks` (1ffe8a959) pins `obscript_stage_result_system` run twice around the ObScript quest ticks (the first pass registered as `obscript_stage_results_before_quest_ticks`, #7558), so a stage set late last frame has its result applied before `GameMode` reads it; the water-interaction bridge → `water_audio_system` edge that registration order alone carried is a named `run_after` and asserted by it since #7280, e2a4c54cc), `door_motion_runs_before_the_activator_that_drains_its_batch` (#7321, af9c6f55d: swapped, the activator drains every `TwoStateTransitionBatch` before a door sees it and no door animates; the same commit adds `door_motion_system`, `player_seat_system`, `bed_use_system` and `jail_bed_system` to `activation_flush_is_scheduled_before_every_activate_event_consumer`), `player_body_facing_runs_in_update_before_propagation`
   (#4995), `story_dispatch_and_forcegreet_update_ordering_is_pinned` (#5415, a9f94455d: CLOC producer → Story
@@ -437,9 +443,9 @@ The access model and the mechanical declaration guard (`system_access_declaratio
   `item_script_equipment_events_reach_every_reader` (#7732, 4bd5c124d: `obscript_item_system` appends to the item and
   equipment batches, so it runs after dialogue selection and ahead of every reader), `no_system_name_is_registered_twice`
   (#7558, 6b7b68a44), `vats_mode_is_written_after_the_early_movement_gate_and_before_its_action_consumers`
-  (`VatsState`: the Early parallel `player_controller_system` movement gate and the app loop's `dt` scaling read the PREVIOUS
-  frame's mode, so the world freeze trails the enter/exit edge by one frame by design; the writer is an Early exclusive that must
-  stay after the `ActionState` edges and before `combat_input_system` / `interaction_system`, #6812), and the spoken-INFO path in Stage::Late must not claim the fragment journal cursor
+  (`VatsState`, #6812; the name predates 8f082597c: the writer is an Early exclusive that must stay after the `ActionState`
+  edges and before `player_controller_system` (PrePhysics), `combat_input_system` and `interaction_system`; only the app
+  loop's `dt` scaling still reads the previous frame's mode), and the spoken-INFO path in Stage::Late must not claim the fragment journal cursor
   its same-frame `QuestStageAdvancedBatch` drains unread (#5297, 68a06509a). For any NEW single-writer / multi-reader resource,
   check writer-stage ≤ reader-stage and that a test like these pins it; fix by moving the *consumer* to
   a Late exclusive after the writer, not by moving the writer.
@@ -479,11 +485,13 @@ First step: `cargo test -p byroredux-physics sync` and `BYRO_LOCK_ORDER_CHECK=1 
   elsewhere: `footstep_system` took `FootstepConfig` under the `AudioWorld` write guard (an `AudioWorld → FootstepConfig`
   edge on every footstep); the table is now cloned before the guard and `select_footstep_sound` is pure (#5556, ac710964e).
 - **`ContactConfig`** is read via `try_resource` and snapshotted once per batch in `register_newcomers`, not re-locked per newcomer.
-- **Cell-unload teardown (#1520).** `release_victim_rapier_bodies` (`unload.rs`) collects victims'
+- **Cell-unload teardown (#1520).** unload first gives still-pending newcomers their handles
+  (`register_pending_newcomers`, no query-pipeline refresh, #7962 892172532); `release_victim_rapier_bodies` (`unload.rs`) then collects victims'
   `RapierHandles` under the read guard, drops it, then removes bodies from `PhysicsWorld`, before the despawn loop drops the handles.
 - **Placement.** `physics_sync_system` is a Physics-stage parallel system after transform propagation and
   must not be co-scheduled with another system touching `PhysicsWorld` / `RapierHandles` / `Transform`
-  (a declared conflict would already fail Dim 4's proof).
+  (a declared conflict would already fail Dim 4's proof). Its phase 2, `push_kinematic`, also runs as the PrePhysics
+  exclusive `push_kinematic_blocking` ahead of the movers (8f082597c), with the same snapshot-then-acquire shape.
 **Output**: `/tmp/audit/concurrency/dim_5.md`
 
 ### Dimension 6: Resource Lifecycle (GPU teardown ordering)
@@ -523,7 +531,7 @@ First step: `grep -n 'load-bearing' -B4 -A12 crates/renderer/src/vulkan/context/
 **Output**: `/tmp/audit/concurrency/dim_6.md`
 
 ### Dimension 7: Worker Threads & Thread-Safety Bounds
-Paths: `byroredux/src/worker_pool/`, `byroredux/src/streaming/`, `byroredux/src/texture_streamer.rs`, `byroredux/src/legacy_mask.rs`, `byroredux/src/cell_loader/references/tree_geometry.rs`, `byroredux/src/asset_provider/texture_prefetch.rs`, `byroredux/src/terrain_height.rs`, `byroredux/src/asset_provider/material/cdb.rs`, `byroredux/src/cell_loader/load_order.rs`, `byroredux/src/render/mod.rs`, `crates/bsa/src/read_at.rs`, `crates/video/src/lib.rs`, `crates/debug-server/src/{listener,system}.rs`, `crates/renderer/src/vulkan/allocator.rs`, `crates/ui/src/player.rs`, `crates/audio/src/`, `crates/xwma/src/`, `crates/bink2/src/{lib,filters}.rs`, `crates/core/src/atomic_file.rs`, `byroredux/src/boot/registries.rs`, `byroredux/src/asset_provider/archive.rs`, `tools/byro-dbg/src/tui.rs`, `tools/byro-launcher/src/engine.rs`
+Paths: `byroredux/src/worker_pool/`, `byroredux/src/streaming/`, `byroredux/src/texture_streamer.rs`, `byroredux/src/legacy_mask.rs`, `byroredux/src/cell_loader/references/tree_geometry.rs`, `byroredux/src/asset_provider/texture_prefetch.rs`, `byroredux/src/terrain_height.rs`, `byroredux/src/asset_provider/material/cdb.rs`, `byroredux/src/cell_loader/load_order.rs`, `crates/plugin/src/esm/cell/placed_source.rs`, `byroredux/src/render/mod.rs`, `crates/bsa/src/read_at.rs`, `crates/video/src/lib.rs`, `crates/debug-server/src/{listener,system}.rs`, `crates/renderer/src/vulkan/allocator.rs`, `crates/ui/src/player.rs`, `crates/audio/src/`, `crates/xwma/src/`, `crates/bink2/src/{lib,filters}.rs`, `crates/core/src/atomic_file.rs`, `byroredux/src/boot/registries.rs`, `byroredux/src/asset_provider/archive.rs`, `tools/byro-dbg/src/tui.rs`, `tools/byro-launcher/src/engine.rs`
 First step: `grep -rnE 'thread::(spawn|Builder|scope)|rayon::|mpsc::' --include='*.rs' crates byroredux tools | grep -v test` and `grep -rnE '\.(spawn_coordinator|spawn|submit)\(' byroredux/src` for pool work (a new worker thread outside this list is a coverage gap, and engine background work belongs on the worker pool: `scenario_6_nothing_else_builds_a_pool_or_a_background_thread` in `worker_pool/tests.rs` fails a thread or pool built elsewhere in `byroredux/src` or `crates/*/src` except the video and debug-server listener threads, and does not look at `thread::scope`, rayon scopes or `tools/`; `crates/spt/src/recon/fit.rs`'s scoped rival threads sit behind the offline `recon` feature, which only a `byroredux-plugin` dev-dependency turns on)
 **Checklist**:
 - **Engine worker pool** (`byroredux/src/worker_pool/`, [design](../../../docs/engine/worker-pool.md); shipped as #7792, #7794–#7796, all closed 2026-12-07). One
@@ -531,7 +539,8 @@ First step: `grep -rnE 'thread::(spawn|Builder|scope)|rayon::|mpsc::' --include=
   three classes, per-kind and per-class caps, per-class byte budgets (an oversized job runs alone), and, with two or more
   workers, worker 0 takes Visible only (`WKP-RES-001`). A job is a `Send + 'static` closure with its input moved in. Two
   delivery paths: `submit` parks the result until `apply` runs it on the owning thread, with no pool lock held
-  (`legacy_mask`, `texture_read`, `terrain_height` — each needs an apply site every frame, because the capture gates wait
+  (`legacy_mask`, whose job may also read its normal map from a cloned `ArchiveSet` on the worker, b83efe25f;
+  `texture_read`; `terrain_height` — each needs an apply site every frame, because the capture gates wait
   on `pending_jobs`, and a kind nobody applies hangs them); `spawn` delivers into the job's own channel or cache
   (`nif_parse`, `texture_prefetch`, `tree_growth`, `cdb_index`). A job must never wait for another job: a waiter is a
   coordinator (`spawn_coordinator`) or the owning thread. Panics are caught on the worker (`Outcome::Failed`; a spawned
@@ -557,7 +566,10 @@ First step: `grep -rnE 'thread::(spawn|Builder|scope)|rayon::|mpsc::' --include=
 - **Worker ↔ main flow.** Parsed payloads move to the main thread over a channel; no shared `&mut World`.
   The coordinator submits one `nif_parse` job per model and waits on their channel, so they stay Streaming; results
   are re-sorted into input order (`a_cells_parses_run_on_pool_workers_in_input_order`,
-  `waiting_for_a_cells_parses_leaves_them_streaming`). Jobs share `Arc<TextureProvider>`; BSA/BA2/CSG extraction is lock-free positional
+  `waiting_for_a_cells_parses_leaves_them_streaming`). The index the coordinator reads holds no unloaded cell's
+  references (the shared parse releases them before it wraps the index in `Arc`, `release_unloaded_references`, #8035 /
+  #8040 8907c0c02; nothing releases on unload): the coordinator decodes them with `references_of` from the plugin file
+  (`PluginSource::File`) and ships them in the payload (`incoming_references_decode_off_the_frame_thread`). Jobs share `Arc<TextureProvider>`; BSA/BA2/CSG extraction is lock-free positional
   reads (`crates/bsa/src/read_at.rs`, `ReadAt`, commit 1b8b21f3f — concurrent on Unix, kernel-serialised on
   Windows, #4999). A shared-cursor seek+read reintroduced anywhere returns interleaved wrong bytes (threaded tests per archive, #5000).
   The shared-archive registry (`open_shared`, `byroredux/src/asset_provider/archive.rs`) reuses a parsed reader only while its
