@@ -39,9 +39,7 @@ use std::path::Path;
 
 #[path = "common/corpus.rs"]
 mod corpus;
-use corpus::{
-    die, extract, extract_from, file_stem, open, open_all, speedtree_records, tree_record,
-};
+use corpus::{die, extract, file_stem, open, open_all, speedtree_records, tree_record};
 
 /// The game directory and archive name, without the local install root.
 fn archive_label(path: &str) -> String {

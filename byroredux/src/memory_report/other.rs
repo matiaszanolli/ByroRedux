@@ -202,9 +202,11 @@ mod tests {
     /// The new parts count toward row 14, so they leave the unattributed share.
     #[test]
     fn the_string_pool_and_slot_tables_count_in_the_row_total() {
-        let mut parts = OtherParts::default();
-        parts.string_pool = 5;
-        parts.handle_slot_tables = Some(7);
+        let parts = OtherParts {
+            string_pool: 5,
+            handle_slot_tables: Some(7),
+            ..OtherParts::default()
+        };
         assert_eq!(parts.total(), 12);
     }
 
