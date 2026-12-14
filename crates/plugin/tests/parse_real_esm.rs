@@ -1788,8 +1788,17 @@ fn starfield_stored_avif_outputs_resolve_on_shipped_master() {
 #[test]
 #[ignore = "needs Oblivion, FO3, FNV, Skyrim SE and FO4 game data on disk"]
 fn ltex_havok_data_decodes_on_shipped_masters() {
+    /// Env var, default path, master, highest material, LTEXs, coefficient counts.
+    type Master = (
+        &'static str,
+        &'static str,
+        &'static str,
+        Option<u8>,
+        usize,
+        &'static [((u8, u8), usize)],
+    );
     #[rustfmt::skip]
-    let masters: [(&str, &str, &str, Option<u8>, usize, &[((u8, u8), usize)]); 5] = [
+    let masters: [Master; 5] = [
         (test_paths::OBLIVION_ENV, test_paths::OBLIVION_DEFAULT, "Oblivion.esm", Some(30), 218,
             &[((20, 30), 1), ((30, 30), 217)]),
         (test_paths::FO3_ENV, test_paths::FO3_DEFAULT, "Fallout3.esm", Some(31), 51,

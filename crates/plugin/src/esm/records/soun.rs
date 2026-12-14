@@ -292,7 +292,7 @@ mod tests {
         assert_eq!(soun.sound_path, "", "no file of its own");
 
         let mut index = crate::esm::records::EsmIndex::default();
-        let descriptor = parse_sndr(0x0300_0ABC, &[sub(b"ANAM", b"fx\\trap\\swing.wav\0".to_vec())]);
+        let descriptor = parse_sndr(0x0300_0ABC, &[sub(b"ANAM", b"fx\\trap\\swing.wav\0")]);
         index.sounds.insert(soun.form_id, soun);
         index.sounds.insert(descriptor.form_id, descriptor);
         assert_eq!(index.played_sound(0x0200_0001).map(|played| played.sound_path.as_str()), Some("fx\\trap\\swing.wav"));

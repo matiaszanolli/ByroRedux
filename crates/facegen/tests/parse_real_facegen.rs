@@ -270,7 +270,7 @@ fn irileth_fuz_has_speech_curves_and_a_matching_head_tri() {
     let voices = dir.join("Skyrim - Voices_en0.bsa");
     let meshes = dir.join("Skyrim - Meshes0.bsa");
     for path in [&voices, &meshes] {
-        if !archive_present(&path) {
+        if !archive_present(path) {
             return;
         }
     }

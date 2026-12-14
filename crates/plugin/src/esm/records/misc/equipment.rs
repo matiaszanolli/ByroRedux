@@ -1321,13 +1321,13 @@ mod remap_tests {
             edid("Research_Backpack_Medic_01"),
             sub(b"FULL", b"Medic Backpack Research\0"), // FULL
             // DATA: research_type=1, project_level=10, workbench_keyword=0x000C11A5
-            sub(b"DATA", &[1u8, 0, 0, 0, 0xA5, 0x11, 0x0C, 0, 10, 0, 0, 0]),
+            sub(b"DATA", [1u8, 0, 0, 0, 0xA5, 0x11, 0x0C, 0, 10, 0, 0, 0]),
             // RNAM: prerequisite research project
             sub(b"RNAM", 0x000C11A4u32.to_le_bytes()),
             // CNAM: created category
             sub(b"CNAM", 0x000C11A6u32.to_le_bytes()),
             // CTDA: condition (IsResearchComplete)
-            sub(b"CTDA", &[]),
+            sub(b"CTDA", []),
             // SNAM: points required
             sub(b"SNAM", 1000u32.to_le_bytes()),
         ];
