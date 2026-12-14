@@ -46,6 +46,20 @@ clip alive and steps its preload until it can resolve nested imports and registe
 its exports. Skyrim's item menus import list and card components that themselves
 import fonts. Cycles and excessive import depth degrade to missing assets.
 
+## Patch: GFx font classes named on a text field (M48 GUI-FONT-001, #6668)
+
+GFx looks a text field's font class (`$MAIN_Font`) up in `interface\fontconfig.txt`.
+Ruffle looks it up among the movie's exports and its global fonts, and only a movie
+can add a global font.
+
+- `core/src/player.rs`: `Player::register_global_font_classes` loads one embedded font
+  and registers it under several names.
+- `core/src/library.rs`: `Library::register_global_font_as`, the registration under a
+  name other than the tag's. Both sites are marked `byroredux patch`.
+
+The engine side is `crates/ui/src/fonts.rs` (`install_font_classes`); its test
+`a_text_field_draws_with_the_face_its_font_class_maps_to` exercises the patch.
+
 ## Moving to a new Ruffle revision
 
 1. Bump the `rev` of every Ruffle git dependency in the workspace.

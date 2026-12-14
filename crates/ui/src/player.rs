@@ -292,7 +292,7 @@ impl SwfPlayer {
                 movie_url,
                 prepared.import_asset_paths,
                 prepared.root_import_errors,
-                provider,
+                provider.clone(),
             )
                 .map_err(|error| {
                     anyhow!("Failed to configure Scaleform archive loading: {error}")
@@ -310,6 +310,15 @@ impl SwfPlayer {
             prepared.host_object_state,
             Some((navigator, runtime)),
         )?;
+        // M48 GUI-FONT-001 — the classes an AVM2 movie names on its fields without importing
+        // them (Fallout 4), before the preload lays any text out. AVM1 movies import theirs.
+        if player.profile() == ScaleformProfile::Fallout4Avm2 {
+            crate::fonts::install_font_classes(
+                &mut player.player.lock().unwrap(),
+                provider.as_ref(),
+                &crate::fonts::text_languages(),
+            );
+        }
         // #2720 — a dependency that fails to fetch is recorded, not fatal: the
         // root movie loaded, and a menu missing an imported font is worth more
         // than no menu.

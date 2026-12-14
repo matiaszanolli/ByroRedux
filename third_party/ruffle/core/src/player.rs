@@ -2568,6 +2568,29 @@ impl Player {
         });
     }
 
+    // byroredux patch: GFx font-class map (`fontconfig.txt` `map` lines).
+    /// Load one embedded font and register it as a global font under each of `names`, so a
+    /// text field whose font class is one of them draws with it.
+    pub fn register_global_font_classes(
+        &mut self,
+        tag: swf::Font<'_>,
+        encoding: &'static swf::Encoding,
+        names: &[&str],
+    ) {
+        self.mutate_with_update_context(|context| {
+            let font = crate::font::Font::from_swf_tag(
+                context.gc(),
+                context.renderer,
+                tag,
+                encoding,
+                crate::font::FontType::Embedded,
+            );
+            for name in names {
+                context.library.register_global_font_as(font, name);
+            }
+        });
+    }
+
     pub fn set_default_font(&mut self, font: DefaultFont, names: Vec<String>) {
         self.mutate_with_update_context(|context| {
             context.library.set_default_font(font, names);

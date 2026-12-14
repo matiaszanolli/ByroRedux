@@ -1027,7 +1027,7 @@ Phase 2 built the path service on both VMs:
   `htmlText` with the authored `<b>`: Ruffle's `text` setter drops to the field's
   non-bold default format. Since #6665 the label is the key itself, as native sets
   it, translated by the patched Ruffle text pass (GUI-FONT-004), and draws in the
-  Noto Sans fallback until Fallout 4's `$MAIN_Font_Bold` class is mapped (Phase 6).
+  face Fallout 4 maps `$MAIN_Font_Bold` to (see [Font loading](#font-loading)).
   Quest and location markers are not modelled.
 
 #### Dialogue menu on the game's movie (GUI-PAGE-004, Skyrim) — Phase 4 (#6666)
@@ -1468,24 +1468,33 @@ navigator delivers Fallout 4's `fonts_en.swf` through `ImportAssets`.
 
 **M48 Phase 3 (#6665, `crates/ui/src/fonts.rs`, `translate.rs`):**
 
-- **Font classes (GUI-FONT-001).** A Skyrim movie imports its fonts by class
-  name from `gfxfontlib.swf`; the shipped one is a placeholder (it lacks
+- **Font classes (GUI-FONT-001).** The configuration maps class names to faces
+  in the `fontlib` SWFs, and a movie asks for a class in one of two ways. A
+  Skyrim movie imports its fonts by class name from `gfxfontlib.swf`; the shipped one is a placeholder (it lacks
   `$EverywhereMediumFont`, which `hudmenu.swf` imports), and GFx fills the import
   from `fontconfig.txt` instead. The navigator serves a library built from it:
   each `map "$Class" = "Face" Style` exported under its class, pointing at the
   face of that style copied out of the `fontlib` SWFs. All 20 vanilla Skyrim
   classes resolve (`installed_skyrim_font_configuration_builds_the_classes_the_hud_imports`).
-  Fallout 4's AVM2 movies name classes on their text fields (`$MAIN_Font_Bold`)
-  rather than importing them; mapping those is Phase 6.
+- **Font classes named on a field (Fallout 4, Phase 6, #6668).** 65 of the 315
+  movies in `Fallout4 - Interface.ba2` name a class on a text field
+  (`hudmenu.swf`: `$MAIN_Font`, `$MAIN_Font_Bold`) and import nothing; none of
+  Skyrim SE's 59 movies does. For an AVM2 movie, `install_font_classes`
+  registers every mapped class as an embedded font before the movie lays text
+  out, through a `Player` method the vendored `ruffle_core` adds
+  (`third_party/ruffle/PATCHES.md`). All 11 vanilla classes resolve
+  (`installed_fallout4_font_classes_all_resolve_to_a_face`). Each movie load
+  converts the faces again: about 30 ms for Fallout 4, release build.
 - **Language (GUI-FONT-002).** `fontconfig_<language>.txt` when the archive ships
   one for the game-text language (`BYRO_STRINGS_LANG`, the `.STRINGS` loader's
   token; `set_text_languages`), else `fontconfig.txt`.
 - **Fallback (GUI-FONT-003).** Noto Sans Regular and Bold (SIL OFL 1.1, Q5,
   `assets/fonts/noto-sans/` with `OFL.txt`) are every player's device font and
   default sans / serif / typewriter. Ruffle lays a span whose embedded face it
-  cannot find out in the default sans, so an unmapped class, a missing face or a
-  missing glyph falls back to it; each unresolved class is reported once. Before
-  this, Fallout 4 HUD text did not draw at all.
+  cannot find out in the default sans, so an unmapped class or a missing face
+  falls back to it; each unresolved class is reported once. A character a
+  resolved face has no glyph for is not drawn. Before this, Fallout 4 HUD text
+  did not draw at all.
 - **`$` keys (GUI-FONT-004).** GFx shows a translation-table entry for text that
   is a `$` key; Ruffle has no such pass. The workspace patches `ruffle_core` (vendored
   at the pinned revision, `third_party/ruffle/PATCHES.md`): `EditText` creation,

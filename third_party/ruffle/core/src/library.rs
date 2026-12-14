@@ -713,6 +713,14 @@ impl<'gc> Library<'gc> {
         self.global_fonts.register(font);
     }
 
+    // byroredux patch: GFx font-class map (`fontconfig.txt` `map` lines).
+    /// Register `font` as a global font under `name` instead of the name its tag carries.
+    pub fn register_global_font_as(&mut self, font: Font<'gc>, name: &str) {
+        let own = font.descriptor();
+        let descriptor = FontDescriptor::from_parts(name, own.bold(), own.italic());
+        self.global_fonts.register_with_descriptor(font, &descriptor);
+    }
+
     /// Get the AVM2 class registry.
     pub fn avm2_class_registry(&self) -> &Avm2ClassRegistry<'gc> {
         &self.avm2_class_registry

@@ -262,8 +262,8 @@ impl ScaleformGame {
 /// ([`PathOp::Attach`]) and feeds `x` / `visible` from the camera heading. The quest and
 /// other location markers the native compass also places are not modelled. Each label is set
 /// to its key, as native does, and Ruffle's `$`-key pass translates it (GUI-FONT-004). The letters
-/// draw in the bundled fallback face until Fallout 4's font classes (`$MAIN_Font_Bold`) are
-/// mapped from its `fontconfig.txt` (GUI-FONT-001, M48 Phase 6).
+/// draw in the face Fallout 4's `fontconfig.txt` maps their class to (`$MAIN_Font_Bold`,
+/// GUI-FONT-001).
 #[derive(Default)]
 struct Fallout4Compass {
     /// `halfW`, read from the movie once its adapter answers.
@@ -329,10 +329,8 @@ impl Fallout4Compass {
                 let steps = [
                     PathOp::Attach(marker, "DirectionMarkerWidget".to_owned()),
                     PathOp::Set(format!("{text}.autoSize"), ScaleformValue::String("center".to_owned())),
-                    // Through `htmlText` with the authored `<b>` (the tag's placeholder is
-                    // `<b>NSEW</b>`): Ruffle's `text` setter drops to the field's non-bold default
-                    // format, which no `$MAIN_Font_Bold` face matches once fonts resolve. The key
-                    // is translated by Ruffle's `$`-key pass, per HTML run.
+                    // Through `htmlText` with the authored `<b>`, as the tag's placeholder has it
+                    // (`<b>NSEW</b>`). The key is translated by Ruffle's `$`-key pass, per HTML run.
                     PathOp::Set(format!("{text}.htmlText"), ScaleformValue::String(format!("<b>{key}</b>"))),
                 ];
                 for op in steps {
