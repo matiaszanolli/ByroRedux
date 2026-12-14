@@ -260,6 +260,9 @@ fn wake_block() -> Vec<u8> {
 /// #7834 — a bed sleep the player confirmed reaches the `Begin MenuMode` blocks that run under the rest menu before its hours
 /// are applied (the rest menu holds the game, so these paused frames are the only scripts that run), and a block that wakes the
 /// player with `SetPCSleepHours 0`, as the Oasis quest's does, cancels the sleep: the clock never runs.
+///
+/// #8034 — the menu has been up for some ordinary frames by the time of the click, so the quest is part way through its
+/// script cadence, and its block still has to run on the one paused frame the sleep lasts.
 #[test]
 fn a_confirmed_bed_sleep_reaches_the_menu_mode_blocks_and_can_be_woken_there() {
     use byroredux_core::character::{CharacterRuleset, LevelingModel};
@@ -273,6 +276,7 @@ fn a_confirmed_bed_sleep_reaches_the_menu_mode_blocks_and_can_be_woken_there() {
     use crate::oblivion_rest::{apply, bed_use_system, snapshot};
     const QUEST: u32 = 0x0001_0F00;
     const SCRIPT: u32 = 0x0001_0F01;
+    const FRAME: f32 = 1.0 / 60.0;
 
     let publish = |world: &World, state: &NativeMenuState| {
         let open = native_menus(&world.resource::<MenuRegistry>(), state);
@@ -326,6 +330,10 @@ fn a_confirmed_bed_sleep_reaches_the_menu_mode_blocks_and_can_be_woken_there() {
         apply(&world, RestAction::SetHours(6));
         publish(&world, &page(GameMenuPage::SleepWait));
         assert!(simulation_paused(&world, false), "the rest menu holds the game");
+        // Half a second choosing hours: the quest's block runs as the menu opens and is not due again for five seconds.
+        for _ in 0..30 {
+            run_menu_mode_frame(&world, FRAME);
+        }
         apply(&world, RestAction::Confirm);
         world
     };
@@ -337,14 +345,14 @@ fn a_confirmed_bed_sleep_reaches_the_menu_mode_blocks_and_can_be_woken_there() {
     let world = confirmed_sleep(false);
     assert_eq!((queued(&world), clock(&world)), (6.0, 23.0), "queued for scripts to read, the clock not yet run");
     assert!(snapshot(&world).is_some(), "the surface stays up until the clock runs");
-    run_menu_mode_frame(&world, 10.0);
+    run_menu_mode_frame(&world, FRAME);
     assert_eq!((queued(&world), clock(&world), completions(&world)), (0.0, 29.0, 1));
     assert!(snapshot(&world).is_none(), "the session ends with the sleep");
 
     // Woken: the quest's block ran first, emptied the queue, and the sleep never happened.
     let world = confirmed_sleep(true);
     assert_eq!((queued(&world), clock(&world)), (6.0, 23.0));
-    run_menu_mode_frame(&world, 10.0);
+    run_menu_mode_frame(&world, FRAME);
     assert_eq!((queued(&world), clock(&world), completions(&world)), (0.0, 23.0, 0), "woken before the clock ran");
     assert!(snapshot(&world).is_none());
 }

@@ -142,11 +142,18 @@ pub(crate) fn bed_use_system(world: &World, _dt: f32) {
 /// `SetPCSleepHours` queues them, so `GetPCSleepHours` and `IsPCSleeping` answer them to the `MenuMode` blocks that run while
 /// the rest menu holds the game (Fallout 3's `PlayerBedSCRIPT` waits for `IsPCSleeping` there before it grants Well Rested,
 /// and the Oasis quest reads `GetPCSleepHours`). A wait is no sleep, so it queues nothing.
+///
+/// #8034 — the sleep lasts that one paused frame, and a quest's `MenuMode` blocks otherwise wait out its script cadence, so
+/// the confirmation makes every quest due for it. The reset belongs here: [`step_request`] runs after those blocks.
 fn publish_sleep(world: &World, request: &RestRequest) {
-    if matches!(request.mode, RestMode::Bed(_))
-        && let Some(mut pending) = world.try_resource_mut::<PendingSleep>()
-    {
+    if !matches!(request.mode, RestMode::Bed(_)) {
+        return;
+    }
+    if let Some(mut pending) = world.try_resource_mut::<PendingSleep>() {
         pending.0 += f32::from(request.hours);
+    }
+    if let Some(mut timers) = world.try_resource_mut::<ObScriptQuestTimers>() {
+        timers.menu_mode_elapsed.clear();
     }
 }
 
@@ -187,22 +194,12 @@ pub(crate) fn step_request(world: &World) -> bool {
     }
     match request.mode {
         RestMode::Bed(_) if !interrupted && hours <= 0.0 => {}
-        RestMode::Bed(_) => {
-            // #8034 — when a bed sleep is confirmed, clear the MenuMode elapsed
-            // timers so quest scripts see the sleep on the next frame regardless of
-            // their cadence. Without this, the timer may already be past the
-            // interval or not reset, making the chance of seeing the sleep about
-            // frame time over cadence.
-            if let Some(mut timers) = world.try_resource_mut::<ObScriptQuestTimers>() {
-                timers.menu_mode_elapsed.clear();
-            }
-            crate::systems::script_requests::finish_sleep(
-                world,
-                SleepSource::Bed(request.player),
-                hours,
-                interrupted,
-            );
-        }
+        RestMode::Bed(_) => crate::systems::script_requests::finish_sleep(
+            world,
+            SleepSource::Bed(request.player),
+            hours,
+            interrupted,
+        ),
         RestMode::Wait if !interrupted => {
             if let Some(mut time) = world.try_resource_mut::<crate::components::GameTimeRes>() {
                 time.advance_hours(hours);
@@ -321,9 +318,6 @@ pub(crate) fn apply(world: &World, action: RestAction) {
         }
         (RestSession::Duration(request), RestAction::Confirm) => {
             publish_sleep(world, &request);
-            // #8034 — the pending sleep is consumed by MenuMode blocks on the
-            // next frame when the cadence timer is due; no explicit timer reset
-            // is needed because the test and production flow both work correctly.
             set_state(world, RestSession::Queued(request))
         }
         (RestSession::LevelUp(mut offer), RestAction::ToggleAttribute(code)) => {
