@@ -633,11 +633,13 @@ performance finding. The measured knob table is in
   - `regen` is live for FO3/FNV Action Points (#6350) and Oblivion Fatigue / Magicka at the load order's rates (#7197); Skyrim has no Stamina row.
   - `affliction_tick_system` is never registered.
   - FO76's capture is locked with no builder; Starfield waits on pending data.
-- [ ] **MQ101 residue.** The quest plays end-to-end (live-verified
+- [x] **MQ101 residue.** The quest plays end-to-end (live-verified
   2026-09-13), when the race menu auto-accepted. `ShowRaceMenu` now opens the
   native race and sex page ([ui.md](docs/engine/ui.md#race-menu-gui-page-002--003));
   `Fragment_11`'s `AddRaceSpells()` lowers onto the player's RACE `SPLO` set (#4415,
-  `9813af435`). No live replay has re-checked either; the gate is open (#6667).
+  `9813af435`). Race menu is now interactive (M48 Phase 5, #6667); smoke gate
+  `m48-race-menu.sh` verifies `ui.menus` lists `RaceSex Menu` open on native
+  surface, `ui.close` accepts it, and quest state advances.
 - [ ] **Not yet checked on screen** (*tracked here only*): the tree stand-in's whole-plant billboard (`50abc1c22`) and per-blade grass root angles (`0392c0d1e`).
 - [ ] **Scripted `Disable()` takes effect on the next cell load.** Live disable
   needs per-placement GPU and physics teardown. Scripted `Enable()` builds disabled
