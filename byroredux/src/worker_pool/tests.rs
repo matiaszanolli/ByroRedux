@@ -436,6 +436,9 @@ fn a_coordinator_is_reported_while_it_runs_and_not_counted_as_a_worker() {
 
 /// Scenario 6 (WKP-G-001): no production source outside this module builds a
 /// thread pool or a background thread, but the listed exceptions.
+/// `thread::scope` is not a needle: it joins before its caller goes on, so it
+/// leaves no background thread. `docs/engine/worker-pool-census.md` records
+/// those sites.
 #[test]
 fn scenario_6_nothing_else_builds_a_pool_or_a_background_thread() {
     use byroredux_core::source_scan::{function_text, rust_files, strip_comments, strip_test_modules};

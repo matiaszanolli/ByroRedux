@@ -2,8 +2,8 @@
 //!
 //! The froxel volumetrics pipeline reads them as its fog density field. The
 //! sky's clouds have volumes of their own (`cloud_noise/generate.rs`), built
-//! from the same tileable Perlin and Worley primitives and uploaded through
-//! the same staging path.
+//! from the same tileable Perlin and Worley primitives, base octave sum and
+//! volume fill, and uploaded through the same staging path.
 
 use super::super::allocator::SharedAllocator;
 use super::super::buffer::GpuBuffer;
@@ -140,45 +140,65 @@ fn smooth_unit(value: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// The exact three-octave Perlin sum from issue #7977, matching the fog
-/// generator's weights and seed.  Call from both `generate_density_noise`
-/// and `cloud_noise/generate.rs::base_texel` / `detail_texel`.
+/// Three Perlin octaves (periods 4, 8, 16): the large shapes of the fog's base
+/// density and of the cloud deck's base volume.
 pub(crate) fn perlin_fbm3(uvw: [f32; 3]) -> f32 {
     tileable_perlin(uvw, 4, 0x243f_6a88) * 0.571_428_6
         + tileable_perlin(uvw, 8, 0x85a3_08d3) * 0.285_714_3
         + tileable_perlin(uvw, 16, 0x1319_8a2e) * 0.142_857_1
 }
 
-/// The billow (Worley "inverted") function from the same formula.
-pub(crate) fn billow_fbm(uvw: [f32; 3]) -> f32 {
-    1.0 - tileable_worley(uvw, 4, 0xa409_3822)
+/// Inverted Worley: bright at a cell's centre.
+pub(crate) fn billow(uvw: [f32; 3], cells: i32, seed: u32) -> f32 {
+    1.0 - tileable_worley(uvw, cells, seed)
+}
+
+/// Seed of the coarsest billows in both base fields: fog adds that one octave,
+/// the cloud deck starts its billow fBm on it.
+pub(crate) const BASE_BILLOW_SEED: u32 = 0xa409_3822;
+
+/// Every texel of a `size³` volume, x fastest, filled by scoped threads that
+/// each take a run of z-slices. `texel` gets the texel's place on the unit torus.
+///
+/// A fork-join, not background work: the caller blocks until the volume is
+/// done, and both users memoise it for the process, so it takes every core.
+pub(crate) fn fill_volume<T: Clone + Default + Send>(
+    size: u32,
+    texel: impl Fn([f32; 3]) -> T + Sync,
+) -> Vec<T> {
+    let n = size as usize;
+    let mut texels = vec![T::default(); n * n * n];
+    let threads = std::thread::available_parallelism().map_or(4, usize::from);
+    let per_thread = n.div_ceil(threads) * n * n;
+    std::thread::scope(|scope| {
+        for (chunk_index, chunk) in texels.chunks_mut(per_thread).enumerate() {
+            let texel = &texel;
+            scope.spawn(move || {
+                for (i, out) in chunk.iter_mut().enumerate() {
+                    let index = chunk_index * per_thread + i;
+                    let at = [index % n, (index / n) % n, index / (n * n)];
+                    *out = texel(at.map(|axis| axis as f32 / n as f32));
+                }
+            });
+        }
+    });
+    texels
 }
 
 pub(super) fn generate_density_noise(size: u32, detail: bool) -> Vec<u8> {
-    let mut texels = Vec::with_capacity(size as usize * size as usize * size as usize);
-    for z in 0..size {
-        for y in 0..size {
-            for x in 0..size {
-                let uvw = [
-                    x as f32 / size as f32,
-                    y as f32 / size as f32,
-                    z as f32 / size as f32,
-                ];
-                let density = if detail {
-                    let cells8 = 1.0 - tileable_worley(uvw, 8, 0x4d2c_6df3);
-                    let cells16 = 1.0 - tileable_worley(uvw, 16, 0x9e37_79b9);
-                    let perlin16 = tileable_perlin(uvw, 16, 0x1656_67b1);
-                    smooth_unit((cells8 * 0.50 + cells16 * 0.30 + perlin16 * 0.20 - 0.08) / 0.84)
-                } else {
-                    let p = perlin_fbm3(uvw);
-                    let b = billow_fbm(uvw);
-                    smooth_unit((p * 0.68 + b * 0.32 - 0.10) / 0.80)
-                };
-                texels.push((density * 255.0 + 0.5) as u8);
-            }
-        }
-    }
-    texels
+    fill_volume(size, |uvw| {
+        let density = if detail {
+            let cells8 = billow(uvw, 8, 0x4d2c_6df3);
+            let cells16 = billow(uvw, 16, 0x9e37_79b9);
+            let perlin16 = tileable_perlin(uvw, 16, 0x1656_67b1);
+            smooth_unit((cells8 * 0.50 + cells16 * 0.30 + perlin16 * 0.20 - 0.08) / 0.84)
+        } else {
+            let p = perlin_fbm3(uvw);
+            let b = billow(uvw, 4, BASE_BILLOW_SEED);
+            smooth_unit((p * 0.68 + b * 0.32 - 0.10) / 0.80)
+        };
+        (density * 255.0 + 0.5) as u8
+    })
 }
 
 static BASE_NOISE_CACHE: OnceLock<Vec<u8>> = OnceLock::new();
@@ -509,6 +529,24 @@ mod tests {
             assert!(
                 !src.contains("cmd_copy_buffer_to_image"),
                 "{name} still records its own density-noise copy"
+            );
+        }
+    }
+
+    /// #7977 — the cloud deck takes the base recipe and the volume loop from
+    /// here. A copy of either in its generator could be retuned alone.
+    #[test]
+    fn the_cloud_generator_shares_the_base_recipe_and_volume_fill() {
+        let cloud = crate::source_scan::production_text_or_whole(include_str!(
+            "../cloud_noise/generate.rs"
+        ));
+        for shared in ["perlin_fbm3(", "BASE_BILLOW_SEED", "fill_volume("] {
+            assert!(cloud.contains(shared), "cloud_noise/generate.rs must use {shared}");
+        }
+        for copy in ["0x243f_6a88", "0xa409_3822", "thread::scope"] {
+            assert!(
+                !cloud.contains(copy),
+                "cloud_noise/generate.rs repeats {copy}, which volumetrics/noise.rs owns"
             );
         }
     }

@@ -1,7 +1,8 @@
 //! The cloud deck's own noise (SKYAL §2.6.4), generated once per process.
 //!
 //! Fog keeps the volumes in `volumetrics/noise.rs`; both are built from that
-//! module's tileable Perlin and Worley primitives.
+//! module's tileable Perlin and Worley primitives, base octave sum and volume
+//! fill.
 //!
 //! * **Base**, RGBA: Perlin-Worley in R and Worley at three rising
 //!   frequencies in GBA (Schneider & Vos 2015 slides 29-31).
@@ -15,7 +16,9 @@
 use crate::shader_constants::{
     CLOUD_WEATHER_SECOND_OFFSET_U, CLOUD_WEATHER_SECOND_OFFSET_V, CLOUD_WEATHER_SECOND_SCALE,
 };
-use crate::vulkan::volumetrics::noise::{tileable_perlin, tileable_worley};
+use crate::vulkan::volumetrics::noise::{
+    BASE_BILLOW_SEED, billow, fill_volume, perlin_fbm3, tileable_perlin,
+};
 use std::sync::OnceLock;
 
 pub(crate) const CLOUD_BASE_SIZE: u32 = 128;
@@ -24,10 +27,6 @@ pub(crate) const CLOUD_DETAIL_SIZE: u32 = 32;
 /// sampled at the layer's centre (`CLOUD_WEATHER_SLICE_W`).
 pub(crate) const CLOUD_WEATHER_SLICE: u32 = CLOUD_BASE_SIZE / 2;
 
-fn billow(uvw: [f32; 3], cells: i32, seed: u32) -> f32 {
-    1.0 - tileable_worley(uvw, cells, seed)
-}
-
 fn billow_fbm(uvw: [f32; 3], cells: i32, seed: u32) -> f32 {
     billow(uvw, cells, seed) * 0.625
         + billow(uvw, cells * 2, seed ^ 0x9e37_79b9) * 0.25
@@ -35,14 +34,12 @@ fn billow_fbm(uvw: [f32; 3], cells: i32, seed: u32) -> f32 {
 }
 
 fn base_texel(uvw: [f32; 3]) -> [f32; 4] {
-    let perlin = tileable_perlin(uvw, 4, 0x243f_6a88) * 0.571_428_6
-        + tileable_perlin(uvw, 8, 0x85a3_08d3) * 0.285_714_3
-        + tileable_perlin(uvw, 16, 0x1319_8a2e) * 0.142_857_1;
+    let perlin = perlin_fbm3(uvw);
     // 2015 slide 29: the billows are an offset that dilates the Perlin field,
     // keeping its connectedness and adding round shapes. (The 2017 deck's
     // subtractive form clips to zero over much of a Perlin fBm as narrow as
     // this one, which leaves no weather map at high coverage.)
-    let billows = billow_fbm(uvw, 4, 0xa409_3822);
+    let billows = billow_fbm(uvw, 4, BASE_BILLOW_SEED);
     let perlin_worley = billows + perlin * (1.0 - billows);
     [
         perlin_worley,
@@ -68,26 +65,6 @@ fn detail_texel(uvw: [f32; 3]) -> [f32; 4] {
     [billow_fbm(uvw, 4, 0x38d0_1377), d_dv, -d_du, 1.0]
 }
 
-/// Every texel of a `size³` volume, x fastest, generated one z-slice per task.
-fn volume(size: u32, texel: fn([f32; 3]) -> [f32; 4]) -> Vec<[f32; 4]> {
-    let n = size as usize;
-    let mut texels = vec![[0.0f32; 4]; n * n * n];
-    let threads = std::thread::available_parallelism().map_or(4, usize::from);
-    let per_thread = n.div_ceil(threads) * n * n;
-    std::thread::scope(|scope| {
-        for (chunk_index, chunk) in texels.chunks_mut(per_thread).enumerate() {
-            scope.spawn(move || {
-                for (i, out) in chunk.iter_mut().enumerate() {
-                    let index = chunk_index * per_thread + i;
-                    let at = [index % n, (index / n) % n, index / (n * n)];
-                    *out = texel(at.map(|axis| axis as f32 / n as f32));
-                }
-            });
-        }
-    });
-    texels
-}
-
 /// The range of one channel over the volume.
 fn range(texels: &[[f32; 4]], channel: usize) -> (f32, f32) {
     texels.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), t| {
@@ -102,7 +79,7 @@ fn to_byte(value: f32) -> u8 {
 /// Base volume texels, each channel stretched over the full byte range so the
 /// shader's remaps see the same spread from every channel.
 fn generate_base() -> Vec<u8> {
-    let texels = volume(CLOUD_BASE_SIZE, base_texel);
+    let texels = fill_volume(CLOUD_BASE_SIZE, base_texel);
     let ranges: [(f32, f32); 4] = std::array::from_fn(|c| range(&texels, c));
     texels
         .iter()
@@ -118,7 +95,7 @@ fn generate_base() -> Vec<u8> {
 /// Detail volume texels: the fBm stretched over the byte range, the curl
 /// vector scaled by its largest component and centred on one half.
 fn generate_detail() -> Vec<u8> {
-    let texels = volume(CLOUD_DETAIL_SIZE, detail_texel);
+    let texels = fill_volume(CLOUD_DETAIL_SIZE, detail_texel);
     let (lo, hi) = range(&texels, 0);
     let curl_max = [1, 2]
         .map(|c| {

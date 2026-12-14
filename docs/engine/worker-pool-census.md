@@ -56,6 +56,7 @@ Sites the search finds and the census leaves out, with the reason:
 |---|---|
 | `crates/spt/src/recon/fit.rs` (`std::thread::scope`, one thread per rival) | Behind the `recon` feature: a corpus tool whose rounds take minutes, not engine runtime |
 | `tools/byro-dbg/src/tui.rs`, `tools/byro-launcher/src/engine.rs` | Separate binaries |
+| `crates/renderer/src/vulkan/volumetrics/noise.rs::fill_volume` (`std::thread::scope`, one thread per run of z-slices; added after this census, #7977) | A fork-join that blocks its caller while a fog or cloud noise volume is generated, once per process; not queued work, and the renderer crate cannot reach the binary's pool |
 | Every `std::thread::scope` and `std::thread::spawn` under a `#[cfg(test)]` line (`crates/bsa`, `crates/core`, `crates/ui`, `crates/plugin`, `crates/scripting`, `crates/papyrus`, `byroredux/src/streaming/pre_parse.rs`, `byroredux/src/asset_provider/terrain_height.rs`, `byroredux/src/asset_provider/texture_prefetch.rs`, `byroredux/src/cell_loader/references/tree_geometry.rs`) | Test code |
 
 ## 4. What each kind holds and how long it may wait
