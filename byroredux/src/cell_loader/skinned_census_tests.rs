@@ -532,10 +532,6 @@ fn starfield_census() {
     census("Starfield", test_paths::starfield_data_dir(), &["Starfield.esm"]);
 }
 
-/// #7740 — what the source engine draws at rest where the node pose differs from the bind pose, on
-/// the Skyrim reference banner. The game waves it by moving its bone nodes, so it draws through the
-/// node pose, and `Banner1_Root`'s turn is in it because no channel keys that node. That pose hangs;
-/// the bind pose sticks out with no wind, and the placements carry no tilt that would undo it.
 /// A Fallout 4 body on a bone node counts as physics although the import decodes none of it (#7739).
 #[test]
 #[ignore = "needs the Fallout 4 install"]
@@ -553,6 +549,10 @@ fn fallout_4_hanging_chain_is_physics_driven() {
     assert_eq!((row.class(), row.physics.as_slice()), ("physics", ["body"].as_slice()));
 }
 
+/// #7740 — what the source engine draws at rest where the node pose differs from the bind pose, on
+/// the Skyrim reference banner. The game waves it by moving its bone nodes, so it draws through the
+/// node pose, and `Banner1_Root`'s turn is in it because no channel keys that node. That pose hangs;
+/// the bind pose sticks out with no wind, and the placements carry no tilt that would undo it.
 #[test]
 #[ignore = "needs the Skyrim SE install"]
 fn skyrim_se_red_banner_hangs_only_through_its_node_pose() {
