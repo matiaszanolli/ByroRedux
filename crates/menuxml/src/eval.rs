@@ -105,6 +105,10 @@ fn parse_selector(src: &str) -> Selector<'_> {
     }
 }
 
+/// Takes a GMST editor ID and returns its string value if found; answers the
+/// `-s` entities (GUI-FONT-005).
+pub type GameSettingsResolver<'a> = dyn Fn(&str) -> Option<String> + 'a;
+
 /// Live evaluation state for one document: the trait-value memo for the
 /// current frame plus the screen/strings pseudo-tiles.
 pub struct EvalState<'a> {
@@ -126,8 +130,7 @@ pub struct EvalState<'a> {
     /// third-party menus) must not recurse forever.
     depth: u32,
     /// Game settings resolver for `-s` GMST entity resolution (GUI-FONT-005).
-    /// Takes a GMST editor ID and returns the string value if found.
-    game_settings: Option<&'a dyn Fn(&str) -> Option<String>>,
+    game_settings: Option<&'a GameSettingsResolver<'a>>,
 }
 
 /// Hard cap on chained trait reads. Vanilla chains are ≤ 3 deep; 32
@@ -167,7 +170,7 @@ impl<'a> EvalState<'a> {
     }
 
     /// Provide a game settings resolver for `-s` GMST entity resolution (GUI-FONT-005).
-    pub fn with_game_settings(mut self, resolver: &'a dyn for<'b> Fn(&'b str) -> Option<String>) -> Self {
+    pub fn with_game_settings(mut self, resolver: &'a GameSettingsResolver<'a>) -> Self {
         self.game_settings = Some(resolver);
         self
     }
@@ -484,26 +487,26 @@ pub fn resolve_gmst_entities(state: &EvalState<'_>, s: &str) -> String {
     while let Some(amp) = rest.find('&') {
         out.push_str(&rest[..amp]);
         rest = &rest[amp..];
-        if let Some(semi) = rest.find(';') {
-            if semi <= 64 {
-                let name = &rest[1..semi];
-                if let Some(gmst_name) = name.strip_prefix("-s") {
-                    let resolved = state
-                        .game_settings
-                        .as_ref()
-                        .and_then(|resolver| resolver(gmst_name))
-                        .unwrap_or_else(|| {
-                            log::debug!("menuxml: unknown GMST &-s{gmst_name}; treated as 0");
-                            "0".to_string()
-                        });
-                    out.push_str(&resolved);
-                } else {
-                    // Not a -s entity, keep as-is
-                    out.push_str(&rest[..=semi]);
-                }
-                rest = &rest[semi + 1..];
-                continue;
+        if let Some(semi) = rest.find(';')
+            && semi <= 64
+        {
+            let name = &rest[1..semi];
+            if let Some(gmst_name) = name.strip_prefix("-s") {
+                let resolved = state
+                    .game_settings
+                    .as_ref()
+                    .and_then(|resolver| resolver(gmst_name))
+                    .unwrap_or_else(|| {
+                        log::debug!("menuxml: unknown GMST &-s{gmst_name}; treated as 0");
+                        "0".to_string()
+                    });
+                out.push_str(&resolved);
+            } else {
+                // Not a -s entity, keep as-is
+                out.push_str(&rest[..=semi]);
             }
+            rest = &rest[semi + 1..];
+            continue;
         }
         // Bare `&` with no terminator — keep it verbatim.
         out.push('&');

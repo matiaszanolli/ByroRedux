@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use crate::eval::{EvalState, Overrides, ScreenTraits};
+use crate::eval::{EvalState, GameSettingsResolver, Overrides, ScreenTraits};
 use crate::font::Font;
 use crate::layout::{build_draw_list, DrawItem};
 use crate::parse::{parse_document, Document, MenuFileSource, Scalar};
@@ -189,8 +189,7 @@ pub struct MenuRenderer {
     /// Activations since the last [`Self::take_activations`].
     activations: Vec<TileHit>,
     /// Game settings resolver for `-s` GMST entity resolution (GUI-FONT-005).
-    /// Takes a GMST editor ID and returns the string value if found.
-    game_settings_resolver: Option<Box<dyn Fn(&str) -> Option<String>>>,
+    game_settings_resolver: Option<Box<GameSettingsResolver<'static>>>,
 }
 
 struct AssetsAsFileSource<'a> {
@@ -339,8 +338,7 @@ impl MenuRenderer {
     }
 
     /// Set the game settings resolver for `-s` GMST entity resolution (GUI-FONT-005).
-    /// The resolver takes a GMST editor ID and returns the string value if found.
-    pub fn set_game_settings_resolver(&mut self, resolver: Box<dyn Fn(&str) -> Option<String>>) {
+    pub fn set_game_settings_resolver(&mut self, resolver: Box<GameSettingsResolver<'static>>) {
         self.game_settings_resolver = Some(resolver);
     }
 
