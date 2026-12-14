@@ -32,29 +32,27 @@ pub(crate) fn transition_system(world: &World, dt: f32) {
         return;
     };
 
-    // Get actors with locomotion sets
-    let Some(locomotion_query) = world.query::<LocomotionSet>() else {
-        return;
-    };
-    let Some(_stack_query) = world.query::<AnimationStack>() else {
-        return;
-    };
+    // Collect entities that need transition updates. Both query guards end with
+    // this block, because `start_transition` writes `AnimationStack` (#8039).
+    let transitions = {
+        let Some(locomotion_query) = world.query::<LocomotionSet>() else {
+            return;
+        };
+        let Some(stack_query) = world.query::<AnimationStack>() else {
+            return;
+        };
+        let mut transitions = Vec::new();
+        for (entity, locomotion_set) in locomotion_query.iter() {
+            // Check if we need to start a new transition
+            let current_clip = locomotion_set.current_clip();
+            let desired_clip = locomotion_set.desired_clip();
 
-    // Collect entities that need transition updates
-    let mut transitions = Vec::new();
-    for (entity, locomotion_set) in locomotion_query.iter() {
-        // Check if we need to start a new transition
-        let current_clip = locomotion_set.current_clip();
-        let desired_clip = locomotion_set.desired_clip();
-
-        if current_clip != desired_clip {
-            // We need the stack for this entity - collect it
-            if let Some(stack_query) = world.query::<AnimationStack>()
-                && let Some(_stack) = stack_query.get(entity) {
+            if current_clip != desired_clip && stack_query.get(entity).is_some() {
                 transitions.push((entity, current_clip, desired_clip));
             }
         }
-    }
+        transitions
+    };
 
     // Get mutable query for TransitionState for both reading existing and inserting new
     let Some(mut trans_query) = world.query_mut::<TransitionState>() else { return; };

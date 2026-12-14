@@ -6,8 +6,8 @@
 use byroredux_core::animation::AnimationClipRegistry;
 use byroredux_core::ecs::storage::EntityId;
 use byroredux_core::ecs::World;
-use byroredux_core::math::Vec3;
 
+use super::walk_anim::xz_speed;
 use crate::components::{WalkAnimation, LocomotionSet};
 
 /// The minimum speed to consider an actor "moving" for gait purposes.
@@ -21,10 +21,10 @@ const GAIT_HYSTERESIS: f32 = 0.15; // 15% hysteresis
 /// Per-tick gait selection system — updates the actor's current gait clip
 /// based on their current speed, heading, and stance.
 /// Runs in Stage::PrePhysics after movement so it sees the post-movement speed.
-pub(crate) fn gait_selection_system(world: &World, _dt: f32) {
+pub(crate) fn gait_selection_system(world: &World, dt: f32) {
     // The query guards end with this call, so the write below never re-enters
     // a lock this system still holds (#8039).
-    let changes = changed_gaits(world);
+    let changes = changed_gaits(world, dt);
     if changes.is_empty() {
         return;
     }
@@ -40,7 +40,7 @@ pub(crate) fn gait_selection_system(world: &World, _dt: f32) {
 }
 
 /// The actors whose selected clip differs from the one they hold.
-fn changed_gaits(world: &World) -> Vec<(EntityId, u32)> {
+fn changed_gaits(world: &World, dt: f32) -> Vec<(EntityId, u32)> {
     // Read all actors with locomotion sets and walk animation
     let Some(locomotion_query) = world.query::<LocomotionSet>() else {
         return Vec::new();
@@ -68,20 +68,16 @@ fn changed_gaits(world: &World) -> Vec<(EntityId, u32)> {
             continue;
         };
 
-        // Get current speed from WalkAnimation's last_pos delta
-        let current_pos = transform.translation;
-        let last_pos = walk_anim.last_pos;
-        let speed_xz = Vec3::new(
-            current_pos.x - last_pos.x,
-            0.0,
-            current_pos.z - last_pos.z,
-        ).length();
+        // Units per second from WalkAnimation's last_pos delta, on the
+        // actor's own clock (VATS-PLAY-005) as the walk animation system reads it.
+        let dt = dt * crate::components::actor_time_scale(world, entity);
+        let speed = xz_speed(walk_anim.last_pos, transform.translation, dt);
 
         // Check if sneaking
         let sneaking = sneaking_entities.contains(&entity);
 
         // Select gait
-        if let Some((clip_handle, _speed_mult)) = locomotion_set.select_gait(speed_xz, 0.0, sneaking)
+        if let Some((clip_handle, _speed_mult)) = locomotion_set.select_gait(speed, 0.0, sneaking)
             && walk_anim.walk_handle != clip_handle
         {
             changes.push((entity, clip_handle));
@@ -153,9 +149,12 @@ mod tests {
     use super::*;
     use crate::components::{GaitClip, GaitType};
     use byroredux_core::ecs::Transform;
+    use byroredux_core::math::Vec3;
 
     /// The system reads and then writes `WalkAnimation`; doing both under one
     /// guard panics in the lock tracker once an actor has a locomotion set.
+    /// The gait bands are per second, so one 60 Hz step at running speed must
+    /// pick the run clip although it covers only a few units (#8039).
     #[test]
     fn a_faster_actor_takes_the_run_clip() {
         let mut world = World::new();
@@ -169,7 +168,8 @@ mod tests {
                 ..Default::default()
             },
         );
-        world.insert(actor, Transform::from_translation(Vec3::new(200.0, 0.0, 0.0)));
+        let tick = 1.0 / 60.0;
+        world.insert(actor, Transform::from_translation(Vec3::new(200.0 * tick, 0.0, 0.0)));
         world.insert(
             actor,
             WalkAnimation {
@@ -181,7 +181,7 @@ mod tests {
             },
         );
 
-        gait_selection_system(&world, 1.0);
+        gait_selection_system(&world, tick);
 
         assert_eq!(world.get::<WalkAnimation>(actor).unwrap().walk_handle, 2);
     }

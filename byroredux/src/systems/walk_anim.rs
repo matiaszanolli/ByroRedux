@@ -76,6 +76,17 @@ pub(crate) const WALK_ANIM_MIN_SPEED: f32 = 8.0;
 pub(crate) const WALK_ANIM_TAKE_DWELL: f32 = 0.1;
 pub(crate) const WALK_ANIM_RELEASE_DWELL: f32 = 0.4;
 
+/// An actor's XZ speed (world units/second) between two positions one tick
+/// apart. A zero step or one after a long hitch reads as standing, so neither
+/// divides by zero nor reads as teleport-speed walking.
+pub(super) fn xz_speed(from: Vec3, to: Vec3, dt: f32) -> f32 {
+    if dt > f32::MIN_POSITIVE && dt < 0.25 {
+        Vec3::new(to.x - from.x, 0.0, to.z - from.z).length() / dt
+    } else {
+        0.0
+    }
+}
+
 /// One actor's computed playback decision for this tick, applied in Pass 2
 /// after all Pass-1 reads have dropped (the shared two-pass convention of
 /// every exclusive system in this crate).
@@ -161,19 +172,8 @@ fn npc_walk_animation_system_inner(world: &World, dt: f32, scratch: &mut WalkAni
 
             // VATS-PLAY-005 — an actor on its own rate moves and counts its dwells by that rate.
             let dt = dt * crate::components::actor_time_scale(world, entity);
-            // Motion classification. Guard the division: a first tick after
-            // a long hitch must not read as teleport-speed walking.
-            let moved = Vec3::new(
-                transform.translation.x - walk.last_pos.x,
-                0.0,
-                transform.translation.z - walk.last_pos.z,
-            );
-            let speed = if dt > f32::MIN_POSITIVE && dt < 0.25 {
-                moved.length() / dt
-            } else {
-                0.0
-            };
-            let moving = speed > WALK_ANIM_MIN_SPEED;
+            // Motion classification.
+            let moving = xz_speed(walk.last_pos, transform.translation, dt) > WALK_ANIM_MIN_SPEED;
 
             let mut decision = WalkAnimDecision {
                 entity,
