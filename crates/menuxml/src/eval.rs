@@ -125,6 +125,9 @@ pub struct EvalState<'a> {
     /// Reference-depth guard: a self-referential op chain (possible in
     /// third-party menus) must not recurse forever.
     depth: u32,
+    /// Game settings resolver for `-s` GMST entity resolution (GUI-FONT-005).
+    /// Takes a GMST editor ID and returns the string value if found.
+    game_settings: Option<&'a dyn Fn(&str) -> Option<String>>,
 }
 
 /// Hard cap on chained trait reads. Vanilla chains are ≤ 3 deep; 32
@@ -147,6 +150,7 @@ impl<'a> EvalState<'a> {
             overrides,
             memo: HashMap::new(),
             depth: 0,
+            game_settings: None,
         }
     }
 
@@ -159,6 +163,12 @@ impl<'a> EvalState<'a> {
     /// Feed `globals()` selections from `globals`.
     pub fn with_globals(mut self, globals: &'a HashMap<String, Scalar>) -> Self {
         self.globals = Some(globals);
+        self
+    }
+
+    /// Provide a game settings resolver for `-s` GMST entity resolution (GUI-FONT-005).
+    pub fn with_game_settings(mut self, resolver: &'a dyn for<'b> Fn(&'b str) -> Option<String>) -> Self {
+        self.game_settings = Some(resolver);
         self
     }
 
@@ -204,7 +214,10 @@ impl<'a> EvalState<'a> {
         let value = match raw {
             None => default_trait_value(&key),
             Some(RawTrait::Num(n)) => Scalar::Num(n),
-            Some(RawTrait::Str(s)) => Scalar::Str(expand_class_entity(&s)),
+            Some(RawTrait::Str(s)) => {
+                let expanded = expand_class_entity(&s);
+                Scalar::Str(resolve_gmst_entities(self, &expanded))
+            }
             Some(RawTrait::Ops(ops)) => {
                 self.depth += 1;
                 let v = self.eval_ops(tile, &ops);
@@ -458,4 +471,44 @@ fn expand_class_entity(s: &str) -> String {
     } else {
         s.to_string()
     }
+}
+
+/// Resolve `-s` GMST entities in a string (GUI-FONT-005).
+/// Entities like `&-sName;` are resolved through the game settings resolver.
+pub fn resolve_gmst_entities(state: &EvalState<'_>, s: &str) -> String {
+    if !s.contains("&-s") {
+        return s.to_string();
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        rest = &rest[amp..];
+        if let Some(semi) = rest.find(';') {
+            if semi <= 64 {
+                let name = &rest[1..semi];
+                if let Some(gmst_name) = name.strip_prefix("-s") {
+                    let resolved = state
+                        .game_settings
+                        .as_ref()
+                        .and_then(|resolver| resolver(gmst_name))
+                        .unwrap_or_else(|| {
+                            log::debug!("menuxml: unknown GMST &-s{gmst_name}; treated as 0");
+                            "0".to_string()
+                        });
+                    out.push_str(&resolved);
+                } else {
+                    // Not a -s entity, keep as-is
+                    out.push_str(&rest[..=semi]);
+                }
+                rest = &rest[semi + 1..];
+                continue;
+            }
+        }
+        // Bare `&` with no terminator — keep it verbatim.
+        out.push('&');
+        rest = &rest[1..];
+    }
+    out.push_str(rest);
+    out
 }

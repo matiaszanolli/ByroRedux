@@ -188,6 +188,9 @@ pub struct MenuRenderer {
     focus: Option<usize>,
     /// Activations since the last [`Self::take_activations`].
     activations: Vec<TileHit>,
+    /// Game settings resolver for `-s` GMST entity resolution (GUI-FONT-005).
+    /// Takes a GMST editor ID and returns the string value if found.
+    game_settings_resolver: Option<Box<dyn Fn(&str) -> Option<String>>>,
 }
 
 struct AssetsAsFileSource<'a> {
@@ -301,6 +304,7 @@ impl MenuRenderer {
             pressed: None,
             focus: None,
             activations: Vec::new(),
+            game_settings_resolver: None,
         })
     }
 
@@ -332,6 +336,12 @@ impl MenuRenderer {
             (tile.to_lowercase(), trait_name.to_lowercase()),
             Scalar::Str(value.to_string()),
         );
+    }
+
+    /// Set the game settings resolver for `-s` GMST entity resolution (GUI-FONT-005).
+    /// The resolver takes a GMST editor ID and returns the string value if found.
+    pub fn set_game_settings_resolver(&mut self, resolver: Box<dyn Fn(&str) -> Option<String>>) {
+        self.game_settings_resolver = Some(resolver);
     }
 
     /// Bind a prefab tile's trait to its parent before instantiating the prefab.
@@ -436,12 +446,22 @@ impl MenuRenderer {
     fn evaluate(&self) -> EvalState<'_> {
         let fresh = || EvalState::new(&self.doc, self.screen, &self.strings, &self.overrides).with_globals(&self.globals);
         let mut first = fresh();
+        if let Some(resolver) = &self.game_settings_resolver {
+            first = first.with_game_settings(resolver.as_ref());
+        }
         first.resolve_all();
         let sizes = self.measure_texts(&mut first);
         if sizes.is_empty() {
             return first;
         }
-        let mut eval = fresh().with_text_sizes(sizes);
+        let mut eval = EvalState::new(&self.doc, self.screen, &self.strings, &self.overrides).with_globals(&self.globals);
+        if let Some(resolver) = &self.game_settings_resolver {
+            eval = eval.with_game_settings(resolver.as_ref());
+        }
+        eval = eval.with_text_sizes(sizes);
+        if let Some(resolver) = &self.game_settings_resolver {
+            eval = eval.with_game_settings(resolver.as_ref());
+        }
         eval.resolve_all();
         eval
     }

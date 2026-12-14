@@ -7,9 +7,12 @@ model: sonnet
 # Fix Issue Pipeline
 
 ## Phase 1: Fetch
-`$ARGUMENTS` is one issue number. If it lists several or a range, work them one at a time, in order:
-run Phases 1–8 for each, with its own commit and close, before reading the next. Use
-`.claude/issues/<number>/ISSUE.md` for each, never the whole argument string.
+`$ARGUMENTS` is one issue number. If it lists several or a range, give each to its own
+`general-purpose` subagent (`model: "sonnet"`), one at a time, in order. Each reads this file and
+runs Phases 1–8 for its one issue, with its own commit and close. Put the commit rules from your
+memory notes in its brief; if Phase 4 applies, it stops and reports instead of editing. Keep only
+its one-paragraph result. Use `.claude/issues/<number>/ISSUE.md` for each, never the whole
+argument string.
 If `.claude/issues/<number>/ISSUE.md` already exists (`/audit-publish` writes a curated one), read it and skip the fetch; never overwrite it.
 ```bash
 gh issue view $ARGUMENTS --repo matiaszanolli/ByroRedux --json title,body,labels,state

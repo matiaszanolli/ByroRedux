@@ -1403,7 +1403,7 @@ impl App {
             let mut rest_action = None;
             let dispatch = ui_input::dispatch_window_event(event, &mut self.ui.input_state, window_size, extent, |event| {
                 if document.state.fallout_level_up_mut().is_none() && crate::menuxml_rest::is_rest_document(document.code) {
-                    rest_action = crate::menuxml_rest::direct_input(document, &event).or(rest_action);
+                    rest_action = crate::menuxml_rest::direct_input(document, &event, &self.world).or(rest_action);
                 }
                 let handled = if document.name == crate::menuxml_pause::MENU {
                     crate::menuxml_pause::route(document, &event)

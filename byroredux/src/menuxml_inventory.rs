@@ -420,6 +420,7 @@ impl crate::App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use byroredux_core::ecs::World;
     use byroredux_ui::{UiKeyDescriptor, UiKeyLocation, UiMouseButton, UiPhysicalKey};
 
     fn archive_inventory(profile: crate::hud::HudGameProfile, data: std::path::PathBuf) {
@@ -469,6 +470,11 @@ mod tests {
             })
         );
         let tile = document.renderer.tile(&row(1)).unwrap();
+        document.renderer.set_game_settings_resolver(Box::new(|name: &str| {
+            World::new()
+                .try_resource::<crate::components::LoadedCellIndex>()
+                .and_then(|index| index.game_setting_string(name).map(|s| s.to_string()))
+        }));
         let hit = document
             .renderer
             .hit_targets()

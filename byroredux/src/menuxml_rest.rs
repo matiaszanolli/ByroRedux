@@ -4,6 +4,7 @@
 use std::hash::{Hash, Hasher};
 
 use byroredux_core::ecs::resources::menu_registry::MenuGame;
+use byroredux_core::ecs::World;
 use byroredux_menuxml::{MenuRenderer, TileHit};
 use byroredux_native_ui::{GameMenuPage, RestAction, RestView};
 use byroredux_ui::{UiInputEvent, UiLogicalKey, UiMouseButton, UiNamedKey};
@@ -217,7 +218,13 @@ fn action_of(hit: &TileHit) -> Option<RestAction> {
     }
 }
 
-fn duration_at(renderer: &MenuRenderer, x: f32) -> Option<RestAction> {
+fn duration_at(renderer: &mut MenuRenderer, x: f32, world: &World) -> Option<RestAction> {
+    let esm_index = world
+        .try_resource::<crate::components::LoadedCellIndex>()
+        .map(|index| index.0.clone());
+    renderer.set_game_settings_resolver(Box::new(move |name: &str| {
+        esm_index.as_ref().and_then(|index| index.game_setting_string(name).map(|s| s.to_string()))
+    }));
     let targets = renderer.hit_targets();
     let bounds = |name| {
         let tile = renderer.tile(name)?;
@@ -258,6 +265,7 @@ fn slider(target: Option<TileHit>) -> bool {
 pub(crate) fn direct_input(
     document: &mut MenuDocument,
     event: &UiInputEvent,
+    world: &World,
 ) -> Option<RestAction> {
     let duration = document.code == SLEEP_WAIT_CODE;
     let fallout = duration && document.renderer.tile(FALLOUT_SCROLLBAR).is_some();
@@ -283,7 +291,7 @@ pub(crate) fn direct_input(
             y,
             button: UiMouseButton::Left,
         } if duration && !fallout && slider(document.renderer.hit_test(*x as f32, *y as f32)) => {
-            duration_at(&document.renderer, *x as f32)
+            duration_at(&mut document.renderer, *x as f32, world)
         }
         UiInputEvent::MouseWheel { delta } if fallout => {
             // Wheel up lengthens the rest, the reverse of a list step.
@@ -300,7 +308,7 @@ pub(crate) fn direct_input(
             && (!fallout || matches!(event, UiInputEvent::MouseMove { .. }))
             && slider(document.renderer.pressed()) =>
         {
-            duration_at(&document.renderer, *x as f32)
+            duration_at(&mut document.renderer, *x as f32, world)
         }
         _ => None,
     }
@@ -538,6 +546,7 @@ mod tests {
                         y: f64::from(y),
                         button: UiMouseButton::Left,
                     },
+                    &World::new(),
                 ),
                 None
             );
@@ -587,7 +596,7 @@ mod tests {
                     RestAction::AdjustHours(-1),
                 ),
             ] {
-                assert_eq!(direct_input(&mut document, &key(logical)), Some(action));
+                assert_eq!(direct_input(&mut document, &key(logical), &World::new()), Some(action));
             }
             assert!(document.render().as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0));
         }
