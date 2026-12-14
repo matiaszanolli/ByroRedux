@@ -1,6 +1,6 @@
 # Cell-placed skinned content — census
 
-**Status**: MEASURED (2026-12-05). Phase 0 of the
+**Status**: MEASURED (2026-12-05; physics class corrected 2026-12-14). Phase 0 of the
 [Cell-Placed Skinned Statics PRD](../prd/cell-skinned-statics.md) (CSS-CEN-001…005, #7536).
 Regenerate with:
 
@@ -26,10 +26,20 @@ Each cell is *models / placements*. A model's class is the first PRD §9 rule it
 | Fallout 3 | 0 / 0 | 24 / 334 | 31 / 477 | 0 / 0 | 24 / 334 |
 | Fallout New Vegas | 0 / 0 | 11 / 56 | 32 / 381 | 3 / 7 | 11 / 56 |
 | Skyrim SE | 53 / 1 082 | 79 / 3 725 | 114 / 49 152 | 0 / 0 | 132 / 4 807 |
-| Fallout 4 | 95 / 1 831 | 129 / 15 016 | 0 / 0 | 29 / 4 494 | 224 / 16 847 |
-| Starfield | 0 / 0 | 0 / 0 | 43 / 673 | 29 / 511 | 0 / 0 |
+| Fallout 4 | 95 / 1 831 | 129 / 15 016 | 29 / 4 494 | 0 / 0 | 224 / 16 847 |
+| Starfield | 0 / 0 | 0 / 0 | 63 / 967 | 9 / 217 | 0 / 0 |
 
 Fallout 76 is not measured: it has no cell loads. Every plugin listed below was installed.
+
+**Corrected 2026-12-14 (#7739).** A Havok body on a bone node is now read off the parsed blocks. The first run took
+it from the imported node, which carries no collision for the `bhkNPCollisionObject` of Fallout 4 and Starfield, and
+so counted 29 Fallout 4 models (4 494 placements) and 20 Starfield models (294) as undriven. The in-scope counts and
+Q5 are unchanged.
+
+The harness reads every mesh archive in each `Data` folder, mods included, and the last one listed wins. Six row
+models resolve to a mod archive: five in-scope Fallout 4 meshes (Unofficial Patch) and, in New Vegas,
+`nv_slavebackpack.nif` (*New Vegas Redesigned 3*, 18.40 BU). The five Fallout 4 rows hold the patched meshes'
+figures; the New Vegas row keeps the vanilla mesh's 17.36.
 
 | Game | Run | Plugins read |
 |---|---|---|
@@ -114,6 +124,10 @@ tentacle trap, and `furnitureIdleFlavor1Slave` moves the Fallout 4 armour workbe
 | Fallout 4 | sequence | `setdressing\dufflebag\dufflebag.nif` | arcjetsystems01 | yes |
 | Fallout 4 | graph | `furniture\workstations\workbencharmor\workstationarmorb01.nif` | arcjetsystems01 | yes |
 
+With Fallout 4 bodies counted (§1), the harness's own sequence pick there is now
+`dlc03\effects\fxambwaterfish01.nif`, because it prefers a model without a physics body and the duffel bag has one.
+The duffel bag stays the reference that the tests and the smoke gate use.
+
 ## 4. Findings against the PRD's premises
 
 - **Which content is affected.** Not only banners and hanging statics. Skyrim SE's in-scope placements are
@@ -122,6 +136,9 @@ tentacle trap, and `furnitureIdleFlavor1Slave` moves the Fallout 4 armour workbe
 - **`BSClothExtraData` is not only Fallout 4 / 76.** nif.xml lists those versions, but all 43 Starfield physics-class
   models carry the block. No placed skinned Fallout 4 model carries it.
 - **Skyrim's physics-class content is Havok bodies on bone nodes**, not cloth data: 114 models, 49 152 placements.
+- **Fallout 4 and Starfield have such bodies too** (#7737): 29 Fallout 4 models (skeletons, hanging chains, swings and
+  the like) and 20 Starfield models are physics-driven by them, and 48 of Fallout 4's graph- and sequence-driven models
+  carry bodies beside their driver.
 - **Starfield caveat.** The sequence rule matches channels to bone nodes by name. Starfield models with
   absent bone names (#3549) or animation outside the NIF would not show as sequence-driven.
 
@@ -133,7 +150,7 @@ tentacle trap, and `furnitureIdleFlavor1Slave` moves the Fallout 4 armour workbe
 | Graph-driven | `PlayAnimation` sends a named event to the object's animation graph (CK wiki, *PlayAnimation - ObjectReference*) |
 | Physics-driven, Havok bodies | Movable statics are subject to Havok physics (GECK wiki, *Movable Static*). **Open** (#7737): no source here says how a placed model's bodies and constraints drive its bones; see [§5.2](#52-what-the-local-sources-do-say-7737-7738) for what the sources do say. An original-game capture of a hanging reference would settle it |
 | Physics-driven, `BSClothExtraData` | The payload is a Havok Cloth packfile ([§5.2](#52-what-the-local-sources-do-say-7737-7738), #7738). A community tool's documentation describes a particle simulation whose result poses the cloth bones ([§5.3](#53-public-documentation-on-havok-cloth-7738)). **Open**: how the solver steps it, and the payload's member layout |
-| Undriven skin (§6 row 1) | **Open** (#7739): whether the source engine skins it at all; draws the bind pose either way |
+| Undriven skin (§6 row 1) | **Open** (#7739): no source read here says whether the source engine skins it. On the few models whose rest differs from bind, the two answers draw differently: [§5.4](#54-undriven-skins-7739) |
 | Rest differs from bind (§6 row 4) | The node pose (#7740), inferred from the files, not observed in the original game: see below |
 
 ### 5.1 Rest pose against bind pose (#7740)
@@ -224,6 +241,47 @@ member list holds matching data. Both are about clothing or hair, not a placed s
 **Still undescribed:** how the solver integrates, iterates and applies each constraint type in the Fallout 4 and
 Starfield versions, and the payload's member layout as a whole. #7738 stays open, and these models stay rigid
 (CSS-NG-001).
+
+### 5.4 Undriven skins (#7739)
+
+**No source read here says whether the source engine skins a placed model that nothing drives.** On 2026-12-14: the
+local wiki dumps (UESP, CS, GECK, geckwiki, CK, FO4 CK) have nothing on skinned placed objects; nif.xml describes the
+skin blocks' fields, not what a renderer does with them; public searches turned up NIF-authoring notes and modding
+threads, none about an undriven placement. #7739 stays open.
+
+**What is left to compare.** A comparison needs an undriven model whose rest differs from its bind pose by enough to
+see (§7 rows with 1e-3 BU or more):
+
+| Game | Model | Placed as | Rest vs bind, BU | Use |
+|---|---|---|---|---|
+| Fallout New Vegas | `armor\nv_slavebackpack\nv_slavebackpack.nif` | `ARMO`, 2 | 17.36 | **The candidate** |
+| Fallout New Vegas | `weapons\hand2hand\boxinggoldlt.nif` | `WEAP`, 1 | 0.40 | Too small; the record also names a world model (`MOD4`) |
+| Oblivion | `armor\iron\{f,m}\cuirass.nif` | `STAT`, 1 each, test cell `TestToddCrazy` | 0.74, 0.25 | Too small (1 cm at most) |
+| Starfield | gas extractor, boring machine, elevator platform, driller | `MSTT`, `STAT`, `CONT` | 91.96, 12.93, 0.93, 0.08 | The game ships animation clips for each, so something outside the NIF may drive them (inference) |
+
+Oblivion's `rat.nif` and `scamp.nif` rows read `unresolved-bone` only because their bone nodes are flagged hidden,
+which the import drops; with those nodes read, both match their bind pose.
+
+**The comparison (for the owner).** The backpack's one bone, `Bip01 Spine2`, puts the mesh 17.36 BU (about 25 cm)
+toward the model's -X from where the shape's own transform puts it, with no rotation. The two vanilla references
+(`0013732D`, `0013732C`; The Fort, `WastelandNV` 22,11) are `ARMO` with no world model, and no source read here says
+what the game draws for such a reference. `NVDLC02BackpackStatic` (`HonestHearts.esm`, FormID `xx010151`) is a `STAT`
+of the same NIF, which removes that doubt (`xx` is Honest Hearts' load index). No cell places it, so spawn one; the
+GECK wiki says a static may not respond to `SetPos` / `SetAngle` unless `PlaceAtMe` spawned it (*SetPos*,
+*SetAngle*). Use the unmodded mesh.
+
+1. On flat ground: `player.setangle z 0`, then `player.placeatme xx010151 1`. Select the pack in the console and note
+   `getpos x` and `getpos y`; `getangle z` must read 0 (`setangle z 0` if not).
+2. `player.setpos x <pack x>`, `player.setpos y <pack y - 150>`, `player.setangle z 0`. Look level in first person.
+
+The crosshair is then on the reference's X, and the pack is 68 BU wide:
+
+| Answer | What is seen |
+|---|---|
+| The game skins it (node pose) | The pack sits nearly centred: the crosshair is 55 % of its width from its left edge |
+| The game does not skin it (drawn where the shape's transform puts it) | The pack sits 25 cm further right: the crosshair is 29 % from its left edge |
+
+Anything else (nothing drawn, or the pack elsewhere) settles neither and is worth recording.
 
 ## 6. Sites the feature touches
 
@@ -838,7 +896,7 @@ in BU; `unresolved-bone` means a weighted bone has no node.
 | `architecture\diamondcity\shackrv_ext\diamondshackcloth02.nif` | MSTT,STAT | 2 | sequence | 34 | accepted | PlayGroup | 1021.8784 |
 | `architecture\shacks\shackdoor01.nif` | DOOR,STAT | 74 | sequence | 2 | accepted | PlayGroup | 47.5031 |
 | `architecture\ussconstitution\constitutionlifeboatplatform01\constitutionlifeboatplatform01.nif` | ACTI | 1 | graph+sequence | 4 | accepted | PlayGroup | 0.0005 |
-| `critters\roach\roachfakeactor.nif` | CONT | 1 | graph | 34 | accepted | — | 50.6262 |
+| `critters\roach\roachfakeactor.nif` | CONT | 1 | graph+physics (body) | 34 | accepted | — | 50.6262 |
 | `dlc01\setdressing\machinekit\robobrainactivator\robobrainactivator01.nif` | TACT | 1 | sequence | 3 | accepted | yes | 8.1834 |
 | `dlc01\setdressing\machinekit\robobraininchair.nif` | MSTT | 21 | graph+sequence | 14 | accepted | PlayGroup | 92.0509 |
 | `dlc03\effects\fxambwaterfish01.nif` | MSTT | 224 | sequence | 4 | accepted | yes | 104.7912 |
@@ -849,7 +907,7 @@ in BU; `unresolved-bone` means a weighted bone has no node.
 | `dlc04\architecture\nukaworld\raiderliftcart01\raiderliftcart01.nif` | ACTI | 1 | graph+sequence | 2 | accepted | yes | 327.2569 |
 | `dlc04\architecture\uforide01\uforideconsole\dlc04uforideconsole01.nif` | FURN | 2 | graph | 2 | accepted | — | 0.0000 |
 | `dlc04\effects\frozenhead.nif` | TACT | 1 | sequence | 2 | accepted | yes | 15.2247 |
-| `dlc04\setdressing\games\dlc04_nukacade_commie01\dlc04_nukacade_commie01.nif` | ACTI | 1 | graph+sequence | 1 | accepted | yes | 26.3250 |
+| `dlc04\setdressing\games\dlc04_nukacade_commie01\dlc04_nukacade_commie01.nif` | ACTI | 1 | graph+sequence+physics (body) | 1 | accepted | yes | 26.3250 |
 | `dlc04\setdressing\packstuff\packmoderndomesticloungechair01.nif` | FURN | 4 | sequence | 10 | accepted | yes | 0.0000 |
 | `dlc04\setdressing\raiderraiderbeacon\workshop_dlc04raiderradiobeacon01.nif` | ACTI | 1 | graph+sequence | 2 | accepted | PlayGroup | 0.0000 |
 | `dlc06\interiors\vault\workshop\vltworkshopgeardoor88\vltworkshopgeardoor88.nif` | ACTI | 1 | graph+sequence | 17 | accepted | PlayGroup | 600.8815 |
@@ -877,7 +935,7 @@ in BU; `unresolved-bone` means a weighted bone has no node.
 | `interiors\industrial\catwalks\animated\indcat1wayextendable01.nif` | ACTI | 12 | graph+sequence | 3 | accepted | PlayGroup | 214.0000 |
 | `interiors\institute\main\synthlab\inssynthproduction\inssynthproduction.nif` | ACTI | 1 | graph+sequence | 17 | accepted | yes | 571.8610 |
 | `interiors\redrocket\doors\redrgaragedoor\redrgaragedoor.nif` | ACTI | 3 | graph+sequence | 2 | accepted | PlayGroup | 4.2871 |
-| `interiors\redrocket\doors\redrpeddoor.nif` | DOOR | 10 | sequence | 2 | accepted | PlayGroup | 0.0000 |
+| `interiors\redrocket\doors\redrpeddoor.nif` | DOOR | 10 | sequence+physics (body) | 2 | accepted | PlayGroup | 0.0000 |
 | `interiors\redrocket\redr_buttonbox.nif` | ACTI | 93 | graph+sequence | 2 | accepted | PlayGroup | 0.0000 |
 | `interiors\redrocket\redr_buttonboxnopost.nif` | ACTI | 18 | graph+sequence | 2 | accepted | PlayGroup | 0.0000 |
 | `interiors\vault\doors\vltgeardoor\vltgeardoor01.nif` | ACTI | 2 | graph+sequence | 18 | accepted | PlayGroup | 711.2349 |
@@ -892,9 +950,9 @@ in BU; `unresolved-bone` means a weighted bone has no node.
 | `landscape\plants\hollyshrubsmall01trimmed.nif` | ACTI,STAT | 105 | graph+sequence | 2 | accepted | PlayGroup | 6.4971 |
 | `props\footlocker01.nif` | CONT | 219 | sequence | 3 | accepted | PlayGroup | 0.0000 |
 | `props\footlockerbosstrunk.nif` | CONT | 67 | sequence | 3 | accepted | PlayGroup | 0.0000 |
-| `props\smithingtools\smithingtooltongs01.nif` | MISC | 29 | undriven | 2 | accepted | — | 0.0000 |
-| `props\stuffedanimals\jangles01.nif` | MISC | 88 | undriven | 13 | accepted | — | 0.0000 |
-| `setdressing\ammo\ammobox01.nif` | CONT | 901 | sequence | 3 | accepted | PlayGroup | 0.0000 |
+| `props\smithingtools\smithingtooltongs01.nif` | MISC | 29 | physics (body) | 2 | accepted | — | 0.0000 |
+| `props\stuffedanimals\jangles01.nif` | MISC | 88 | physics (body) | 13 | accepted | — | 0.0000 |
+| `setdressing\ammo\ammobox01.nif` | CONT | 901 | sequence+physics (body) | 3 | accepted | PlayGroup | 0.0000 |
 | `setdressing\boats\bell_01.nif` | ACTI,STAT | 92 | graph+sequence | 2 | accepted | PlayGroup | 0.0000 |
 | `setdressing\boats\bell_wall_01.nif` | ACTI | 20 | graph+sequence | 3 | accepted | PlayGroup | 0.0000 |
 | `setdressing\building\refrigeratorbroken01.nif` | CONT | 73 | sequence | 2 | accepted | PlayGroup | 0.0000 |
@@ -903,11 +961,11 @@ in BU; `unresolved-bone` means a weighted bone has no node.
 | `setdressing\concmuseum\bannermuseummural03.nif` | MSTT | 1 | graph | 9 | accepted | — | 0.0000 |
 | `setdressing\concmuseum\bannermuseummural04.nif` | MSTT | 1 | graph | 9 | accepted | — | 4.9329 |
 | `setdressing\concmuseum\bannermuseummural05.nif` | MSTT | 1 | graph | 9 | accepted | — | 0.0000 |
-| `setdressing\containers\locker01.nif` | CONT | 376 | sequence | 2 | accepted | PlayGroup | 0.0000 |
-| `setdressing\containers\prewar_locker_wall01.nif` | CONT | 161 | sequence | 2 | accepted | PlayGroup | 0.0000 |
-| `setdressing\containers\prewar_locker_wall02.nif` | CONT | 124 | sequence | 2 | accepted | PlayGroup | 0.0000 |
-| `setdressing\cooler\cooler01.nif` | CONT | 601 | sequence | 4 | accepted | PlayGroup | 0.0000 |
-| `setdressing\corpses\corpsesuckedbrahmin01.nif` | CONT | 2 | undriven | 13 | accepted | — | 25.0820 |
+| `setdressing\containers\locker01.nif` | CONT | 376 | sequence+physics (body) | 2 | accepted | PlayGroup | 0.0000 |
+| `setdressing\containers\prewar_locker_wall01.nif` | CONT | 161 | sequence+physics (body) | 2 | accepted | PlayGroup | 0.0000 |
+| `setdressing\containers\prewar_locker_wall02.nif` | CONT | 124 | sequence+physics (body) | 2 | accepted | PlayGroup | 0.0000 |
+| `setdressing\cooler\cooler01.nif` | CONT | 601 | sequence+physics (body) | 4 | accepted | PlayGroup | 0.0000 |
+| `setdressing\corpses\corpsesuckedbrahmin01.nif` | CONT | 2 | physics (body) | 13 | accepted | — | 25.0820 |
 | `setdressing\cranebridge\cranebridge01.nif` | ACTI | 1 | graph+sequence | 3 | accepted | PlayGroup | 217.1375 |
 | `setdressing\dmndclutter\baseballbanner01.nif` | MSTT,STAT | 6 | sequence | 32 | accepted | PlayGroup | 0.0001 |
 | `setdressing\dmndclutter\baseballbanner02.nif` | STAT | 2 | sequence | 32 | accepted | PlayGroup | 0.0001 |
@@ -920,20 +978,20 @@ in BU; `unresolved-bone` means a weighted bone has no node.
 | `setdressing\dmndclutter\baseballbanner09.nif` | STAT | 2 | sequence | 32 | accepted | PlayGroup | 0.0001 |
 | `setdressing\dmndclutter\baseballbanner10.nif` | STAT | 1 | sequence | 32 | accepted | PlayGroup | 0.0001 |
 | `setdressing\dmndclutter\baseballbanner11.nif` | STAT | 2 | sequence | 32 | accepted | PlayGroup | 0.0001 |
-| `setdressing\dufflebag\dufflebag.nif` | CONT,MISC | 414 | sequence | 2 | accepted | yes | 0.0000 |
-| `setdressing\federalistfurniture\federalistdresser01.nif` | CONT | 15 | sequence | 2 | accepted | PlayGroup | 0.0000 |
-| `setdressing\federalistfurniture\federalistdressershort01.nif` | CONT | 34 | sequence | 2 | accepted | PlayGroup | 0.0000 |
-| `setdressing\federalistfurniture\federalistfilingcabinet01.nif` | CONT | 211 | sequence | 2 | accepted | PlayGroup | 0.0000 |
-| `setdressing\federalistfurniture\federalisttableoffice01.nif` | CONT | 213 | sequence | 2 | accepted | PlayGroup | 0.0000 |
+| `setdressing\dufflebag\dufflebag.nif` | CONT,MISC | 414 | sequence+physics (body) | 2 | accepted | yes | 0.0000 |
+| `setdressing\federalistfurniture\federalistdresser01.nif` | CONT | 15 | sequence+physics (body) | 2 | accepted | PlayGroup | 0.0000 |
+| `setdressing\federalistfurniture\federalistdressershort01.nif` | CONT | 34 | sequence+physics (body) | 2 | accepted | PlayGroup | 0.0000 |
+| `setdressing\federalistfurniture\federalistfilingcabinet01.nif` | CONT | 211 | sequence+physics (body) | 2 | accepted | PlayGroup | 0.0000 |
+| `setdressing\federalistfurniture\federalisttableoffice01.nif` | CONT | 213 | sequence+physics (body) | 2 | accepted | PlayGroup | 0.0000 |
 | `setdressing\fencesgrates\picketfence\picketfenceb_gate01.nif` | DOOR | 38 | sequence | 2 | accepted | PlayGroup | 0.0000 |
 | `setdressing\fencesgrates\workshop_deerfence_gate.nif` | DOOR | 1 | sequence | 3 | accepted | PlayGroup | 0.0000 |
-| `setdressing\firstaidhanging\firstaidkithanging_pharm.nif` | CONT | 19 | sequence | 3 | accepted | PlayGroup | 0.0000 |
-| `setdressing\firstaidhanging\firstaidkithanging_pharm_dirty.nif` | CONT | 16 | sequence | 3 | accepted | PlayGroup | 0.0000 |
-| `setdressing\firstaidhanging\firstaidkithanging_vandalized.nif` | CONT | 20 | sequence | 3 | accepted | PlayGroup | 0.0000 |
-| `setdressing\firstaidhanging\firstaidkithangingwhite.nif` | CONT,STAT | 313 | sequence | 3 | accepted | PlayGroup | 0.0000 |
-| `setdressing\firstaidkit\firstaidkitpharm.nif` | CONT | 60 | sequence | 3 | accepted | PlayGroup | 0.0000 |
-| `setdressing\firstaidkit\firstaidkitvandalized.nif` | CONT | 165 | sequence | 3 | accepted | PlayGroup | 0.0000 |
-| `setdressing\firstaidkit\firstaidkitwhite.nif` | CONT | 358 | sequence | 3 | accepted | PlayGroup | 0.0000 |
+| `setdressing\firstaidhanging\firstaidkithanging_pharm.nif` | CONT | 19 | sequence+physics (body) | 3 | accepted | PlayGroup | 0.0000 |
+| `setdressing\firstaidhanging\firstaidkithanging_pharm_dirty.nif` | CONT | 16 | sequence+physics (body) | 3 | accepted | PlayGroup | 0.0000 |
+| `setdressing\firstaidhanging\firstaidkithanging_vandalized.nif` | CONT | 20 | sequence+physics (body) | 3 | accepted | PlayGroup | 0.0000 |
+| `setdressing\firstaidhanging\firstaidkithangingwhite.nif` | CONT,STAT | 313 | sequence+physics (body) | 3 | accepted | PlayGroup | 0.0000 |
+| `setdressing\firstaidkit\firstaidkitpharm.nif` | CONT | 60 | sequence+physics (body) | 3 | accepted | PlayGroup | 0.0000 |
+| `setdressing\firstaidkit\firstaidkitvandalized.nif` | CONT | 165 | sequence+physics (body) | 3 | accepted | PlayGroup | 0.0000 |
+| `setdressing\firstaidkit\firstaidkitwhite.nif` | CONT | 358 | sequence+physics (body) | 3 | accepted | PlayGroup | 0.0000 |
 | `setdressing\foodvendingmachines\eatotronic01.nif` | ACTI | 54 | sequence | 4 | accepted | PlayGroup | 0.0000 |
 | `setdressing\foodvendingmachines\portadiner\portadiner01.nif` | ACTI | 21 | graph+sequence | 16 | accepted | PlayGroup | 0.0000 |
 | `setdressing\foodvendingmachines\workshopeatotronic01.nif` | ACTI | 2 | sequence | 4 | accepted | PlayGroup | 0.0000 |
@@ -944,32 +1002,32 @@ in BU; `unresolved-bone` means a weighted bone has no node.
 | `setdressing\garage\cabinetgarage05.nif` | CONT | 255 | sequence | 3 | accepted | PlayGroup | 0.0000 |
 | `setdressing\generators\generatormedium01.nif` | ACTI | 5 | graph+sequence | 6 | accepted | PlayGroup | 0.0000 |
 | `setdressing\generators\generatorsmall01.nif` | ACTI | 5 | graph+sequence | 7 | accepted | PlayGroup | 0.0000 |
-| `setdressing\hightech\hightechcubicle01.nif` | CONT | 8 | sequence | 1 | accepted | PlayGroup | 0.0000 |
-| `setdressing\hightech\hightechtable01_main.nif` | CONT,STAT | 127 | sequence | 2 | accepted | PlayGroup | 0.0000 |
-| `setdressing\hospital\gurney01.nif` | MSTT | 68 | undriven | 11 | accepted | — | 0.0001 |
-| `setdressing\hospital\gurney01cushion.nif` | MSTT | 55 | undriven | 2 | accepted | — | 0.0001 |
-| `setdressing\icemachine\icemachine01.nif` | CONT | 105 | sequence | 2 | accepted | PlayGroup | 0.0000 |
+| `setdressing\hightech\hightechcubicle01.nif` | CONT | 8 | sequence+physics (body) | 1 | accepted | PlayGroup | 0.0000 |
+| `setdressing\hightech\hightechtable01_main.nif` | CONT,STAT | 127 | sequence+physics (body) | 2 | accepted | PlayGroup | 0.0000 |
+| `setdressing\hospital\gurney01.nif` | MSTT | 68 | physics (body) | 11 | accepted | — | 0.0001 |
+| `setdressing\hospital\gurney01cushion.nif` | MSTT | 55 | physics (body) | 2 | accepted | — | 0.0001 |
+| `setdressing\icemachine\icemachine01.nif` | CONT | 105 | sequence+physics (body) | 2 | accepted | PlayGroup | 0.0000 |
 | `setdressing\jukebox\jukebox01.nif` | ACTI,STAT | 22 | graph+sequence | 9 | accepted | PlayGroup | 0.0000 |
-| `setdressing\lightfixtures\flourescentlightthinhanging01.nif` | MSTT | 38 | undriven | 3 | accepted | — | 0.0000 |
-| `setdressing\lunchbox\lunchbox.nif` | CONT | 243 | sequence | 2 | accepted | PlayGroup | 0.0000 |
-| `setdressing\mailbox\mailbox01.nif` | ACTI,CONT | 112 | sequence | 2 | accepted | PlayGroup | 0.0000 |
-| `setdressing\mailbox\mailbox02.nif` | CONT | 102 | sequence | 2 | accepted | PlayGroup | 0.0000 |
-| `setdressing\metalbox\metalbox.nif` | CONT | 326 | sequence | 2 | accepted | PlayGroup | 0.0000 |
+| `setdressing\lightfixtures\flourescentlightthinhanging01.nif` | MSTT | 38 | physics (body) | 3 | accepted | — | 0.0000 |
+| `setdressing\lunchbox\lunchbox.nif` | CONT | 243 | sequence+physics (body) | 2 | accepted | PlayGroup | 0.0000 |
+| `setdressing\mailbox\mailbox01.nif` | ACTI,CONT | 112 | sequence+physics (body) | 2 | accepted | PlayGroup | 0.0000 |
+| `setdressing\mailbox\mailbox02.nif` | CONT | 102 | sequence+physics (body) | 2 | accepted | PlayGroup | 0.0000 |
+| `setdressing\metalbox\metalbox.nif` | CONT | 326 | sequence+physics (body) | 2 | accepted | PlayGroup | 0.0000 |
 | `setdressing\milkvendingmachine\milkvendingmachine.nif` | ACTI,CONT | 64 | sequence | 2 | accepted | PlayGroup | 0.0000 |
 | `setdressing\minutemen\flagwavingminutemen01.nif` | MSTT | 24 | graph+sequence | 30 | accepted | PlayGroup | 129.8349 |
 | `setdressing\minutemen\flagwavingminutemen02.nif` | MSTT | 32 | graph+sequence | 30 | accepted | PlayGroup | 538.0489 |
-| `setdressing\newsstand\newsstand01.nif` | CONT | 212 | sequence | 2 | accepted | PlayGroup | 0.0000 |
+| `setdressing\newsstand\newsstand01.nif` | CONT | 212 | sequence+physics (body) | 2 | accepted | PlayGroup | 0.0000 |
 | `setdressing\office\officedesk01.nif` | CONT,STAT | 1285 | sequence | 2 | accepted | PlayGroup | 0.0000 |
 | `setdressing\office\officefilecabinet01.nif` | CONT | 427 | sequence | 2 | accepted | PlayGroup | 0.0000 |
 | `setdressing\office\officefilecabinet02.nif` | CONT | 474 | sequence | 2 | accepted | PlayGroup | 0.0000 |
 | `setdressing\office\officefilecabinet03.nif` | CONT | 378 | sequence | 2 | accepted | PlayGroup | 0.0000 |
-| `setdressing\park\chainhanging01.nif` | MSTT | 104 | undriven | 3 | accepted | — | 0.0000 |
-| `setdressing\park\chainhanging02.nif` | MSTT,STAT | 310 | undriven | 4 | accepted | — | 0.0000 |
-| `setdressing\park\chainhanging03.nif` | MSTT | 66 | undriven | 5 | accepted | — | 0.0000 |
-| `setdressing\park\playgroundspringrider01.nif` | MSTT | 36 | undriven | 2 | accepted | — | 0.0000 |
-| `setdressing\park\seesaw01.nif` | MSTT | 32 | undriven | 2 | accepted | — | 0.0000 |
-| `setdressing\park\swingset01.nif` | MSTT | 22 | undriven | 3 | accepted | — | 0.0000 |
-| `setdressing\park\swingset02.nif` | MSTT | 9 | undriven | 2 | accepted | — | 0.0000 |
+| `setdressing\park\chainhanging01.nif` | MSTT | 104 | physics (body) | 3 | accepted | — | 0.0000 |
+| `setdressing\park\chainhanging02.nif` | MSTT,STAT | 310 | physics (body) | 4 | accepted | — | 0.0000 |
+| `setdressing\park\chainhanging03.nif` | MSTT | 66 | physics (body) | 5 | accepted | — | 0.0000 |
+| `setdressing\park\playgroundspringrider01.nif` | MSTT | 36 | physics (body) | 2 | accepted | — | 0.0000 |
+| `setdressing\park\seesaw01.nif` | MSTT | 32 | physics (body) | 2 | accepted | — | 0.0000 |
+| `setdressing\park\swingset01.nif` | MSTT | 22 | physics (body) | 3 | accepted | — | 0.0000 |
+| `setdressing\park\swingset02.nif` | MSTT | 9 | physics (body) | 2 | accepted | — | 0.0000 |
 | `setdressing\playerhouse\playerhouse_bathroommirror02.nif` | CONT | 25 | sequence | 2 | accepted | PlayGroup | 0.0000 |
 | `setdressing\playerhouse\playerhouse_bathroommirrornocol.nif` | CONT | 1 | sequence | 2 | accepted | PlayGroup | 0.0000 |
 | `setdressing\playerhouse\playerhouse_changingtable01.nif` | CONT | 1 | sequence | 2 | accepted | PlayGroup | 0.0000 |
@@ -993,41 +1051,41 @@ in BU; `unresolved-bone` means a weighted bone has no node.
 | `setdressing\power\workshopsiren01.nif` | ACTI | 1 | graph+sequence | 2 | accepted | PlayGroup | 0.0000 |
 | `setdressing\quest\teleporterjammer01.nif` | MSTT | 6 | graph+sequence | 4 | accepted | PlayGroup | 23.4120 |
 | `setdressing\safe\safe01container.nif` | CONT | 301 | sequence | 4 | accepted | PlayGroup | 0.0000 |
-| `setdressing\safefloor\safefloor01.nif` | CONT | 67 | sequence | 3 | accepted | PlayGroup | 0.0000 |
-| `setdressing\safewall\safewall01.nif` | CONT | 130 | sequence | 3 | accepted | PlayGroup | 0.0000 |
+| `setdressing\safefloor\safefloor01.nif` | CONT | 67 | sequence+physics (body) | 3 | accepted | PlayGroup | 0.0000 |
+| `setdressing\safewall\safewall01.nif` | CONT | 130 | sequence+physics (body) | 3 | accepted | PlayGroup | 0.0000 |
 | `setdressing\signage\bannerstreetconcord01.nif` | STAT | 1 | sequence | 34 | accepted | yes | 46.5112 |
 | `setdressing\signage\bannertownconcord03.nif` | STAT | 1 | sequence | 3 | accepted | yes | 321.8380 |
 | `setdressing\signage\bannertriangles01.nif` | STAT | 35 | sequence | 9 | accepted | yes | 20.2581 |
-| `setdressing\skeletons\skeletonbarebody01.nif` | MSTT | 947 | undriven | 18 | accepted | — | 43.5865 |
-| `setdressing\skeletons\skeletonbarebodyheadless.nif` | MSTT | 206 | undriven | 15 | accepted | — | 64.4459 |
-| `setdressing\skeletons\skeletonclothed01.nif` | MSTT | 1181 | undriven | 17 | accepted | — | 64.4459 |
-| `setdressing\skeletons\skeletonclothed02.nif` | MSTT | 683 | undriven | 17 | accepted | — | 64.4459 |
-| `setdressing\skeletons\skeletonclothedarmy01.nif` | MSTT | 110 | undriven | 17 | accepted | — | 123.2888 |
-| `setdressing\skeletons\skeletonclothedarmy02.nif` | MSTT | 106 | undriven | 17 | accepted | — | 43.5865 |
-| `setdressing\skeletons\skeletonclothedscientist.nif` | ACTI,MSTT | 53 | undriven | 16 | accepted | — | 64.4459 |
-| `setdressing\skeletons\skeletonclothedscientist02.nif` | ACTI,MSTT | 17 | undriven | 17 | accepted | — | 64.4459 |
-| `setdressing\skeletons\skeletonclothedvaultsuit.nif` | ACTI,MSTT | 30 | undriven | 16 | accepted | — | 143.1792 |
-| `setdressing\skeletons\skeletonwithmeat.nif` | MSTT | 17 | undriven | 17 | accepted | — | 84.0830 |
-| `setdressing\steamertrunk\steamertrunk.nif` | CONT | 152 | sequence | 3 | accepted | PlayGroup | 0.0000 |
-| `setdressing\steamertrunk\steamertrunk2.nif` | CONT | 125 | sequence | 3 | accepted | PlayGroup | 0.0000 |
+| `setdressing\skeletons\skeletonbarebody01.nif` | MSTT | 947 | physics (body) | 18 | accepted | — | 43.5865 |
+| `setdressing\skeletons\skeletonbarebodyheadless.nif` | MSTT | 206 | physics (body) | 15 | accepted | — | 64.4459 |
+| `setdressing\skeletons\skeletonclothed01.nif` | MSTT | 1181 | physics (body) | 17 | accepted | — | 64.4459 |
+| `setdressing\skeletons\skeletonclothed02.nif` | MSTT | 683 | physics (body) | 17 | accepted | — | 64.4459 |
+| `setdressing\skeletons\skeletonclothedarmy01.nif` | MSTT | 110 | physics (body) | 17 | accepted | — | 123.2888 |
+| `setdressing\skeletons\skeletonclothedarmy02.nif` | MSTT | 106 | physics (body) | 17 | accepted | — | 43.5865 |
+| `setdressing\skeletons\skeletonclothedscientist.nif` | ACTI,MSTT | 53 | physics (body) | 16 | accepted | — | 64.4459 |
+| `setdressing\skeletons\skeletonclothedscientist02.nif` | ACTI,MSTT | 17 | physics (body) | 17 | accepted | — | 64.4459 |
+| `setdressing\skeletons\skeletonclothedvaultsuit.nif` | ACTI,MSTT | 30 | physics (body) | 16 | accepted | — | 143.1792 |
+| `setdressing\skeletons\skeletonwithmeat.nif` | MSTT | 17 | physics (body) | 17 | accepted | — | 84.0830 |
+| `setdressing\steamertrunk\steamertrunk.nif` | CONT | 152 | sequence+physics (body) | 3 | accepted | PlayGroup | 0.0000 |
+| `setdressing\steamertrunk\steamertrunk2.nif` | CONT | 125 | sequence+physics (body) | 3 | accepted | PlayGroup | 0.0000 |
 | `setdressing\streetlamps\streetlampbanner01.nif` | STAT | 2 | sequence | 11 | accepted | yes | 12.3790 |
 | `setdressing\streetlamps\streetlampbanner02.nif` | STAT | 4 | sequence | 3 | accepted | yes | 1.8790 |
-| `setdressing\suitcase\suitcase01.nif` | ACTI,CONT | 518 | sequence | 2 | accepted | PlayGroup | 0.0000 |
-| `setdressing\toolbox\toolbox.nif` | CONT | 732 | sequence | 3 | accepted | PlayGroup | 0.0000 |
-| `setdressing\toolbox\toolbox_large.nif` | CONT | 158 | sequence | 2 | accepted | PlayGroup | 0.0000 |
-| `setdressing\toolbox\toolchest.nif` | CONT | 126 | sequence | 2 | accepted | PlayGroup | 0.0000 |
-| `setdressing\toolcase\toolcase.nif` | CONT | 248 | sequence | 3 | accepted | PlayGroup | 0.0000 |
+| `setdressing\suitcase\suitcase01.nif` | ACTI,CONT | 518 | sequence+physics (body) | 2 | accepted | PlayGroup | 0.0000 |
+| `setdressing\toolbox\toolbox.nif` | CONT | 732 | sequence+physics (body) | 3 | accepted | PlayGroup | 0.0000 |
+| `setdressing\toolbox\toolbox_large.nif` | CONT | 158 | sequence+physics (body) | 2 | accepted | PlayGroup | 0.0000 |
+| `setdressing\toolbox\toolchest.nif` | CONT | 126 | sequence+physics (body) | 2 | accepted | PlayGroup | 0.0000 |
+| `setdressing\toolcase\toolcase.nif` | CONT | 248 | sequence+physics (body) | 3 | accepted | PlayGroup | 0.0000 |
 | `setdressing\trashbin\trashbin01.nif` | CONT | 210 | sequence | 2 | accepted | PlayGroup | 0.0000 |
-| `setdressing\trashcan\trashcan01.nif` | CONT | 436 | sequence | 2 | accepted | PlayGroup | 0.0000 |
-| `setdressing\treenoose01_hangingmannequin.nif` | MSTT | 9 | undriven | 2 | accepted | — | 0.0000 |
-| `setdressing\treeswing01.nif` | MSTT | 15 | undriven | 2 | accepted | — | 0.0000 |
-| `setdressing\treeswing02.nif` | MSTT | 5 | undriven | 2 | accepted | — | 0.0000 |
-| `setdressing\tricycle\tricycle01.nif` | MSTT | 73 | undriven | 2 | accepted | — | 286.9735 |
+| `setdressing\trashcan\trashcan01.nif` | CONT | 436 | sequence+physics (body) | 2 | accepted | PlayGroup | 0.0000 |
+| `setdressing\treenoose01_hangingmannequin.nif` | MSTT | 9 | physics (body) | 2 | accepted | — | 0.0000 |
+| `setdressing\treeswing01.nif` | MSTT | 15 | physics (body) | 2 | accepted | — | 0.0000 |
+| `setdressing\treeswing02.nif` | MSTT | 5 | physics (body) | 2 | accepted | — | 0.0000 |
+| `setdressing\tricycle\tricycle01.nif` | MSTT | 73 | physics (body) | 2 | accepted | — | 286.9735 |
 | `setdressing\vault\vault_desk_01.nif` | CONT | 68 | sequence | 2 | accepted | PlayGroup | 0.0000 |
 | `setdressing\vault\vault_dresser_01.nif` | CONT | 80 | sequence | 2 | accepted | PlayGroup | 0.0000 |
 | `setdressing\vault\vault_fountain01.nif` | ACTI | 111 | graph+sequence | 3 | accepted | PlayGroup | 91.1959 |
 | `setdressing\vault\vault_locker_01.nif` | CONT | 136 | sequence | 2 | accepted | PlayGroup | 0.0000 |
-| `setdressing\vault\vault_oxygentank_01.nif` | MSTT | 109 | graph+sequence | 5 | accepted | PlayGroup | 0.0623 |
+| `setdressing\vault\vault_oxygentank_01.nif` | MSTT | 109 | graph+sequence+physics (body) | 5 | accepted | PlayGroup | 0.0623 |
 | `setdressing\vault\vault_sink_01.nif` | ACTI,STAT | 68 | graph+sequence | 3 | accepted | PlayGroup | 86.7663 |
 | `setdressing\waterpumps\waterpumplarge01.nif` | ACTI,STAT | 6 | graph+sequence | 4 | accepted | PlayGroup | 0.0000 |
 | `setdressing\waterpumps\waterpumpmedium01.nif` | ACTI | 1 | graph+sequence | 5 | accepted | PlayGroup | 0.0000 |
@@ -1035,25 +1093,25 @@ in BU; `unresolved-bone` means a weighted bone has no node.
 | `setdressing\woodfurniturefancy\fancycurio01.nif` | CONT,STAT | 59 | sequence | 2 | accepted | PlayGroup | 0.4486 |
 | `setdressing\woodfurniturefancy\fancydresser01.nif` | CONT | 35 | sequence | 2 | accepted | PlayGroup | 0.0000 |
 | `setdressing\woodfurniturefancy\fancytableconsole01.nif` | CONT,STAT | 111 | sequence | 2 | accepted | PlayGroup | 0.0000 |
-| `setdressing\workshop\workshopbell01.nif` | ACTI | 3 | graph+sequence | 3 | accepted | PlayGroup | 0.0000 |
+| `setdressing\workshop\workshopbell01.nif` | ACTI | 3 | graph+sequence+physics (body) | 3 | accepted | PlayGroup | 0.0000 |
 | `traps\barnacletrap01.nif` | ACTI | 157 | graph+sequence | 5 | accepted | PlayGroup | 0.0000 |
-| `traps\grenadebouquet\grenadebouquet_extralongsingle.nif` | ACTI | 9 | graph | 38 | accepted | — | 248.4882 |
-| `traps\grenadebouquet\grenadebouquet_extralongtriple.nif` | ACTI | 4 | graph | 38 | accepted | — | 248.4882 |
-| `traps\grenadebouquet\grenadebouquet_longsingle.nif` | ACTI | 7 | graph | 38 | accepted | — | 59.0670 |
-| `traps\grenadebouquet\grenadebouquet_longtriple.nif` | ACTI | 9 | graph | 38 | accepted | — | 59.0670 |
-| `traps\grenadebouquet\grenadebouquet_midsingle.nif` | ACTI | 31 | graph | 24 | accepted | — | 0.0349 |
-| `traps\grenadebouquet\grenadebouquet_midtriple.nif` | ACTI | 17 | graph | 24 | accepted | — | 0.0349 |
-| `traps\grenadebouquet\grenadebouquet_shortsingle.nif` | ACTI | 57 | graph | 25 | accepted | — | 0.0000 |
-| `traps\grenadebouquet\grenadebouquet_shorttriple.nif` | ACTI | 19 | graph | 25 | accepted | — | 0.0000 |
+| `traps\grenadebouquet\grenadebouquet_extralongsingle.nif` | ACTI | 9 | graph+physics (body) | 38 | accepted | — | 248.4882 |
+| `traps\grenadebouquet\grenadebouquet_extralongtriple.nif` | ACTI | 4 | graph+physics (body) | 38 | accepted | — | 248.4882 |
+| `traps\grenadebouquet\grenadebouquet_longsingle.nif` | ACTI | 7 | graph+physics (body) | 38 | accepted | — | 59.0670 |
+| `traps\grenadebouquet\grenadebouquet_longtriple.nif` | ACTI | 9 | graph+physics (body) | 38 | accepted | — | 59.0670 |
+| `traps\grenadebouquet\grenadebouquet_midsingle.nif` | ACTI | 31 | graph+physics (body) | 24 | accepted | — | 0.0349 |
+| `traps\grenadebouquet\grenadebouquet_midtriple.nif` | ACTI | 17 | graph+physics (body) | 24 | accepted | — | 0.0349 |
+| `traps\grenadebouquet\grenadebouquet_shortsingle.nif` | ACTI | 57 | graph+physics (body) | 25 | accepted | — | 0.0000 |
+| `traps\grenadebouquet\grenadebouquet_shorttriple.nif` | ACTI | 19 | graph+physics (body) | 25 | accepted | — | 0.0000 |
 | `traps\springtrap\springtrap.nif` | ACTI | 25 | graph+sequence | 5 | accepted | PlayGroup | 0.0000 |
 | `traps\springtrap\springtrapextended.nif` | ACTI | 8 | graph+sequence | 5 | accepted | PlayGroup | 0.0000 |
 | `traps\springtrap\springtrapextended02.nif` | ACTI | 7 | graph+sequence | 5 | accepted | PlayGroup | 0.0000 |
 | `traps\springtrap\springtraphooked.nif` | ACTI | 4 | graph+sequence | 5 | accepted | PlayGroup | 0.0000 |
-| `traps\trapcanchimes01.nif` | ACTI | 114 | undriven | 5 | accepted | — | 0.0000 |
+| `traps\trapcanchimes01.nif` | ACTI | 114 | physics (body) | 5 | accepted | — | 0.0000 |
 | `traps\trapcymbalmonkey.nif` | ACTI | 51 | graph+sequence | 6 | accepted | PlayGroup | 0.0000 |
 | `traps\trapcymbalmonkey02.nif` | ACTI | 19 | graph+sequence | 6 | accepted | PlayGroup | 0.0000 |
 | `vehicles\automotive\truckdoor01.nif` | DOOR | 25 | sequence | 32 | accepted | PlayGroup | 16.3476 |
-| `vehicles\automotive\vaulttecvan01.nif` | MSTT | 69 | undriven | 4 | accepted | — | 0.0002 |
+| `vehicles\automotive\vaulttecvan01.nif` | MSTT | 69 | physics (body) | 4 | accepted | — | 0.0002 |
 | `water\waterfxcoastwavecurve01.nif` | MSTT | 84 | sequence | 6 | accepted | yes | 92.2918 |
 | `water\waterfxcoastwavestr01.nif` | MSTT | 131 | sequence | 6 | accepted | yes | 0.0001 |
 
@@ -1087,9 +1145,9 @@ in BU; `unresolved-bone` means a weighted bone has no node.
 | `architecture\industrialkit\interiors\addon\indintaddonframingclothsegsmmidceiling02_cloth.nif` | STAT | 36 | physics (cloth) | 5 | mesh-mismatch | — | 0.0000 |
 | `architecture\industrialkit\interiors\addon\indintaddonframingclothsegsmmidceiling03_cloth.nif` | STAT | 17 | physics (cloth) | 5 | mesh-mismatch | — | 0.0000 |
 | `architecture\outpost\mine\clutter\opmineboringmachine.nif` | MSTT,STAT | 13 | undriven | 36 | mesh-mismatch | — | 12.9330 |
-| `architecture\outpost\mine\elevator\opmineelevhandlehk01.nif` | MSTT | 11 | undriven | 4 | mesh-mismatch | — | 0.0000 |
-| `architecture\outpost\mine\elevator\opmineelevhandlehk02.nif` | MSTT | 18 | undriven | 4 | mesh-mismatch | — | 0.0000 |
-| `architecture\outpost\mine\elevator\opmineelevhandlehk03.nif` | MSTT | 12 | undriven | 4 | mesh-mismatch | — | 0.0000 |
+| `architecture\outpost\mine\elevator\opmineelevhandlehk01.nif` | MSTT | 11 | physics (body) | 4 | mesh-mismatch | — | 0.0000 |
+| `architecture\outpost\mine\elevator\opmineelevhandlehk02.nif` | MSTT | 18 | physics (body) | 4 | mesh-mismatch | — | 0.0000 |
+| `architecture\outpost\mine\elevator\opmineelevhandlehk03.nif` | MSTT | 12 | physics (body) | 4 | mesh-mismatch | — | 0.0000 |
 | `architecture\outpost\mine\elevator\opmineelevplatforma01.nif` | STAT | 26 | undriven | 16 | mesh-mismatch | — | 0.9270 |
 | `architecture\outpost\outpostindustrial\interiors\addon\opiintpodaddondecon01_cloth.nif` | STAT | 15 | physics (cloth) | 128 | mesh-mismatch | — | 0.0000 |
 | `architecture\outpost\outpostindustrial\interiors\addon\opiintpodaddondecon01_clothsep01.nif` | STAT | 15 | physics (cloth) | 128 | mesh-mismatch | — | unresolved-bone |
@@ -1100,25 +1158,25 @@ in BU; `unresolved-bone` means a weighted bone has no node.
 | `setdressing\clothesline\clothespin_hangingcloth01_cloth.nif` | STAT | 1 | physics (cloth) | 5 | mesh-mismatch | — | 0.0000 |
 | `setdressing\clothesline\clothespin_hangingcloth03_cloth.nif` | STAT | 1 | physics (cloth) | 5 | mesh-mismatch | — | 0.0000 |
 | `setdressing\driller\driller01.nif` | MSTT | 26 | undriven | 4 | mesh-mismatch | — | 0.0751 |
-| `setdressing\exotics\toyplushies\toyplushie_cat01.nif` | MISC | 52 | undriven | 21 | mesh-mismatch | — | 0.0000 |
+| `setdressing\exotics\toyplushies\toyplushie_cat01.nif` | MISC | 52 | physics (body) | 21 | mesh-mismatch | — | 0.0000 |
 | `setdressing\gasextractor\gasextractor.nif` | CONT,MSTT | 21 | undriven | 12 | mesh-mismatch | — | 91.9637 |
 | `setdressing\harvesters\atmospheric\outpostharvesteratmosphericlarge01.nif` | MSTT,STAT | 5 | undriven | 2 | mesh-mismatch | — | 0.0000 |
-| `setdressing\humanbones\skeleton_body.nif` | MSTT | 22 | undriven | 55 | mesh-mismatch | — | 0.0006 |
-| `setdressing\interactivehavok\ih_crane_pulley01.nif` | MSTT | 2 | undriven | 2 | mesh-mismatch | — | 0.0001 |
-| `setdressing\interactivehavok\ih_crane_pulley02.nif` | MSTT | 7 | undriven | 2 | mesh-mismatch | — | 0.0001 |
-| `setdressing\interactivehavok\ih_fishcorpselarge4_hook01.nif` | MSTT | 2 | undriven | 6 | mesh-mismatch | — | 0.4828 |
-| `setdressing\interactivehavok\ih_fishcorpselarge5_hook01.nif` | MSTT | 1 | undriven | 4 | mesh-mismatch | — | 0.0005 |
-| `setdressing\interactivehavok\ih_ind_ceilingchaina_01.nif` | MSTT | 11 | undriven | 2 | mesh-mismatch | — | 0.0000 |
-| `setdressing\interactivehavok\ih_ind_ceilingchaina_02.nif` | MSTT | 39 | undriven | 2 | mesh-mismatch | — | 0.0000 |
-| `setdressing\interactivehavok\ih_ind_ceilingchaina_03.nif` | MSTT | 25 | undriven | 7 | mesh-mismatch | — | 0.0002 |
-| `setdressing\interactivehavok\ih_ind_ceilingchaina_03b.nif` | MSTT | 12 | undriven | 9 | mesh-mismatch | — | 0.0002 |
-| `setdressing\interactivehavok\ih_ind_ceilingchainb_02.nif` | MSTT | 2 | undriven | 3 | mesh-mismatch | — | 0.0000 |
-| `setdressing\interactivehavok\ih_ind_ceilingchainb_03.nif` | MSTT | 1 | undriven | 5 | mesh-mismatch | — | 0.0002 |
-| `setdressing\interactivehavok\ih_ind_ceilinggirdercrane_hook01.nif` | MSTT | 30 | undriven | 2 | mesh-mismatch | — | 0.0003 |
-| `setdressing\interactivehavok\ih_ind_ceilinggirdercrane_hook02.nif` | MSTT | 12 | undriven | 3 | mesh-mismatch | — | 0.0005 |
-| `setdressing\interactivehavok\ih_ind_ceilinggirdercrane_hook03.nif` | MSTT | 13 | undriven | 4 | mesh-mismatch | — | 0.0002 |
-| `setdressing\interactivehavok\ih_ind_ceilinggirdercrane_hook04.nif` | MSTT | 7 | undriven | 3 | mesh-mismatch | — | 0.0001 |
-| `setdressing\interactivehavok\ih_sciintcrane01.nif` | MSTT | 15 | undriven | 2 | mesh-mismatch | — | 24.4641 |
+| `setdressing\humanbones\skeleton_body.nif` | MSTT | 22 | physics (body) | 55 | mesh-mismatch | — | 0.0006 |
+| `setdressing\interactivehavok\ih_crane_pulley01.nif` | MSTT | 2 | physics (body) | 2 | mesh-mismatch | — | 0.0001 |
+| `setdressing\interactivehavok\ih_crane_pulley02.nif` | MSTT | 7 | physics (body) | 2 | mesh-mismatch | — | 0.0001 |
+| `setdressing\interactivehavok\ih_fishcorpselarge4_hook01.nif` | MSTT | 2 | physics (body) | 6 | mesh-mismatch | — | 0.4828 |
+| `setdressing\interactivehavok\ih_fishcorpselarge5_hook01.nif` | MSTT | 1 | physics (body) | 4 | mesh-mismatch | — | 0.0005 |
+| `setdressing\interactivehavok\ih_ind_ceilingchaina_01.nif` | MSTT | 11 | physics (body) | 2 | mesh-mismatch | — | 0.0000 |
+| `setdressing\interactivehavok\ih_ind_ceilingchaina_02.nif` | MSTT | 39 | physics (body) | 2 | mesh-mismatch | — | 0.0000 |
+| `setdressing\interactivehavok\ih_ind_ceilingchaina_03.nif` | MSTT | 25 | physics (body) | 7 | mesh-mismatch | — | 0.0002 |
+| `setdressing\interactivehavok\ih_ind_ceilingchaina_03b.nif` | MSTT | 12 | physics (body) | 9 | mesh-mismatch | — | 0.0002 |
+| `setdressing\interactivehavok\ih_ind_ceilingchainb_02.nif` | MSTT | 2 | physics (body) | 3 | mesh-mismatch | — | 0.0000 |
+| `setdressing\interactivehavok\ih_ind_ceilingchainb_03.nif` | MSTT | 1 | physics (body) | 5 | mesh-mismatch | — | 0.0002 |
+| `setdressing\interactivehavok\ih_ind_ceilinggirdercrane_hook01.nif` | MSTT | 30 | physics (body) | 2 | mesh-mismatch | — | 0.0003 |
+| `setdressing\interactivehavok\ih_ind_ceilinggirdercrane_hook02.nif` | MSTT | 12 | physics (body) | 3 | mesh-mismatch | — | 0.0005 |
+| `setdressing\interactivehavok\ih_ind_ceilinggirdercrane_hook03.nif` | MSTT | 13 | physics (body) | 4 | mesh-mismatch | — | 0.0002 |
+| `setdressing\interactivehavok\ih_ind_ceilinggirdercrane_hook04.nif` | MSTT | 7 | physics (body) | 3 | mesh-mismatch | — | 0.0001 |
+| `setdressing\interactivehavok\ih_sciintcrane01.nif` | MSTT | 15 | physics (body) | 2 | mesh-mismatch | — | 24.4641 |
 | `setdressing\nasa\props\americanflag\nasa_americanflag01_cloth.nif` | STAT | 1 | physics (cloth) | 5 | mesh-mismatch | — | 0.0000 |
 | `setdressing\neon\nethanging01_cloth.nif` | STAT | 15 | physics (cloth) | 2 | mesh-mismatch | — | 0.0000 |
 | `setdressing\neon\nethanging02_cloth.nif` | STAT | 23 | physics (cloth) | 2 | mesh-mismatch | — | 0.0000 |

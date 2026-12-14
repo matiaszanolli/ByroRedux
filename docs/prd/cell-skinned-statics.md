@@ -1,6 +1,7 @@
 # Cell-Placed Skinned Statics — Product Requirements
 
-**Status**: SHIPPED (2026-12-07). Revision 6 records that every phase exit is met.
+**Status**: SHIPPED (2026-12-14). Revision 7 corrects what §3, CSS-NG-002 and §6
+say an undriven skin draws. Revision 6 records that every phase exit is met.
 Revision 5 files the open verify items and the phase
 issues. Revision 4 folds in the Phase 0 census:
 Q5 is met and Starfield drops out of scope. Revision 3 records the owner's approval:
@@ -105,7 +106,7 @@ bones in the engine:
 | **Sequence-driven** | An `NiControllerSequence` or standalone controller in the NIF whose channels target bone NiNodes | Node entities for the bones and a `SkinnedMesh`. A sequence that plays from spawn (a looping `Idle` or `SpecialIdle`, #6471, #6543) moves them on the placement's existing player; any other sequence moves them only once a script starts it with `PlayGroup` | The placement's players are scoped to the placement root and resolve channel targets by `Name` in its subtree (`byroredux/src/cell_loader/spawn.rs:1064-1074`, `byroredux/src/anim_convert.rs:26`). The flat spawn creates no entity for a bone node, so a channel aimed at one resolves nothing |
 | **Graph-driven** | A Havok behavior graph whose clips move NiNodes (M47.2) | The same binding, onto the node entities M47.2 already spawns | Node entities exist only for a NIF that names a behavior graph (`byroredux/src/cell_loader/nif_import_registry.rs:394-403`), and only for nodes that host a mesh or a collision, plus their ancestors (`byroredux/src/cell_loader/graph_nodes.rs:215-226`). A bone that hosts neither gets no entity, and no `SkinnedMesh` is built |
 | **Physics-driven** | Cloth data (`BSClothExtraData`, "Fallout 4 Cloth data", versions FO4 and FO76 per [nif.xml](https://github.com/niftools/nifxml) `BSClothExtraData`), or a Havok body or constraint on a bone node | Out (§1 corollary). Stays rigid at rest and is counted, so the gap is visible | Rigid, like every class |
-| **Undriven** | Nothing: the skin is authored, no driver is | Stays rigid: binding would cost a skin slot and render the same pose | Rigid |
+| **Undriven** | Nothing: the skin is authored, no driver is | Stays rigid: binding would cost a skin slot, and renders the same pose where the node pose matches the bind pose (#7739) | Rigid |
 
 Which class each vanilla model falls in, per game, and how many placements
 each class has, is measured in the
@@ -154,7 +155,8 @@ engine runs, renders as it does at HEAD and is reported, not half-bound.
   never linked, so no source-engine cloth solver can run, and articulating
   bones from Havok bodies belongs to the physics layer (Q4).
 - **CSS-NG-002.** Undriven placements stay rigid: a binding would take a skin
-  slot and draw the same pose (Q1).
+  slot for bones nothing moves (Q1). Where the node pose differs from the bind
+  pose, which of the two the source engine draws is open (#7739).
 - **CSS-NG-003.** The NPC and loose-NIF spawn paths change only by calling
   the shared binding; what they build is unchanged.
 - **CSS-NG-004.** Skinning maths, bind inverses, `MAX_BONES_PER_MESH` and the
@@ -255,7 +257,7 @@ engine runs, renders as it does at HEAD and is reported, not half-bound.
 
 | # | Original behaviour | Redux behaviour | Becomes redundant | Risk and its requirement |
 |---|---|---|---|---|
-| 1 | **Phase 0: verify** whether the source engine skins an undriven placement at all (#7739) | Rigid (CSS-BIND-004, Q1) | — | None at rest: an undriven skin draws its bind pose either way (CSS-REST-001) |
+| 1 | **Phase 0: verify** whether the source engine skins an undriven placement at all (#7739) | Rigid (CSS-BIND-004, Q1) | — | None at rest where the node pose matches the bind pose. Where it does not, a source engine that skins these draws the node pose; the census lists the models ([§5.4](../engine/cell-skinned-census.md#54-undriven-skins-7739)) |
 | 2 | **Phase 0: verify** how the source engine moves the bones of a model carrying `BSClothExtraData` (FO4 / FO76 cloth data per nif.xml) or Havok bodies on bone nodes (#7738, #7737) | Rigid (CSS-NG-001, Q4) | — | Cloth hangs still. Counted by the census, so the gap is visible (CSS-CEN-004) |
 | 3 | — | The whole placement falls back when any bone fails to resolve (CSS-FALL-001, Q3) | — | A placement with one bad bone stays rigid; reported (CSS-FALL-002) |
 | 4 | Draws the node pose where it differs from the bind pose: inferred from game files, not seen in the original game ([census §5.1](../engine/cell-skinned-census.md#51-rest-pose-against-bind-pose-7740), #7740) | Q6's answer (CSS-REST-001) | — | Where the two differ, binding changes the pose at rest; the census counts those models |
@@ -483,3 +485,4 @@ graph-driven reference placement, and the added skin slots are published per
 | 4 | 2026-12-05 | Phase 0 census folded in: §3's class counts and site table move to the census, Starfield out of scope (Q5), BSClothExtraData found in Starfield | — |
 | 5 | 2026-12-05 | APPROVED → ACTIVE: phase issues and the four open verify items filed; §1 and §7.1 premises answered by the census | — |
 | 6 | 2026-12-07 | ACTIVE → SHIPPED: Phases 1 and 2 closed (#7741, #7742). Run again on this date: §7.2 items 1 and 8 by the census (figures unchanged); 2, 3, 4, 7 and 9 by the tests; 5, 6, 9 and 10 by `docs/smoke-tests/cell-skinned-statics.sh all` (five games). Tests were added for item 2's morph-slot, static-BLAS and proxy-bounds clauses, item 4's spawn side and item 9's unload; item 9's morph-slot release is the unload's per-victim filter and has no test of its own. Item 6 is applied to bone channels, as CSS-ANIM-001 words it: channels on nodes no skin depends on do not play ([census §2.2](../engine/cell-skinned-census.md#22-phase-2-channel-and-motion-results-7742)). Added skin slots are the Phase 1 figures, not re-measured. Nothing was judged visually. §6 row 4 records #7740's answer; #7737–#7739 stay open. No requirement changed | — |
+| 7 | 2026-12-14 | #7739 not answered. Looking into it showed that the census counted Fallout 4 and Starfield Havok bodies as undriven ([census §1](../engine/cell-skinned-census.md#1-result)). §3's undriven row, CSS-NG-002 and §6 row 1 no longer say an undriven skin draws the same pose either way: that holds only where the node pose matches the bind pose. No requirement changed | — |

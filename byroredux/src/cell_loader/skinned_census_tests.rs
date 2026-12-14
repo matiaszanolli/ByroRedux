@@ -16,7 +16,9 @@ use byroredux_core::ecs::components::skinned_mesh::MAX_BONES_PER_MESH;
 use byroredux_core::ecs::{GlobalTransform, SkinnedMesh, Transform, World};
 use byroredux_core::math::{Mat4, Quat, Vec3};
 use byroredux_core::string::StringPool;
+use byroredux_nif::blocks::collision::{BhkCollisionObject, BhkNPCollisionObject};
 use byroredux_nif::import::{ImportedCollision, ImportedMesh, ImportedNode};
+use byroredux_nif::scene::NifScene;
 use byroredux_plugin::esm::{cell::CellData, reader::GameKind, test_paths};
 use byroredux_plugin::record::RecordType;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -116,7 +118,7 @@ fn node_palette(mesh: &ImportedMesh, nodes: &[ImportedNode]) -> Vec<Option<Mat4>
 
 /// Spawn the node tree the cache entry would carry into a scratch world and bind every skin, as
 /// `spawn_placed_instances` does, minus the GPU.
-fn sweep(scene: &byroredux_nif::scene::NifScene, flat: &[ImportedMesh], collisions: &[ImportedCollision]) -> Option<Sweep> {
+fn sweep(scene: &NifScene, flat: &[ImportedMesh], collisions: &[ImportedCollision]) -> Option<Sweep> {
     let satellites = scene_satellites(scene, flat, collisions);
     match satellites.cell_skin? {
         CellSkin::Fallback(fallback) => Some(Sweep::Fallback(fallback.reason())),
@@ -260,6 +262,24 @@ fn rest_vs_bind(meshes: &[ImportedMesh], nodes: &[ImportedNode]) -> Option<f32> 
     Some(worst)
 }
 
+/// Whether a node a skin names as a bone carries a Havok body (PRD §9, the physics class). Read off
+/// the parsed blocks, not `ImportedNode::collision`: the import decodes no FO4+
+/// `bhkNPCollisionObject`, so that field is `None` on a node that has one.
+fn bone_carries_body(scene: &NifScene, meshes: &[ImportedMesh]) -> bool {
+    let bones: HashSet<String> = meshes
+        .iter()
+        .filter_map(|mesh| mesh.skin.as_ref())
+        .flat_map(|skin| skin.bones.iter().map(|bone| bone.name.to_ascii_lowercase()))
+        .collect();
+    scene
+        .blocks
+        .iter()
+        .filter_map(|block| block.as_av_object())
+        .filter(|node| node.name().is_some_and(|name| bones.contains(&name.to_ascii_lowercase())))
+        .filter_map(|node| scene.blocks.get(node.collision_ref().index()?))
+        .any(|object| object.as_any().is::<BhkCollisionObject>() || object.as_any().is::<BhkNPCollisionObject>())
+}
+
 /// The census row of one model's bytes, or `None` when nothing in it is skinned.
 fn examine(data: &[u8], model: &str, meshes: &TextureProvider, replace_root: bool) -> Result<Option<Row>, String> {
     let mut scene = byroredux_nif::parse_nif(data).map_err(|e| e.to_string())?;
@@ -274,11 +294,6 @@ fn examine(data: &[u8], model: &str, meshes: &TextureProvider, replace_root: boo
 
     // The spawn's own rule for what drives a skin (`skinned_placement`).
     let driven_nodes = driven_node_names(&flat, &nodes);
-    let bone_nodes: Vec<usize> = flat
-        .iter()
-        .filter_map(|mesh| mesh.skin.as_ref())
-        .flat_map(|skin| skin.bones.iter().filter_map(|bone| node_named(&nodes, &bone.name)))
-        .collect();
     let drives = |clip: &byroredux_nif::anim::AnimationClip| clip_drives(clip, &driven_nodes);
 
     let sequences = byroredux_nif::anim::import_kf(&scene);
@@ -295,7 +310,7 @@ fn examine(data: &[u8], model: &str, meshes: &TextureProvider, replace_root: boo
     if scene.blocks.iter().any(|block| block.block_type_name() == "BSClothExtraData") {
         physics.push("cloth");
     }
-    if bone_nodes.iter().any(|&node| nodes[node].collision.is_some()) {
+    if bone_carries_body(&scene, &flat) {
         physics.push("body");
     }
     if !physics.is_empty() {
@@ -521,6 +536,23 @@ fn starfield_census() {
 /// the Skyrim reference banner. The game waves it by moving its bone nodes, so it draws through the
 /// node pose, and `Banner1_Root`'s turn is in it because no channel keys that node. That pose hangs;
 /// the bind pose sticks out with no wind, and the placements carry no tilt that would undo it.
+/// A Fallout 4 body on a bone node counts as physics although the import decodes none of it (#7739).
+#[test]
+#[ignore = "needs the Fallout 4 install"]
+fn fallout_4_hanging_chain_is_physics_driven() {
+    const MODEL: &str = "setdressing\\park\\chainhanging01.nif";
+    let archive = test_paths::fo4_data_dir().join("Fallout4 - Meshes.ba2");
+    if !archive.is_file() {
+        test_paths::require_or_skip("Fallout 4");
+        return;
+    }
+    let meshes = crate::asset_provider::build_texture_provider(&["--bsa".to_owned(), archive.to_string_lossy().into_owned()]);
+    let bytes = meshes.extract_mesh(MODEL).expect("the chain");
+    let replace_root = placement_replaces_model_root(GameKind::Fallout4);
+    let row = examine(&bytes, MODEL, &meshes, replace_root).expect("parse").expect("skinned");
+    assert_eq!((row.class(), row.physics.as_slice()), ("physics", ["body"].as_slice()));
+}
+
 #[test]
 #[ignore = "needs the Skyrim SE install"]
 fn skyrim_se_red_banner_hangs_only_through_its_node_pose() {
