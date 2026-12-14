@@ -1,6 +1,6 @@
 # Volumetric Lighting — Product Requirements
 
-**Status**: ACTIVE (2026-12-08). The owner approved revision 63, which folds in review round 4 with
+**Status**: ACTIVE (2026-12-14). The owner approved revision 63, which folds in review round 4 with
 the owner's Q18 and Q19 decisions (revision 64); revision 65 records the fog-curve `env.health` key
 and record that follow from Q19. The revision history is §12. This document covers
 the remainder of ROADMAP milestone M55 after the froxel fog slice, the transported
@@ -563,7 +563,7 @@ The RT visibility replaces cascades (VLM-NG-006).
   PRD does not define the pixels outside any shaft. At noon the record's figures hold at every cut-off it tried; the
   low-sun figures depend on the cut-off, are published at three, and have no bar.
 
-- **VLM-SH-012.** Each exterior fixture of §7.2 MUST have one depth-matched pose, a far surface behind a named occluder, with its sample region (§2), checked into `docs/smoke-tests/exterior-shafts-content.sh`. VLM-SH-006's shaft contrast is recorded on it at one of the script's low-sun hours (07:00 or 17:30), and the same pose is also captured at noon, where no shaft is required (§10 Q14). The owner names the poses and occluders (decided 2026-11-19). **Named 2026-11-27:** all five poses of the [scouting record](../engine/procedural-volumetric-fog.md#content-shaft-pose-scouting-vlm-sh-012-2026-11-26), each with its camera, sample region, occluder and the low-sun hour measured there (07:00; Oblivion 17:30). The Oblivion pose is temporary: its occluder is the SpeedTree placeholder billboard, so it MUST be measured again when real tree geometry replaces that billboard, and its shaft does not show in the finished frame. *Met 2026-11-27:* the script holds all five poses, computes the contrast and applies the content contrast rule, and all five passed ([record](../engine/procedural-volumetric-fog.md#content-shaft-contrast-from-the-checked-in-script-vlm-sh-006--012-2026-11-27)). The Oblivion re-measure is still owed when that billboard is replaced (#7429). **No longer met on Oblivion, found 2026-12-05:** the view's occluder was the placeholder's leaf sheet, which `50abc1c22` replaced on 2026-11-28, and the view now fails the content contrast rule ([record](../engine/procedural-volumetric-fog.md#exterior-shafts-re-run-2026-12-05-6726)). The other four pass.
+- **VLM-SH-012.** Each exterior fixture of §7.2 MUST have one depth-matched pose, a far surface behind a named occluder, with its sample region (§2), checked into `docs/smoke-tests/exterior-shafts-content.sh`. VLM-SH-006's shaft contrast is recorded on it at one of the script's low-sun hours (07:00 or 17:30), and the same pose is also captured at noon, where no shaft is required (§10 Q14). The owner names the poses and occluders (decided 2026-11-19). **Named 2026-11-27:** all five poses of the [scouting record](../engine/procedural-volumetric-fog.md#content-shaft-pose-scouting-vlm-sh-012-2026-11-26), each with its camera, sample region, occluder and the low-sun hour measured there (07:00; Oblivion 17:30). The Oblivion pose is temporary: its occluder is the SpeedTree placeholder billboard, so it MUST be measured again when real tree geometry replaces that billboard, and its shaft does not show in the finished frame. *Met 2026-11-27:* the script holds all five poses, computes the contrast and applies the content contrast rule, and all five passed ([record](../engine/procedural-volumetric-fog.md#content-shaft-contrast-from-the-checked-in-script-vlm-sh-006--012-2026-11-27)). The Oblivion re-measure is still owed when that billboard is replaced (#7429). **No longer met on Oblivion, found 2026-12-05:** the view's occluder was the placeholder's leaf sheet, which `50abc1c22` replaced on 2026-11-28, and the view now fails the content contrast rule ([record](../engine/procedural-volumetric-fog.md#exterior-shafts-re-run-2026-12-05-6726)). The other four pass. **Met again 2026-12-13:** the owner named a replacement Oblivion view, which passes the content contrast rule, is temporary on the same terms, and whose shaft barely shows in the finished frame ([record](../engine/procedural-volumetric-fog.md#exterior-shafts-re-run-with-a-new-oblivion-view-2026-12-13-6726)).
 
 ### 5.4 Interior coverage (`VLM-INT`)
 
@@ -859,14 +859,12 @@ cloud-shadow sampling Q3 decides and any haze floor Q7 decides. Exit: A7
 passes; A8's contrast (on the VLM-SH-012 poses) and inject / integrate milliseconds are published against the Phase 0 baseline on the same machine; the owner has reviewed
 the VLM-SH-007 sequences.
 
-*Status, 2026-12-05 (#6726 open).* VLM-SH-001 to -012 were met or shipped, A7 passed again at `77c60ea66` and the
-owner accepted the VLM-SH-007 sequence. The exit is not closed: **A8 fails** on the Oblivion view (0.0019 against
-the 0.05 floor) since `50abc1c22` removed its stand-in occluder, so that view needs scouting and naming again
-(VLM-SH-012; [record](../engine/procedural-volumetric-fog.md#exterior-shafts-re-run-2026-12-05-6726)); shaft
-contrast and range are published in the ROADMAP M55 row (§8); the only inject / integrate record is the
-[2026-11-07 table](../engine/procedural-volumetric-fog.md#exterior-fixtures-inject-and-integrate-separately-vlm-sh-008-2026-11-07),
-with no later same-machine re-take recorded against it; and the Oblivion re-measure (#7429) is owed when
-real tree geometry replaces the placeholder billboard.
+*Status, 2026-12-14 (#6726).* VLM-SH-001 to -012 are met or shipped. A7 passes, its golden frame against a new
+reference for the reshaped clouds; A8 passes all five views, with a new Oblivion view named by the owner; inject and
+integrate milliseconds are published against the Phase 0 baseline
+([record](../engine/procedural-volumetric-fog.md#exterior-shafts-re-run-with-a-new-oblivion-view-2026-12-13-6726));
+the owner accepted the VLM-SH-007 sequence (2026-11-18); shaft contrast and range are published in the ROADMAP M55
+row (§8). The Oblivion re-measure (#7429) is owed when real tree geometry replaces the placeholder billboard.
 
 **Phase 3 — Interior coverage.** VLM-INT-001 to -008. Exit: A9's interior
 pass count is published per game with every listed cell passing, A10
@@ -1195,3 +1193,4 @@ as VLM-NG-006 instead of being reopened.
 | 66 | 2026-12-05 | Phase 2 re-run at `77c60ea66` (#6726): A7 passed. A8 fails on the Oblivion view, whose occluder was the tree placeholder's leaf sheet that `50abc1c22` replaced; the other four pass. VLM-SH-012's note and the Phase 2 status follow, and shaft contrast and range are published in the ROADMAP M55 row. No requirement or promise changed | — |
 | 67 | 2026-12-08 | §6 verify item closed (#7427): the LOOT masterlists for the six games give no mod that a departure makes redundant, and Nexus listings could not be fetched, so no mod is named and the *Becomes redundant* cells stay as they were. The note under the table records the search. No requirement or promise changed | — |
 | 68 | 2026-12-08 | Owner decided Q20: a region's Weather section replaces the climate's list (engine choice, `env.health` `region_table=replaces-climate-list`). #6772 closed on Q9 and Q20; §5.1, VLM-REG-002, VLM-HF-008, §6 row 8 and EXAL §3.2 follow. No behaviour changed | — |
+| 69 | 2026-12-14 | Phase 2 re-run at `c71d3d0d6` (#6726) with the Oblivion view the owner named on 2026-12-13: A8 passes all five views; A7's golden frame has a new, owner-approved reference for the reshaped clouds; inject and integrate are published against the Phase 0 baseline. VLM-SH-012's note, the Phase 2 status and the ROADMAP M55 row follow. No requirement or promise changed | — |

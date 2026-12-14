@@ -730,6 +730,79 @@ gate's farthest distance is 90 m, which meets VLM-SH-005; the limit between 90 a
 - Skyrim's 0.2366 is just above its four earlier readings (0.2237 to 0.2346), the view already recorded as moving
   between runs.
 
+### Exterior shafts re-run with a new Oblivion view (2026-12-13, #6726)
+
+Release build of `c71d3d0d6` (the golden frame at `ad26897d3`), RTX 4070 Ti, driver 580.196.07.
+
+**New Oblivion view.** The owner named it on 2026-12-13, from two scouted candidates. The gate script holds it since
+`ad26897d3`, a commit whose message describes other work.
+
+| Occluder (REFR) | Camera position | Camera forward | Region: columns, rows | Low sun |
+|---|---|---|---|---|
+| `TreeWhitePineForest01` (`00181823`, scale 1.44) | `6500,4899,1500` | `-0.93661,0.30902,0.16515` | 578–677, 63–94 | 17:30 |
+
+The pine stands on a ridge, about 60 m from the camera, against open sky. What limits the view:
+
+- **Temporary**, on the same terms as the view it replaces: the engine draws the tree as a SpeedTree placeholder
+  billboard (#7429).
+- **The shaft barely shows in the finished frame**: 1.1 % of pixels change by more than 4 of 255 (most 17), and inside
+  the sample region none changes by more than 1.
+- The camera was placed with the free camera. No one has checked that a player can stand there.
+- The region was chosen at a strong part of the shaft from the pose's own captures, as the other four were.
+
+One trap for the next scouting run: in a held session with `BYRO_BENCH_HOLD_FREEZE_SIM=1`, billboard placeholders
+stay turned toward the launch camera after `cam.pos`, so a tree shows as a thin card where the script run shows a
+full crown. Launch with `--camera-pos` / `--camera-forward` at the pose before reading depth or choosing a region.
+
+**Lab** (`exterior-shafts.sh`): PASS. Open against solid contrast is 0.1559 against 0.0015 at 55 m and 0.0731 against
+0.0009 at 90 m, repeat noise 0 at both. The alpha cutout reads 129.38 against 129.36 for real holes (solid 93.74).
+
+`shaft_lab_golden_frame` first failed against its 2026-11-29 reference, with 21.9 % of pixels over tolerance. Every
+one of them was inside a cloud: the reference predates the cloud deck's new shapes (`3592dd30c`, 2026-12-08), and the
+ground shadows differ by at most 4 of 255. The owner approved a new reference on 2026-12-14, and the test passes
+against it, so A7 passes. No CI lane runs golden frames (`rt-correctness.yml` is manual, with no runner).
+
+**Content** (`exterior-shafts-content.sh all`, A8): all five views PASS.
+
+| Fixture | Noon | Low sun | Contrast | Repeat | Finished-frame pixels the shadow changes by > 4 of 255 |
+|---|---|---|---|---|---|
+| FNV | 0.0100 | 07:00 | 0.1090 | 0.1089 | 1.7 % |
+| FO3 | 0.0082 | 07:00 | 0.1351 | 0.1351 | 38.9 % |
+| Oblivion | 0.0000 | 17:30 | 0.2861 | 0.2861 | 1.1 % |
+| Skyrim | −0.0008 | 07:00 | 0.2333 | 0.2298 | 14.0 % |
+| FO4 | 0.0000 | 07:00 | 0.1539 | 0.1539 | 28.2 % |
+
+**FNV reads about half what it did, and passes.** Its pose, region and the engine log's weather and fog lines are
+unchanged from the run that read 0.2346. The cloud seed accounts for the difference: at seeds 1 to 5 the view reads
+0.2346 (sun shadow on 0.1592, off 0.2080), and at seed 0, which the script pins, it reads 0.109 (0.1140, 0.1280).
+The froxel sun takes one cloud value from the camera's column (`volumetric_sun`, §10 Q3), so cloud over that column
+dims the sun across the whole grid. The change was not bisected; the cloud deck got new noise on 2026-12-08
+(`3592dd30c`). The seed was left as it is.
+
+**Inject and integrate against the Phase 0 baseline** (VLM-SH-008). Baseline `7f3c747f9` (2026-11-07) and
+`c71d3d0d6`, on the same machine in one session: each fixture's default spawn pose, 1280x720 TAA, the default
+160x90x64 grid, `renderer-stepped` static camera, 150 frames, cloud seed 0, ray-quality tier pinned at 3 (volumetric
+light cap 8), the two builds interleaved, three runs a cell, 90 runs. Inject is the median, in ms, baseline → now; a
+cell's three runs differ by at most 0.013 ms. "Off" is `BYRO_SUN_ALPHA=0`.
+
+| Fixture | Inject, noon | Inject, 07:00 | Inject, 07:00, alpha trace off |
+|---|---:|---:|---:|
+| FNV WastelandNV (0,0) | 0.369 → 0.319 | 0.498 → 0.427 | 0.292 → 0.228 |
+| FO3 MegatonWorld (-1,-7) | 0.340 → 0.312 | 0.399 → 0.398 | 0.209 → 0.207 |
+| Oblivion Tamriel (0,0) | 0.385 → 0.404 | 0.579 → 0.243 | 0.314 → 0.243 |
+| Skyrim SE Tamriel (2,-4) | 0.339 → 0.319 | 0.309 → 0.329 | 0.197 → 0.204 |
+| FO4 Commonwealth (0,0) | 0.769 → 0.862 | 0.752 → 0.816 | 0.457 → 0.464 |
+
+Integrate is 0.020-0.029 ms on the baseline and 0.020-0.023 ms now.
+
+- **FO4 costs more**: +0.09 ms of inject at noon (12 %) and +0.06 ms at 07:00 (9 %), almost none of it with the alpha
+  trace off at 07:00 (+0.007 ms). Its scene is about the same size in both builds. The cause is not established.
+- **The alpha trace's share at 07:00** is +0.20 ms on FNV, +0.19 on FO3, +0.13 on Skyrim and +0.35 on FO4, and nothing
+  on Oblivion, where the baseline reads +0.27. The Oblivion cause is not established.
+- Elsewhere a difference is not all the froxel passes' code: the builds load different scenes (FNV 6443 entities
+  against 8446).
+- The 2026-11-07 table above records no pinned tier, so the baseline build was run again rather than quoted.
+
 ### Haze floor off at the content views (VLM-SH-011, 2026-11-27)
 
 `BYRO_HAZE_FLOOR=off exterior-shafts-content.sh all` against the shipped-default run above: same engine binary and

@@ -13,7 +13,8 @@
 #
 # Each region was chosen at a strong part of its shaft, so a pass says the froxel sun shadow still acts there. It
 # does not say the shaft shows in the finished frame; Oblivion's barely does. Never re-select a region from the captures
-# being measured. How the views were found, and what limits each: the fog design's "Content shaft pose scouting".
+# being measured. How the views were found, and what limits each: the fog design's "Content shaft pose scouting"
+# (Oblivion's: "Exterior shafts re-run with a new Oblivion view").
 #
 # Usage: docs/smoke-tests/exterior-shafts-content.sh [fnv|fo3|obl|sky|fo4|all]
 # BYRO_CONTENT_BIN overrides the engine binary; BYRO_CONTENT_OUT keeps captures; BYROREDUX_GAMES_DIR is the Steam
