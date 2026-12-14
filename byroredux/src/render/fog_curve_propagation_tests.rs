@@ -138,13 +138,16 @@ fn no_cell_lighting_resource_defaults_to_zero() {
 }
 
 /// VLM-INT-008 — the frame builder records the aperture-floor decision it applies: an interior
-/// takes the floor when it shows the sky, and not when it is sealed or the cell is an exterior.
-/// (The light-shaft and architectural-glass conditions need uploaded volumes and drawn glass, which
-/// this fixture does not build.)
+/// takes the floor when it shows the sky, holds a light-shaft volume, or draws window glass or a
+/// daylight backdrop. It does not when it has none of these, or the cell is an exterior.
 #[test]
 fn the_aperture_dust_floor_decision_is_recorded_as_applied() {
     use crate::fog::{ApertureDustFloorApplied, SKY_APERTURE_DUST_FLOOR_PER_METER};
-    let build = |is_interior: bool, show_sky: bool| {
+    use byroredux_core::ecs::components::{FogBounds, FogProfile, FogShape, FogSource, FogVolume};
+    use byroredux_core::ecs::{Material, MeshHandle};
+    use byroredux_renderer::vulkan::material::material_flag::DAYLIGHT_BACKDROP;
+
+    let build_with = |is_interior: bool, show_sky: bool, furnish: &dyn Fn(&mut World)| {
         let mut world = world_with_camera();
         let mut lighting = CellLightingRes::bare(
             [0.1; 3],
@@ -159,19 +162,72 @@ fn the_aperture_dust_floor_decision_is_recorded_as_applied() {
         world.insert_resource(lighting);
         world.insert_resource(crate::components::InteriorSkyExposureRes(show_sky));
         world.insert_resource(ApertureDustFloorApplied::default());
+        // The fog-volume walk reads the clock for one-shot lifetimes.
+        world.insert_resource(byroredux_core::ecs::resources::TotalTime(0.0));
+        furnish(&mut world);
         let view = run_view(&world);
         let recorded = world.resource::<ApertureDustFloorApplied>().0;
         (recorded, view.fog_medium.extinction_per_meter)
     };
+    let build = |is_interior: bool, show_sky: bool| build_with(is_interior, show_sky, &|_| {});
+    let floored = (Some(true), SKY_APERTURE_DUST_FLOOR_PER_METER);
+    let clear = (Some(false), 0.0);
 
-    let (recorded, extinction) = build(true, true);
-    assert_eq!(recorded, Some(true));
-    assert_eq!(extinction, SKY_APERTURE_DUST_FLOOR_PER_METER);
-
-    assert_eq!(build(true, false), (Some(false), 0.0), "a sealed interior stays clear");
-
+    assert_eq!(build(true, true), floored, "a Show Sky interior");
+    assert_eq!(build(true, false), clear, "a sealed interior stays clear");
     // An exterior takes the haze floor instead, so only the recorded decision is pinned here.
     assert_eq!(build(false, true).0, Some(false));
+
+    // A sealed interior also takes the floor from what stands in it.
+    let fog_volume = |profile: FogProfile| {
+        move |world: &mut World| {
+            let entity = world.spawn();
+            world.insert(entity, GlobalTransform::IDENTITY);
+            world.insert(
+                entity,
+                FogVolume {
+                    bounds: Some(FogBounds {
+                        center: byroredux_core::math::Vec3::ZERO,
+                        rotation: byroredux_core::math::Quat::IDENTITY,
+                        half_extents: byroredux_core::math::Vec3::splat(64.0),
+                        shape: FogShape::Box,
+                    }),
+                    extinction_per_meter: 0.01,
+                    single_scatter_albedo: [0.9; 3],
+                    edge_softness: 0.45,
+                    profile,
+                    emissive_radiance: [0.0; 3],
+                    emission_temperature_k: 0.0,
+                    source: FogSource::AuthoredMesh,
+                },
+            );
+        }
+    };
+    let mesh = |material: Material| {
+        move |world: &mut World| {
+            let entity = world.spawn();
+            world.insert(entity, GlobalTransform::IDENTITY);
+            world.insert(entity, MeshHandle(1));
+            world.insert(entity, material.clone());
+        }
+    };
+    assert_eq!(build_with(true, false, &fog_volume(FogProfile::LightShaft)), floored, "a light shaft");
+    assert_eq!(
+        build_with(true, false, &fog_volume(FogProfile::Homogeneous)),
+        clear,
+        "a fog volume that is not a shaft"
+    );
+    let glass = Material {
+        material_kind: byroredux_renderer::MATERIAL_KIND_GLASS,
+        ..Default::default()
+    };
+    assert_eq!(build_with(true, false, &mesh(glass)), floored, "window glass");
+    let backdrop = Material {
+        effect_shader_flags: DAYLIGHT_BACKDROP,
+        ..Default::default()
+    };
+    assert_eq!(build_with(true, false, &mesh(backdrop)), floored, "a daylight backdrop");
+    assert_eq!(build_with(true, false, &mesh(Material::default())), clear, "a plain mesh");
 }
 
 /// #7473 — `env.health` held `SkyParamsRes`, `CellLightingRes` and `WeatherDataRes` together, and each
