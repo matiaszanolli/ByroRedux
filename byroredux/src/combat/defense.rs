@@ -1,19 +1,12 @@
 //! Combat defense: Block, Armor Rating, Damage Threshold, and installers.
 
-use super::common::*;
 
-use byroredux_core::character::{weapon_resistance_factor, ArmorRatingModel, BlockModel, BlockGuard};
-use byroredux_core::ecs::components::{ActorValues, ActorVitals, EquipmentSlots, Inventory};
-use byroredux_core::ecs::storage::{Component, EntityId};
-use byroredux_core::ecs::{Resource, SparseSetStorage, World};
-use byroredux_core::math::{Quat, Vec3};
+use byroredux_core::ecs::storage::EntityId;
+use byroredux_core::ecs::{Resource, World};
 use byroredux_plugin::esm::records::ItemKind;
 use byroredux_plugin::esm::records::EsmIndex;
 use std::collections::HashMap;
 
-use crate::components::AnimationTarget;
-use crate::interaction::{camera_ray, ActionState, InputAction};
-use crate::systems::{PlayerEntity, PlayerMode};
 
 /// New Vegas Damage Threshold (M47.2): the flat damage an actor's DT absorbs
 /// from each hit. Installed when the load order authors both the
@@ -70,7 +63,7 @@ pub(crate) fn install_damage_threshold_rules(
 /// `target`'s Damage Threshold: its `DamageThreshold` actor value plus the DT
 /// of every armor it has equipped. Each guard is released before the next is
 /// taken (#3580's order-independence).
-fn damage_threshold(world: &World, rules: &DamageThresholdRules, target: EntityId) -> f32 {
+pub(crate) fn damage_threshold(world: &World, rules: &DamageThresholdRules, target: EntityId) -> f32 {
     use byroredux_core::ecs::components::{ActorValues, EquipmentSlots, Inventory};
     let base = world
         .get::<ActorValues>(target)
@@ -103,7 +96,7 @@ fn damage_threshold(world: &World, rules: &DamageThresholdRules, target: EntityI
 /// (`compose_damage_threshold`): `max(damage − DT, damage ·
 /// fMinDamMultiplier)`, the GECK's floor on what DT can negate. Unchanged
 /// where the load order has no DT.
-fn apply_damage_threshold(world: &World, aggressor: EntityId, target: EntityId, damage: f32) -> f32 {
+pub(crate) fn apply_damage_threshold(world: &World, aggressor: EntityId, target: EntityId, damage: f32) -> f32 {
     let Some(rules) = world
         .try_resource::<DamageThresholdRules>()
         .map(|rules| (*rules).clone())

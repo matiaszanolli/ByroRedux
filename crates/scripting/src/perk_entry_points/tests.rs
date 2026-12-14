@@ -1252,6 +1252,9 @@ mod dialect_boundary {
             include_str!("../../../../byroredux/src/combat/damage.rs"),
             include_str!("../../../../byroredux/src/combat/experience.rs"),
             include_str!("../../../../byroredux/src/combat/common.rs"),
+            include_str!("../../../../byroredux/src/combat/death.rs"),
+            include_str!("../../../../byroredux/src/combat/defense.rs"),
+            include_str!("../../../../byroredux/src/combat/input.rs"),
         );
         for (name, src) in [
             ("byroredux/src/combat/damage.rs", combat_src),

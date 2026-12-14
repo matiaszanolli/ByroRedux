@@ -1,18 +1,12 @@
 //! Combat experience: kill XP, level-up, skill progression, chargen catch-up.
 
-use byroredux_core::animation::AnimationPlayer;
-use byroredux_core::character::{CharacterLevel, CharacterRuleset, DerivedOutput, DerivedScope, LevelingModel, MeleeDamageConfig};
-use byroredux_core::ecs::components::{
-    ActorValues, ActorVitals, CreatureAttack, Dead, EquippedWeapon,
-};
-use byroredux_core::ecs::storage::{Component, EntityId};
-use byroredux_core::ecs::{Resource, SparseSetStorage, World};
-use byroredux_core::math::{Quat, Vec3};
+use byroredux_core::character::CharacterRuleset;
+use byroredux_core::ecs::components::ActorValues;
+use byroredux_core::ecs::storage::EntityId;
+use byroredux_core::ecs::{Resource, World};
 use std::collections::HashMap;
 
-use crate::components::AnimationTarget;
-use crate::interaction::{camera_ray, ActionState, InputAction};
-use crate::systems::{PlayerEntity, PlayerMode};
+use crate::systems::PlayerEntity;
 
 /// The player's damage dealt to each actor still standing, for the kill
 /// experience share. Session state, `NOT_SAVED_BY_DESIGN`.
@@ -45,12 +39,12 @@ pub(crate) fn note_player_damage(world: &World, aggressor: EntityId, target: Ent
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ExperienceRules {
     /// `(highest level, reward)` per band, easiest first.
-    npc_bands: Vec<(f32, f32)>,
-    creature_bands: Vec<(f32, f32)>,
+    pub(super) npc_bands: Vec<(f32, f32)>,
+    pub(super) creature_bands: Vec<(f32, f32)>,
     /// The share of a victim's health the player must have dealt.
-    health_share: f32,
+    pub(super) health_share: f32,
     /// Creature base records (`CREA`) — the other bases are NPCs.
-    creature_bases: std::collections::HashSet<u32>,
+    pub(super) creature_bases: std::collections::HashSet<u32>,
 }
 
 impl Resource for ExperienceRules {}

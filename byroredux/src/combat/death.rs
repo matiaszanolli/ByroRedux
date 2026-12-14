@@ -1,17 +1,13 @@
 //! Combat death: reconciliation queue, teardown, ragdoll activation.
 
 use byroredux_core::animation::AnimationPlayer;
-use byroredux_core::character::{CharacterLevel, CharacterRuleset, DerivedOutput, DerivedScope, MeleeDamageConfig};
 use byroredux_core::ecs::components::{
-    ActorValues, ActorVitals, CreatureAttack, Dead, EquippedWeapon,
+    Dead, EquippedWeapon,
 };
 use byroredux_core::ecs::storage::{Component, EntityId};
 use byroredux_core::ecs::{Resource, SparseSetStorage, World};
-use byroredux_core::math::{Quat, Vec3};
 
 use crate::components::AnimationTarget;
-use crate::interaction::{camera_ray, ActionState, InputAction};
-use crate::systems::{PlayerEntity, PlayerMode};
 
 /// Death transitions produced inside parallel systems are queued here and
 /// reconciled by one Late-stage exclusive sink. The persisted [`Dead`] marker

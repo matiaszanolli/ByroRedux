@@ -3,19 +3,13 @@
 use super::common::*;
 use crate::combat::*;
 
-use byroredux_core::animation::AnimationPlayer;
-use byroredux_core::character::{CharacterLevel, CharacterRuleset, DerivedOutput, DerivedScope, MeleeDamageConfig};
 use byroredux_core::ecs::components::{
-    ActorValues, ActorVitals, CreatureAttack, Dead, EquippedWeapon,
+    ActorVitals, Dead,
 };
-use byroredux_core::ecs::storage::{Component, EntityId};
-use byroredux_core::ecs::{Resource, SparseSetStorage, World};
-use byroredux_core::math::{Quat, Vec3};
-use std::collections::HashMap;
+use byroredux_core::ecs::storage::EntityId;
+use byroredux_core::ecs::World;
 
-use crate::components::AnimationTarget;
-use crate::interaction::{camera_ray, ActionState, InputAction};
-use crate::systems::{PlayerEntity, PlayerMode};
+use crate::systems::PlayerEntity;
 
 /// [`attack_damage`] composed with the aggressor's perk entry points
 /// (`Calculate Weapon Damage` / `Mod Attack Damage`, M47.2) for a strike on

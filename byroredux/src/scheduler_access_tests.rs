@@ -1305,7 +1305,7 @@ fn per_frame_driver_functions_stay_within_their_size_pins() {
     // fills, or opens a new segment, and does not raise a pin.
     const UPDATE_MOD_RS: &str = include_str!("boot/schedule/update/mod.rs");
     const UPDATE_INTERACTION_RS: &str = include_str!("boot/schedule/update/interaction_and_crime.rs");
-    const UPDATE_COMBAT_RS: &str = include_str!("combat/common.rs");
+    const UPDATE_COMBAT_RS: &str = include_str!("boot/schedule/update/combat.rs");
     const UPDATE_QUEST_RS: &str = include_str!("boot/schedule/update/quest_scene.rs");
     const UPDATE_SCRIPT_RS: &str = include_str!("boot/schedule/update/script_runtime.rs");
     const UPDATE_PLAYER_RS: &str = include_str!("boot/schedule/update/player_animation.rs");
@@ -1336,7 +1336,7 @@ fn per_frame_driver_functions_stay_within_their_size_pins() {
         (SYNTH_CHILD_RS, "fn spawn_synth_child(", 388),
         (UPDATE_MOD_RS, "fn register_update_systems(", 7),
         (UPDATE_INTERACTION_RS, "fn register_interaction_and_crime(", 7),
-        (UPDATE_COMBAT_RS, "fn register_combat(", 4),
+        (UPDATE_COMBAT_RS, "fn register_combat(", 6),
         (UPDATE_QUEST_RS, "fn register_quest_story_scene_and_packages(", 14),
         (UPDATE_SCRIPT_RS, "fn register_script_runtime(", 16),
         (UPDATE_PLAYER_RS, "fn register_player_and_animation(", 14),

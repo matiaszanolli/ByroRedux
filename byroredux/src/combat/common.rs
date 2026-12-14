@@ -1,70 +1,15 @@
 //! Shared combat utilities used by both damage and defense systems.
 
-use byroredux_core::animation::AnimationPlayer;
-use byroredux_core::character::{CharacterLevel, CharacterRuleset, DerivedOutput, DerivedScope, MeleeDamageConfig, weapon_resistance_factor, ArmorRatingModel, BlockModel, BlockGuard};
+use byroredux_core::character::{CharacterLevel, CharacterRuleset, DerivedOutput, DerivedScope, MeleeDamageConfig, weapon_resistance_factor, ArmorRatingModel};
 use byroredux_core::ecs::components::{
     ActorValues, ActorVitals, CreatureAttack, Dead, EquippedWeapon, EquipmentSlots, Inventory,
 };
 use byroredux_core::ecs::storage::{Component, EntityId};
 use byroredux_core::ecs::{Resource, SparseSetStorage, World};
-use byroredux_core::math::{Quat, Vec3};
 use byroredux_plugin::esm::records::ItemKind;
-use std::collections::HashMap;
 
-use crate::components::AnimationTarget;
-use crate::interaction::{camera_ray, ActionState, InputAction};
-use crate::systems::{PlayerEntity, PlayerMode};
-
-/// Camera-forward melee reach in Bethesda units — the unarmed / no-weapon
-/// baseline where the game has no `fCombatDistance` reach (Starfield) or no
-/// load order is installed. Elsewhere the baseline is the load order's
-/// `fCombatDistance`, else the profile's default for it ([`melee_reach_baseline`],
-/// LMC-SET-002). `EquippedWeapon::reach` is an authored *multiplier* on the
-/// baseline (`fCombatDistance * NPCScale * Reach`), not an absolute distance.
-pub(crate) const MELEE_REACH_BU: f32 = 180.0;
-/// #5160 — the swing's swept corridor radius (BU). A swing resolves through
-/// a ball cast along the camera ray, not a zero-width line: authored actor
-/// bone colliders are 16-18 BU boxes with real gaps, and a line aimed dead
-/// centre on an actor can pass between two bones (the GSSettlerCM repro
-/// where 1.6° of pitch decided hit vs miss). 12 BU ≈ an 18 cm blade sweep —
-/// wide enough to bridge adjacent bone gaps, narrow enough that a genuinely
-/// clear miss stays a miss.
-pub(crate) const MELEE_SWING_CORRIDOR_RADIUS_BU: f32 = 12.0;
-/// One attack edge per cooldown. Holding Attack never auto-repeats because
-/// ActionState contributes only the initial press edge. This is the
-/// unarmed / no-weapon baseline; `EquippedWeapon::speed` is an authored
-/// cadence multiplier (>1.0 = faster attacks, matching the CS wiki's
-/// "numbers greater than one mean a fast weapon") that divides it.
-pub(crate) const MELEE_COOLDOWN_SECONDS: f32 = 0.45;
-/// Authored player records may start without a weapon. Keep that state
-/// playable with one explicit unarmed damage rule instead of inventing an
-/// item/equipment record.
-pub(crate) const UNARMED_DAMAGE: f32 = 8.0;
-
-/// Why a sweep along the player's aim found no live actor ([`actor_in_reach`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ReachMiss {
-    /// Nothing was hit within the reach.
-    Nothing,
-    /// The body hit has no ECS owner.
-    NoOwner,
-    /// The first obstruction is not an actor.
-    NotAnActor,
-    /// The actor is the aggressor itself or already dead.
-    InvalidActor,
-}
-
-impl ReachMiss {
-    /// The melee trace's wording for the miss.
-    fn melee_message(self) -> &'static str {
-        match self {
-            Self::Nothing => "melee swing missed",
-            Self::NoOwner => "hit body has no ECS owner",
-            Self::NotAnActor => "first obstruction is not an actor",
-            Self::InvalidActor => "actor target is invalid or already dead",
-        }
-    }
-}
+use crate::systems::PlayerEntity;
+use super::input::UNARMED_DAMAGE;
 
 /// Session-wide melee telemetry: counters and the last resolved
 /// attack/hit/death, for `combat.status` and smoke-test evidence.
@@ -503,74 +448,6 @@ pub(crate) fn install_block_model(world: &mut World, index: &byroredux_plugin::e
     }
 }
 
-/// New Vegas Damage Threshold (M47.2): the flat damage an actor's DT absorbs
-/// from each hit. Installed when the load order authors both the
-/// `AVDamageThreshold` actor value (the GECK *Stats List*: "the actor's base
-/// Damage Threshold level") and `fMinDamMultiplier` — New Vegas; Fallout 3
-/// authors neither.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct DamageThresholdRules {
-    /// The `AVDamageThreshold` AVIF FormID.
-    pub actor_value: u32,
-    /// `fMinDamMultiplier` — "the proportion of damage an actor takes from a
-    /// shot that would be negated by their Damage Threshold" (GECK, 0.2).
-    pub min_damage_mult: f32,
-    /// Each armor's `DNAM` DT, for the armors that author one.
-    pub armor_dt: HashMap<u32, f32>,
-}
-impl Resource for DamageThresholdRules {}
-
-/// `target`'s Damage Threshold: its `DamageThreshold` actor value plus the DT
-/// of every armor it has equipped. Each guard is released before the next is
-/// taken (#3580's order-independence).
-pub(crate) fn damage_threshold(world: &World, rules: &DamageThresholdRules, target: EntityId) -> f32 {
-    use byroredux_core::ecs::components::{ActorValues, EquipmentSlots, Inventory};
-    let base = world
-        .get::<ActorValues>(target)
-        .map_or(0.0, |values| values.current(rules.actor_value));
-    let Some(equipped) = world
-        .get::<EquipmentSlots>(target)
-        .map(|slots| slots.equipped_indices().collect::<Vec<_>>())
-    else {
-        return base;
-    };
-    let worn: Vec<u32> = world
-        .get::<Inventory>(target)
-        .map(|inventory| {
-            equipped
-                .iter()
-                .filter_map(|index| inventory.items.get(index.0 as usize))
-                .map(|stack| stack.base_form_id)
-                .collect()
-        })
-        .unwrap_or_default();
-    let mut seen = std::collections::HashSet::new();
-    base + worn
-        .into_iter()
-        .filter(|form_id| seen.insert(*form_id))
-        .filter_map(|form_id| rules.armor_dt.get(&form_id))
-        .sum::<f32>()
-}
-
-/// `damage` after the target's Damage Threshold, perk-composed
-/// (`compose_damage_threshold`): `max(damage − DT, damage ·
-/// fMinDamMultiplier)`, the GECK's floor on what DT can negate. Unchanged
-/// where the load order has no DT.
-pub(crate) fn apply_damage_threshold(world: &World, aggressor: EntityId, target: EntityId, damage: f32) -> f32 {
-    let Some(rules) = world
-        .try_resource::<DamageThresholdRules>()
-        .map(|rules| (*rules).clone())
-    else {
-        return damage;
-    };
-    let base = damage_threshold(world, &rules, target);
-    let threshold = byroredux_scripting::perk_entry_points::compose_damage_threshold(
-        world, aggressor, target, base,
-    )
-    .max(0.0);
-    (damage - threshold).max(damage * rules.min_damage_mult)
-}
-
 /// The share of a physical attack stopped by the target's guard and Block skill.
 pub(crate) fn target_block(world: &World, event: &byroredux_scripting::HitEvent, target: EntityId) -> Option<f32> {
     use byroredux_core::character::BlockModel;
@@ -647,16 +524,4 @@ pub(crate) fn apply_health_damage(
     let before = values.current(health_form_id);
     values.apply_damage(health_form_id, damage.max(0.0));
     Some((before, values.current(health_form_id)))
-}
-
-/// Register combat systems in the scheduler.
-///
-/// Input systems: Attack/Block/ReadyWeapon edges, melee/gun resolution.
-/// These produce HitEvent for downstream damage systems.
-/// NPC combat AI: chase, strike, and ambient package suspension.
-pub(crate) fn register_combat(scheduler: &mut byroredux_core::ecs::Scheduler) {
-    // Input systems: Attack/Block/ReadyWeapon edges, melee/gun resolution
-    crate::boot::schedule::update::combat::combat_input::register_combat_input_systems(scheduler);
-    // NPC combat AI
-    crate::boot::schedule::update::combat::npc_combat_ai::register_npc_combat_ai_systems(scheduler);
 }
