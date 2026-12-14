@@ -133,8 +133,8 @@ The duffel bag stays the reference that the tests and the smoke gate use.
 - **Which content is affected.** Not only banners and hanging statics. Skyrim SE's in-scope placements are
   mostly `MSTT`, `FLOR` and `ACTI`; Fallout 4's are mostly containers (desks, ammo boxes, toolboxes) whose
   open animation moves a bone; the older games add flags, arena spectators and a few ground items.
-- **`BSClothExtraData` is not only Fallout 4 / 76.** nif.xml lists those versions, but all 43 Starfield physics-class
-  models carry the block. No placed skinned Fallout 4 model carries it.
+- **`BSClothExtraData` is not only Fallout 4 / 76.** nif.xml lists those versions, but 43 of the 63 Starfield
+  physics-class models carry the block. No placed skinned Fallout 4 model carries it.
 - **Skyrim's physics-class content is Havok bodies on bone nodes**, not cloth data: 114 models, 49 152 placements.
 - **Fallout 4 and Starfield have such bodies too** (#7737): 29 Fallout 4 models (skeletons, hanging chains, swings and
   the like) and 20 Starfield models are physics-driven by them, and 48 of Fallout 4's graph- and sequence-driven models
