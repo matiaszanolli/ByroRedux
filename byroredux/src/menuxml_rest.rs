@@ -558,7 +558,8 @@ mod tests {
                     &UiInputEvent::MouseMove {
                         x: 980.0,
                         y: f64::from(y)
-                    }
+                    },
+                    &World::new(),
                 ),
                 Some(RestAction::SetHours(24))
             );
