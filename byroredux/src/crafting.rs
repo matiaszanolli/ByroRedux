@@ -23,8 +23,9 @@
 //! the amount (`docs/engine/crafting-corpus.md` §6).
 //!
 //! A Fallout 4 chemistry lab or cooking stove craft awards character experience: the master's `fCookingExp` settings
-//! applied to the summed value of the recipe's ingredients ([`item_experience`], corpus §6, #7761), queued as a direct
-//! grant (`PendingPlayerXp`) so a script's Intelligence modifier is not applied. No other operation awards any.
+//! applied to the summed value of the recipe's ingredients ([`item_experience`], corpus §6, #7761), queued as a modified
+//! grant (`PendingPlayerXp`) so the engine scales it by Intelligence the way it does a script's reward. No other
+//! operation awards any.
 //!
 //! **Improving** (tempering) is the other half of the Smithing bench: the recipes at a bench whose `WBDT` Bench
 //! Type is Smithing Weapon or Smithing Armor (the grindstone, the armor workbench) name the item they improve and
@@ -266,8 +267,9 @@ fn item_stat(index: &EsmIndex, bench_keyword: u32) -> Option<&'static str> {
 /// The experience a Fallout 4 chemistry or cooking craft awards: the cooking settings the master authors applied to
 /// the summed value of the recipe's ingredients, `floor(min(fCookingExpBase + fCookingExpMult × value,
 /// fCookingExpMax))` (corpus §6, #7761). A community table of the original's XP per craft fits it in 49 of 51 rows
-/// (`scripts/crafting-census.py fo4-xp-fit`); the owner accepted it at community level on 2026-12-15. Intelligence's
-/// factor is not applied. 0 when the master authors no cooking setting.
+/// (`scripts/crafting-census.py fo4-xp-fit`); the owner accepted it at community level on 2026-12-15. This is the amount
+/// before Intelligence's factor, which the experience system applies when the grant drains. 0 when the master
+/// authors no cooking setting.
 fn item_experience(index: &EsmIndex, ingredients: &[(u32, u32)]) -> u32 {
     let (Some(base), Some(mult), Some(max)) = (
         index.game_setting_float("fCookingExpBase"),

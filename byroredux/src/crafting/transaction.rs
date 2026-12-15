@@ -717,14 +717,14 @@ fn credit(world: &World, plan: &Plan, xp: f32) {
     }
 }
 
-/// Queue `xp` for the player as a direct grant: the amount is the whole accepted rule, so the Intelligence modifier
-/// that scripted rewards take is not applied (corpus §6, #7761). The engine's experience system drains it into the
-/// level roll, so nothing here holds a character guard.
+/// Queue `xp` for the player as a modified grant, the one a script's `RewardPlayerXP` takes: the engine's experience
+/// system scales it by the master's `fXPModBase` + `fXPModMult` × the player's current Intelligence, then rolls the
+/// level (corpus §6, #7761). Nothing here holds a character guard.
 fn award_experience(world: &World, xp: u32) {
     if xp > 0
         && let Some(mut pending) = world.try_resource_mut::<byroredux_scripting::story_manager::PendingPlayerXp>()
     {
-        pending.0.push((xp, true));
+        pending.0.push((xp, false));
     }
 }
 

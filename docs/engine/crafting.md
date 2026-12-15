@@ -348,8 +348,9 @@ none at any other bench. Both are bench type Alchemy and the output's `Food Item
 flag does not tell them apart (14 of the 35 items the chemistry lab makes carry
 it), so the keyword's editor id is the discriminator.
 A craft at either bench also awards experience: the master's `fCookingExp` Base, Mult and Max applied to the
-summed value of the recipe's ingredients (a component at its own value), floored, queued as a direct grant so
-Intelligence's modifier is not applied (corpus §6, #7761).
+summed value of the recipe's ingredients (a component at its own value), floored, queued as a modified grant:
+the engine's experience system then scales it by `fXPModBase` + `fXPModMult` × the player's current Intelligence,
+as it does a script's `RewardPlayerXP` (corpus §6, #7761).
 
 A modified item looks like its base item. The visual attachment is not built, and it
 is not Hand Equipment's to build either: the `BSConnectPoint` parents and children a

@@ -367,7 +367,9 @@ fn player_intelligence(
 }
 
 /// M47.2 — script `Game.RewardPlayerXP` grants (`PendingPlayerXp`): a
-/// non-direct grant takes the XP modifier, then the shared level roll.
+/// non-direct grant takes the XP modifier, then the shared level roll. A
+/// Fallout 4 chemistry or cooking craft queues its experience the same way
+/// (`crafting::transaction::award_experience`, #7761).
 pub(crate) fn scripted_experience_system(world: &World, _dt: f32) {
     let grants = world
         .try_resource_mut::<byroredux_scripting::story_manager::PendingPlayerXp>()

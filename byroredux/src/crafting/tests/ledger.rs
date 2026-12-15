@@ -222,10 +222,10 @@ fn queued_xp(world: &World) -> Vec<(u32, bool)> {
 }
 
 /// A chemistry lab or cooking stove craft awards `floor(min(Base + Mult × the summed value of its ingredients, Max))`
-/// experience, queued as a direct grant so Intelligence's modifier is not applied (corpus §6, #7761). The components
-/// are valued by their own record, not by the scrap item that pays for them.
+/// experience, queued as a modified grant the experience system scales by Intelligence (corpus §6, #7761). The
+/// components are valued by their own record, not by the scrap item that pays for them.
 #[test]
-fn a_chemistry_or_cooking_craft_queues_its_experience_as_a_direct_grant() {
+fn a_chemistry_or_cooking_craft_queues_its_experience_as_a_modified_grant() {
     // (steel, rubber, steel value, rubber value, experience)
     for (steel, rubber, steel_value, rubber_value, xp) in [
         (1, 0, 0, 0, 1),  // 1 + 0.15 × 0: the base
@@ -244,8 +244,47 @@ fn a_chemistry_or_cooking_craft_queues_its_experience_as_a_direct_grant() {
                 give(&mut world, player, RUBBER_SCRAP, rubber);
             }
             make(&world, station).unwrap();
-            assert_eq!(queued_xp(&world), vec![(xp, true)], "{keyword}: {steel} × {steel_value} + {rubber} × {rubber_value}");
+            assert_eq!(queued_xp(&world), vec![(xp, false)], "{keyword}: {steel} × {steel_value} + {rubber} × {rubber_value}");
         }
+    }
+}
+
+/// The queued grant takes the factor a script's `RewardPlayerXP` does, `fXPModBase + fXPModMult × Intelligence`
+/// rounded, before the level roll (corpus §6, #7761): the engine's experience system drains it, not the craft.
+#[test]
+fn a_crafts_experience_is_scaled_by_the_players_intelligence() {
+    use crate::combat::{install_xp_modifier_rules, scripted_experience_system};
+    use byroredux_core::character::CharacterLevel;
+    use byroredux_core::ecs::components::ActorValues;
+    use byroredux_plugin::esm::records::AvifRecord;
+    const INTELLIGENCE: u32 = 0x2C6;
+    // (Intelligence, experience gained): the stove craft is worth 10 before the factor, whose modifier reads
+    // 1 + 0.03 × Intelligence. No row sits on a .5, which single precision would put either side of it.
+    for (intelligence, gained) in [(1.0, 10), (4.0, 11), (8.0, 12), (10.0, 13)] {
+        let (mut world, player, station) = bench_with(1, 0, "WorkbenchCooking", |index| {
+            cooking_settings(index);
+            valued(index, 83, 0); // 1 + 0.15 × 83 = 13.45, held to the cap of 10
+        });
+        let mut master = EsmIndex::default();
+        master.actor_values.insert(INTELLIGENCE, AvifRecord { form_id: INTELLIGENCE, editor_id: "AVIntelligence".into(), ..Default::default() });
+        for (form_id, name, value) in [(0x9101, "fXPModBase", 1.0), (0x9102, "fXPModMult", 0.03)] {
+            master.insert_game_setting(GameSetting { form_id, editor_id: name.into(), value: SettingValue::Float(value) });
+        }
+        world.insert_resource(byroredux_scripting::ActorValueNames::from_index(&master));
+        assert!(install_xp_modifier_rules(&mut world, &master));
+        world.insert_resource(PendingPlayerXp::default());
+        world.register::<ActorValues>();
+        world.register::<CharacterLevel>();
+        let mut values = ActorValues::default();
+        values.set_base(INTELLIGENCE, intelligence);
+        world.insert(player, values);
+        world.insert(player, CharacterLevel { level: 1, xp: 0 });
+        give(&mut world, player, STEEL_SCRAP, 1);
+        make(&world, station).unwrap();
+        assert_eq!(queued_xp(&world), vec![(10, false)], "Intelligence {intelligence}: the craft's own amount");
+        scripted_experience_system(&world, 0.0);
+        assert_eq!(world.get::<CharacterLevel>(player).unwrap().xp, gained, "Intelligence {intelligence}");
+        assert!(queued_xp(&world).is_empty(), "the system drains the queue");
     }
 }
 
@@ -260,7 +299,7 @@ fn an_item_ingredient_counts_at_its_own_value() {
     world.insert_resource(PendingPlayerXp::default());
     give(&mut world, player, WRENCH, 1);
     make(&world, station).unwrap();
-    assert_eq!(queued_xp(&world), vec![(5, true)], "1 + 0.15 × 30 = 5.5");
+    assert_eq!(queued_xp(&world), vec![(5, false)], "1 + 0.15 × 30 = 5.5");
 }
 
 /// Only a committed chemistry or cooking craft awards it: another bench, a refusal, and a master that authors no

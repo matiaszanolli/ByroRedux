@@ -8,9 +8,11 @@
 #
 # Expected outcomes (the recipes' COBJ data; the modification link is corpus §5):
 #   1. Stove: `co_food_VegetableStarch` (000657FD) turns 3 Tato, 3 Corn, 3 Mutfruit and 1 WaterPurified
-#      into the authored count (1) of VegetableStarch (000657FE), raises `Food Cooked` once and awards 10 XP:
+#      into the authored count (1) of VegetableStarch (000657FE), raises `Food Cooked` once and awards XP:
 #      the ingredients are worth 83, which puts the cooking settings' amount at their cap of 10 (corpus §6,
-#      #7761; the community table lists this craft at 10, and Intelligence's factor is not applied).
+#      #7761; the community table lists this craft at 10 for Intelligence 1), scaled as a script's reward is,
+#      by 1 + 0.03 x the player's current Intelligence (fXPModBase, fXPModMult) and rounded. The gate raises
+#      Intelligence to 10 first (a factor of 1.3, so 13 XP), since at Intelligence 1 the factor rounds away.
 #   2. Weapons workbench, a held 10mm pistol (00004822): `co_mod_10mm_Receiver_MoreDamage1` (0014FC8F, no
 #      perk) is offered for the selected copy and spends 6 steel, 4 screws, 3 oil, 3 adhesive, 4 gears.
 #      The 10mm is equipped first: the receiver raises its equipped damage by a quarter.
@@ -41,6 +43,8 @@ crafting_player
 give() { crafting_cmd "inv.add 0x$1 $2" "$LOG_DIR/add-$1.log" || crafting_fail "inv.add unavailable"; }
 
 # 1. The stove: the authored output count.
+# Intelligence 10 (AVIF 0x2C6) first, so the experience below shows the factor: at the default 1 it rounds away.
+crafting_cmd "setav $PLAYER 0x2C6 10" "$LOG_DIR/setav-intelligence.log" || crafting_fail "setav unavailable"
 crafting_goto_bench 00070038
 give 0009DCC4 3; give 000330F8 3; give 00033102 3; give 000366C0 1
 crafting_cmd "craft ${CRAFT_AT:+at $CRAFT_AT }list" "$LOG_DIR/stove.log" || crafting_fail "craft unavailable"
@@ -48,10 +52,21 @@ crafting_expect "$LOG_DIR/stove.log" "000657FD " "the stove does not list co_foo
 crafting_make_expect 000657FD "the vegetable starch" 0009DCC4:-3 000330F8:-3 00033102:-3 000366C0:-1 000657FE:1
 crafting_cmd "misc.stat Food_Cooked" "$LOG_DIR/stat-food.log" || crafting_fail "misc.stat unavailable"
 crafting_expect "$LOG_DIR/stat-food.log" "Food Cooked = 1" "the stove craft did not raise Food Cooked once"
-# The experience reaches the player through the engine's XP queue, so it shows within a frame or two.
+# The experience reaches the player through the engine's XP queue, so it shows within a frame or two. The amount is
+# the stove's 10 scaled by the player's Intelligence (AVIF 0x2C6), read live: the same arithmetic, in the same
+# rounding, the engine applies to a script's reward. A result on a half is refused, since the engine rounds in single
+# precision and this script does not.
+crafting_cmd "cond $PLAYER GetActorValue 0x2C6" "$LOG_DIR/intelligence.log" || crafting_fail "cond unavailable"
+INTELLIGENCE="$(sed -nE 's/.* on entity [0-9]+ = (-?[0-9.]+).*/\1/p' "$LOG_DIR/intelligence.log" | head -1)"
+[[ -n "$INTELLIGENCE" ]] || crafting_fail "the player's Intelligence was unreadable: $(sed -n '1,6p' "$LOG_DIR/intelligence.log")"
+awk -v i="$INTELLIGENCE" 'BEGIN { exit !(i >= 10) }' \
+    || crafting_fail "Intelligence reads $INTELLIGENCE after setav raised it to 10: $(sed -n '1,6p' "$LOG_DIR/setav-intelligence.log")"
+STOVE_XP="$(awk -v i="$INTELLIGENCE" 'BEGIN { x = 10 * (1 + 0.03 * i); f = x - int(x); if (f > 0.4999 && f < 0.5001) { print "half"; exit } printf "%d", x + 0.5 }')"
+[[ "$STOVE_XP" != half ]] || crafting_fail "Intelligence $INTELLIGENCE puts the modified amount on a half, which this gate cannot round the engine's way"
+echo "crafting-fo4: Intelligence $INTELLIGENCE -> the stove craft awards $STOVE_XP XP"
 sleep 1
 crafting_cmd "levelup" "$LOG_DIR/xp-stove.log" || crafting_fail "levelup unavailable"
-crafting_expect "$LOG_DIR/xp-stove.log" " xp=10 " "the stove craft did not award its 10 XP"
+crafting_expect "$LOG_DIR/xp-stove.log" " xp=$STOVE_XP " "the stove craft did not award its $STOVE_XP XP (Intelligence $INTELLIGENCE)"
 
 # 2. The weapons workbench: a receiver on the held 10mm.
 crafting_goto_bench 001AB76D
@@ -102,9 +117,9 @@ echo "crafting-fo4: leather chest piece weight $WEIGHT_BEFORE -> $WEIGHT_AFTER"
 crafting_cmd "misc.stat Armor_Improved" "$LOG_DIR/stat-armor.log" || crafting_fail "misc.stat unavailable"
 crafting_expect "$LOG_DIR/stat-armor.log" "Armor Improved = 1" "the lining did not raise Armor Improved once"
 
-# The two modifications of steps 2 and 3 award no experience: the stove's 10 stands.
+# The two modifications of steps 2 and 3 award no experience: the stove's $STOVE_XP stands.
 crafting_cmd "levelup" "$LOG_DIR/xp-mods.log" || crafting_fail "levelup unavailable"
-crafting_expect "$LOG_DIR/xp-mods.log" " xp=10 " "a modification changed the player's experience"
+crafting_expect "$LOG_DIR/xp-mods.log" " xp=$STOVE_XP " "a modification changed the player's experience"
 
 # 4. The ledger (CRFT-TXN-005, interim rule §6.1): a second plain 10mm takes the same receiver with one steel
 # short; a Tin Can (two steel when broken down, 0001F90A) covers it, and the steel it gives beyond the need
