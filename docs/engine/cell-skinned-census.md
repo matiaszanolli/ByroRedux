@@ -149,7 +149,7 @@ The duffel bag stays the reference that the tests and the smoke gate use.
 | Sequence-driven | NIF sequences are played by name on the reference: `PlayGroup` (TES4 CS / GECK wiki, *PlayGroup*) and `PlayGamebryoAnimation`, "a legacy nif file based animation" (CK wiki, *PlayGamebryoAnimation - ObjectReference*). Some movable statics play one continuous animation (GECK wiki, *Movable Static*) |
 | Graph-driven | `PlayAnimation` sends a named event to the object's animation graph (CK wiki, *PlayAnimation - ObjectReference*) |
 | Physics-driven, Havok bodies | Movable statics are subject to Havok physics (GECK wiki, *Movable Static*). **Open** (#7737): no source here says how a placed model's bodies and constraints drive its bones; see [§5.2](#52-what-the-local-sources-do-say-7737-7738) for what the sources do say. An original-game capture of a hanging reference would settle it |
-| Physics-driven, `BSClothExtraData` | The payload is a Havok Cloth packfile ([§5.2](#52-what-the-local-sources-do-say-7737-7738), #7738). A community tool's documentation describes a particle simulation whose result poses the cloth bones ([§5.3](#53-public-documentation-on-havok-cloth-7738)). **Open**: how the solver steps it, and the payload's member layout |
+| Physics-driven, `BSClothExtraData` | The payload is a Havok Cloth packfile ([§5.2](#52-what-the-local-sources-do-say-7737-7738), #7738). A community tool's documentation describes a particle simulation whose result poses the cloth bones ([§5.3](#53-public-documentation-on-havok-cloth-7738)). **Gap declared** (#7738 closed): how the solver steps it, and the payload's member layout |
 | Undriven skin (§6 row 1) | **Open** (#7739): no source read here says whether the source engine skins it. On the few models whose rest differs from bind, the two answers draw differently: [§5.4](#54-undriven-skins-7739) |
 | Rest differs from bind (§6 row 4) | The node pose (#7740), inferred from the files, not observed in the original game: see below |
 
@@ -239,8 +239,8 @@ constraints and collisions, fixed particles follow bones, and the cloth bones ar
 member list holds matching data. Both are about clothing or hair, not a placed static like the 43 Starfield models.
 
 **Still undescribed:** how the solver integrates, iterates and applies each constraint type in the Fallout 4 and
-Starfield versions, and the payload's member layout as a whole. #7738 stays open, and these models stay rigid
-(CSS-NG-001).
+Starfield versions, and the payload's member layout as a whole. The owner closed #7738 on 2026-12-15 with this gap declared,
+and these models stay rigid (CSS-NG-001).
 
 ### 5.4 Undriven skins (#7739)
 

@@ -1,6 +1,7 @@
 # Cell-Placed Skinned Statics — Product Requirements
 
-**Status**: SHIPPED (2026-12-14). Revision 7 corrects what §3, CSS-NG-002 and §6
+**Status**: SHIPPED (2026-12-15). Revision 8 records the owner closing #7738 with its
+gap declared. Revision 7 corrects what §3, CSS-NG-002 and §6
 say an undriven skin draws. Revision 6 records that every phase exit is met.
 Revision 5 files the open verify items and the phase
 issues. Revision 4 folds in the Phase 0 census:
@@ -12,7 +13,8 @@ cite external sources; a claim that could not be verified is marked
 **Phase 0: verify** instead of being stated as fact.
 
 **Tracking**: #7536 (parent). Phases: #7741 (1), #7742 (2). Phase 0 ran under
-#7536; its open verify items are #7737–#7739 (#7740 is answered).
+#7536; its open verify items are #7737 and #7739 (#7740 is answered; #7738 is closed with
+its gap declared).
 
 **Scope**: cell-placed references whose model carries skinned geometry. The
 promise is that such a placement deforms when the engine moves its bones,
@@ -486,3 +488,4 @@ graph-driven reference placement, and the added skin slots are published per
 | 5 | 2026-12-05 | APPROVED → ACTIVE: phase issues and the four open verify items filed; §1 and §7.1 premises answered by the census | — |
 | 6 | 2026-12-07 | ACTIVE → SHIPPED: Phases 1 and 2 closed (#7741, #7742). Run again on this date: §7.2 items 1 and 8 by the census (figures unchanged); 2, 3, 4, 7 and 9 by the tests; 5, 6, 9 and 10 by `docs/smoke-tests/cell-skinned-statics.sh all` (five games). Tests were added for item 2's morph-slot, static-BLAS and proxy-bounds clauses, item 4's spawn side and item 9's unload; item 9's morph-slot release is the unload's per-victim filter and has no test of its own. Item 6 is applied to bone channels, as CSS-ANIM-001 words it: channels on nodes no skin depends on do not play ([census §2.2](../engine/cell-skinned-census.md#22-phase-2-channel-and-motion-results-7742)). Added skin slots are the Phase 1 figures, not re-measured. Nothing was judged visually. §6 row 4 records #7740's answer; #7737–#7739 stay open. No requirement changed | — |
 | 7 | 2026-12-14 | #7739 not answered. Looking into it showed that the census counted Fallout 4 and Starfield Havok bodies as undriven ([census §1](../engine/cell-skinned-census.md#1-result)). §3's undriven row, CSS-NG-002 and §6 row 1 no longer say an undriven skin draws the same pose either way: that holds only where the node pose matches the bind pose. No requirement changed | — |
+| 8 | 2026-12-15 | The owner closed #7738 with its gap declared. The payload is identified as a Havok Cloth packfile ([census §5.2](../engine/cell-skinned-census.md#52-what-the-local-sources-do-say-7737-7738)) and public documentation gives the data flow ([§5.3](../engine/cell-skinned-census.md#53-public-documentation-on-havok-cloth-7738)); how the solver steps it and the payload's member layout stay unsourced. #7737 and #7739 stay open. §6 row 2 and CSS-NG-001 are unchanged: these models stay rigid. No requirement changed | — |
