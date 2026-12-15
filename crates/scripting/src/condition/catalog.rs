@@ -441,7 +441,9 @@ pub enum ConditionFunction {
     /// `param_1`. FO3 / FNV index **161**; the ObScript getter's body.
     GetIsCurrentPackage,
     /// `HasMagicEffect(base_effect) → f32` (#6558): 1.0 while an `MGEF` `param_1` is active on the Run-On
-    /// reference. FO3 / FNV index **214**; the ObScript getter's body.
+    /// reference. FO3 / FNV index **214**, answered by the ObScript getter's body; Fallout 4 authors the
+    /// same function at 214 (`wbDefinitionsFO4.pas`: `HasMagicEffect`, a base-effect parameter) and reads the
+    /// actor's active effects directly ([`has_magic_effect_is_native_in`]).
     HasMagicEffect,
     /// `GetRestrained → f32` (#6558): 1.0 while the Run-On actor is restrained (`SetRestrained`).
     /// FO3 / FNV index **244**; the ObScript getter's body.
@@ -814,6 +816,15 @@ pub fn index_is_foreign_in(index: u32, game: GameKind) -> bool {
     FOREIGN_INDICES
         .iter()
         .any(|(foreign, games)| *foreign == index && games.contains(&game))
+}
+
+/// Whether `game` answers `HasMagicEffect` (214) from the Run-On actor's active effects, not through the ObScript
+/// getter the FO3 / FNV bridge calls (`condition_getter_game`). xEdit authors 214 as `HasMagicEffect` with a
+/// base-effect parameter in Fallout 4 as it does in FO3 / FNV, Skyrim, Fallout 76 and Starfield (each
+/// `wbDefinitions*.pas`); Fallout 4 is the one answered so far: Idiot Savant's entries on *Mod Exp* (PERK-HOOK-013)
+/// test it on their own boost effect. Another game's 214 stays Unmodelled until it has a consumer to check it by.
+pub fn has_magic_effect_is_native_in(game: GameKind) -> bool {
+    matches!(game, GameKind::Fallout4)
 }
 
 /// Whether an authored `GetActorValue` (14) stores its `param_1` as an

@@ -152,6 +152,13 @@ pub(super) fn has_perk(condition: &Condition, entity: EntityId, world: &World) -
     }
 }
 
+/// `HasMagicEffect(mgef)` where the game answers it natively (Fallout 4, `has_magic_effect_is_native_in`): 1.0
+/// while the Run-On actor carries an active effect of the base effect `param_1`, the same fact the ObScript getter
+/// reads on FO3 / FNV (`magic_effects::has_effect`).
+pub(super) fn has_magic_effect(condition: &Condition, entity: EntityId, world: &World) -> f32 {
+    truth(crate::magic_effects::has_effect(world, entity, condition.param_1))
+}
+
 pub(super) fn get_reputation(condition: &Condition, entity: EntityId, world: &World) -> f32 {
     // GetReputation(repu_form_id, axis) → the Run-On actor's raw
     // Fame/Infamy with `param_1`. `param_2` is the axis selector

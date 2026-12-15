@@ -98,6 +98,11 @@ fn loaded_game(world: &World) -> Option<byroredux_plugin::esm::reader::GameKind>
     world.try_resource::<crate::ScriptGame>().map(|game| game.0)
 }
 
+/// Whether the loaded game answers `HasMagicEffect` itself rather than through the ObScript getter.
+fn native_has_magic_effect(world: &World) -> bool {
+    loaded_game(world).is_some_and(super::catalog::has_magic_effect_is_native_in)
+}
+
 /// Whether CTDA function `index` is another function in the loaded game than
 /// the catalog's row for it (#5990). `false` when no game is installed.
 fn index_is_foreign_in_loaded_game(world: &World, index: u32) -> bool {
@@ -126,6 +131,8 @@ pub fn is_modeled(world: &World, condition: &Condition) -> bool {
     match function_of(world, condition.function_index) {
         ConditionFunction::Unknown(_) => false,
         ConditionFunction::GetQuestVariable => uses_obscript_quest_variables(world),
+        // Fallout 4 reads the actor's active effects itself; FO3 / FNV answer through the getter below.
+        ConditionFunction::HasMagicEffect if native_has_magic_effect(world) => true,
         // #6460 — the ObScript getters the catalog bridges to: modeled where the VM has the row.
         function if function.vm_getter_command().is_some() => {
             function.vm_getter_command().is_some_and(|cmd| crate::obscript_cmd::getter_answers_conditions(world, cmd))
@@ -656,6 +663,9 @@ pub fn evaluate_function(
         ConditionFunction::EpTemperingItemIsEnchanted => truth(crate::tempering::item_is_enchanted(world)),
         ConditionFunction::ModdedItemHasKeyword => truth(crate::modded_item::modded_item_has_keyword(world, condition.param_1)),
         ConditionFunction::HasPerk => actor::has_perk(condition, entity, world),
+        // FO3 / FNV: the ObScript getter's body (#6558). Fallout 4: the active effects, read directly.
+        ConditionFunction::HasMagicEffect if native_has_magic_effect(world) => actor::has_magic_effect(condition, entity, world),
+        ConditionFunction::HasMagicEffect => vm_getter_value(function, condition, entity, world),
         ConditionFunction::GetReputation => actor::get_reputation(condition, entity, world),
         ConditionFunction::GetReputationThreshold => actor::get_reputation_threshold(condition, entity, world),
         ConditionFunction::GetVMScriptVariable => global::get_vm_script_variable(condition, world),
@@ -695,7 +705,6 @@ pub fn evaluate_function(
         | ConditionFunction::IsWeaponOut
         | ConditionFunction::GetSitting
         | ConditionFunction::GetIsCurrentPackage
-        | ConditionFunction::HasMagicEffect
         | ConditionFunction::GetRestrained
         | ConditionFunction::IsSneaking
         | ConditionFunction::IsInInterior

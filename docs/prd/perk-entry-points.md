@@ -1,6 +1,6 @@
 # Perk Entry Points — Product Requirements
 
-**Status**: ACTIVE (2026-12-15). Revision 11 adds PERK-HOOK-013 (the Fallout 4 XP hooks) and awaits the owner's approval; revision 10 recorded the owner's approval of revision 9, which folds in review round 5; the history is §12. Statements
+**Status**: ACTIVE (2026-12-15). Revisions 11 and 12 add PERK-HOOK-013 (the Fallout 4 XP hooks) and its condition 214 follow-up, and await the owner's approval; revision 10 recorded the owner's approval of revision 9, which folds in review round 5; the history is §12. Statements
 about how an original engine, format or tool behaves cite external sources
 (the Creation Kit and GECK wikis in their local dumps, xEdit's record
 definitions); a claim that could not be verified is marked **Phase 0:
@@ -537,10 +537,16 @@ these close the Phase 0 verify rows they name):
   *Multiply Value*: the temporary bonuses (Well Rested ×1.1, Lover's Embrace ×1.15, Quiet Reflection ×1.05, the
   Squirrel Stew perk ×1.02, the Hardcore variants, and two ×1.05 entries conditioned on one global,
   `GetGlobalValue` 0x145867 > 0, one of them `PerkMagLiveNLove08`, the wiki's companion bonus) and Idiot Savant's
-  three ranks, whose entries test `HasMagicEffect` (214) on their own boost effect, Intelligence and
-  `GetRandomPercent`. Condition 214 is answered only on Fallout 3 / New Vegas
-  (`condition_getter_game`), so on Fallout 4 every Idiot Savant entry is Unmodelled and fails closed, and the perk
-  does nothing: a declared gap, pinned by `vanilla_fo4_experience_perks_compose_as_their_descriptions_say`. Unsourced:
+  three ranks, whose entries test `HasMagicEffect` (214) on their own marker effect being absent, Intelligence and
+  `GetRandomPercent`: rank 1 (×3) authors `GetRandomPercent <= 11 - Intelligence` for Intelligence 1 to 10 and
+  `<= 0.5` above it, and stands down once rank 2 (×5, the same table) is owned (`HasPerk` == 0). Fallout 4 reads
+  condition 214 from the actor's active effects (`condition::catalog::has_magic_effect_is_native_in`; xEdit authors
+  it as `HasMagicEffect` with a base-effect parameter in `wbDefinitionsFO4.pas`), so the entries apply at the rates
+  they author, which `vanilla_fo4_experience_perks_compose_as_their_descriptions_say` measures over 20 000 seeded
+  draws (11 % at Intelligence 1, 2 % at 10, 1 % above: the draw is an integer in [0, 99], so `<= t` holds for
+  t + 1 of 100). No code path of the engine applies the marker effect (`PerkIdiotSavantXPBoostEffect`, 0x1F6B03),
+  so it gates an entry off only where something else puts it on the actor; the same condition on Skyrim, authored the same way, stays Unmodelled
+  there until something consumes it. Unsourced:
   the order of the perk entries against the Intelligence factor and the rounding (every vanilla entry multiplies, so
   only the rounding is a choice), how Idiot Savant rank 3 reaches ×5 (its ten entries multiply by 1.0 and bind
   fragments), and the one rank 3 entry whose conditions sit on tab 1 (it multiplies by 1.0 and stays Subject-gated).
@@ -974,3 +980,4 @@ Each needs the project owner. The recommendation is the first option.
 | 9 | 2026-12-09 | Review round 5 folded in: FNV hooks 39/40 consumed (`db042e899`) and their verify settled by the VATS design (PERK-HOOK-005, §9); the FO3/FNV level-up menu calls the gate plan (PERK-NG-003, §6 row 8, R8); draft-skill evaluation marked Phase 0: verify (PERK-GATE-001); hook 35's subjects supplied (PERK-HOOK-004); unwritten live legs of scenarios 7 and 8 named in Phase 3; shipped tags on DX-002/-003, GATE-003, HOOK-001/-002/-004/-006/-011 | claude: revise |
 | 10 | 2026-12-09 | Owner approved revision 9: the review round 5 corrections as folded in | owner: approved |
 | 11 | 2026-12-15 | Owner asked for the Fallout 4 XP perk hooks (a community table of the XP modifiers, each row checked against `Fallout4.esm`): PERK-HOOK-013 added; *Mod Exp* (22) Consumed by the experience system and `ExperienceGain` mapped to it on Fallout 4, which also makes FO3 / FNV *Adjust Experience Points* apply to a script's grant as the GECK says it does ("any experience"); hooks 82, 120 and 121 classified Pending under it; Idiot Savant recorded as a gap on condition 214. No other requirement changed | claude: revise |
+| 12 | 2026-12-15 | Owner asked for condition 214 (`HasMagicEffect`) on Fallout 4: it reads the actor's active effects there, so Idiot Savant's *Mod Exp* entries apply at the rates they author; PERK-HOOK-013's "declared gap" sentence replaced by the measured rates. No other requirement changed | claude: revise |

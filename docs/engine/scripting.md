@@ -291,9 +291,11 @@ it. On Fallout 4 that makes Well Rested (×1.1), Lover's Embrace (×1.15), Quiet
 Reflection (×1.05) and the Squirrel Stew perk (×1.02) scale a script's reward
 once something adds the perk. Hooks 82 (*Mod Kill Experience*), 120 (*Mod Exp
 Location*) and 121 (*Mod Exp Speech*) wait on grants the engine does not make
-(no Fallout 4 kill, discovery or speech-challenge experience), and Idiot
-Savant is inert on Fallout 4 until condition 214 (`HasMagicEffect`) is
-answered there.
+(no Fallout 4 kill, discovery or speech-challenge experience). Idiot Savant
+(ranks 1 and 2, ×3 and ×5) applies at the rate its entries author: Fallout 4
+reads condition 214 (`HasMagicEffect`) from the actor's active effects, so the
+entries' Intelligence and `GetRandomPercent` tests decide, 11 % of grants at
+Intelligence 1 down to 2 % at 10.
 
 Each level the player reaches (`grant_experience`, shared by kill experience
 and the `levelup xp` console command) banks the ruleset's

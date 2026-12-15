@@ -310,6 +310,9 @@ pub(super) fn register_npc_dialogue_systems(scheduler: &mut Scheduler) {
 /// #6545 — and four more: `GetCurrentAIPackage` (the reported package's `PackageRegistry` row, and
 /// `AiCombatState` for the combat answer), `IsOwner` (`OwnerOverrides`, `ExplicitOwner`);
 /// `GetIsReference` and `GetHitLocation` read nothing the row lacks.
+///
+/// PERK-HOOK-013 — and `ScriptGame`: `HasMagicEffect` (214) reads the active effects itself on Fallout 4 and
+/// through the getter on FO3 / FNV, so the evaluator asks which game is loaded (`native_has_magic_effect`).
 fn bridged_script_getter_reads(access: Access) -> Access {
     access
         .reads_resource::<byroredux_scripting::package::PackageRegistry>()
@@ -334,6 +337,7 @@ fn bridged_script_getter_reads(access: Access) -> Access {
         .reads_resource::<byroredux_scripting::fragment::ScriptUpdates>()
         .reads_resource::<byroredux_scripting::map_markers::MapMarkers>()
         .reads_resource::<byroredux_scripting::map_markers::AuthoredMapMarkers>()
+        .reads_resource::<byroredux_scripting::ScriptGame>()
 }
 
 /// #6685 — the effect families `apply_effect` dispatches to, for

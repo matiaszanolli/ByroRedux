@@ -19,7 +19,7 @@ use byroredux_plugin::esm::test_paths;
 use byroredux_scripting::perk_entry_points::{
 
     compose_damage_threshold, compose_entry_point, compose_entry_point_traced, compose_outgoing_damage, fnv,
-    install_perk_entry_points, PerkEntryTable, SkipReason,
+    install_perk_entry_points, PerkEntryTable,
 };
 
 mod common;
@@ -33,6 +33,27 @@ fn fnv_index() -> Option<EsmIndex> {
 fn fo4_index() -> Option<EsmIndex> {
     let bytes = std::fs::read(test_paths::fo4_data_dir().join("Fallout4.esm")).ok()?;
     byroredux_plugin::esm::parse_esm(&bytes).ok()
+}
+
+/// An effect of the base effect `mgef` running on an actor, with nothing else about it set.
+fn marker_effect(mgef: u32) -> byroredux_scripting::magic_effects::ActiveEffect {
+    byroredux_scripting::magic_effects::ActiveEffect {
+        source: 0,
+        mgef,
+        caster: 0,
+        script: 0,
+        duration: 60.0,
+        indefinite: false,
+        elapsed: 0.0,
+        started: true,
+        ending: false,
+        value: None,
+        ticks: 0,
+        locals: Vec::new(),
+        ref_locals: Vec::new(),
+        suspended: false,
+        effect_index: 0,
+    }
 }
 
 fn actor_with(index: &EsmIndex, owned: &[(u32, u8)]) -> (World, byroredux_core::ecs::storage::EntityId) {
@@ -344,8 +365,8 @@ fn vanilla_fnv_to_hit_perks_compose() {
 
 /// Fallout 4 *Mod Exp* (22) on the real records: the temporary XP bonuses multiply by the percentages the Fallout
 /// wiki lists (Well Rested +10 %, Lover's Embrace +15 %, Quiet Reflection +5 %, Squirrel Stew +2 %), Gift of
-/// Gab (hooks 120 and 121) is not an all-experience perk, and Idiot Savant's entries are all Unmodelled (the gap
-/// the test pins).
+/// Gab (hooks 120 and 121) is not an all-experience perk, and Idiot Savant boosts a draw at the rate its entries
+/// author (condition 214, `HasMagicEffect`, is modelled on Fallout 4).
 #[test]
 #[ignore = "needs Fallout4.esm on disk"]
 fn vanilla_fo4_experience_perks_compose_as_their_descriptions_say() {
@@ -382,22 +403,47 @@ fn vanilla_fo4_experience_perks_compose_as_their_descriptions_say() {
     let (world, actor) = actor_with(&index, &[(id("CompPiperPerk"), 1)]);
     assert_eq!(compose(&world, actor, 1000.0), 1000.0, "Gift of Gab is not an all-experience perk");
 
-    // Idiot Savant's 32 entries (three ranks) all test `HasMagicEffect` (condition 214) on its own boost effect, which
-    // the evaluator answers only on Fallout 3 / New Vegas (`condition_getter_game`): on Fallout 4 every entry is
-    // Unmodelled and fails closed, so the perk contributes nothing. This pins the gap: when 214 is modelled for
-    // Fallout 4 the assertion flips, and the chance (Intelligence and `GetRandomPercent`, both modelled) is next.
-    for editor_id in ["IdiotSavant01", "IdiotSavant02", "IdiotSavant03"] {
-        let (mut world, actor) = actor_with(&index, &[(id(editor_id), 1)]);
+    // Idiot Savant (PERK-HOOK-013). Each of its entries on Mod Exp tests `HasMagicEffect` (214) on its own marker
+    // effect being absent, an Intelligence value, and `GetRandomPercent <= t`: rank 1 (x3) authors t = 11 - Intelligence
+    // for Intelligence 1..=10 and 0.5 above 10 (rank 1 also stands down for rank 2 by `HasPerk`), rank 2 (x5) the same
+    // table. The draw is an integer in [0, 99], so `<= t` holds for t + 1 of 100: 11 % at Intelligence 1, 2 % at 10,
+    // 1 % above. 20 000 seeded draws land within five standard deviations of each.
+    const MARKER_EFFECT: u32 = 0x1F6B03;
+    const DRAWS: usize = 20_000;
+    let samples = |owned: &[&str], int: f32, marker: bool| {
+        let owned: Vec<(u32, u8)> = owned.iter().map(|editor_id| (id(editor_id), 1)).collect();
+        let (mut world, actor) = actor_with(&index, &owned);
+        world.insert_resource(byroredux_scripting::ScriptGame(index.game));
+        world.insert_resource(byroredux_scripting::story_manager::StoryManagerRng { state: 0x1D10_75A7 });
         world.register::<ActorValues>();
-        world.insert(actor, ActorValues::from_pairs([(INTELLIGENCE, 5.0)]));
-        let trace = compose_entry_point_traced(&world, actor, 22, 100.0, &[]);
-        assert!(trace.applied.is_empty(), "{editor_id}: {:?}", trace.applied);
-        assert!(!trace.skipped.is_empty(), "{editor_id} authors entries on Mod Exp");
-        assert!(
-            trace.skipped.iter().all(|skip| matches!(skip.reason, SkipReason::Unmodelled { function_index: 214 })),
-            "{editor_id}: {:?}",
-            trace.skipped
-        );
-        assert_eq!(compose(&world, actor, 100.0), 100.0, "{editor_id}");
+        world.insert(actor, ActorValues::from_pairs([(INTELLIGENCE, int)]));
+        if marker {
+            world.insert(actor, byroredux_scripting::magic_effects::ActiveMagicEffects(vec![marker_effect(MARKER_EFFECT)]));
+        }
+        (0..DRAWS).map(|_| compose(&world, actor, 100.0)).collect::<Vec<f32>>()
+    };
+    let count = |draws: &[f32], value: f32| draws.iter().filter(|draw| (**draw - value).abs() < 1e-3).count();
+    let near = |got: usize, p: f64| {
+        let mean = DRAWS as f64 * p;
+        (got as f64 - mean).abs() <= 5.0 * (DRAWS as f64 * p * (1.0 - p)).sqrt()
+    };
+
+    for (owned, boost) in [(&["IdiotSavant01"][..], 300.0f32), (&["IdiotSavant02"][..], 500.0)] {
+        for (int, p) in [(1.0f32, 0.11), (10.0, 0.02), (11.0, 0.01)] {
+            let draws = samples(owned, int, false);
+            let boosted = count(&draws, boost);
+            assert_eq!(boosted + count(&draws, 100.0), DRAWS, "{owned:?} at {int}: a draw is the base or the boost");
+            assert!(near(boosted, p), "{owned:?} at Intelligence {int}: {boosted} of {DRAWS} boosted, expected ~{p}");
+        }
+        // While the marker effect is on the actor, none of its entries applies.
+        let held = samples(owned, 1.0, true);
+        assert_eq!(count(&held, 100.0), DRAWS, "{owned:?} with its marker effect");
     }
+    // Rank 1 stands down once rank 2 is owned (`HasPerk` 0x1D245F == 0): the draws are never x3 or x15.
+    let both = samples(&["IdiotSavant01", "IdiotSavant02"], 1.0, false);
+    assert_eq!(count(&both, 100.0) + count(&both, 500.0), DRAWS, "rank 1 does not stack on rank 2");
+    assert!(near(count(&both, 500.0), 0.11));
+    // Without the perk the base stands.
+    let none = samples(&[], 1.0, false);
+    assert_eq!(count(&none, 100.0), DRAWS);
 }
