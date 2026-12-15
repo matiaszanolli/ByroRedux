@@ -1,8 +1,8 @@
 # Cloud Styles — Product Requirements
 
-**Status**: ACTIVE (2026-12-08). Revision 5 folds in the Phase 0 findings and
-corrects a wrong statement about the deck at high coverage; the owner approved
-revision 3. Statements about how an
+**Status**: ACTIVE (2026-12-14). Revision 5 folds in the Phase 0 findings and
+corrects a wrong statement about the deck at high coverage; revision 6 moves the
+type axis into Phase 1 (#7940 / #7941); the owner approved revision 3. Statements about how an
 original engine, format or tool behaves cite external sources; a claim that
 could not be verified is marked **Phase 0: verify** instead of being stated
 as fact.
@@ -398,4 +398,4 @@ skies.
 | 3 | 2026-12-08 | PROPOSED → APPROVED | owner: approved |
 | 4 | 2026-12-08 | APPROVED → ACTIVE: #7938–#7942 filed; the Phase 0 verify items are in #7939 | — |
 | 5 | 2026-12-08 | Phase 0 findings. Correction: §3.4 row 9 and CLD-WX-003 said the deck stays sparse at high coverage; measured, it is a full sheet. Direct sun is now measured on the cloud shadow map, not on loaded terrain. Cloud GPU time no longer adds the nested shadow bracket. Verify items closed. §3.4 row 11 records the motion change landed under Q3 | — |
-| 6 | 2026-12-14 | The type axis (§3.1) moved from Phase 2 to Phase 1: it is CLD-SHAPE-005's own input and was already built beside the cumulus shape. Phase 2 now only chooses the type from the §3.3 signals, and each phase's exit capture sheet is its own (#7940 / #7941). No requirement changed | owner: decided |
+| 6 | 2026-12-14 | The type axis (§3.1) moved from Phase 2 to Phase 1: it is CLD-SHAPE-005's own input and was already built beside the cumulus shape. Phase 2 now only chooses the type from the §3.3 signals, and each phase's exit capture sheet is its own (#7940 / #7941). No requirement changed | owner: approved |
