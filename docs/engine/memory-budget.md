@@ -2047,6 +2047,77 @@ first Phase 6 commit.
 staying held (PRD Q10; MRS-IDX-006 and MRS-G-007 reworded) and approved
 `memmap2`, which MRS-IDX-008 is met through (Q11, #8052).
 
+### Phase 7 exit measurement (2026-12-15)
+
+Release build at `3ad59532e`, with no engine source changed in this phase;
+`mem-residency.sh` and its README gain the two scenes. Both scenes ran
+through that driver in the reference configuration (`--upscaler fsr3
+--window-size 1280x720 --rt-test-ray-quality-tier 3 --bench-frames 300
+--bench-hold`), with texture streaming set in the isolated settings file: on
+for `starfield-cydonia` (A10), off for `starfield-markers` (A16). Repro:
+
+```bash
+BYRO_BIN="$PWD/target/release/byroredux" BYRO_DBG_BIN="$PWD/target/release/byro-dbg" \
+  BYROREDUX_MEM_OUT=/tmp/mem7723 docs/smoke-tests/mem-residency.sh starfield-cydonia
+BYRO_BIN="$PWD/target/release/byroredux" BYRO_DBG_BIN="$PWD/target/release/byro-dbg" \
+  BYROREDUX_MEM_OUT=/tmp/mem7723 docs/smoke-tests/mem-residency.sh starfield-markers
+cargo test -q -p byroredux --bin byroredux dead_roles_are_not_resolved
+cargo test -q -p byroredux --bin byroredux cdb_emissive_settings_are_parked_not_forwarded_raw
+```
+
+Cydonia's 300 frames ran at 0.3 wall fps on the loaded host, so its A10 run
+used `BYROREDUX_SMOKE_TIMEOUT=2400` and reached `bench-hold` after 1,049 s.
+
+| Check | Result |
+|---|---|
+| A10, Cydonia (`citycydoniamainlevel`, streaming on) | Pass: reached `bench-hold`; peak RSS 5,443 MiB and process VRAM 3,858 MiB against 8,192 / 4,096, swap 0 (MRS-G-005) |
+| MRS-TEX-002, Starfield emissive | Pass: `dead_roles_are_not_resolved` and `cdb_emissive_settings_are_parked_not_forwarded_raw` pass; both Starfield scenes read `dead_texture_roles_mib=0.0`; Cydonia's `tex.missing` lists 11 unique missing maps and no unsampled-role entries |
+| A16, `aaaMarkers` (streaming off) | Pass under MRS-G-007: `placed_refs_other=0`, loaded 0.0, persistent 8.8, pack-in prefab 97.0, other 0.0, released 42.5, locator 47.3 MiB; RSS after load 2,709 MiB, down 988 MiB from the superseded draft's 3,697 MB baseline |
+
+| Scene | Streaming | Peak RSS MiB | RSS after load MiB | Swap MiB | Process VRAM MiB | Launch to `bench-hold` s | Entities | Textures |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `citycydoniamainlevel` | on | 5,443 | 5,399 | 0 | 3,858 | 1,049 | 324,209 | 1,581 |
+| `aaaMarkers` | off | 2,709 | 2,709 | 0 | 1,003 | 21 | 9,704 | 47 |
+
+- **Reading the two RSS columns.** `results.tsv` reads `VmHWM` and `VmRSS`
+  three seconds after `bench-hold`; the `mem:` line printed just before it
+  reads peak / after load 5,443.6 / 5,394.3 MiB on Cydonia and 2,628.5 /
+  2,628.5 MiB on `aaaMarkers`.
+- **Owners on the `mem:` line** (MiB; dead roles are VRAM, outside the host
+  sum):
+
+| Field | Cydonia | `aaaMarkers` |
+|---|---:|---:|
+| `alloc_in_use` / `alloc_free` / `unattributed` (share) | 4,102.0 / 1,272.3 / 761.7 (0.141) | 1,593.6 / 797.3 / 670.9 (0.255) |
+| placed refs: persistent / prefab / other / released | 8.8 / 97.0 / 0.0 / 42.5 | 8.8 / 97.0 / 0.0 / 42.5 |
+| `record_locator` | 47.3 | 47.3 |
+| `other_records` / `walker_tables` / `collision` | 574.5 / 157.1 / 905.9 | 574.5 / 157.0 / 11.2 |
+| `material_index` / `other` | 94.6 / 1,432.5 | 94.6 / 127.3 |
+| `geometry_pools` / `upload_queue` / `idle_clips` / `dead_texture_roles` | 0.0 / 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / 0.0 / 0.0 |
+| `peak_upload_queue` | 132.3 | 35.1 |
+
+- **A10's streaming.** Cydonia's `tex-stream:` line reads `streaming=on`,
+  resident 211,783,680 B (202.0 MiB), floor 85,856,520 B (81.9 MiB), 143
+  promotions, 0 demotions, 0 evictions, 0 declines, 0 deficits, settled, budget
+  3,876,221,312 B and peak above floor 103,846,136 B (99.0 MiB).
+- **A16's share.** The Phase 0 share named by the superseded SFM-G-004 was
+  never published: Phase 0's `Index by category` table covers the five wave 1
+  masters. The current build's `esm_dim8_bench Starfield.esm --memory
+  --loaded-cell aaaMarkers` reads `temporary_refs_outside_loaded_cell`
+  630.2 MiB (`live_heap_after_parse` 1,060.7 MiB; interior temporary 411.1,
+  exterior 219.1, worldspace persistent 3.7). RSS after load falls 988 MiB
+  from the superseded draft's 3,697 MB baseline; the drop is larger than that
+  current share, but the two are not the same measurement. MRS-G-007 holds on
+  the `mem:` line's split and `placed_refs_other=0`.
+- **Not budget shortfalls.** Cydonia's `tex.missing` names 11 unique missing
+  maps (beard, mosslichen and medicalpod decal textures); `aaaMarkers` has none.
+  The `collision.tsv` rows are recorded: `aaaMarkers` `spawn-probe:` reports
+  `no-floor colliders=843`, its Phase 0 collider count, with 117 shapes held
+  and 11.2 MiB of physics shapes.
+
+**Phase closed.** A10, MRS-TEX-002 and A16's current MRS-G-007 hold, and the
+Phase 7 exit's measurements are published (#7723).
+
 ---
 
 ## NIF Import Cache

@@ -1,6 +1,6 @@
 # Memory Residency — Product Requirements
 
-**Status**: ACTIVE (2026-12-14). Revision 1 widened the
+**Status**: ACTIVE (2026-12-15). Revision 1 widened the
 [Starfield Memory Efficiency PRD](starfield-memory.md) to every supported
 title and superseded it. Revision 2 folds in review round 1 and adds session
 growth. Revision 3 records the owner's decisions on §10, and the owner
@@ -17,7 +17,8 @@ Phase 2. Revision 16 records the Phase 3 digest and `PlacedRef`'s size. Revision
 builds the release of unloaded cells' references. Revision 23 prints
 MRS-G-007's `mem:` line. Revision 24 records the Phase 6 exit measurement.
 Revision 25 records the owner's Q10 and Q11 decisions, rewords MRS-IDX-006 and
-MRS-G-007 to admit pack-in template cells, and closes Phase 6.
+MRS-G-007 to admit pack-in template cells, and closes Phase 6. Revision 26
+records the Phase 7 exit measurement and closes Phase 7.
 Statements about how an original engine, format, tool or library behaves
 cite external sources; a claim that could not be verified is marked
 **Phase 0: verify** instead of being stated as fact.
@@ -700,6 +701,16 @@ it leaves the saloon, so it did not exercise the route beyond it.
 [Texture Streaming PRD](texture-streaming.md)'s streaming on Starfield for
 A10. MRS-TEX-002. Exit: A10 and A16's Starfield scene are run and their
 numbers published, passing or not.
+Met (2026-12-15, #7723). Both scenes ran through `mem-residency.sh` at
+`3ad59532e` and their numbers are published
+([Memory Budget § Phase 7 exit measurement](../engine/memory-budget.md#phase-7-exit-measurement-2026-12-15)):
+Cydonia reached `bench-hold` with streaming on at 5,443 MiB peak RSS and
+3,858 MiB process VRAM against 8,192 / 4,096, swap 0 (MRS-G-005); MRS-TEX-002
+holds (both named tests pass and both scenes read
+`dead_texture_roles_mib=0.0`); and `aaaMarkers` reads `placed_refs_other=0`
+with RSS after load 2,709 MiB, 988 MiB below the superseded draft's
+3,697 MB baseline (A16). Phase 0's index table published no Starfield share,
+so the older "Phase 0 share" wording names no published figure.
 
 ---
 
@@ -884,3 +895,4 @@ Where the superseded draft's items went:
 | 23 | 2026-12-14 | Phase 6 (#7722): MRS-G-007's `mem:` line built (#8048). The index's placed references print split per reference into persistent, pack-in prefab, other (bytes and a count, `placed_refs_other`) and released, with the locator's bytes as their own field; the loaded-cell share reads 0 because the shared index is immutable and a load reads its references into the job that spawns them. Wording to settle with the owner: the line shows pack-in template cells apart from the count MRS-G-007 wants at zero. A16 and the Phase 6 exit are open. No requirement changed | — |
 | 24 | 2026-12-14 | Phase 6 (#7722) exit measured at `a2c606043` against `31f79854d`: A4, A5 (digests equal once two later, unrelated parser changes are taken out), A12 (MRS-IDX-003, -007, -008) and A16 (`placed_refs_other=0`) pass; A9's door gate passes and its quest route fails identically on both builds before it leaves the saloon. Open for the owner: pack-in template cells held against MRS-IDX-006 and MRS-G-007 as worded, and no recorded approval for `memmap2` (#8052). No requirement changed | — |
 | 25 | 2026-12-14 | Owner decided Q10 and Q11 (added this revision): pack-in template cells stay held and are counted apart, and `memmap2` is approved (#8052). MRS-IDX-006 and MRS-G-007 are reworded to admit the template cells. §9 Phase 6 exit met, #7722 closed | owner: approved |
+| 26 | 2026-12-15 | Phase 7 (#7723) exit measured at `3ad59532e`: Cydonia reaches `bench-hold` with streaming on at 5,443 MiB peak RSS and 3,858 MiB process VRAM against 8,192 / 4,096, swap 0 (MRS-G-005); MRS-TEX-002 holds (both named tests pass, `dead_texture_roles_mib=0.0`); and `aaaMarkers` reads `placed_refs_other=0` with RSS after load 2,709 MiB, 988 MiB below the superseded draft's 3,697 MB baseline (A16). The Phase 0 index table published no Starfield share. §9 Phase 7 exit met; no requirement changed | — |

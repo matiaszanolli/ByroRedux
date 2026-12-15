@@ -7,7 +7,8 @@
 #
 # Usage: docs/smoke-tests/mem-residency.sh [scene ...]
 #   scenes: fnv-interior skyrim-interior fo4-interior fnv-exterior oblivion fo3
-#   (default: all six)
+#           starfield-cydonia starfield-markers
+#   (default: all eight)
 #
 # Environment:
 #   BYROREDUX_MEM_RUNS    runs per scene (default 1)
@@ -58,11 +59,15 @@ REFERENCE_ARGS=(--upscaler fsr3 --window-size 1280x720 --rt-test-ray-quality-tie
     --bench-frames 300 --bench-hold)
 read -r -a EXTRA_ARGS <<<"${BYROREDUX_MEM_ARGS:-}"
 
-ALL_SCENES=(fnv-interior skyrim-interior fo4-interior fnv-exterior oblivion fo3)
+ALL_SCENES=(fnv-interior skyrim-interior fo4-interior fnv-exterior oblivion fo3
+    starfield-cydonia starfield-markers)
 
-# Sets SCENE_DATA (a file whose absence skips the scene) and SCENE_ARGS. Camera
-# poses are pinned here: a measurement must not move when a gate's fixture does.
+# Sets SCENE_DATA (a file whose absence skips the scene), SCENE_ARGS and
+# SCENE_STREAMING. Camera poses are pinned here: a measurement must not move
+# when a gate's fixture does. Texture streaming is off in the reference
+# configuration, except A10 (PRD §7.2).
 scene_args() {
+    SCENE_STREAMING=off
     case "$1" in
         fnv-interior)
             SCENE_DATA="Fallout New Vegas/Data/FalloutNV.esm"
@@ -88,6 +93,15 @@ scene_args() {
             SCENE_DATA="Fallout 3 goty/Data/Fallout3.esm"
             SCENE_ARGS=(--game fo3 --cell MegatonPlayerHouse
                 --camera-pos 2686.907,7539.991,-1904.447 --camera-forward 1,0,0) ;;
+        starfield-cydonia)
+            SCENE_DATA="Starfield/Data/Starfield.esm"
+            SCENE_STREAMING=on
+            SCENE_ARGS=(--game starfield --cell citycydoniamainlevel
+                --camera-pos -2553,-1485,1443 --camera-forward 0.703,-0.105,0.703) ;;
+        starfield-markers)
+            SCENE_DATA="Starfield/Data/Starfield.esm"
+            SCENE_ARGS=(--game starfield --cell aaaMarkers
+                --camera-pos 208.6,1684.2,-1898.9 --camera-forward 1,0,0) ;;
         *) return 1 ;;
     esac
 }
@@ -160,9 +174,10 @@ for scene in "${SCENES[@]}"; do
         smoke_require_free_port "$PORT"
         started=$SECONDS
         # The reference configuration runs with texture streaming off (PRD
-        # §7.2); the engine default is Auto, which streams FO4's archives.
-        printf 'version = 1\n[settings]\n"render.texture_streaming" = "off"\n' \
-            >"$OUT/$scene.$run.settings.toml"
+        # §7.2), except A10; the engine default is Auto, which streams FO4's
+        # archives and Starfield's BA2 DX10 textures.
+        printf 'version = 1\n[settings]\n"render.texture_streaming" = "%s"\n' \
+            "$SCENE_STREAMING" >"$OUT/$scene.$run.settings.toml"
         # No Wayland: the window must open on xvfb, never on the desktop.
         env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE \
             BYRO_DEBUG_PORT="$PORT" BYRO_DEBUG_SERVER=1 \
