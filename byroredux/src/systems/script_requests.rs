@@ -281,15 +281,10 @@ fn crouch_to_reload(world: &World, actor: EntityId, weapon: Option<&ItemKind>) -
 /// player given something else meanwhile (a walk clip, a scripted idle) is left alone.
 fn stand_from_reload(world: &World, actor: EntityId, crouch: Option<CrouchReload>) -> Option<CrouchReload> {
     let crouch = crouch?;
-    let Some(mut players) = world.query_mut::<AnimationPlayer>() else {
-        return None;
-    };
-    let Some((clip_handle, root)) = players
+    let mut players = world.query_mut::<AnimationPlayer>()?;
+    let (clip_handle, root) = players
         .get(actor)
-        .map(|player| (player.clip_handle, player.root_entity))
-    else {
-        return None;
-    };
+        .map(|player| (player.clip_handle, player.root_entity))?;
     if clip_handle != crouch.handle {
         return None;
     }
@@ -747,9 +742,12 @@ mod tests {
         assert!(run.crouch.is_some(), "and remembers what to hand back");
 
         use_weapon_system(&world, run.cooldown + 0.01);
-        let back = world.get::<AnimationPlayer>(actor).unwrap();
-        assert_eq!(back.clip_handle, IDLE, "the next volley has the actor's own animation back");
-        assert_eq!((back.local_time, back.speed), (0.5, 1.25), "resumed where it left off");
+        // Copied out, not held: a live guard here would put `AnimationPlayer` ahead of the locks the next
+        // `use_weapon_system` call takes, a lock-order cycle under `BYRO_LOCK_ORDER_CHECK`.
+        let (clip, local_time, speed) =
+            world.get::<AnimationPlayer>(actor).map(|back| (back.clip_handle, back.local_time, back.speed)).unwrap();
+        assert_eq!(clip, IDLE, "the next volley has the actor's own animation back");
+        assert_eq!((local_time, speed), (0.5, 1.25), "resumed where it left off");
         assert_eq!(hits(&world), 3, "and it fires");
 
         // Without the flag the same pause leaves the actor's animation alone.
