@@ -345,6 +345,40 @@ fn vanilla_skyrim_weapon_conditioned_perks_compose() {
     assert_eq!(compose_outgoing_damage(&world, attacker, target, 10.0), 10.0, "Armsman, another weapon");
 }
 
+/// Skyrim condition 214 (`HasMagicEffect`) on the real records: `TGNightingaleShadowPerk`'s first entry authors it on
+/// the Nightingale shadow effect (`TGNightingaleShadowFFSelf`, 0x17121) as its one condition. It is modelled on Skyrim
+/// and reads the owner's active effects. (The entry's hook, 69, has no composer yet, so this reads the parsed
+/// condition rather than composing the entry.)
+#[test]
+#[ignore = "needs Skyrim.esm on disk"]
+fn vanilla_skyrim_has_magic_effect_condition_follows_the_active_effect() {
+    use byroredux_scripting::condition::{evaluate_condition, is_modeled, ConditionContext};
+    use byroredux_scripting::magic_effects::ActiveMagicEffects;
+    const SHADOW_EFFECT: u32 = 0x0001_7121;
+    let Some(index) = master_index(test_paths::skyrim_se_esm()) else {
+        common::require_or_skip("Skyrim.esm", &test_paths::skyrim_se_esm().display());
+        return;
+    };
+    let perk = perk_id(&index, "TGNightingaleShadowPerk");
+    let condition = index.perks[&perk].entries[0]
+        .condition_tabs
+        .iter()
+        .flat_map(|tab| tab.conditions.iter())
+        .find(|condition| condition.function_index == 214)
+        .expect("the entry tests HasMagicEffect");
+    assert_eq!(condition.param_1, SHADOW_EFFECT, "its parameter is the Nightingale shadow effect");
+
+    let (mut world, actor) = actor_with(&index, &[(perk, 1)]);
+    world.insert_resource(byroredux_scripting::ScriptGame(index.game));
+    let ctx = ConditionContext::for_subject(actor);
+    assert!(is_modeled(&world, condition), "214 is answered on Skyrim");
+    assert!(!evaluate_condition(condition, &world, &ctx), "no effect on the owner");
+    world.insert(actor, ActiveMagicEffects(vec![marker_effect(0x0001_7122)]));
+    assert!(!evaluate_condition(condition, &world, &ctx), "another effect");
+    world.insert(actor, ActiveMagicEffects(vec![marker_effect(SHADOW_EFFECT)]));
+    assert!(evaluate_condition(condition, &world, &ctx), "the shadow effect is running");
+}
+
 /// §10 Q6 on the real records: FO3 and FNV compose `Calculate To Hit Chance` (hook 8). Gunslinger x1.25 conditions
 /// on the owner (tab 0), Fast Shot x0.8 on the weapon (tab 1).
 #[test]

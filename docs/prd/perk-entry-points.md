@@ -1,6 +1,6 @@
 # Perk Entry Points — Product Requirements
 
-**Status**: ACTIVE (2026-12-15). Revisions 11 and 12 add PERK-HOOK-013 (the Fallout 4 XP hooks) and its condition 214 follow-up, and await the owner's approval; revision 10 recorded the owner's approval of revision 9, which folds in review round 5; the history is §12. Statements
+**Status**: ACTIVE (2026-12-15). Revisions 11 to 13 add PERK-HOOK-013 (the Fallout 4 XP hooks) and its condition 214 follow-ups, and await the owner's approval; revision 10 recorded the owner's approval of revision 9, which folds in review round 5; the history is §12. Statements
 about how an original engine, format or tool behaves cite external sources
 (the Creation Kit and GECK wikis in their local dumps, xEdit's record
 definitions); a claim that could not be verified is marked **Phase 0:
@@ -545,8 +545,11 @@ these close the Phase 0 verify rows they name):
   they author, which `vanilla_fo4_experience_perks_compose_as_their_descriptions_say` measures over 20 000 seeded
   draws (11 % at Intelligence 1, 2 % at 10, 1 % above: the draw is an integer in [0, 99], so `<= t` holds for
   t + 1 of 100). No code path of the engine applies the marker effect (`PerkIdiotSavantXPBoostEffect`, 0x1F6B03),
-  so it gates an entry off only where something else puts it on the actor; the same condition on Skyrim, authored the same way, stays Unmodelled
-  there until something consumes it. Unsourced:
+  so it gates an entry off only where something else puts it on the actor. Skyrim authors 214 the same way
+  (`wbDefinitionsTES5.pas`; the CK's *HasMagicEffect* page: 1 while a spell that can apply the effect affects the
+  actor) and reads the active effects too. Its consumers in `Skyrim.esm` are 11 INFOs, one spell effect and five
+  perk-entry condition lists (`TGNightingaleShadowPerk`, `PlayerWerewolfFeed`), whose hook has no composer yet;
+  `vanilla_skyrim_has_magic_effect_condition_follows_the_active_effect` reads the first perk's parsed condition. Unsourced:
   the order of the perk entries against the Intelligence factor and the rounding (every vanilla entry multiplies, so
   only the rounding is a choice), how Idiot Savant rank 3 reaches ×5 (its ten entries multiply by 1.0 and bind
   fragments), and the one rank 3 entry whose conditions sit on tab 1 (it multiplies by 1.0 and stays Subject-gated).
@@ -981,3 +984,4 @@ Each needs the project owner. The recommendation is the first option.
 | 10 | 2026-12-09 | Owner approved revision 9: the review round 5 corrections as folded in | owner: approved |
 | 11 | 2026-12-15 | Owner asked for the Fallout 4 XP perk hooks (a community table of the XP modifiers, each row checked against `Fallout4.esm`): PERK-HOOK-013 added; *Mod Exp* (22) Consumed by the experience system and `ExperienceGain` mapped to it on Fallout 4, which also makes FO3 / FNV *Adjust Experience Points* apply to a script's grant as the GECK says it does ("any experience"); hooks 82, 120 and 121 classified Pending under it; Idiot Savant recorded as a gap on condition 214. No other requirement changed | claude: revise |
 | 12 | 2026-12-15 | Owner asked for condition 214 (`HasMagicEffect`) on Fallout 4: it reads the actor's active effects there, so Idiot Savant's *Mod Exp* entries apply at the rates they author; PERK-HOOK-013's "declared gap" sentence replaced by the measured rates. No other requirement changed | claude: revise |
+| 13 | 2026-12-15 | Owner asked for condition 214 (`HasMagicEffect`) on Skyrim too: it reads the actor's active effects there as on Fallout 4; PERK-HOOK-013's Skyrim sentence now records the consumers in `Skyrim.esm` and the test. No other requirement changed | claude: revise |

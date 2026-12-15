@@ -2466,8 +2466,8 @@ fn fo3_fnv_package_and_stance_getters_are_bridged_to_the_vm() {
             let mut world = World::new();
             crate::register(&mut world);
             world.insert_resource(crate::ScriptGame(game));
-            // 214 is also read natively on Fallout 4 (`fallout4_has_magic_effect_reads_the_active_effects`).
-            let modeled = game == Fallout3NV || (index == 214 && game == Fallout4);
+            // 214 is also read natively on Fallout 4 and Skyrim (`has_magic_effect_reads_the_active_effects_natively`).
+            let modeled = game == Fallout3NV || (index == 214 && matches!(game, Fallout4 | Skyrim));
             assert_eq!(is_modeled(&world, &condition), modeled, "{index} on {game:?}");
         }
     }
@@ -2485,13 +2485,14 @@ fn fo3_fnv_package_and_stance_getters_are_bridged_to_the_vm() {
     assert!(evaluate_condition(&cond_params(244, 0, 0, 1.0), &world, &ctx(actor)), "SetRestrained 1");
 }
 
-/// PERK-HOOK-013 — Fallout 4 authors `HasMagicEffect` at 214 as FO3 / FNV do (`wbDefinitionsFO4.pas`), and answers
-/// it from the Run-On actor's active effects without the ObScript getter, which declines there. Idiot Savant's
-/// *Mod Exp* entries test it on the perk's own boost effect.
+/// PERK-HOOK-013 — Fallout 4 and Skyrim author `HasMagicEffect` at 214 as FO3 / FNV do (`wbDefinitionsFO4.pas`,
+/// `wbDefinitionsTES5.pas`), and answer it from the Run-On actor's active effects without the ObScript getter, which
+/// declines there. Idiot Savant's *Mod Exp* entries test it on the perk's own marker effect (Fallout 4), and
+/// `TGNightingaleShadowPerk` on the Nightingale shadow effect (Skyrim). Oblivion authors it too and is not answered.
 #[test]
-fn fallout4_has_magic_effect_reads_the_active_effects() {
+fn has_magic_effect_reads_the_active_effects_natively() {
     use crate::magic_effects::{ActiveEffect, ActiveMagicEffects};
-    use byroredux_plugin::esm::reader::GameKind::{Fallout4, Skyrim};
+    use byroredux_plugin::esm::reader::GameKind::{Fallout4, Oblivion, Skyrim};
     const BOOST: u32 = 0x0001_F6B3;
     let effect = |mgef| ActiveEffect {
         source: 1,
@@ -2510,26 +2511,30 @@ fn fallout4_has_magic_effect_reads_the_active_effects() {
         suspended: false,
         effect_index: 0,
     };
+    for game in [Fallout4, Skyrim] {
+        let mut world = World::new();
+        crate::register(&mut world);
+        world.insert_resource(crate::ScriptGame(game));
+        let actor = world.spawn();
+        let holds = |world: &World, comparand: f32| {
+            evaluate_condition(&cond_params(214, BOOST, 0, comparand), world, &ctx(actor))
+        };
+        assert!(is_modeled(&world, &cond_params(214, BOOST, 0, 1.0)), "{game:?}");
+        assert!(holds(&world, 0.0), "{game:?}: no active effects: the test reads false");
+        assert!(!holds(&world, 1.0), "{game:?}");
+
+        world.insert(actor, ActiveMagicEffects(vec![effect(BOOST + 1)]));
+        assert!(holds(&world, 0.0), "{game:?}: another effect is not this one");
+
+        world.insert(actor, ActiveMagicEffects(vec![effect(BOOST + 1), effect(BOOST)]));
+        assert!(holds(&world, 1.0), "{game:?}: the base effect is running");
+        assert!(!holds(&world, 0.0), "{game:?}");
+    }
+
+    // Oblivion authors 214 the same way but nothing there consumes it yet.
     let mut world = World::new();
     crate::register(&mut world);
-    world.insert_resource(crate::ScriptGame(Fallout4));
-    let actor = world.spawn();
-    let holds = |world: &World, comparand: f32| {
-        evaluate_condition(&cond_params(214, BOOST, 0, comparand), world, &ctx(actor))
-    };
-    assert!(is_modeled(&world, &cond_params(214, BOOST, 0, 1.0)));
-    assert!(holds(&world, 0.0), "no active effects: the test reads false");
-    assert!(!holds(&world, 1.0));
-
-    world.insert(actor, ActiveMagicEffects(vec![effect(BOOST + 1)]));
-    assert!(holds(&world, 0.0), "another effect is not this one");
-
-    world.insert(actor, ActiveMagicEffects(vec![effect(BOOST + 1), effect(BOOST)]));
-    assert!(holds(&world, 1.0), "the base effect is running");
-    assert!(!holds(&world, 0.0));
-
-    // Skyrim authors 214 the same way but is not answered until something there consumes it.
-    world.insert_resource(crate::ScriptGame(Skyrim));
+    world.insert_resource(crate::ScriptGame(Oblivion));
     assert!(!is_modeled(&world, &cond_params(214, BOOST, 0, 1.0)));
 }
 

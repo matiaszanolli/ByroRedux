@@ -441,8 +441,8 @@ pub enum ConditionFunction {
     /// `param_1`. FO3 / FNV index **161**; the ObScript getter's body.
     GetIsCurrentPackage,
     /// `HasMagicEffect(base_effect) → f32` (#6558): 1.0 while an `MGEF` `param_1` is active on the Run-On
-    /// reference. FO3 / FNV index **214**, answered by the ObScript getter's body; Fallout 4 authors the
-    /// same function at 214 (`wbDefinitionsFO4.pas`: `HasMagicEffect`, a base-effect parameter) and reads the
+    /// reference. FO3 / FNV index **214**, answered by the ObScript getter's body; Fallout 4 and Skyrim author
+    /// the same function at 214 (`wbDefinitionsFO4.pas`, `wbDefinitionsTES5.pas`: `HasMagicEffect`) and read the
     /// actor's active effects directly ([`has_magic_effect_is_native_in`]).
     HasMagicEffect,
     /// `GetRestrained → f32` (#6558): 1.0 while the Run-On actor is restrained (`SetRestrained`).
@@ -820,11 +820,14 @@ pub fn index_is_foreign_in(index: u32, game: GameKind) -> bool {
 
 /// Whether `game` answers `HasMagicEffect` (214) from the Run-On actor's active effects, not through the ObScript
 /// getter the FO3 / FNV bridge calls (`condition_getter_game`). xEdit authors 214 as `HasMagicEffect` with a
-/// base-effect parameter in Fallout 4 as it does in FO3 / FNV, Skyrim, Fallout 76 and Starfield (each
-/// `wbDefinitions*.pas`); Fallout 4 is the one answered so far: Idiot Savant's entries on *Mod Exp* (PERK-HOOK-013)
-/// test it on their own boost effect. Another game's 214 stays Unmodelled until it has a consumer to check it by.
+/// magic-effect parameter in Skyrim and a base-effect parameter in Fallout 4, as in FO3 / FNV (each
+/// `wbDefinitions*.pas`), and the Creation Kit's *HasMagicEffect* page describes the same test: 1 while the actor is
+/// affected by a spell that can apply the effect. Fallout 4 and Skyrim are answered: Fallout 4's Idiot Savant entries
+/// on *Mod Exp* (PERK-HOOK-013) test it on their own marker effect, and Skyrim's `TGNightingaleShadowPerk`
+/// (`TGNightingaleShadowFFSelf`) and `PlayerWerewolfFeed` (`WerewolfChangeEffect` and one more) entries test it too.
+/// Another game's 214 stays Unmodelled until it has a consumer to check it by.
 pub fn has_magic_effect_is_native_in(game: GameKind) -> bool {
-    matches!(game, GameKind::Fallout4)
+    matches!(game, GameKind::Fallout4 | GameKind::Skyrim)
 }
 
 /// Whether an authored `GetActorValue` (14) stores its `param_1` as an

@@ -131,7 +131,7 @@ pub fn is_modeled(world: &World, condition: &Condition) -> bool {
     match function_of(world, condition.function_index) {
         ConditionFunction::Unknown(_) => false,
         ConditionFunction::GetQuestVariable => uses_obscript_quest_variables(world),
-        // Fallout 4 reads the actor's active effects itself; FO3 / FNV answer through the getter below.
+        // Fallout 4 and Skyrim read the actor's active effects themselves; FO3 / FNV answer through the getter below.
         ConditionFunction::HasMagicEffect if native_has_magic_effect(world) => true,
         // #6460 — the ObScript getters the catalog bridges to: modeled where the VM has the row.
         function if function.vm_getter_command().is_some() => {
@@ -663,7 +663,7 @@ pub fn evaluate_function(
         ConditionFunction::EpTemperingItemIsEnchanted => truth(crate::tempering::item_is_enchanted(world)),
         ConditionFunction::ModdedItemHasKeyword => truth(crate::modded_item::modded_item_has_keyword(world, condition.param_1)),
         ConditionFunction::HasPerk => actor::has_perk(condition, entity, world),
-        // FO3 / FNV: the ObScript getter's body (#6558). Fallout 4: the active effects, read directly.
+        // FO3 / FNV: the ObScript getter's body (#6558). Fallout 4 and Skyrim: the active effects, read directly.
         ConditionFunction::HasMagicEffect if native_has_magic_effect(world) => actor::has_magic_effect(condition, entity, world),
         ConditionFunction::HasMagicEffect => vm_getter_value(function, condition, entity, world),
         ConditionFunction::GetReputation => actor::get_reputation(condition, entity, world),

@@ -123,7 +123,7 @@
 //! | 102   | IsTorchOut             | a torch in either hand (Skyrim, Hand Equipment) |
 //! | 159   | GetSitting             | the ObScript getter (FO3/FNV) |
 //! | 161   | GetIsCurrentPackage    | the ObScript getter (FO3/FNV) |
-//! | 214   | HasMagicEffect         | the ObScript getter (FO3/FNV); the actor's active effects (FO4) |
+//! | 214   | HasMagicEffect         | the ObScript getter (FO3/FNV); the actor's active effects (FO4, Skyrim) |
 //! | 244   | GetRestrained          | the ObScript getter (FO3/FNV) |
 //! | 286   | IsSneaking             | the ObScript getter (FO3/FNV) |
 //! | 300   | IsInInterior           | the ObScript getter (FO3/FNV) |
