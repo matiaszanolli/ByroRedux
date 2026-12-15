@@ -15,7 +15,7 @@ Phase 2 gate and A15. Revision 15 records the owner's rewording of
 MRS-GRW-004 (a cache bounded by a constant needs no `mem:` field) and closes
 Phase 2. Revision 16 records the Phase 3 digest and `PlacedRef`'s size. Revision 17 closes Phase 3. Revision 18 closes Phase 4. Revision 19 builds Phase 5's geometry pools; revision 20 closes Phase 5. Revision 21 builds Phase 6's locator. Revision 22
 builds the release of unloaded cells' references. Revision 23 prints
-MRS-G-007's `mem:` line.
+MRS-G-007's `mem:` line. Revision 24 records the Phase 6 exit measurement.
 Statements about how an original engine, format, tool or library behaves
 cite external sources; a claim that could not be verified is marked
 **Phase 0: verify** instead of being stated as fact.
@@ -684,9 +684,13 @@ Revision 22 builds slice 2 and the release and off-thread decode of slice 3
 ([Memory Budget § Phase 6 slices 2 and
 3](../engine/memory-budget.md#phase-6-slices-2-and-3-cells-release-2026-12-13));
 Revision 23 prints MRS-G-007's `mem:` line ([Memory Budget § Memory
-report](../engine/memory-budget.md#memory-report)); A16 and the exit are open.
-The parse's own peak (MRS-IDX-008) rides on a file-backed read and waits for
-the owner's call on a memory-mapping dependency.
+report](../engine/memory-budget.md#memory-report)). Revision 24 measures the
+exit ([Memory Budget § Phase 6 exit
+measurement](../engine/memory-budget.md#phase-6-exit-measurement-2026-12-14)):
+A4, A5, A12 and A16's count pass, and A9 shows no failure the control does not
+share. The phase stays open for two owner calls: pack-in template cells stay
+held, against the wording of MRS-IDX-006 and MRS-G-007; and MRS-IDX-008's
+file-backed read is built on `memmap2`, whose approval is not recorded (#8052).
 
 **Phase 7 — Starfield (wave 2).** Follows Phases 4 and 6, and needs the
 [Texture Streaming PRD](texture-streaming.md)'s streaming on Starfield for
@@ -860,3 +864,4 @@ Where the superseded draft's items went:
 | 21 | 2026-12-09 | Phase 6 slice 1 (#7722) built: the locator (MRS-IDX-007's one reverse index). A placed reference carries a `RefSource` (plugin index + record offset); `ParseOptions::backing` registers the plugin's decoder; `locate_refr` returns the reference borrowed while its cell holds it and decoded from the plugin file once the cell has released it (`release_cell_references`); the decode is the walker's own, extracted, plus Starfield's unit lift. Every placed reference of Oblivion, Fallout 3, New Vegas, Skyrim SE, Fallout 4 and Starfield (7.2 million) decodes again equal to the one the walk read (`esm_dim8_bench --locator`); a lookup on a released cell takes 6.5–7.8 µs on average and under 12 µs at p99 on every master, with a maximum under 0.76 ms in the reported runs (two earlier Starfield runs under heavier load had a few lookups up to 2.1 ms, and one record is slow on repeat); the locator holds 12–89 MiB. Nothing releases yet, so RSS is unchanged; MRS-IDX-006, -008, -009, -010 and MRS-G-007 are open. No requirement changed | — |
 | 22 | 2026-12-13 | Phase 6 (#7722): MRS-IDX-009 (the walks over every cell read placement facts built at parse time), MRS-IDX-006 (the shared parse releases unloaded cells' references, and every cell load reads them back) and MRS-IDX-010 (the cell-stream worker decodes an incoming cell's references) built, fixing #8035, #8037 and #8040. Departure from MRS-IDX-006's wording: pack-in template cells stay held (prefabs; at most 2.2 MiB on FO4), as do load doors, map and audio markers, which are persistent on every wave 1 master. On FO4 `MedTekResearch01` the index's references go 206.6 → 37.2 MiB and, with the allocator return on, RSS after load falls about 150 MiB; with it off RSS does not move. MRS-G-007's `mem:` line, A16 and the Phase 6 exit are open. No requirement changed | — |
 | 23 | 2026-12-14 | Phase 6 (#7722): MRS-G-007's `mem:` line built (#8048). The index's placed references print split per reference into persistent, pack-in prefab, other (bytes and a count, `placed_refs_other`) and released, with the locator's bytes as their own field; the loaded-cell share reads 0 because the shared index is immutable and a load reads its references into the job that spawns them. Wording to settle with the owner: the line shows pack-in template cells apart from the count MRS-G-007 wants at zero. A16 and the Phase 6 exit are open. No requirement changed | — |
+| 24 | 2026-12-14 | Phase 6 (#7722) exit measured at `a2c606043` against `31f79854d`: A4, A5 (digests equal once two later, unrelated parser changes are taken out), A12 (MRS-IDX-003, -007, -008) and A16 (`placed_refs_other=0`) pass; A9's door gate passes and its quest route fails identically on both builds before it leaves the saloon. Open for the owner: pack-in template cells held against MRS-IDX-006 and MRS-G-007 as worded, and no recorded approval for `memmap2` (#8052). No requirement changed | — |

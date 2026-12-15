@@ -2020,8 +2020,31 @@ Measured on FO4 `MedTekResearch01` against the parent commit (`a19fc580c`) with
 - **The `mem:` line** splits the held references and prints the locator
   (§ Memory report; added 2026-12-14). Pack-in template cells have their own
   field, so `placed_refs_other` counts only what the departure above does not
-  cover. A16 is not run yet. Exteriors and the other masters were not measured
-  here.
+  cover.
+
+### Phase 6 exit measurement (2026-12-14)
+
+Release builds at `a2c606043`. The control is `31f79854d`, the parent of the
+first Phase 6 commit.
+
+| Check | Result |
+|---|---|
+| A4, unit contracts | Pass: `session_index_holds_no_unloaded_cells_references`, `unloaded_cell_reference_resolves_through_the_locator`, `incoming_references_decode_off_the_frame_thread`, `placed_ref_inline_size_is_bounded` |
+| A5, record parity | Pass: all 15 digests of the five wave 1 masters equal the control's, with two later changes that are not Phase 6 taken out of the build: `texture_set_ref` left out of the digest's view (`d271e8fb6` added the field) and the Fallout 4 `NVNM` decode reverted (#7797) |
+| A9, doors and quests | `door-runtime.sh fnv` passes. `fnv-vcg02-route.sh` fails the same way on the build and on the control, both running the current script: `bMetSunny` reads 0, and with that check skipped Sunny stays at (462, 3460, -337) instead of routing to a door. The route beyond the saloon is therefore not exercised |
+| A12, record sizes | Pass: the table below. Held terrain equals the stored `LAND` total on each master (MRS-IDX-003) |
+| A16, no unloaded world | FO4 `MedTekResearch01`, `mem:` line: `placed_refs_other=0`; MiB: loaded 0.0, persistent 17.3, pack-in prefab 2.0, other 0.0, released 18.0, locator 25.2 |
+
+| | Oblivion | Fallout 3 | New Vegas | Skyrim SE | Fallout 4 |
+|---|---:|---:|---:|---:|---:|
+| References decoded again, none differing | 1 029 280 | 573 960 | 314 269 | 704 214 | 1 253 520 |
+| Slowest lookup, µs (bound 1 ms) | 30.3 | 39.8 | 29.4 | 36.6 | 29.1 |
+| Locator, MiB | 25.1 | 13.7 | 7.1 | 12.5 | 25.2 |
+| Parse peak less RSS after, × file size (bound 0.25) | 0.00 | 0.00 | 0.00 | 0.02 | 0.01 |
+
+**Not settled.** Pack-in template cells stay held, so MRS-IDX-006 and
+MRS-G-007 are not met as worded. MRS-IDX-008 is met through `memmap2`, whose
+approval is not recorded (#8052).
 
 ---
 
