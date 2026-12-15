@@ -1985,7 +1985,8 @@ The tools' and tests' direct parse releases nothing.
   doors, map markers and audio markers, which are persistent on all five wave 1
   masters and are kept in case a mod places one otherwise; worldspace persistent
   cells; and pack-in template cells, which are prefabs instanced wherever a
-  `PKIN` is placed. The last is a departure from MRS-IDX-006's wording.
+  `PKIN` is placed. The owner accepted holding these on 2026-12-14
+  (PRD Q10).
 - **What a release leaves behind.** A 16-byte `ReleasedRef` per reference: its
   FormID, its position in the cell, and where it is stored.
 - **A cell load reads its references back** through
@@ -2019,8 +2020,8 @@ Measured on FO4 `MedTekResearch01` against the parent commit (`a19fc580c`) with
   linked routes over 77 274 references).
 - **The `mem:` line** splits the held references and prints the locator
   (§ Memory report; added 2026-12-14). Pack-in template cells have their own
-  field, so `placed_refs_other` counts only what the departure above does not
-  cover.
+  field, so `placed_refs_other` counts only what is neither persistent nor a
+  template.
 
 ### Phase 6 exit measurement (2026-12-14)
 
@@ -2042,9 +2043,9 @@ first Phase 6 commit.
 | Locator, MiB | 25.1 | 13.7 | 7.1 | 12.5 | 25.2 |
 | Parse peak less RSS after, × file size (bound 0.25) | 0.00 | 0.00 | 0.00 | 0.02 | 0.01 |
 
-**Not settled.** Pack-in template cells stay held, so MRS-IDX-006 and
-MRS-G-007 are not met as worded. MRS-IDX-008 is met through `memmap2`, whose
-approval is not recorded (#8052).
+**Phase closed.** The same day the owner accepted pack-in template cells
+staying held (PRD Q10; MRS-IDX-006 and MRS-G-007 reworded) and approved
+`memmap2`, which MRS-IDX-008 is met through (Q11, #8052).
 
 ---
 

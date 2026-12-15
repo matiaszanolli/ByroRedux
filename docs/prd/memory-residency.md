@@ -16,6 +16,8 @@ MRS-GRW-004 (a cache bounded by a constant needs no `mem:` field) and closes
 Phase 2. Revision 16 records the Phase 3 digest and `PlacedRef`'s size. Revision 17 closes Phase 3. Revision 18 closes Phase 4. Revision 19 builds Phase 5's geometry pools; revision 20 closes Phase 5. Revision 21 builds Phase 6's locator. Revision 22
 builds the release of unloaded cells' references. Revision 23 prints
 MRS-G-007's `mem:` line. Revision 24 records the Phase 6 exit measurement.
+Revision 25 records the owner's Q10 and Q11 decisions, rewords MRS-IDX-006 and
+MRS-G-007 to admit pack-in template cells, and closes Phase 6.
 Statements about how an original engine, format, tool or library behaves
 cite external sources; a claim that could not be verified is marked
 **Phase 0: verify** instead of being stated as fact.
@@ -282,9 +284,9 @@ growth that remains is split by owner in
   ([ROADMAP § Memory residency](../../ROADMAP.md#memory-residency)).
 - **MRS-G-007 — A session does not hold the world.** On FO4
   `MedTekResearch01`, and on Starfield `aaaMarkers` in wave 2, the `mem:`
-  line prints the held placed references split into loaded-cell and
-  persistent ones, a count of all others that reads zero, and the locator's
-  bytes as their own field.
+  line prints the held placed references split into loaded-cell, persistent
+  and pack-in template ones, a count of all others that reads zero, and the
+  locator's bytes as their own field.
 
 ### 4.2 Non-goals
 
@@ -375,8 +377,8 @@ growth that remains is split by owner in
   leaving out the undecoded navmesh bodies MRS-IDX-001 removes, and the
   digest MUST be equal before and after each change in this area.
 - **MRS-IDX-006.** The record index MUST NOT hold the placed references of
-  cells other than the loaded ones and the persistent references; the locator
-  stands in for them (Q2). A test (new,
+  cells other than the loaded ones, the persistent references and the pack-in
+  template cells (Q10); the locator stands in for the rest (Q2). A test (new,
   `session_index_holds_no_unloaded_cells_references`) pins it.
 - **MRS-IDX-007.** A lookup that needs an unloaded reference (a quest alias, a
   package target, a linked route, a door's destination) MUST resolve it
@@ -688,9 +690,11 @@ report](../engine/memory-budget.md#memory-report)). Revision 24 measures the
 exit ([Memory Budget § Phase 6 exit
 measurement](../engine/memory-budget.md#phase-6-exit-measurement-2026-12-14)):
 A4, A5, A12 and A16's count pass, and A9 shows no failure the control does not
-share. The phase stays open for two owner calls: pack-in template cells stay
-held, against the wording of MRS-IDX-006 and MRS-G-007; and MRS-IDX-008's
-file-backed read is built on `memmap2`, whose approval is not recorded (#8052).
+share.
+Closed at revision 25: MRS-IDX-006…010 and MRS-G-007 are built, the owner
+accepted pack-in template cells staying held (Q10) and approved `memmap2`
+(Q11), and the exit is met. A9's quest route fails on the control too, before
+it leaves the saloon, so it did not exercise the route beyond it.
 
 **Phase 7 — Starfield (wave 2).** Follows Phases 4 and 6, and needs the
 [Texture Streaming PRD](texture-streaming.md)'s streaming on Starfield for
@@ -797,6 +801,20 @@ numbers published, passing or not.
    `heapUsage`, which every Vulkan device reports, but which is a device-wide
    figure, not the process's, and would restate every published VRAM number.
    **Decided** (2026-12-09): NVML is the definition.
+10. **Q10 — Pack-in template cells.** Recommended: keep their references held
+    and count them apart. A pack-in is instanced wherever a `PKIN` is placed,
+    on the frame thread, so releasing them would read them back from the plugin
+    at each placement; they take 2.0 MiB on FO4 `MedTekResearch01`.
+    Alternative: release them like other cells and pay that read.
+    **Decided** (2026-12-14): as recommended; MRS-IDX-006 and MRS-G-007 are
+    reworded.
+11. **Q11 — The memory-mapping dependency.** MRS-IDX-008 is met by mapping the
+    plugin file and releasing the pages behind the walk, through `memmap2`
+    (added in `8f082597c`; the lock file already carried it through other
+    crates). Recommended: approve it. Alternative: remove it, and the parse
+    holds the plugin whole again, about 1.0 times the file size above RSS after
+    it against MRS-IDX-008's 0.25, until another reader replaces it.
+    **Decided** (2026-12-14): `memmap2` is approved.
 
 ---
 
@@ -865,3 +883,4 @@ Where the superseded draft's items went:
 | 22 | 2026-12-13 | Phase 6 (#7722): MRS-IDX-009 (the walks over every cell read placement facts built at parse time), MRS-IDX-006 (the shared parse releases unloaded cells' references, and every cell load reads them back) and MRS-IDX-010 (the cell-stream worker decodes an incoming cell's references) built, fixing #8035, #8037 and #8040. Departure from MRS-IDX-006's wording: pack-in template cells stay held (prefabs; at most 2.2 MiB on FO4), as do load doors, map and audio markers, which are persistent on every wave 1 master. On FO4 `MedTekResearch01` the index's references go 206.6 → 37.2 MiB and, with the allocator return on, RSS after load falls about 150 MiB; with it off RSS does not move. MRS-G-007's `mem:` line, A16 and the Phase 6 exit are open. No requirement changed | — |
 | 23 | 2026-12-14 | Phase 6 (#7722): MRS-G-007's `mem:` line built (#8048). The index's placed references print split per reference into persistent, pack-in prefab, other (bytes and a count, `placed_refs_other`) and released, with the locator's bytes as their own field; the loaded-cell share reads 0 because the shared index is immutable and a load reads its references into the job that spawns them. Wording to settle with the owner: the line shows pack-in template cells apart from the count MRS-G-007 wants at zero. A16 and the Phase 6 exit are open. No requirement changed | — |
 | 24 | 2026-12-14 | Phase 6 (#7722) exit measured at `a2c606043` against `31f79854d`: A4, A5 (digests equal once two later, unrelated parser changes are taken out), A12 (MRS-IDX-003, -007, -008) and A16 (`placed_refs_other=0`) pass; A9's door gate passes and its quest route fails identically on both builds before it leaves the saloon. Open for the owner: pack-in template cells held against MRS-IDX-006 and MRS-G-007 as worded, and no recorded approval for `memmap2` (#8052). No requirement changed | — |
+| 25 | 2026-12-14 | Owner decided Q10 and Q11 (added this revision): pack-in template cells stay held and are counted apart, and `memmap2` is approved (#8052). MRS-IDX-006 and MRS-G-007 are reworded to admit the template cells. §9 Phase 6 exit met, #7722 closed | owner: approved |
