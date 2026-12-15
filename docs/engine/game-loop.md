@@ -200,7 +200,6 @@ with registrations split by stage into `early.rs`, `update/`, `post_update.rs`,
 | `PostUpdate` | `make_transform_propagation_system()` | declared | Parent→child `GlobalTransform` (BFS) |
 | `PostUpdate` | `particle_system` | exclusive + declared | Needs final emitter world origin (#401); consumes `ParticleEmitter::rate` one frame after Late's submersion write (#3653) |
 | `PostUpdate` | `make_sandbox_seat_system()` | exclusive | Seat placement and sit clip for Sandbox actors, after transform propagation. Behind the `BYRO_NO_AI_LOCOMOTION=1` kill-switch like the `PrePhysics` movers |
-| `PostUpdate` | `make_combat_feedback_system()` | exclusive | Attack/hit/death clip takes + combat sounds; deliberately outside the kill-switch (#4709). Runs before the `PrePhysics` walk playback in frame order |
 | `PostUpdate` | `make_world_bound_propagation_system()` | exclusive + declared | Runs last so it sees final PostUpdate world transforms (#217); billboard rotations moved to Late (#3652) |
 | `PrePhysics` | `push_kinematic_blocking` | declared | MOT-SIM-007: pushes kinematic bone colliders to the layer-2 animation pose before character controllers and NPC movers run, so blocking colliders are at the sampled pose |
 | `PrePhysics` | `player_controller_system` | declared | Dispatches to `fly_camera_system` **or** `character_controller_system` by `PlayerMode`; moved from Early to run after animation sampling so it sees the layer-2 pose; access is the union of both inner systems (M28.5 + M27 Phase 3) |
@@ -209,6 +208,7 @@ with registrations split by stage into `early.rs`, `update/`, `post_update.rs`,
 | `PrePhysics` | `make_npc_walk_animation_system()` | exclusive | Walk playback registers after AI procedures; classifies motion from this frame's final position |
 | `PrePhysics` | `transition_system` | exclusive | MOT-TRN-001..005: handles clip switches with phase matching, velocity carryover, authored durations, "no blend" pairs |
 | `PrePhysics` | `console_walk_system`, `graph_locomotion_system` | exclusive | Fallout 4 behavior-graph locomotion follows walk animation for actors it does not drive |
+| `PrePhysics` | `make_combat_feedback_system()` | exclusive | Attack/hit/death clip takes + combat sounds; deliberately outside the kill-switch (#4709). After walk playback, whose take and release-restore would otherwise overwrite a same-frame stagger (#8043). Pinned by `combat_feedback_registers_after_walk_animation` |
 | `Physics` | `physics_sync_system` | declared | Rapier step → `Transform` writeback |
 | `Late` | `camera_follow_system` | declared | M28.5 — runs after physics settle |
 | `Late` | `make_billboard_system()` | exclusive + declared | Overwrites computed world rotation (#225); moved from PostUpdate (#3652) to read this frame's camera pose |

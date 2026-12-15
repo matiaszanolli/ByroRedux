@@ -180,6 +180,8 @@ fn use_weapon_decision(package: &PackRecord, world: &World) -> Result<UseWeaponP
         target_place: package.location2.map(|area| (location_anchor(package.location2), area.radius.max(0) as f32)),
         always_hit: fire.flags & byroredux_plugin::esm::records::misc::pack::PackUseWeapon::ALWAYS_HIT != 0,
         hold_fire_when_blocked: fire.flags & byroredux_plugin::esm::records::misc::pack::PackUseWeapon::HOLD_FIRE_WHEN_BLOCKED != 0,
+        // AIP-UW-006: the pause between volleys holds the actor's crouched reload pose.
+        crouch_to_reload: fire.flags & byroredux_plugin::esm::records::misc::pack::PackUseWeapon::CROUCH_TO_RELOAD != 0,
         // AIP-UW-005: the game picks a pause in [min, max] each time; the midpoint is the deterministic
         // stand-in (PRD §6 row 5). A non-finite or negative authored value reads as no pause.
         pause_secs: {
@@ -2936,6 +2938,7 @@ mod tests {
                 target_place: None,
                 always_hit: false,
                 hold_fire_when_blocked: false,
+                crouch_to_reload: false,
                 pause_secs: 0.0,
             })
         );
@@ -3011,11 +3014,16 @@ mod tests {
         };
 
         let full = use_weapon_decision(
-            &package(PackUseWeapon::ALWAYS_HIT | PackUseWeapon::HOLD_FIRE_WHEN_BLOCKED, (2.0, 6.0), true, true),
+            &package(
+                PackUseWeapon::ALWAYS_HIT | PackUseWeapon::HOLD_FIRE_WHEN_BLOCKED | PackUseWeapon::CROUCH_TO_RELOAD,
+                (2.0, 6.0),
+                true,
+                true,
+            ),
             &world,
         )
         .expect("installs");
-        assert!(full.always_hit && full.hold_fire_when_blocked);
+        assert!(full.always_hit && full.hold_fire_when_blocked && full.crouch_to_reload);
         assert_eq!(full.pause_secs, 4.0, "the midpoint of 2..6");
         assert_eq!(
             full.target_place,
@@ -3023,7 +3031,10 @@ mod tests {
         );
 
         let plain = use_weapon_decision(&package(0, (2.0, 6.0), true, false), &world).expect("installs");
-        assert!(!plain.always_hit && !plain.hold_fire_when_blocked, "flags off when unauthored");
+        assert!(
+            !plain.always_hit && !plain.hold_fire_when_blocked && !plain.crouch_to_reload,
+            "flags off when unauthored"
+        );
         assert_eq!(plain.target_place, None);
 
         // AIP-UW-007: no PTD2 at all fires along the facing; a PTD2 that is not a reference still declines.

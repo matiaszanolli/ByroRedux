@@ -598,10 +598,12 @@ animation-clip swap).
   are declined because the object-type enum's numbering is not settled:
   by fopdoc's table Ranged is 21, Melee 22 and "NONE" 23, yet the
   `MisfitsShootGood`/`Bad` and `VOVNVAliceHostetlerShootsBecky` packages,
-  which by name are gunfire, author 23. Unresolved, not decided, and
-  target-less packages (fire into the air) are declined too. Not modelled: the `PLDT`
-  place to stand, the `PLD2` target location, Crouch To Reload, Hold Fire
-  When Blocked, Always Hit and the authored pause between volleys. No
+  which by name are gunfire, author 23. Unresolved and not-decided
+  packages are declined too. The `PLDT` place to stand,
+  the `PLD2` target location, a target-less package (fire into the air, along the actor's facing),
+  Hold Fire When Blocked, Always Hit, the authored pause between volleys
+  and Crouch To Reload (one crouched reload clip per weapon class held through each pause) all run
+  (#6656). No
   CastMagic runtime exists as a PACK procedure; `magic_effects` has the
   caster, but FO3/FNV author no package for it to run. **Find** (81 FNV / 78
   FO3 packages; `FindPackageBehavior` + `find_package_system`): the actor

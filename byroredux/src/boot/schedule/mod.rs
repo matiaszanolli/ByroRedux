@@ -656,7 +656,6 @@ mod ambient_locomotion_default_on_tests {
         // Scan PrePhysics, PostUpdate/ambient_ai, and Update/forcegreet for the BYRO_NO_AI_LOCOMOTION block
         let pre_physics_src = include_str!("pre_physics.rs");
         let post_update_src = include_str!("post_update/ambient_ai.rs");
-        let combat_feedback_src = include_str!("post_update/combat_feedback.rs");
         let forcegreet_src = include_str!("update/quest_scene/forcegreet.rs");
         
         fn scan_block(src: &str) -> Vec<&str> {
@@ -710,16 +709,11 @@ mod ambient_locomotion_default_on_tests {
             "the force-greet walk step must take the BYRO_NO_AI_LOCOMOTION \
              kill switch (boot/schedule/update/)"
         );
-        // Combat feedback is in PostUpdate/combat_feedback.rs, outside the locomotion block
-        // In PostUpdate/ambient_ai.rs, it should NOT be in the locomotion block
+        // Combat feedback registers in pre_physics.rs and, by the exact list
+        // above, outside the block.
         assert!(
-            !post_update_src.contains("make_combat_feedback_system"),
-            "combat feedback should not be in ambient_ai.rs locomotion block"
-        );
-        // In PostUpdate/combat_feedback.rs, it should be registered (the whole file is outside the block)
-        assert!(
-            combat_feedback_src.contains("make_combat_feedback_system"),
-            "combat feedback must be registered in combat_feedback.rs"
+            pre_physics_src.contains("make_combat_feedback_system"),
+            "combat feedback must be registered in pre_physics.rs"
         );
     }
 
@@ -752,6 +746,23 @@ mod ambient_locomotion_default_on_tests {
                  walk classifier reads this frame's post-locomotion position"
             );
         }
+    }
+
+    /// #8043 — walk playback's take and release-restore write the actor's
+    /// `AnimationPlayer` without looking for a combat take, so combat feedback
+    /// writes last. The `PrePhysics` move left it in `PostUpdate`, a stage
+    /// ahead. Behaviour: `combat_anim`'s `with_walk_playback` tests. Like the
+    /// guard above, run this without `BYRO_NO_AI_LOCOMOTION`.
+    #[test]
+    fn combat_feedback_registers_after_walk_animation() {
+        let schedule = super::schedule_order::BuiltSchedule::new();
+        assert!(
+            schedule
+                .position("npc_walk_animation_system")
+                .runs_before(schedule.position("make_combat_feedback_system")),
+            "combat feedback must run after npc_walk_animation_system, or a walk take or \
+             restore overwrites a stagger installed the same frame"
+        );
     }
 }
 

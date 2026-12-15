@@ -22,9 +22,10 @@
 //! Take protocol mirrors `walk_anim`'s take/restore: capture the pre-take
 //! `AnimationPlayer` (inserting one bound to `AnimationTarget::
 //! skeleton_root` when absent), swap the clip, restore verbatim when the
-//! take's duration expires. A mid-walk take relies on walk_anim's existing
-//! yield rule (someone else swapped the clip → walk loses ownership
-//! without stomping).
+//! take's duration expires. A mid-walk take is installed over the walk clip;
+//! walk_anim's yield rule (someone else swapped the clip → walk loses
+//! ownership without stomping) sees it on the following frame, while the actor
+//! is still moving.
 
 use byroredux_core::animation::AnimationPlayer;
 use byroredux_core::ecs::components::{Dead, GlobalTransform};
@@ -525,10 +526,11 @@ pub(crate) fn play_oneshot_bounded(
 
 /// System factory — returns a closure with persistent scratch, mirroring
 /// [`crate::systems::make_npc_walk_animation_system`]. Wire with
-/// `add_exclusive(Stage::PostUpdate, …)` AFTER the walk-animation system:
-/// a death take must be installed after walk_anim's abandon pass so the
-/// abandoned player isn't restored over it, and a mid-walk stagger relies
-/// on walk_anim's yield rule having already given up ownership this frame.
+/// `add_exclusive(Stage::PrePhysics, …)` AFTER the walk-animation system
+/// (#8043): walk_anim's take and release-restore write the player without
+/// looking for a combat take, so whichever of the two runs last on that frame
+/// wins. A death take does not depend on the order, because walk_anim abandons
+/// a `Dead` actor without writing its player.
 pub(crate) fn make_combat_feedback_system() -> impl FnMut(&World, f32) + Send + Sync {
     let mut scratch = FeedbackScratch::default();
     move |world: &World, dt: f32| {
@@ -983,6 +985,158 @@ mod tests {
         assert!(scratch.sound_events.is_empty());
         combat_feedback_system_inner(&world, 1.0 / 60.0, &mut scratch);
         assert!(scratch.sound_events.is_empty());
+    }
+
+    /// #8043 — walk playback and combat feedback both write the actor's
+    /// `AnimationPlayer`, so their order in the built schedule decides which
+    /// clip survives a frame. These drive the two real systems in that order.
+    mod with_walk_playback {
+        use super::*;
+        use crate::components::WalkAnimation;
+        use byroredux_core::ecs::components::Transform;
+
+        const IDLE: u32 = 999; // `spawn_actor`'s pre-existing player
+        const WALK: u32 = 104;
+        /// Two moving ticks cross `WALK_ANIM_TAKE_DWELL`.
+        const MOVE_DT: f32 = 0.06;
+        /// Two stationary ticks cross `WALK_ANIM_RELEASE_DWELL`.
+        const STAND_DT: f32 = 0.21;
+
+        struct Walker {
+            world: World,
+            actor: EntityId,
+            walk_first: bool,
+        }
+
+        impl Walker {
+            fn new() -> Self {
+                let scheduler = crate::boot::schedule::build_scheduler();
+                let names = scheduler.system_names();
+                let position = |system: &str| {
+                    names
+                        .iter()
+                        .position(|name| name.contains(system))
+                        .unwrap_or_else(|| panic!("{system} is not scheduled"))
+                };
+                let walk_first =
+                    position("npc_walk_animation_system") < position("combat_feedback_system");
+
+                let Fixture {
+                    mut world, actor, ..
+                } = spawn_actor(true);
+                install_clips(&mut world);
+                world.insert(
+                    actor,
+                    WalkAnimation {
+                        walk_handle: WALK,
+                        walking: false,
+                        last_pos: Vec3::ZERO,
+                        captured: None,
+                        transition_secs: 0.0,
+                    },
+                );
+                Self {
+                    world,
+                    actor,
+                    walk_first,
+                }
+            }
+
+            /// One frame: the mover's step, both systems, then Late's
+            /// `HitEvent` drain.
+            fn frame(&self, dt: f32, step: f32) {
+                if let Some(mut transforms) = self.world.query_mut::<Transform>()
+                    && let Some(transform) = transforms.get_mut(self.actor)
+                {
+                    transform.translation.x += step;
+                }
+                if self.walk_first {
+                    crate::systems::npc_walk_animation_system(&self.world, dt);
+                    combat_feedback_system(&self.world, dt);
+                } else {
+                    combat_feedback_system(&self.world, dt);
+                    crate::systems::npc_walk_animation_system(&self.world, dt);
+                }
+                if let Some(mut hits) = self.world.query_mut::<byroredux_scripting::HitEvent>() {
+                    hits.remove(self.actor);
+                }
+            }
+
+            fn walk(&self) {
+                self.frame(MOVE_DT, 10.0);
+            }
+
+            fn stand(&self) {
+                self.frame(STAND_DT, 0.0);
+            }
+
+            fn hit(&mut self) {
+                hit_event(&mut self.world, self.actor, 7);
+            }
+
+            fn clip(&self) -> Option<u32> {
+                clip_handle(&self.world, self.actor)
+            }
+        }
+
+        #[test]
+        fn a_death_mid_walk_keeps_the_death_take() {
+            let mut walker = Walker::new();
+            walker.walk();
+            walker.walk();
+            assert_eq!(walker.clip(), Some(WALK));
+
+            walker.world.insert(walker.actor, Dead);
+            walker.walk();
+            assert_eq!(walker.clip(), Some(DEATH));
+            for _ in 0..4 {
+                walker.stand();
+                assert_eq!(walker.clip(), Some(DEATH));
+            }
+        }
+
+        #[test]
+        fn a_stagger_mid_walk_takes_the_player() {
+            let mut walker = Walker::new();
+            walker.walk();
+            walker.walk();
+            assert_eq!(walker.clip(), Some(WALK));
+
+            walker.hit();
+            walker.walk();
+            assert_eq!(walker.clip(), Some(HIT));
+            walker.walk();
+            assert_eq!(walker.clip(), Some(HIT));
+        }
+
+        #[test]
+        fn a_stagger_on_the_walk_take_frame_is_not_overwritten() {
+            let mut walker = Walker::new();
+            walker.walk();
+            assert_eq!(walker.clip(), Some(IDLE), "still inside the take dwell");
+
+            walker.hit();
+            walker.walk();
+            assert_eq!(walker.clip(), Some(HIT));
+        }
+
+        #[test]
+        fn a_stagger_on_the_walk_restore_frame_is_not_overwritten() {
+            let mut walker = Walker::new();
+            walker.walk();
+            walker.walk();
+            walker.stand();
+            assert_eq!(walker.clip(), Some(WALK), "still inside the release dwell");
+
+            walker.hit();
+            walker.stand();
+            assert_eq!(walker.clip(), Some(HIT));
+            // The take captured the restored idle, so it gives that back.
+            for _ in 0..10 {
+                walker.stand();
+            }
+            assert_eq!(walker.clip(), Some(IDLE));
+        }
     }
 
     /// The registry path pins what the real-data catalog test asserts

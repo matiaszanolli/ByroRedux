@@ -122,7 +122,6 @@ pub(crate) const SOURCES: &str = concat!(
     include_str!("schedule/post_update/transform_propagation.rs"), "\n",
     include_str!("schedule/post_update/particles.rs"), "\n",
     include_str!("schedule/post_update/ambient_ai.rs"), "\n",
-    include_str!("schedule/post_update/combat_feedback.rs"), "\n",
     include_str!("schedule/post_update/world_bound.rs"), "\n",
     include_str!("schedule/pre_physics.rs"), "\n",
     include_str!("schedule/physics.rs"), "\n",

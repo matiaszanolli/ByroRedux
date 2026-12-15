@@ -26,8 +26,9 @@ use crate::systems::PlayerEntity;
 const HAND_TO_HAND: u8 = 0;
 
 /// The clip-name prefix of a weapon animation type (xEdit `wbWeaponAnimTypeEnum`). Every (type, group) pair a
-/// vanilla FNV ranged or melee weapon authors resolves to a shipped clip under these.
-fn attack_prefix(anim_type: u8) -> Option<&'static str> {
+/// vanilla FNV ranged or melee weapon authors resolves to a shipped clip under these. The crouched reload
+/// clips reuse the same class prefixes (`npc_spawn::load_sneak_reload_clips`, AIP-UW-006).
+pub(crate) fn attack_prefix(anim_type: u8) -> Option<&'static str> {
     Some(match anim_type {
         0 => "h2h",
         1 => "1hm",

@@ -176,4 +176,21 @@ pub(super) fn register_pre_physics_systems(scheduler: &mut Scheduler) {
         scheduler.add_exclusive(Stage::PrePhysics, crate::systems::console_walk_system);
         scheduler.add_exclusive(Stage::PrePhysics, crate::systems::graph_locomotion_system);
     }
+
+    // P2 combat tail — combat feedback (attack/hit/death clip takes + combat
+    // sounds). AFTER walk_anim (#8043): walk_anim's take and release-restore
+    // write the `AnimationPlayer` without looking for a combat take, so a
+    // stagger installed ahead of them in the same frame is overwritten before
+    // anything samples it. Pinned by
+    // `combat_feedback_registers_after_walk_animation`.
+    //
+    // #4709 — deliberately OUTSIDE the `locomotion_enabled` block: combat
+    // feedback is not AI motion, and isolating motion with
+    // `BYRO_NO_AI_LOCOMOTION=1` must not silently mute combat takes and
+    // sounds. `locomotion_kill_switch_gates_exactly_the_motion_systems`
+    // pins the block's contents.
+    scheduler.add_exclusive(
+        Stage::PrePhysics,
+        crate::systems::make_combat_feedback_system(),
+    );
 }

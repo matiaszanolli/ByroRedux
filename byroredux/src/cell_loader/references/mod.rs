@@ -507,6 +507,13 @@ pub(super) fn load_references_budgeted(
             r.0 = sit_clip;
         }
 
+        // AIP-UW-006 — resolve the crouched reload clips (one per FO3/FNV weapon animation class) once per
+        // cell into the `SneakReloadClips` resource, which `use_weapon_system` reads for Crouch To Reload.
+        let sneak_reload = crate::npc_spawn::load_sneak_reload_clips(world, tex_provider, game);
+        if let Some(mut r) = world.try_resource_mut::<crate::components::SneakReloadClips>() {
+            *r = sneak_reload;
+        }
+
         // #2147 / ECS-2507-01 — prune reservations whose furniture is gone,
         // rather than clearing the whole set.
         //

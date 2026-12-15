@@ -3,6 +3,7 @@
 //! own systems, [`super::knockdown`] and [`super::flee`].)
 
 use super::locomotion::facing;
+use byroredux_core::animation::AnimationPlayer;
 use byroredux_core::ecs::components::{ActorVitals, Dead, GlobalTransform, Inventory, ItemInstanceId, Transform};
 use byroredux_core::ecs::sparse_set::SparseSetStorage;
 use byroredux_core::ecs::storage::Component;
@@ -24,6 +25,22 @@ pub(crate) struct UseWeaponRun {
     waited: f32,
     /// Shots fired in the current volley, for the package's pause between volleys (AIP-UW-005).
     volley_fired: u32,
+    /// The crouched reload pose held through the current pause (AIP-UW-006), with the animation to hand back.
+    crouch: Option<CrouchReload>,
+}
+
+/// AIP-UW-006 — the crouched (sneak) reload pose parked on the actor for the pause between volleys, and the
+/// playback state to hand back when the pause ends.
+///
+/// The pause is this runtime's reload: a volley performs a burst, then the actor waits the `PKW3` pause.
+/// Auto fire, whose burst is a clip, gives the actor no pause to crouch through.
+#[derive(Debug, Clone, Copy)]
+struct CrouchReload {
+    /// The reload clip the actor is holding.
+    handle: u32,
+    /// The player's `(clip, speed, local_time)` before the pose, or `None` when the actor had no player (the
+    /// pose is then the actor's only animation while it holds and is removed afterwards).
+    previous: Option<(u32, f32, f32)>,
 }
 
 /// How long a volley waits for a shot it cannot take before the actor gives up.
@@ -36,9 +53,9 @@ impl Component for UseWeaponRun {
 /// `UseWeapon`: the actor turns to its target and uses the weapon on it `shots` times — a ranged weapon
 /// launches its projectile at the target's centre, a melee one strikes while the target is within reach.
 /// A UseWeapon *package* adds [`UseWeaponOptions`]: a pause after each volley (AIP-UW-005), Always Hit
-/// (AIP-UW-004) and Hold Fire When Blocked (AIP-UW-003); a request with target 0 fires along the actor's
-/// facing (AIP-UW-007). Where to stand and the target's place are the package system's gates; crouching to
-/// reload is not modelled.
+/// (AIP-UW-004), Hold Fire When Blocked (AIP-UW-003) and Crouch To Reload (AIP-UW-006); a request with target
+/// 0 fires along the actor's facing (AIP-UW-007). Where to stand and the target's place are the package
+/// system's gates.
 pub(crate) fn use_weapon_system(world: &World, dt: f32) {
     // Start the volleys the scripts asked for.
     let asked = super::take_requests::<UseWeaponRequest>(world);
@@ -46,7 +63,7 @@ pub(crate) fn use_weapon_system(world: &World, dt: f32) {
         if let Some(mut runs) = world.query_mut::<UseWeaponRun>() {
             for (actor, request) in asked {
                 log::info!("UseWeapon: actor {actor} uses {:08X} on {:08X} x{}", request.weapon, request.target, request.shots);
-                runs.insert(actor, UseWeaponRun { request, cooldown: 0.0, waited: 0.0, volley_fired: 0 });
+                runs.insert(actor, UseWeaponRun { request, cooldown: 0.0, waited: 0.0, volley_fired: 0, crouch: None });
             }
         } else {
             log::warn!("UseWeapon: the volley storage is not registered");
@@ -113,6 +130,9 @@ pub(crate) fn use_weapon_system(world: &World, dt: f32) {
             store_run(world, actor, UseWeaponRun { cooldown, ..run });
             continue;
         }
+        // AIP-UW-006: the pause is over, so the crouched reload pose hands the actor's animation back before
+        // the next volley.
+        let run = UseWeaponRun { crouch: stand_from_reload(world, actor, run.crouch), ..run };
         // AIP-UW-003: Hold Fire When Blocked waits, without giving up, while a movable object is in the
         // line of fire.
         if options.hold_fire_when_blocked && target.is_some_and(|target| crate::systems::movable_object_blocks_fire(world, actor, target)) {
@@ -212,16 +232,83 @@ pub(crate) fn use_weapon_system(world: &World, dt: f32) {
         // AIP-UW-005: after a full volley the actor waits the package's pause (never less than the weapon's own
         // interval), then starts the next.
         let in_volley = if fired { run.volley_fired + 1 } else { run.volley_fired };
-        let (cooldown, volley_fired) = if fired && options.volley_shots > 0 && in_volley >= options.volley_shots {
+        let volley_done = fired && options.volley_shots > 0 && in_volley >= options.volley_shots;
+        let (cooldown, volley_fired) = if volley_done {
             (interval.max(options.pause_secs), 0)
         } else {
             (interval, in_volley)
         };
-        store_run(world, actor, UseWeaponRun { request: UseWeaponRequest { shots: remaining, ..run.request }, cooldown, waited, volley_fired });
+        // AIP-UW-006: the pause is the reload, so the actor takes its crouched pose through it.
+        let crouch = if volley_done && options.crouch_to_reload {
+            crouch_to_reload(world, actor, weapon)
+        } else {
+            run.crouch
+        };
+        store_run(world, actor, UseWeaponRun { request: UseWeaponRequest { shots: remaining, ..run.request }, cooldown, waited, volley_fired, crouch });
         if remaining == 0 {
             end_run(world, actor);
         }
     }
+}
+
+/// AIP-UW-006 — park the actor on its crouched (sneak) reload pose for the pause between volleys. `None`
+/// when the weapon's animation class ships no reload clip, the archive provider resolved none for this cell,
+/// or the actor has no animation storage: the pose is presentation, never a gate on firing.
+fn crouch_to_reload(world: &World, actor: EntityId, weapon: Option<&ItemKind>) -> Option<CrouchReload> {
+    let ItemKind::Weapon { anim_type, .. } = weapon? else {
+        return None;
+    };
+    let handle = world.try_resource::<crate::components::SneakReloadClips>()?.0.get(anim_type)?.0;
+    let mut players = world.query_mut::<AnimationPlayer>()?;
+    let current = players
+        .get(actor)
+        .map(|player| (player.clip_handle, player.speed, player.local_time, player.root_entity));
+    let mut pose = AnimationPlayer::new(handle);
+    if let Some(root) = current.and_then(|(_, _, _, root)| root) {
+        pose = pose.with_root(root);
+    }
+    let previous = current.map(|(clip, speed, local_time, _)| (clip, speed, local_time));
+    match players.get_mut(actor) {
+        Some(player) => *player = pose,
+        None => {
+            players.insert(actor, pose);
+        }
+    }
+    Some(CrouchReload { handle, previous })
+}
+
+/// Hand the actor back the animation it held before the crouched reload pose, if it still holds that pose. A
+/// player given something else meanwhile (a walk clip, a scripted idle) is left alone.
+fn stand_from_reload(world: &World, actor: EntityId, crouch: Option<CrouchReload>) -> Option<CrouchReload> {
+    let crouch = crouch?;
+    let Some(mut players) = world.query_mut::<AnimationPlayer>() else {
+        return None;
+    };
+    let Some((clip_handle, root)) = players
+        .get(actor)
+        .map(|player| (player.clip_handle, player.root_entity))
+    else {
+        return None;
+    };
+    if clip_handle != crouch.handle {
+        return None;
+    }
+    match crouch.previous {
+        Some((clip, speed, local_time)) => {
+            let mut back = AnimationPlayer::new(clip);
+            back.root_entity = root;
+            back.speed = speed;
+            back.local_time = local_time;
+            back.prev_time = local_time;
+            if let Some(player) = players.get_mut(actor) {
+                *player = back;
+            }
+        }
+        None => {
+            players.remove(actor);
+        }
+    }
+    None
 }
 
 fn store_run(world: &World, actor: EntityId, run: UseWeaponRun) {
@@ -231,6 +318,9 @@ fn store_run(world: &World, actor: EntityId, run: UseWeaponRun) {
 }
 
 fn end_run(world: &World, actor: EntityId) {
+    // AIP-UW-006: a volley that ends mid-pause gives the actor its animation back.
+    let crouch = world.get::<UseWeaponRun>(actor).and_then(|run| run.crouch);
+    stand_from_reload(world, actor, crouch);
     if let Some(mut runs) = world.query_mut::<UseWeaponRun>() {
         runs.remove(actor);
     }
@@ -618,6 +708,63 @@ mod tests {
         let cooldown = world.get::<UseWeaponRun>(actor).unwrap().cooldown;
         use_weapon_system(&world, cooldown + 0.01);
         assert!(world.get::<UseWeaponRun>(actor).unwrap().cooldown < 5.0);
+    }
+
+    /// AIP-UW-006 -- the pause between volleys is the reload, so the actor holds its crouched reload pose through
+    /// it and gets its own animation back before the next volley; without the flag its animation is untouched.
+    #[test]
+    fn crouch_to_reload_holds_the_pose_through_the_pause() {
+        const IDLE: u32 = 7;
+        const RELOAD: u32 = 21;
+        // The fixture weapon's animation class is 0; the class → clip table is `load_sneak_reload_clips`' job.
+        let clips = || crate::components::SneakReloadClips([(0u8, (RELOAD, 1.0))].into_iter().collect());
+        let near = Vec3::new(10.0, 0.0, 0.0);
+        let crouching = UseWeaponOptions { volley_shots: 2, pause_secs: 5.0, crouch_to_reload: true, ..Default::default() };
+        let (mut world, actor) = volley_world(near, 1, 6, crouching);
+        world.register::<AnimationPlayer>();
+        world.insert_resource(clips());
+        let mut idle = AnimationPlayer::new(IDLE);
+        idle.local_time = 0.5;
+        idle.speed = 1.25;
+        world.insert(actor, idle);
+
+        use_weapon_system(&world, 0.016);
+        let run = *world.get::<UseWeaponRun>(actor).unwrap();
+        assert_eq!(hits(&world), 1);
+        assert_eq!(
+            world.get::<AnimationPlayer>(actor).unwrap().clip_handle,
+            IDLE,
+            "mid-volley the actor's animation is its own"
+        );
+        use_weapon_system(&world, run.cooldown + 0.01);
+        let run = *world.get::<UseWeaponRun>(actor).unwrap();
+        assert_eq!(hits(&world), 2, "the volley is done");
+        assert_eq!(
+            world.get::<AnimationPlayer>(actor).unwrap().clip_handle,
+            RELOAD,
+            "the pause is the reload: the actor holds its crouched pose"
+        );
+        assert!(run.crouch.is_some(), "and remembers what to hand back");
+
+        use_weapon_system(&world, run.cooldown + 0.01);
+        let back = world.get::<AnimationPlayer>(actor).unwrap();
+        assert_eq!(back.clip_handle, IDLE, "the next volley has the actor's own animation back");
+        assert_eq!((back.local_time, back.speed), (0.5, 1.25), "resumed where it left off");
+        assert_eq!(hits(&world), 3, "and it fires");
+
+        // Without the flag the same pause leaves the actor's animation alone.
+        let plain = UseWeaponOptions { volley_shots: 1, pause_secs: 5.0, ..Default::default() };
+        let (mut world, actor) = volley_world(near, 1, 6, plain);
+        world.register::<AnimationPlayer>();
+        world.insert_resource(clips());
+        world.insert(actor, AnimationPlayer::new(IDLE));
+        use_weapon_system(&world, 0.016);
+        assert_eq!(hits(&world), 1);
+        assert_eq!(
+            world.get::<AnimationPlayer>(actor).unwrap().clip_handle,
+            IDLE,
+            "Crouch To Reload unauthored: no crouched pose"
+        );
     }
 
     /// #7234 -- a script's UseWeapon strike carries the fired weapon's Resist Normal Weapons flag, as a wielded weapon's

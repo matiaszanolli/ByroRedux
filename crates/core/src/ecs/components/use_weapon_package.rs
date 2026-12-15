@@ -46,6 +46,9 @@ pub struct UseWeaponPackageBehavior {
     pub always_hit: bool,
     /// Hold Fire When Blocked: no shot while a movable object blocks the line of fire (AIP-UW-003).
     pub hold_fire_when_blocked: bool,
+    /// Crouch To Reload: the actor holds its crouched reload pose (its sneak stance) for each pause between
+    /// volleys (AIP-UW-006). The pause is this runtime's reload: auto fire, whose burst is a clip, has none.
+    pub crouch_to_reload: bool,
     /// Seconds between volleys: the midpoint of the `PKW3` pause range (AIP-UW-005, PRD §6 row 5).
     pub pause_secs: f32,
 }

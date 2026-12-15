@@ -65,6 +65,14 @@ impl Component for IdleResume {
 pub(crate) struct SandboxSitClip(pub(crate) Option<(u32, f32)>);
 impl Resource for SandboxSitClip {}
 
+/// AIP-UW-006 — the crouched **reload** clips, one per FO3/FNV weapon animation class, resolved once per
+/// cell load where the archive provider is in hand (`use_weapon_system` has none). Keyed by the weapon's
+/// `DNAM` animation type (xEdit `wbWeaponAnimTypeEnum`); the value is the clip handle and its duration.
+/// Empty for a game whose weapons carry no such clips, and for the classes that ship none (melee, unarmed).
+#[derive(Default)]
+pub(crate) struct SneakReloadClips(pub(crate) FxHashMap<u8, (u32, f32)>);
+impl Resource for SneakReloadClips {}
+
 /// Skeleton subtree owned by an actor that can consume Skyrim behavior-IDLE
 /// requests. The request serial makes repeated `PlayIdle` calls observable
 /// even when they target the same IDLE FormID.

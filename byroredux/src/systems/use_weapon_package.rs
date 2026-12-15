@@ -25,9 +25,8 @@
 //!   (AIP-UW-001; it is not walked there), and the target until it is inside the `PLD2` location
 //!   (AIP-UW-002): both are start gates, checked until the volley is raised, not per shot. A package with no
 //!   `PTD2` fires along the actor's facing (AIP-UW-007). Always Hit (AIP-UW-004), Hold Fire When Blocked
-//!   (AIP-UW-003) and the pause between volleys (AIP-UW-005) ride on the request's [`UseWeaponOptions`] and
-//!   are honoured by [`super::script_requests::use_weapon_system`]. Crouch To Reload (AIP-UW-006) is not
-//!   modelled: it waits on Phase 0 finding a crouched reload pose, and the flag stays unconsumed.
+//!   (AIP-UW-003), Crouch To Reload (AIP-UW-006) and the pause between volleys (AIP-UW-005) ride on the
+//!   request's [`UseWeaponOptions`] and are honoured by [`super::script_requests::use_weapon_system`].
 //! - Object type 12 (Weapons: Any) fires the actor's equipped weapon, else the first weapon in its inventory
 //!   (AIP-UW-008; a Redux choice, PRD §6 row 14). Type 22 (Weapons: Melee) does the same restricted to melee animation
 //!   types (AIP-UW-009, decision Q1); 21 and 23 stay declined as unsourced.
@@ -166,6 +165,7 @@ pub(crate) fn use_weapon_package_system(world: &World, _dt: f32) {
                 pause_secs: behavior.pause_secs,
                 always_hit: behavior.always_hit,
                 hold_fire_when_blocked: behavior.hold_fire_when_blocked,
+                crouch_to_reload: behavior.crouch_to_reload,
             },
         };
         if let Some(mut requests) = world.query_mut::<UseWeaponRequest>() {
@@ -220,6 +220,7 @@ mod tests {
             target_place: None,
             always_hit: false,
             hold_fire_when_blocked: false,
+            crouch_to_reload: false,
             pause_secs: 0.0,
         }
     }
@@ -341,12 +342,19 @@ mod tests {
         let mut options = behavior(Some(2), 5, false);
         options.always_hit = true;
         options.hold_fire_when_blocked = true;
+        options.crouch_to_reload = true;
         options.pause_secs = 4.0;
         let (world, actor) = world_with(options, true);
         use_weapon_package_system(&world, 0.0);
         assert_eq!(
             request_of(&world, actor).map(|r| r.options),
-            Some(UseWeaponOptions { volley_shots: 5, pause_secs: 4.0, always_hit: true, hold_fire_when_blocked: true })
+            Some(UseWeaponOptions {
+                volley_shots: 5,
+                pause_secs: 4.0,
+                always_hit: true,
+                hold_fire_when_blocked: true,
+                crouch_to_reload: true,
+            })
         );
     }
 

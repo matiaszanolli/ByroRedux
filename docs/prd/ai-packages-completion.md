@@ -1,6 +1,6 @@
 # AI Packages Completion — Product Requirements
 
-**Status**: ACTIVE (2026-12-07). Revision 19 folds in documented-source and plugin-data answers to Phase 0 verify items. See §12 for the revision history.
+**Status**: ACTIVE (2026-12-14). Revision 20 ships AIP-UW-006 into Phase 1. See §12 for the revision history.
 
 It covers the remainder of milestone M42: the
 procedures, package fields and per-game prerequisites that do not run yet.
@@ -64,7 +64,7 @@ FO3/FNV author no CastMagic package (§3.1). What is left is of three kinds:
 
 1. **Data a running procedure still drops.** Find declines the FO3/FNV object
    types that map to no class, 4, 19 and 20 (AIP-FIND-004). UseWeapon declines weapon
-   classes 21 and 23, and Crouch To Reload is unconsumed (AIP-UW-006).
+   classes 21 and 23 (AIP-UW-009).
 2. **Per-game prerequisites.** FO3/FNV, Oblivion and Skyrim SE have a sit-enter
    clip (AIP-SIT-001, -002); FO4 and Starfield have none, and FO4's seat
    positions on `FURN` are not read (AIP-SIT-003, AIP-SEAT-007). Starfield has no walk source, because its `MT`
@@ -448,11 +448,15 @@ That fit is evidence, not a source, so 21 and 23 stay a verify item
   clips (1hp 19, 2ha 10, 2hh 6, 2hl 3, 2hr 21) and FO3's ships 26. In
   `sneak2hrreloadg.kf` and `sneak1hpreloadg.kf` the `Bip01 NonAccum` height
   is 25.0 for the whole clip, against 64.4–65.4 in the standing
-  `1hpreloadg.kf` and `2hrreloadd.kf`: a crouch. The clips are named per
-  weapon animation class; how the original engine picks among them is not
-  sourced (**Phase 0: verify** before the flag is consumed, settled by an
-  editor source or by observing the original game with weapons of two
-  animation classes). The flag is unconsumed until that lands.
+  `1hpreloadg.kf` and `2hrreloadd.kf`: a crouch. Shipped in rev 20:
+  `npc_spawn::load_sneak_reload_clips` resolves one clip per FO3/FNV weapon
+  animation class once per cell load, and `use_weapon_system` holds that clip
+  on the actor's `AnimationPlayer` for each `PKW3` pause between volleys,
+  handing the actor's own animation back before the next volley
+  (`crouch_to_reload_holds_the_pose_through_the_pause`). The pause is this
+  runtime's reload: auto fire, whose burst is a clip, has none, so the flag
+  does nothing there. Which clip the original picks per class is not sourced;
+  the engine's choice is §6 row 18.
 - **AIP-UW-007.** A UseWeapon package with no `PTD2` MUST fire along the
   actor's facing direction ("fire weapon in the air in the direction they
   are facing", GECK). Shipped in #6656 (`systems/script_requests.rs`).
@@ -985,6 +989,7 @@ kept for the format.
 | 15 | `PSDT` authors a month or a season (xEdit `wbPackageScheduleMonthEnum`, `Core/wbDefinitionsCommon.pas`) | Decoded; the ambient driver passes no month to the schedule test (`npc_spawn/ai_package.rs`) | — | A package that authors one runs all year. No vanilla master does, so only mod content can. AIP-SCHED-002 |
 | 16 | (withdrawn, rev 19: the player's cell is the sourced meaning of "nearby", AIP-FLG-003) | — | — | — |
 | 17 | Whether an actor closes an in-cell door behind it is not documented in the sources of §5.11 | The mover will leave it open (passage not built yet) | — | Doors a package actor opens stay open. AIP-DOOR-005 |
+| 18 | Which `sneak<class>reload<letter>.kf` the original plays for a weapon class, and over what interval (AIP-UW-006; the archive scan found the clips, not the pick) | One clip per class from [`wbWeaponAnimTypeEnum`](https://github.com/TES5Edit/TES5Edit/blob/dev-4.1.5/Core/wbDefinitionsFNV.pas) (`1hp` 3–4, `2hr` 5/7, `2ha` 6, `2hh` 8, `2hl` 9), the `g` variant first and then `a`–`f`, held for the whole `PKW3` pause between volleys | — | An actor may hold a different reload variant than the original, and crouches for the pause rather than the clip's own length. AIP-UW-006 |
 
 ---
 
@@ -1022,6 +1027,7 @@ an acceptance pass.
 | UseWeapon place, target location and blocked shot | tests in `systems::use_weapon_package` (`the_volley_waits_for_the_place_to_stand`, `the_volley_waits_for_the_target_location`) and `systems::script_requests` (`hold_fire_when_blocked_waits_for_a_movable_object_to_clear`) | none | No `UseWeaponPackageStarted` before arrival or entry, and no shot while blocked |
 | UseWeapon live | `m42-package-procedures.sh` gains a leg: a placed package with a `PLDT` (chosen in Phase 0 by the census) | FNV | `byro-dbg` `entities(UseWeaponPackageStarted)` lists the actor only after it is inside the location radius |
 | Lean marker | `resolves_kind_from_animation_type_at_the_boundary` (`attach.rs`) | none | `AnimationType` 4 resolves to `Lean`, 3 to the `Sit` default |
+| Crouch To Reload | `crouch_to_reload_holds_the_pose_through_the_pause` (`systems::script_requests`) | none | The pause between volleys holds the class's `sneak*reload*.kf` on the actor's `AnimationPlayer`, and the next volley has the actor's own clip back |
 | FO4 furniture positions | new test in `crates/plugin` (AIP-SEAT-007) on a `FURN` fixture transcribed from `Fallout4.esm` | none (fixture) | The decoded markers carry the fixture's offsets, Rotation Z and keywords |
 | Decline reporting | `--bench-hold` on FNV `ULKitchen`, then `byro-dbg` `pack.ambient` with no argument | FNV | Every actor prints a winner or a decline reason; none prints an empty result |
 | Census | `cargo test -p byroredux-plugin --test package_schedule_census -- --ignored` and `cargo test -p byroredux --bin byroredux package_install_counts -- --ignored --nocapture` (AIP-DX-003, -004) | Oblivion, FO3, FNV, Skyrim SE, FO4, Starfield masters | Every resolved referenced package is counted as installing or declining, every decline carries a `declines:` reason, and the schedule census finds a weekday origin wherever a package constrains the day. Once the AIP-DX-003 census tool lands, every procedure with authored packages also prints a §3 class, with no "unknown" row |
@@ -1098,7 +1104,7 @@ that predate revision 18 and cover later ones by their catch-all item.
 | Actors: Any is 28 or 29 | AIP-FIND-003 | the GECK Find "Object Type" dropdown order, or `VFSFreesideThugPackage` observed live |
 | The 21 and 23 weapon-class labels, and whether Hand to Hand counts as melee | AIP-UW-009 | the GECK Use Weapon "Weapon type" dropdown, or one 21, one 23 and `FortLegionarySparringPackage` (22) observed live |
 | A crouched reload pose exists | AIP-UW-006 | closed 2026-11-19: `sneak<class>reload<letter>.kf` (AIP-UW-006) |
-| How the original picks a crouched reload clip per weapon class | AIP-UW-006 | an editor source, or the original game observed with weapons of two animation classes |
+| How the original picks a crouched reload clip per weapon class | AIP-UW-006 | closed 2026-12-14 by decision: the source is still silent, so the engine's per-class pick is a recorded deviation (§6 row 18). The live `sneak*reload*.kf` check stays part of the FNV exit |
 | CastMagic target for a self-range spell or a non-reference location | AIP-CAST-001 | closed by withdrawal, rev 6 (§9, "Measured, found in Phase 4") |
 | Legacy marker refs above 14 | AIP-SEAT-002 | closed 2026-12-07: the `IDLE` records' `GetFurnitureMarkerID` tests |
 | A creature furniture-enter clip exists | AIP-SEAT-005 | closed 2026-11-19: FO3 / FNV `hillfolk2and3` and `alien` directories |
@@ -1360,3 +1366,4 @@ option.
 | 17 | 2026-11-24 | Review round 5 folded in: Oblivion target values and door gates, HEAD census and door claims, Skyrim weekday provenance, design ownership, tree classes and decline taxonomy, AIP-FIND-008, acceptance metrics, and phase exits | codex: revise |
 | 18 | 2026-12-04 | Review round 6 folded in: stale HEAD claims (Patrol doc, Lean test, sweep hits, navmesh table path, UW-003/-004 status), LE record claim as a verify item, §7.2 test names and census pass rule, month exception (AIP-G-005, §6 row 15), decision-deferred requirements stated outright, unpublished metrics and seat-rate cells, Phase 0 verify rows, §6 pointers (new AIP-NG-008, rows 15-17), document map; AIP-SEAT-002 and -SIT-002 evidence moved to NPC Spawn → AI Packages §5, AIP-WALK-003 history left to rows 12-13 | claude: revise |
 | 19 | 2026-12-07 | Phase 0 verify items answered from the editor wikis and plugin data: legacy marker refs by their `IDLE` clips (AIP-SEAT-002 now bars 19, 20 and 22 from Sit, and the importer does so; `idle-marker-census.py` checked in), creature seating (§6 row 9), Continue if PC near is the player's cell (AIP-FLG-003, §6 row 16 withdrawn), a zero duration on Oblivion's Travel, Follow and Accompany (AIP-SCHED-003), the in-cell door key rule (AIP-DOOR-003, -005), and the FO4 / Starfield leaf names (§3.2) | claude: revise |
+| 20 | 2026-12-14 | AIP-UW-006 built, so Phase 1's last unshipped requirement lands: `npc_spawn::load_sneak_reload_clips` resolves one crouched reload clip per FO3/FNV weapon animation class at cell load into `SneakReloadClips`, and `use_weapon_system` holds it through each `PKW3` pause; the per-class pick the sources never gave is a recorded engine choice (§6 row 18), the Phase 0 verify row is closed by that decision, and §7.2 gains its fixture gate | claude: revise |

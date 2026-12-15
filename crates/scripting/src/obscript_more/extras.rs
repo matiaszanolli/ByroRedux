@@ -145,6 +145,9 @@ pub struct UseWeaponOptions {
     pub always_hit: bool,
     /// Hold Fire When Blocked: no shot while a movable object is in the line of fire (AIP-UW-003).
     pub hold_fire_when_blocked: bool,
+    /// Crouch To Reload: the actor holds its crouched reload pose through each pause between volleys
+    /// (AIP-UW-006).
+    pub crouch_to_reload: bool,
 }
 
 impl byroredux_core::ecs::storage::Component for UseWeaponRequest {

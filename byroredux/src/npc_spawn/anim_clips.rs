@@ -391,6 +391,54 @@ pub(crate) fn sneak_locomotion_paths(game: GameKind) -> Option<(&'static str, Op
     }
 }
 
+/// AIP-UW-006 — resolve the crouched **reload** clips once per cell load into
+/// [`SneakReloadClips`](crate::components::SneakReloadClips): `use_weapon_system` holds the pose through
+/// each pause between volleys but has no archive provider.
+///
+/// FO3 and FNV name them `meshes\characters\_male\sneak<prefix>reload<letter>.kf`, `<prefix>` being the
+/// weapon animation class from xEdit's `wbWeaponAnimTypeEnum` (the same table
+/// [`attack_prefix`](crate::systems::vats_anim::attack_prefix) maps the VATS attack clips with): the
+/// Phase 0 archive scan found 59 in FNV — `1hp` 19, `2ha` 10, `2hh` 6, `2hl` 3, `2hr` 21 (PRD AIP-UW-006).
+/// The five classes cover the animation types 3/4, 6, 8, 9 and 5/7; melee and unarmed ship none.
+///
+/// The letter is the reload variant. **No source states which one the original engine picks** — that was
+/// the Phase 0 verify item that kept the flag unconsumed. ByroRedux tries the `g` variant first because the
+/// scan measured `1hpreloadg`/`2hrreloadg` (the crouch at `Bip01 NonAccum` 25.0), then `a`–`f`; the first one
+/// the archives hold is taken. That choice is this engine's, recorded as PRD §6 row 18.
+pub fn load_sneak_reload_clips(
+    world: &mut World,
+    tex_provider: &TextureProvider,
+    game: GameKind,
+) -> crate::components::SneakReloadClips {
+    use crate::components::SneakReloadClips;
+    let mut clips = SneakReloadClips::default();
+    if game != GameKind::Fallout3NV {
+        return clips;
+    }
+    // One clip per prefix; the animation types that share a prefix share the handle.
+    const CLASSES: [(&str, &[u8]); 5] = [
+        ("1hp", &[3, 4]),
+        ("2hr", &[5, 7]),
+        ("2ha", &[6]),
+        ("2hh", &[8]),
+        ("2hl", &[9]),
+    ];
+    for (prefix, anim_types) in CLASSES {
+        let found = ['g', 'a', 'b', 'c', 'd', 'e', 'f'].into_iter().find_map(|letter| {
+            let path = format!(r"meshes\characters\_male\sneak{prefix}reload{letter}.kf");
+            let handle = load_kf_clip_by_path(world, tex_provider, &path)?;
+            let duration = world.resource::<AnimationClipRegistry>().get(handle)?.duration;
+            Some((handle, duration))
+        });
+        if let Some(found) = found {
+            for &anim_type in anim_types {
+                clips.0.insert(anim_type, found);
+            }
+        }
+    }
+    clips
+}
+
 /// Speed jitter half-range for idle desync — NPC playback rate lands in
 /// `[1 - IDLE_SPEED_JITTER, 1 + IDLE_SPEED_JITTER]`. Small enough to read
 /// as natural variation, large enough that two NPCs on the same clip
@@ -531,5 +579,17 @@ mod tests {
         let parked = sample_rotation(&channel, 1.0).unwrap();
         assert!((parked * Vec3::NEG_Z).abs_diff_eq((start * lean) * Vec3::NEG_Z, 1e-5));
         assert_eq!(channel.translation_keys[0].value, seat_height);
+    }
+
+    /// AIP-UW-006 -- only FO3 and FNV name a `sneak<class>reload<letter>.kf` set; the other games resolve none, so
+    /// Crouch To Reload holds no pose there.
+    #[test]
+    fn crouched_reload_clips_are_resolved_only_for_the_fallout_3_and_new_vegas_set() {
+        let mut world = World::new();
+        let provider = TextureProvider::new();
+        for game in [GameKind::Oblivion, GameKind::Skyrim, GameKind::Fallout4] {
+            let clips = load_sneak_reload_clips(&mut world, &provider, game);
+            assert!(clips.0.is_empty(), "no crouched reload clips for this game");
+        }
     }
 }
