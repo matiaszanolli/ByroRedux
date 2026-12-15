@@ -7,7 +7,7 @@ engine's translation has to handle (no ingredients, no output, default count,
 NULL category), station bench data, condition functions, and the Skyrim LE vs SE
 difference. It never writes, never imports game data, and needs only the stdlib.
 
-    python3 scripts/crafting-census.py [skyrim|le-vs-se|fnv|fnv-stats|fo3|fo4|fo4-omod|fo4-xp|fo4-stats|fnv-pins|fo3-pins|fo4-pins|starfield|starfield-perks|starfield-pins|fo76|hash|all]
+    python3 scripts/crafting-census.py [skyrim|le-vs-se|fnv|fnv-stats|fo3|fo4|fo4-omod|fo4-xp|fo4-xp-fit|fo4-stats|fnv-pins|fo3-pins|fo4-pins|starfield|starfield-perks|starfield-pins|fo76|hash|all]
 
 Data roots come from the environment, defaulting to this machine's Steam library:
     BYRO_STEAM (…/steamapps/common), SKYRIM_LE_DATA (the Wine install's Data dir).
@@ -16,6 +16,7 @@ tables is the regression check.
 """
 import glob
 import hashlib
+import math
 import os
 import re
 import struct
@@ -118,6 +119,19 @@ def func_of(ctda):
 
 def u32(b):
     return struct.unpack_from("<I", b)[0]
+
+
+def lstrings(data, prefixed):
+    """(id, text) of a localised string table: a count and size, (id, offset) pairs, then the strings,
+    length-prefixed in a .dlstrings / .ilstrings and null-terminated in a .strings."""
+    count = u32(data)
+    for i in range(count):
+        string_id, offset = struct.unpack_from("<II", data, 8 + 8 * i)
+        at = 8 + 8 * count + offset
+        if prefixed:
+            yield string_id, data[at + 4:at + 4 + u32(data[at:])].rstrip(b"\0").decode("utf-8", "replace")
+        else:
+            yield string_id, data[at:data.index(b"\0", at)].decode("utf-8", "replace")
 
 
 def skyrim():
@@ -386,16 +400,81 @@ def fo4_xp():
             edid = fields.get(b"EDID", b"").rstrip(b"\0").decode("latin1")
             if settings.match(edid):
                 print(f"{m}: {edid} = {struct.unpack('<f', fields[b'DATA'])[0]:g}")
-    # A .dlstrings table: count and size, (id, offset) pairs, then length-prefixed strings.
     data = ba2_file(f"{FO4}/Fallout4 - Interface.ba2", "strings\\fallout4_en.dlstrings")
-    count = u32(data)
-    for i in range(count):
-        string_id, offset = struct.unpack_from("<II", data, 8 + 8 * i)
-        at = 8 + 8 * count + offset
-        text = data[at + 4:at + 4 + u32(data[at:])].rstrip(b"\0").decode("utf-8", "replace")
+    for string_id, text in lstrings(data, True):
         if "XP can be gained" in text:
             print(f"Fallout4 - Interface.ba2 fallout4_en.dlstrings {string_id:08X}:")
             print("\n".join(f"  {line}" for line in text.splitlines() if line.strip()))
+
+
+# Experience per crafted item at Intelligence 1, from the Fallout wiki's Chemistry station and Cooking station pages
+# (https://fallout.fandom.com/wiki/Chemistry_station_(Fallout_4), .../Cooking_station_(Fallout_4), read 2026-12-15,
+# #7761): every row whose item is an `ALCH` record with a recipe in Fallout4.esm. A community source. The other
+# rows (grenades, fireworks, add-on items) are not `ALCH` records of that master and are not checked.
+FO4_XP_WIKI = {
+    "Berry Mentats": 10, "Buffjet": 10, "Bufftats": 10, "Fury": 10, "Grape Mentats": 10, "Jet": 2,
+    "Jet Fuel": 9, "Mentats": 4, "Orange Mentats": 10, "Overdrive": 10, "Psycho": 10, "Psycho jet": 10,
+    "Psychobuff": 10, "Ultra jet": 10, "Dirty Wastelander": 6, "Purified water": 3, "Baked bloatfly": 3,
+    "Bloodbug steak": 3, "Cooked softshell meat": 7, "Crispy squirrel bits": 1,
+    "Deathclaw egg omelette": 10, "Deathclaw steak": 10, "Grilled radroach": 2, "Grilled radstag": 8,
+    "Iguana on a stick": 2, "Mirelurk cake": 10, "Mirelurk egg omelette": 4, "Mirelurk queen steak": 4,
+    "Mole rat chunks": 2, "Mutant hound chops": 2, "Mutt chops": 2, "Radscorpion egg omelette": 10,
+    "Radscorpion steak": 9, "Roasted mirelurk meat": 6, "Squirrel on a stick": 1, "Stingwing filet": 5,
+    "Yao guai ribs": 10, "Yao guai roast": 10, "Iguana soup": 5, "Noodle cup": 2, "Radstag stew": 10,
+    "Squirrel stew": 5, "Vegetable soup": 3,
+}
+
+
+def fo4_xp_fit():
+    """Whether the community table FO4_XP_WIKI follows the cooking settings the master authors (corpus §6,
+    #7761): floor(min(Base + Mult x the summed value of the recipe's ingredients, Max)). The workbench settings
+    are scored on the same rows for contrast."""
+    path = f"{FO4}/Fallout4.esm"
+    settings = {}
+    for _t, _fid, body in load(path, [b"GMST"]):
+        fields = dict(subs(body or b""))
+        edid = fields.get(b"EDID", b"").rstrip(b"\0").decode("latin1")
+        if edid.startswith(("fCookingExp", "fWorkbenchExperience")):
+            settings[edid] = struct.unpack("<f", fields[b"DATA"])[0]
+    data = ba2_file(f"{FO4}/Fallout4 - Interface.ba2", "strings\\fallout4_en.strings")
+    names = dict(lstrings(data, False))
+    value, product, recipes = {}, {}, {}
+    for t, fid, body in load(path, [b"ALCH", b"MISC", b"AMMO", b"CMPO", b"COBJ"]):
+        fields = dict(subs(body or b""))
+        if t == b"ALCH" and b"ENIT" in fields:
+            value[fid] = struct.unpack_from("<i", fields[b"ENIT"])[0]
+            if b"FULL" in fields:
+                product.setdefault(names.get(u32(fields[b"FULL"]), "").lower(), []).append(fid)
+        elif t in (b"MISC", b"AMMO", b"CMPO") and b"DATA" in fields:
+            value[fid] = struct.unpack_from("<i", fields[b"DATA"])[0]
+        elif t == b"COBJ" and b"CNAM" in fields:
+            pairs = fields.get(b"FVPA", b"")
+            recipes.setdefault(u32(fields[b"CNAM"]), [struct.unpack_from("<II", pairs, i)
+                                                       for i in range(0, len(pairs) - 7, 8)])
+
+    def award(prefix, cost):
+        return math.floor(min(settings[f"{prefix}Base"] + settings[f"{prefix}Mult"] * cost,
+                              settings[f"{prefix}Max"]))
+
+    rows = []
+    for name, xp in FO4_XP_WIKI.items():
+        fid = next((f for f in product.get(name.lower(), []) if f in recipes), None)
+        if fid is None:
+            print(f"  {name}: no recipe for an ALCH of that name")
+            continue
+        cost = sum(value.get(f, 0) * n for f, n in recipes[fid])
+        unvalued = sum(1 for f, _n in recipes[fid] if f not in value)
+        rows.append((name, xp, cost, unvalued))
+    for label, prefix in (("cooking", "fCookingExp"), ("workbench", "fWorkbenchExperience")):
+        base, mult, top = (settings[f"{prefix}{k}"] for k in ("Base", "Mult", "Max"))
+        exact = [r for r in rows if award(prefix, r[2]) == r[1]]
+        print(f"{label} settings (Base {base:g}, Mult {mult:g}, Max {top:g}): {len(exact)} of {len(rows)} rows exact")
+        if prefix == "fCookingExp":
+            for name, xp, cost, unvalued in rows:
+                if award(prefix, cost) != xp:
+                    print(f"  differs: {name}: table {xp}, rule {award(prefix, cost)} (ingredient value {cost}"
+                          f"{f', {unvalued} ingredient(s) without a value read' if unvalued else ''})")
+    print(f"ingredients without a value read, over all rows: {sum(r[3] for r in rows)}")
 
 
 def fo4_stats():
@@ -722,7 +801,7 @@ def hashes():
 
 
 JOBS = {"skyrim": skyrim, "le-vs-se": le_vs_se, "fnv": fnv, "fnv-stats": fnv_stats, "fo3": fo3, "fo4": fo4, "fo4-omod": fo4_omod, "fo4-xp": fo4_xp,
-        "fo4-stats": fo4_stats,
+        "fo4-xp-fit": fo4_xp_fit, "fo4-stats": fo4_stats,
         "starfield": starfield, "starfield-perks": starfield_perks, "fo76": fo76, "hash": hashes,
         "fnv-pins": fnv_pins, "fo3-pins": fo3_pins, "fo4-pins": fo4_pins, "starfield-pins": starfield_pins}
 
