@@ -311,8 +311,8 @@ pub(super) fn register_npc_dialogue_systems(scheduler: &mut Scheduler) {
 /// `AiCombatState` for the combat answer), `IsOwner` (`OwnerOverrides`, `ExplicitOwner`);
 /// `GetIsReference` and `GetHitLocation` read nothing the row lacks.
 ///
-/// PERK-HOOK-013 — and `ScriptGame`: `HasMagicEffect` (214) reads the active effects itself on Fallout 4 and
-/// Skyrim and through the getter on FO3 / FNV, so the evaluator asks which game is loaded (`native_has_magic_effect`).
+/// PERK-HOOK-013 — and `ScriptGame`: `HasMagicEffect` (214) reads the active effects itself on Fallout 4, Skyrim and
+/// Oblivion and through the getter on FO3 / FNV, so the evaluator asks which game is loaded (`native_has_magic_effect`).
 fn bridged_script_getter_reads(access: Access) -> Access {
     access
         .reads_resource::<byroredux_scripting::package::PackageRegistry>()

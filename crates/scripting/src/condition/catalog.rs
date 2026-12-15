@@ -441,9 +441,9 @@ pub enum ConditionFunction {
     /// `param_1`. FO3 / FNV index **161**; the ObScript getter's body.
     GetIsCurrentPackage,
     /// `HasMagicEffect(base_effect) → f32` (#6558): 1.0 while an `MGEF` `param_1` is active on the Run-On
-    /// reference. FO3 / FNV index **214**, answered by the ObScript getter's body; Fallout 4 and Skyrim author
-    /// the same function at 214 (`wbDefinitionsFO4.pas`, `wbDefinitionsTES5.pas`: `HasMagicEffect`) and read the
-    /// actor's active effects directly ([`has_magic_effect_is_native_in`]).
+    /// reference. FO3 / FNV index **214**, answered by the ObScript getter's body; Fallout 4, Skyrim and Oblivion
+    /// author the same function at 214 (`wbDefinitionsFO4.pas`, `wbDefinitionsTES5.pas`, `wbDefinitionsTES4.pas`:
+    /// `HasMagicEffect`) and read the actor's active effects directly ([`has_magic_effect_is_native_in`]).
     HasMagicEffect,
     /// `GetRestrained → f32` (#6558): 1.0 while the Run-On actor is restrained (`SetRestrained`).
     /// FO3 / FNV index **244**; the ObScript getter's body.
@@ -820,14 +820,16 @@ pub fn index_is_foreign_in(index: u32, game: GameKind) -> bool {
 
 /// Whether `game` answers `HasMagicEffect` (214) from the Run-On actor's active effects, not through the ObScript
 /// getter the FO3 / FNV bridge calls (`condition_getter_game`). xEdit authors 214 as `HasMagicEffect` with a
-/// magic-effect parameter in Skyrim and a base-effect parameter in Fallout 4, as in FO3 / FNV (each
-/// `wbDefinitions*.pas`), and the Creation Kit's *HasMagicEffect* page describes the same test: 1 while the actor is
-/// affected by a spell that can apply the effect. Fallout 4 and Skyrim are answered: Fallout 4's Idiot Savant entries
-/// on *Mod Exp* (PERK-HOOK-013) test it on their own marker effect, and Skyrim's `TGNightingaleShadowPerk`
-/// (`TGNightingaleShadowFFSelf`) and `PlayerWerewolfFeed` (`WerewolfChangeEffect` and one more) entries test it too.
-/// Another game's 214 stays Unmodelled until it has a consumer to check it by.
+/// magic-effect parameter in Oblivion (`wbFormIDCkNoReach('Magic Effect', [MGEF])`), Skyrim and Fallout 4 (a
+/// base-effect parameter), as in FO3 / FNV (each `wbDefinitions*.pas`), and the Creation Kit pages describe the same
+/// test: 1 while the actor is affected by the effect, or by a spell that can apply it. The condition's parameter is
+/// the effect's `MGEF` FormID, which is what an active effect stores on every game (an Oblivion `EFID` code resolves
+/// to it, `cast_effect`). Fallout 4's Idiot Savant entries on *Mod Exp* (PERK-HOOK-013) test it on their own marker
+/// effect, and Skyrim's `TGNightingaleShadowPerk` (`TGNightingaleShadowFFSelf`) and `PlayerWerewolfFeed` entries test it
+/// too. Vanilla Oblivion (the master and its DLC plugins) authors no 214 condition, so there its consumer is a mod's.
+/// Starfield authors 214 as well (`wbDefinitionsSF1.pas`) and stays Unmodelled until something there consumes it.
 pub fn has_magic_effect_is_native_in(game: GameKind) -> bool {
-    matches!(game, GameKind::Fallout4 | GameKind::Skyrim)
+    matches!(game, GameKind::Fallout4 | GameKind::Skyrim | GameKind::Oblivion)
 }
 
 /// Whether an authored `GetActorValue` (14) stores its `param_1` as an

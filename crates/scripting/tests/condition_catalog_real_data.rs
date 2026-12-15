@@ -174,6 +174,72 @@ fn oblivion_dialogue_declined_by_unmodeled_conditions() {
     assert_eq!(declined_greetings, 450, "declined Oblivion GREETING INFOs moved");
 }
 
+/// Oblivion `HasMagicEffect` (214), which xEdit authors with an `MGEF` FormID parameter
+/// (`wbFormIDCkNoReach('Magic Effect', [MGEF])`) while a spell names its effects by 4-character code. No vanilla
+/// Oblivion record tests 214 (the master and its DLC plugins were scanned), so this follows a real spell's effect
+/// through `cast_effect` to the condition: the active effect stores the resolved `MGEF` FormID, the form a 214
+/// condition names, and the condition reads true while the actor carries it.
+#[test]
+#[ignore = "needs Oblivion.esm on disk"]
+fn oblivion_has_magic_effect_condition_sees_a_spells_effect() {
+    use byroredux_plugin::esm::records::condition::{ComparisonOp, ConditionValue};
+    use byroredux_scripting::condition::{evaluate_condition, ConditionContext};
+    use byroredux_scripting::magic_effects::{cast_effect, ActiveEffect, ActiveMagicEffects};
+    let Some(index) = oblivion_index() else {
+        common::require_or_skip("Oblivion.esm", &"oblivion_index()");
+        eprintln!("SKIP: Oblivion.esm not found");
+        return;
+    };
+    let item = index
+        .spells
+        .values()
+        .flat_map(|spell| spell.effects.iter())
+        .find(|item| index.resolve_magic_effect(item.effect_form_id).is_some())
+        .expect("a vanilla spell has an effect whose code resolves");
+    let mgef = cast_effect(&index, item).mgef;
+    assert!(
+        index.magic_effects.contains_key(&mgef),
+        "the active effect stores the MGEF FormID, not the 4-character code {:?}",
+        item.effect_form_id.to_le_bytes()
+    );
+
+    let mut world = World::new();
+    byroredux_scripting::register(&mut world);
+    world.insert_resource(byroredux_scripting::ScriptGame(GameKind::Oblivion));
+    let actor = world.spawn();
+    let condition = Condition {
+        function_index: 214,
+        comparator: ComparisonOp::Eq,
+        comparand: ConditionValue::Literal(1.0),
+        param_1: mgef,
+        ..Condition::default()
+    };
+    let ctx = ConditionContext::for_subject(actor);
+    assert!(is_modeled(&world, &condition), "214 is answered on Oblivion");
+    assert!(!evaluate_condition(&condition, &world, &ctx), "no effect on the actor");
+    world.insert(
+        actor,
+        ActiveMagicEffects(vec![ActiveEffect {
+            source: 0,
+            mgef,
+            caster: 0,
+            script: 0,
+            duration: 60.0,
+            indefinite: false,
+            elapsed: 0.0,
+            started: true,
+            ending: false,
+            value: None,
+            ticks: 0,
+            locals: Vec::new(),
+            ref_locals: Vec::new(),
+            suspended: false,
+            effect_index: 0,
+        }]),
+    );
+    assert!(evaluate_condition(&condition, &world, &ctx), "the spell's effect is on the actor");
+}
+
 fn skyrim_index() -> Option<EsmIndex> {
     let dir = std::env::var(test_paths::SKYRIM_SE_ENV)
         .unwrap_or_else(|_| test_paths::SKYRIM_SE_DEFAULT.into());

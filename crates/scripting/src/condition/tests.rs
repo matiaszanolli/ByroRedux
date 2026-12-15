@@ -2466,8 +2466,8 @@ fn fo3_fnv_package_and_stance_getters_are_bridged_to_the_vm() {
             let mut world = World::new();
             crate::register(&mut world);
             world.insert_resource(crate::ScriptGame(game));
-            // 214 is also read natively on Fallout 4 and Skyrim (`has_magic_effect_reads_the_active_effects_natively`).
-            let modeled = game == Fallout3NV || (index == 214 && matches!(game, Fallout4 | Skyrim));
+            // 214 is also read natively on every other game here (`has_magic_effect_reads_the_active_effects_natively`).
+            let modeled = game == Fallout3NV || index == 214;
             assert_eq!(is_modeled(&world, &condition), modeled, "{index} on {game:?}");
         }
     }
@@ -2485,14 +2485,15 @@ fn fo3_fnv_package_and_stance_getters_are_bridged_to_the_vm() {
     assert!(evaluate_condition(&cond_params(244, 0, 0, 1.0), &world, &ctx(actor)), "SetRestrained 1");
 }
 
-/// PERK-HOOK-013 — Fallout 4 and Skyrim author `HasMagicEffect` at 214 as FO3 / FNV do (`wbDefinitionsFO4.pas`,
-/// `wbDefinitionsTES5.pas`), and answer it from the Run-On actor's active effects without the ObScript getter, which
-/// declines there. Idiot Savant's *Mod Exp* entries test it on the perk's own marker effect (Fallout 4), and
-/// `TGNightingaleShadowPerk` on the Nightingale shadow effect (Skyrim). Oblivion authors it too and is not answered.
+/// PERK-HOOK-013 — Fallout 4, Skyrim and Oblivion author `HasMagicEffect` at 214 as FO3 / FNV do
+/// (`wbDefinitionsFO4.pas`, `wbDefinitionsTES5.pas`, `wbDefinitionsTES4.pas`), and answer it from the Run-On actor's
+/// active effects without the ObScript getter, which declines there (Oblivion's bridge answers four other ids). Idiot
+/// Savant's *Mod Exp* entries test it on the perk's own marker effect (Fallout 4), and `TGNightingaleShadowPerk` on the
+/// Nightingale shadow effect (Skyrim). Starfield authors it too and is not answered.
 #[test]
 fn has_magic_effect_reads_the_active_effects_natively() {
     use crate::magic_effects::{ActiveEffect, ActiveMagicEffects};
-    use byroredux_plugin::esm::reader::GameKind::{Fallout4, Oblivion, Skyrim};
+    use byroredux_plugin::esm::reader::GameKind::{Fallout4, Oblivion, Skyrim, Starfield};
     const BOOST: u32 = 0x0001_F6B3;
     let effect = |mgef| ActiveEffect {
         source: 1,
@@ -2511,7 +2512,7 @@ fn has_magic_effect_reads_the_active_effects_natively() {
         suspended: false,
         effect_index: 0,
     };
-    for game in [Fallout4, Skyrim] {
+    for game in [Fallout4, Skyrim, Oblivion] {
         let mut world = World::new();
         crate::register(&mut world);
         world.insert_resource(crate::ScriptGame(game));
@@ -2531,10 +2532,10 @@ fn has_magic_effect_reads_the_active_effects_natively() {
         assert!(!holds(&world, 0.0), "{game:?}");
     }
 
-    // Oblivion authors 214 the same way but nothing there consumes it yet.
+    // Starfield authors 214 the same way but nothing there consumes it yet.
     let mut world = World::new();
     crate::register(&mut world);
-    world.insert_resource(crate::ScriptGame(Oblivion));
+    world.insert_resource(crate::ScriptGame(Starfield));
     assert!(!is_modeled(&world, &cond_params(214, BOOST, 0, 1.0)));
 }
 
