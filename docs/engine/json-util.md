@@ -39,7 +39,9 @@ a lowercased key to its value or list. A form is `"0x<local id, hex>|<plugin fil
   the same per-game, per-profile scheme MCM Helper's settings use. It reads that copy first, else a mod root's
   shipped `SKSE/Plugins/…` file (loose files, as PapyrusUtil reads them).
 - **Bounds** (engine rules, the "bounded size" of Q5). A file is at most 4 MiB, read or written, and a session
-  keeps at most 256 files open. `*ListResize` stops at 500 entries (`StorageUtil.psc`).
+  keeps at most 256 files open. `*ListResize` stops at 500 entries (`StorageUtil.psc`). A path index stops
+  below 838,860, and a path write that would leave a document's arrays holding more `null`s than that is refused
+  (an array that long of `null`s no longer fits in a file).
 - **Forms** go through the session's load order: a form is written with its plugin's file name and local id,
   and read back through the same identity, so a reorder does not change what a file names. A temporary form
   (`…|<type>.FF`), and a form not in the load order, read as None.

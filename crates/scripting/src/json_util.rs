@@ -36,6 +36,7 @@ pub const MAX_OPEN_FILES: usize = 256;
 pub const MAX_RESIZE: usize = 500;
 /// The largest array a path index may grow (#7821): `null,` is five bytes, so an array longer than this could not be
 /// written inside [`MAX_FILE_BYTES`] anyway, and an unbounded `[N]` would allocate `N` elements for one script call.
+/// For the same reason it is the most `null` array elements a path write may leave a document holding (#8054).
 pub const MAX_PATH_INDEX: usize = MAX_FILE_BYTES / 5;
 /// The default folder a name is relative to, under `SKSE/Plugins/`.
 const STORAGE_DIR: &str = "storageutildata";
@@ -159,6 +160,32 @@ fn parse_path(path: &str) -> Option<Vec<Segment>> {
         }
     }
     Some(segments)
+}
+
+/// The `null`s that setting `segments` under `root` would pad arrays with.
+fn path_padding(root: &Json, segments: &[Segment]) -> usize {
+    let mut node = Some(root);
+    let mut padding = 0_usize;
+    for segment in segments {
+        node = match segment {
+            Segment::Member(name) => node.and_then(|node| node.get(name.as_str())),
+            Segment::Index(index) => {
+                let array = node.and_then(Json::as_array);
+                padding = padding.saturating_add(index.saturating_sub(array.map_or(0, Vec::len)));
+                array.and_then(|array| array.get(*index))
+            }
+        };
+    }
+    padding
+}
+
+/// The `null` elements the arrays under `node` hold.
+fn null_elements(node: &Json) -> usize {
+    match node {
+        Json::Array(items) => items.iter().map(|item| if item.is_null() { 1 } else { null_elements(item) }).sum(),
+        Json::Object(map) => map.values().map(null_elements).sum(),
+        _ => 0,
+    }
 }
 
 /// One document of typed values: a `JsonUtil` file, or one `StorageUtil` object's values. Its sections are
@@ -301,6 +328,12 @@ impl ValueDoc {
         };
         // #7821 — refused whole, before the document is touched: an index this far out would size the array to it.
         if segments.iter().any(|segment| matches!(segment, Segment::Index(index) if *index >= MAX_PATH_INDEX)) {
+            return false;
+        }
+        // #8054 — and the gaps add up, over the indices of one path and over separate arrays. Only a write that
+        // skips past an array's end pads it, so appends and overwrites never pay for the count.
+        let padding = path_padding(&self.root, &segments);
+        if padding > 0 && padding.saturating_add(null_elements(&self.root)) > MAX_PATH_INDEX {
             return false;
         }
         let mut node = &mut self.root;
@@ -786,6 +819,26 @@ pub(crate) mod tests {
         assert!(doc.set_path(&format!(".a[{last}]"), Json::from("x")));
         assert_eq!(doc.path(".a").and_then(Json::as_array).map(Vec::len), Some(MAX_PATH_INDEX));
         assert!(!doc.set_path(&format!(".a[{MAX_PATH_INDEX}]"), Json::from("x")));
+    }
+
+    /// #8054 — the bound is on the padding a document holds, not on one index: nested indices and separate paths
+    /// add up, while a write that pads nothing (an append, an overwrite) is never refused for it.
+    #[test]
+    fn path_padding_adds_up_across_a_path_and_a_document() {
+        let mut doc = ValueDoc::from_root(serde_json::from_str(r#"{ "keep": [1] }"#).unwrap());
+        let half = MAX_PATH_INDEX / 2 + 1;
+        // Each index is allowed alone; the two arrays they would pad are not.
+        assert!(!doc.set_path(&format!(".a[{half}][{half}]"), Json::from("x")));
+        assert_eq!(doc.path(".a"), None, "refused before the document is touched");
+        assert!(doc.set_path(&format!(".a[{half}]"), Json::from("x")));
+        assert!(!doc.set_path(&format!(".b[{half}]"), Json::from("x")), "a second path adds to the first");
+        assert_eq!(doc.path(".b"), None);
+        assert!(doc.set_path(".a[0]", Json::from("y")), "an overwrite pads nothing");
+        assert!(doc.set_path(&format!(".a[{}]", half + 1), Json::from("y")), "nor does an append");
+        assert!(doc.set_path(".keep[1]", Json::from(2)));
+        // The count is what the document holds now, so removing the padded array frees it.
+        assert!(doc.clear_path(".a"));
+        assert!(doc.set_path(&format!(".b[{half}]"), Json::from("x")));
     }
 
     /// `JsonUtil`'s path functions over jsoncpp paths: `.member` and `[index]`, created as needed on set.
