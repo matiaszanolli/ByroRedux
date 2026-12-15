@@ -328,13 +328,16 @@ in-scope master. Draft the zone table. Write the shape design in SKYAL. Take
 the §10 decisions. Exit: a checked-in baseline table, and a zone table in
 which every row cites a source or says "art direction".
 
-**Phase 1 — Shape and motion.** CLD-SHAPE-001 to -007, -009, -010, CLD-MOT,
-CLD-PERF, on the cumulus type. Exit: CLD-SHAPE-003, CLD-SHAPE-010,
-CLD-MOT-001 and CLD-PERF-001 pass, and the owner accepts the cumulus
-captures.
+**Phase 1 — Shape, motion and the type axis.** CLD-SHAPE-001 to -007, -009,
+-010, CLD-MOT, CLD-PERF, and the type axis of §3.1 (0 stratus, 0.5
+stratocumulus, 1 cumulus) as the input to the height profile. Exit:
+CLD-SHAPE-003, CLD-SHAPE-005, CLD-SHAPE-010, CLD-MOT-001 and CLD-PERF-001
+pass, and the owner accepts the capture sheet of all types.
 
-**Phase 2 — Types and weather.** The type axis, CLD-SHAPE-008, CLD-WX. Exit:
-CLD-WX-003 passes and the owner accepts the capture sheet of all types.
+**Phase 2 — Weather-driven types.** Choosing the type on Phase 1's axis from
+the §3.3 signals, plus CLD-SHAPE-008 and CLD-WX. Exit: CLD-WX-003 passes and
+the owner accepts the capture sheet of the fair, overcast, rain and thunder
+skies.
 
 **Phase 3 — Zones.** CLD-ZONE and the smoke script, wave 1 then wave 2. Exit:
 `docs/smoke-tests/cloud-styles.sh` passes on every in-scope title.
@@ -395,3 +398,4 @@ CLD-WX-003 passes and the owner accepts the capture sheet of all types.
 | 3 | 2026-12-08 | PROPOSED → APPROVED | owner: approved |
 | 4 | 2026-12-08 | APPROVED → ACTIVE: #7938–#7942 filed; the Phase 0 verify items are in #7939 | — |
 | 5 | 2026-12-08 | Phase 0 findings. Correction: §3.4 row 9 and CLD-WX-003 said the deck stays sparse at high coverage; measured, it is a full sheet. Direct sun is now measured on the cloud shadow map, not on loaded terrain. Cloud GPU time no longer adds the nested shadow bracket. Verify items closed. §3.4 row 11 records the motion change landed under Q3 | — |
+| 6 | 2026-12-14 | The type axis (§3.1) moved from Phase 2 to Phase 1: it is CLD-SHAPE-005's own input and was already built beside the cumulus shape. Phase 2 now only chooses the type from the §3.3 signals, and each phase's exit capture sheet is its own (#7940 / #7941). No requirement changed | owner: decided |

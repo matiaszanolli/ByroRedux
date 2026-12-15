@@ -4,14 +4,14 @@ ByroRedux plays Bethesda `.kf` animation files (and NIF-embedded
 controllers) on named ECS entities. The pipeline is split between
 `byroredux-nif` (parsing the .kf / embedded controllers into generic
 clip data), `byroredux-core::animation` (the runtime — clip registry,
-players, blending, interpolation,), and
+players, blending, interpolation), and
 the `animation_system` in the binary crate (the per-frame tick that
 walks ECS players/stacks and writes target transforms + sampled
 channels).
 
 Source:
 - Parser / import: [`crates/nif/src/anim/`](../../crates/nif/src/anim/) — Session 35 split into per-phase siblings (`entry`, `sequence`, `controlled_block`, `transform`, `bspline`, `channel`, `keys`, `coord`, `types`)
-- Runtime: [`crates/core/src/animation/`](../../crates/core/src/animation/) — Session 34 split (`types`, `registry`, `player`, `stack`, `controller`, `root_motion`, `interpolation`, `text_events`)
+- Runtime: [`crates/core/src/animation/`](../../crates/core/src/animation/) — Session 34 split (`types`, `registry`, `player`, `stack`, `root_motion`, `interpolation`, `text_events`), plus `named_sequences`
 - Conversion glue: [`byroredux/src/anim_convert.rs`](../../byroredux/src/anim_convert.rs)
 - Per-frame system: [`byroredux/src/systems/animation.rs`](../../byroredux/src/systems/animation.rs) — Session-34 split out of the old `systems.rs`
 
@@ -36,6 +36,8 @@ crates/core/src/animation/
 ├── types.rs          CycleType, KeyType, key structs (Translation/Rotation/Scale + AnimFloat/Color/Bool),
 │                     TransformChannel/Float/Color/Bool/TextureFlip channels, FloatTarget/ColorTarget, AnimationClip
 ├── registry.rs       AnimationClipRegistry — Resource holding clips by u32 handle, with a path→handle memo
+├── named_sequences.rs
+│                     NamedSequences — ECS Component: a placed object's sequence name → clip handle
 ├── player.rs         AnimationPlayer — ECS Component + free fn advance_time(player, clip, dt)
 ├── stack.rs          AnimationLayer, AnimationStack — weighted layer mixing + blend-in/out, sample_blended_transform
 ├── root_motion.rs    RootMotionDelta(Vec3) component + split_root_motion() helper

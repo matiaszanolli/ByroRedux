@@ -42,7 +42,7 @@ each crate's `tests/` directory and the binary crate's own
 - **Names + StringPool** — attach, find_by_name, missing pool, missing components
 - **Math + types** — `Vec3`/`Quat` round-trips, `Color`, `NiTransform` defaults
 - **Form IDs** — pool allocation, plugin slot mapping, content-addressed identity
-- **Animation engine** — the `crates/core/src/animation/` submodule split (`types`, `registry`, `player`, `stack`, `root_motion`, `interpolation`, `text_events`, `controller`) carries clip registry, player advance, blending stack, root-motion split, and the interpolation kernels (linear, Hermite, TBC tangents, translation/rotation/scale/float/color/bool sampling)
+- **Animation engine** — the `crates/core/src/animation/` submodule split (`types`, `registry`, `player`, `stack`, `root_motion`, `interpolation`, `text_events`) carries clip registry, player advance, blending stack, root-motion split, and the interpolation kernels (linear, Hermite, TBC tangents, translation/rotation/scale/float/color/bool sampling)
 
 ### NIF — `byroredux-nif`
 - **Header parser** — minimal Skyrim header, blocks + strings, NetImmerse pre-Gamebryo, BSStreamHeader for FO4/FO76, user_version threshold

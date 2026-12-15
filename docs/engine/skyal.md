@@ -271,8 +271,9 @@ Still open:
   dropped from 0.182 to 0.136; edge high-frequency energy from 0.72 to 0.64.
 * **Cloud type** (stratus / cumulus / cumulonimbus). The height profile and
   shape now follow a type value (§2.6.6), but it is only the existing storm
-  weight turned round. The type axis from weather signals is Phase 2 of the
-  [Cloud Styles PRD](../prd/cloud-styles.md).
+  weight turned round. The type axis is Phase 1 of the
+  [Cloud Styles PRD](../prd/cloud-styles.md); choosing it from weather signals
+  is Phase 2 (#7940 / #7941).
 * ~~**Coverage mapping provenance.**~~ **Documented as an engine choice
   (W3.14 census, 2026-09-18).** Coverage is `SkyDome::weather_aurora.z`,
   derived in `env_translate::fog_coverage_from_weather` as a fixed
@@ -750,7 +751,9 @@ choice tuned on captures.
 | Sunlit rim | Toward the sun, radiance above `CLOUD_RIM_KNEE` rolls off to `CLOUD_RIM_LIMIT`; sheets take `CLOUD_SHEET_SUN` of the direct sun. Both depart from the sourced lighting of §2.3. The values (0.5, 0.6, 0.1) are the owner's pick of two captured strengths | A hard white outline round clouds, and a bright band round every opening of an overcast |
 | Marches | View, sun and shadow marches stop at `cloud_ceiling`; the shadow bake takes 10 samples | Cost |
 
-The type driving the profiles is 1 minus the existing storm weight. The anvil
+The type driving the profiles is 1 minus the existing storm weight. The type
+axis as an explicit state is Phase 1's own remaining work (PRD §9): it moved
+there from Phase 2 because both feed the same CLD-SHAPE-005 profile. The anvil
 (CLD-SHAPE-008), coverage as the drawn cloud amount (CLD-WX-003) and layer
 base and thickness in `SkyDome` are not built.
 
