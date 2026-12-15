@@ -14,8 +14,7 @@ the pipeline, then drill into the linked doc for the stage you care about.
 > (`app_events.rs` / `app_frame.rs`) and the 2026-09-09 `boot/` split left
 > every line anchor pointing at the wrong code. Citations are now
 > `file` + function rather than `file:line`, so they survive edits inside a
-> file. [Game Loop](game-loop.md) still describes an older `main.rs`-centric
-> shape and needs its own reconciliation pass.
+> file. Sections 1 and 7 were re-checked on 2026-12-14.
 
 **Scope**: the interior-cell-load path (`--esm X.esm --cell Y --bsa Z`),
 the most uniformly supported path across all seven games. Exterior-grid
@@ -26,10 +25,12 @@ stages 4 onward but branch earlier — noted inline where relevant.
 
 `fn main()` (`byroredux/src/main.rs`) is a thin shell: it routes the
 `texture-upscale` subcommand to its own CLI and otherwise calls
-`boot::run()`. Despite what [Game Loop](game-loop.md) currently says, the
-real CLI/boot logic doesn't live in `main.rs` — `pub(crate) fn run()`
-(`byroredux/src/boot/mod.rs`) builds the `winit::EventLoop`, constructs the
-`App`, and calls `event_loop.run_app(&mut app)`.
+`boot::run()`. The CLI/boot logic is in `byroredux/src/boot/`:
+`pub(crate) fn run()` (`boot/mod.rs`) rewrites argv (`expand_boot_request`,
+then `expand_game_profile_args`, both in `boot/cli.rs`), builds the
+`winit::EventLoop`, constructs the `App`, and calls
+`event_loop.run_app(&mut app)`. See [Game Loop](game-loop.md) for the full
+startup sequence.
 
 `App` implements `winit::ApplicationHandler` in
 `byroredux/src/app_events.rs` (split out of `main.rs` by #2731).
@@ -130,21 +131,33 @@ See [ECS](ecs.md) for the component/storage model this populates into.
 
 ## 7. Per-frame scheduler tick
 
-The `Scheduler` is built once during `boot::run()`, in
-[`boot::schedule::mod::Scheduler`](../../crates/boot/src/schedule/mod.rs),
-with per-stage registrations split one file per stage under
-`crates/boot/schedule/` (`early.rs`,
-[`boot::schedule::update::mod::Scheduler`](../../crates/boot/src/schedule/update/mod.rs) plus
-a directory); `update.rs` does not exist as a separate file.
-  cleanup.
+The `Scheduler` is built once, when `boot::run()` constructs the `App`:
+`App::new` (`byroredux/src/main.rs`) calls `build_scheduler()`
+([`byroredux/src/boot/schedule/mod.rs`](../../byroredux/src/boot/schedule/mod.rs)).
+Registrations are split by stage under `byroredux/src/boot/schedule/`, listed
+here in run order:
+
+- **Early** (`early.rs`): VATS, sneak stance, weather, script timers.
+- **Update** (`update/mod.rs`, which calls its segment files in the order
+  `interaction_and_crime.rs`, `combat.rs`, `quest_scene.rs`,
+  `script_runtime.rs`, `player_animation.rs`): gameplay, scripting and
+  animation.
+- **PostUpdate** (`post_update.rs` and `post_update/`): transform propagation,
+  particles, sandbox seating, combat feedback, world bounds.
+- **PrePhysics** (`pre_physics.rs`): blocking colliders, the player controller,
+  AI movement and walk animation.
+- **Physics** (`physics.rs`): `physics_sync_system`.
+- **Late** (`late.rs` and `late/`): camera follow and billboards, ragdoll and
+  water, audio, extension and script dispatch, event cleanup.
+
+The system-by-system table is in
+[Game Loop](game-loop.md#the-system-schedule-m27-declared-access).
 
 Driven from `App::about_to_wait` (`byroredux/src/app_events.rs`), which
 calls `self.scheduler.run(&self.world, dt)` before rendering the frame. (A
 priming zero-dt run also fires once in `resumed()`, after `setup_scene`.)
 See [ECS](ecs.md) for the scheduler/stage model itself and
-[Game Loop](game-loop.md) for the winit event wiring — note its
-`main.rs`-centric framing predates the #2731 `app_events.rs` /
-`app_frame.rs` split and the `boot/` split, and is due a refresh.
+[Game Loop](game-loop.md) for the winit event wiring.
 
 ## 8. Render data collection
 

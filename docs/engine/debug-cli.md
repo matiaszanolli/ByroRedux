@@ -1617,7 +1617,7 @@ NIF import cache:
 byro> systems
   [n] fly_camera_system
   ... (illustrative — the live list depends on which gameplay/scripting
-       systems main.rs registered; debug_drain_system is last) ...
+       systems build_scheduler registered; debug_drain_system is last) ...
 
 byro> screenshot debug_frame.png
 Screenshot saved: screenshots/debug_frame.png
@@ -1628,9 +1628,10 @@ byro> quit
 > The `systems` list above is illustrative. The engine registers a
 > game-dependent set (camera/player controller, weather, animation, particles,
 > footsteps, metrics sampling, transform/world-bound propagation, scripting
-> dispatch systems, …) in `byroredux/src/main.rs`; the debug drain system is
-> always the last (`Stage::Late` exclusive). Run `systems` against your live
-> session for the authoritative order.
+> dispatch systems, …) in `build_scheduler` (`byroredux/src/boot/schedule/`);
+> the debug drain system, added after it by `debug_server::start`, is always the
+> last (`Stage::Late` exclusive). Run `systems` against your live session for the
+> authoritative order.
 
 ### Client-side commands (no network round-trip)
 

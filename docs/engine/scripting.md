@@ -108,11 +108,13 @@ workspace total is maintained in [ROADMAP.md](../../ROADMAP.md#project-stats).
 
 ### The frame lifecycle (M47.0)
 
-The scheduler in [`byroredux/src/main.rs`](../../byroredux/src/main.rs) wires the
-scripting systems in this order:
+`build_scheduler`
+([`byroredux/src/boot/schedule/mod.rs`](../../byroredux/src/boot/schedule/mod.rs))
+wires the scripting systems in three roles (the system-by-system run order is in
+[Game Loop](game-loop.md#the-system-schedule-m27-declared-access)):
 
-1. **Tick systems** (Update stage): `timer_tick_system`,
-   `recurring_update_tick_system` count down their components and emit
+1. **Tick systems**: `timer_tick_system` (Early stage) and
+   `recurring_update_tick_system` (Update stage) count down their components and emit
    `TimerExpired` / `OnUpdateEvent` markers. (Both halves are dormant in
    production — see [Timers and recurring
    updates](#timers-and-recurring-updates); the M47.2 VM's update

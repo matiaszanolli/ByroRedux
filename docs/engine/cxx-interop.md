@@ -75,8 +75,8 @@ callable from Rust** — `native_hello()`, declared in
   `unsafe extern "C++"` and implemented in `native_utils.cpp`.
 
 The binary crate calls `native_hello()` at startup to verify the bridge is
-linked correctly. In `byroredux/src/main.rs`, immediately after the
-`"ByroRedux starting"` log line, it logs the C++ greeting:
+linked correctly. In `boot::run()` (`byroredux/src/boot/mod.rs`), immediately
+after the `"ByroRedux starting"` log line, it logs the C++ greeting:
 
 ```rust
 log::info!("ByroRedux starting");

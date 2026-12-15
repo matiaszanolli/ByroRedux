@@ -1,27 +1,33 @@
 # Game Loop
 
-The game loop lives in [`boot::run()`](../../crates/boot/src/lib.rs), which
-initialises the ECS world and per-frame scheduler.  CLI args are parsed in
-[`boot::cli::parse_args()`](../../crates/boot/src/cli.rs) and
-[`boot::mod::run()`](../../crates/boot/src/mod.rs), not inline in `main.rs`.
+The game loop lives in the binary crate. `fn main()`
+([`byroredux/src/main.rs`](../../byroredux/src/main.rs)) is a thin dispatcher:
+it answers `--help` / `--version`, routes the `texture-upscale` subcommand, and
+otherwise calls `boot::run()`
+([`byroredux/src/boot/mod.rs`](../../byroredux/src/boot/mod.rs)), which reads the
+command line, builds the winit `EventLoop` and the `App`, and runs the loop. The
+`App` struct and `App::new` are in `main.rs`; its winit `ApplicationHandler` impl
+is in [`byroredux/src/app_events.rs`](../../byroredux/src/app_events.rs). CLI
+arguments choose between several scene-loading entry points; the default is the
+spinning-cube demo. Once a scene is loaded, the per-frame tick runs the same ECS
+schedule regardless of how the scene was created.
 
-> **Currency note.** Reconciled 2026-12-09 against the current tree
-> (the `App`/scheduler wiring shifted substantially after the
-> 2026-04-07 version of this doc: `systems.rs` was split into a
-> `systems/` submodule tree in Session 34, the M27 declared-access
-> scheduler landed, the render path moved off `RedrawRequested` into
-> `about_to_wait` (Phase 14), and an egui debug-UI overlay + metrics
-> sampling were added). Function/struct/path names below are checked
-> against `boot::run()`, `boot::cli::parse_args()`, and
-> [`crates/core/src/ecs/scheduler.rs`](../../crates/core/src/ecs/scheduler.rs).
+> **Currency note.** The CLI entry points, startup sequence, schedule stage
+> placement and file locations were checked against the tree on 2026-12-14. The
+> schedule table's system names are also held by the
+> `every_registered_system_is_named_in_the_live_schedule_table` test. The
+> per-frame step list and the `App` struct excerpt below are abridged.
 
 ## CLI entry points
 
-CLI args are parsed inline in [`byroredux/src/main.rs`](../../byroredux/src/main.rs)
-(scanning `effective_args()`, not a derive-macro `Args` type) and in
-[`byroredux/src/scene.rs`](../../byroredux/src/scene.rs)'s `setup_scene`.
-The thin parser helpers (`parse_string_arg`, `parse_vec3_arg`,
-`effective_args`, `set_effective_args`) live in
+`boot::run()` rewrites and reads the command line. The two expanders,
+`expand_boot_request` (`--boot`) and `expand_game_profile_args` (`--game`), are
+in [`byroredux/src/boot/cli.rs`](../../byroredux/src/boot/cli.rs); scene
+selection happens in
+[`byroredux/src/scene.rs`](../../byroredux/src/scene.rs)'s `setup_scene`. There
+is no derive-macro `Args` type: readers scan the expanded argument list. The thin
+parser helpers (`parse_string_arg`, `parse_vec3_arg`, `effective_args`,
+`set_effective_args`) live in
 [`byroredux/src/cli_args.rs`](../../byroredux/src/cli_args.rs).
 
 | Args | Scene loaded |
@@ -61,13 +67,16 @@ Selected modifier / diagnostic flags (all read from `effective_args()`):
 | `--rotation-mode 0..=3` | Diagnostic switch for the REFR Euler→Y-up conversion |
 | `--games-root PATH` | Base directory for `--game` profile expansion |
 
-`--game <key>` is expanded **before** anything else reads argv:
-`expand_game_profile_args` rewrites it into the underlying
-`--esm` / `--bsa` / `--textures-bsa` / `--materials-ba2` set. The
-expanded list is then frozen into a process-wide
+The command line is rewritten **before** any scene or diagnostic flag is read
+(only the logger install, which looks for `--debug`, comes first):
+`expand_boot_request` turns `--boot <path>` into the equivalent flags,
+`expand_game_profile_args` turns `--game <key>` into the underlying
+`--esm` / `--bsa` / `--textures-bsa` / `--materials-ba2` set, and
+`plugin_activation::activate_plugin_args` puts the `--master` list into load
+order. The result is then frozen into a process-wide
 `effective_args()` singleton (`cli_args::set_effective_args`) so every
 downstream reader (scene setup, the NIF loader, debug-server loads,
-cell-transition rebuilds) sees the post-expansion flags instead of
+cell-transition rebuilds) sees the rewritten flags instead of
 re-reading raw `std::env::args()`.
 
 Each entry point lives in a small module
@@ -81,26 +90,36 @@ exists.
 
 ## Startup Sequence
 
+This is `boot::run()` in
+[`byroredux/src/boot/mod.rs`](../../byroredux/src/boot/mod.rs):
+
 ```
-1. expand_game_profile_args(argv)  → effective_args() singleton seeded
-2. env_logger from RUST_LOG (--debug forces "debug"); init_tracing()
-3. Verify C++ bridge (byroredux_cxx_bridge::ffi::native_hello())
-4. Detect early-exit flags (after logging/tracing/bridge-verify):
-     --sf-smoke   → sf_smoke::run(), return
-     --cmd        → headless command run (rejects cell/asset flags), return
-5. App::new(debug_mode, &args):
-     - Create World, insert the built-in resources (see below)
-     - Register scripting + physics component storages
-     - Build the ScriptRegistry (papyrus_demo spawners — M47.0)
-     - Build the Scheduler (M27 declared-access schedule — see below)
-     - Snapshot SystemList + SchedulerAccessReport into the World
-     - Build the console CommandRegistry resource
-     - Start the debug server (feature "debug-server", port 9876 / BYRO_DEBUG_PORT)
-6. Stash bench/screenshot/camera-override args onto the App
-7. event_loop.run_app(&mut app)  → enters winit's ApplicationHandler
+1. init_logging: env_logger from RUST_LOG (--debug forces "debug"), then init_tracing()
+2. expand_boot_request → expand_game_profile_args   (boot/cli.rs)
+     → activate_plugin_args → set_effective_args    (effective_args() singleton seeded)
+3. Parse the bench / capture / camera flags and the renderer config
+4. Verify the C++ bridge (byroredux_cxx_bridge::ffi::native_hello())
+5. Headless early exits: --sf-smoke, --list-cells, --import-load-order, --preflight,
+     --plugin-report, --cmd (rejects cell/asset flags)
+6. EventLoop::new()
+7. App::new(debug_mode, &args, renderer_config)      (main.rs):
+     - boot::build_world      (boot/world.rs): World, built-in resources,
+       component storages, an empty ScriptRegistry
+     - install the settings registry, load requested extensions
+     - boot::build_scheduler  (boot/schedule/mod.rs): the M27 declared-access
+       schedule, see below
+     - start the debug server (feature "debug-server"; debug builds or
+       BYRO_DEBUG_SERVER=1; port 9876 / BYRO_DEBUG_PORT)
+     - boot::install_runtime_registries (boot/registries.rs): access-report
+       assertions, SystemList, SchedulerAccessReport, console CommandRegistry,
+       save registry
+8. Stash the bench / capture / camera options onto the App
+9. event_loop.run_app(&mut app)  → winit's ApplicationHandler (app_events.rs)
 ```
 
-`App::new` inserts a large built-in resource set into the `World`,
+`boot::build_world`
+([`byroredux/src/boot/world.rs`](../../byroredux/src/boot/world.rs)) inserts a
+large built-in resource set into the `World`,
 including (non-exhaustive): `DeltaTime(0.0)`, `TotalTime(0.0)`,
 `EngineConfig`, `DebugStats`, `ScratchTelemetry`, `SkinCoverageStats`,
 `CpuFrameTimings`, `SchedulerSystemTimings`, `MetricsState` +
@@ -109,9 +128,9 @@ including (non-exhaustive): `DeltaTime(0.0)`, `TotalTime(0.0)`,
 `AnimationClipRegistry`, `NameIndex`, `SubtreeCache`, `CellRootIndex`,
 `PhysicsWorld`, `ContactConfig`, `AudioWorld`, `FootstepConfig` +
 `FootstepScratch`, the parsed-NIF / scene-import caches, the
-`game_profiles` registry, and the `ScriptRegistry`. The `Scheduler`,
-`World`, and console `CommandRegistry` are all constructed here, before
-the event loop and before the renderer exists.
+`game_profiles` registry, and the `ScriptRegistry`. The `World`, the
+`Scheduler` and the console `CommandRegistry` are all constructed inside
+`App::new`, before the event loop runs and before the renderer exists.
 
 ## The system schedule (M27 declared-access)
 
@@ -135,24 +154,19 @@ declaring access on parallel systems or demoting genuinely
 serial-but-disjoint systems (e.g. `spin_system`, `animate_lights_system`,
 `audio_system`) to exclusive.
 
-The live schedule built in `App::new` is:
+The live schedule is built by `boot::build_scheduler`
+([`byroredux/src/boot/schedule/mod.rs`](../../byroredux/src/boot/schedule/mod.rs)),
+with registrations split by stage into `early.rs`, `update/`, `post_update.rs`,
+`pre_physics.rs`, `physics.rs` and `late.rs` beside it:
 
 | Stage | System | Mode | Notes |
 |---|---|---|---|
-| `Early` | `player_controller_system` | declared | Dispatches to `fly_camera_system` **or** `character_controller_system` by `PlayerMode`; access is the union of both inner systems (M28.5 + M27 Phase 3) |
-| `Early` | `weather_system` | exclusive + declared | Weather/TOD/sky/cloud sim; serialized after the player-controller batch so `WindField` has one stable writer/reader order |
+| `Early` | `weather_system` | exclusive + declared | Weather/TOD/sky/cloud sim; exclusive so `WindField` has one stable writer/reader order |
 | `Early` | `timer_tick_system` | declared | Advances `ScriptTimer`, fires `TimerExpired` — dormant: no producer starts a timer today (#5608); the M47.2 update registrations tick in `script_update_system` |
 | `Early` | `vats_mode_system` | exclusive + declared | VATS enter/exit on the `V` key edge (#6350); exclusive because the `VatsState` mode is the freeze switch the whole frame reads and `player_controller_system`'s VATS suppression gates read it too. Runs after the parallel Early batch so this frame's `ActionState` edges exist |
 | `Early` | `vats_playback_system` | exclusive + declared | VATS playback (#6647): lands a confirmed queue one attack at a time on `VatsClock` (the un-scaled frame time), raising each landing's `HitEvent` for this frame's damage funnel and holding each attack for its animation, then returns the mode to `None`. After `vats_mode_system`, the other `VatsState` writer |
 | `Early` | `vats_attack_anim_system` | exclusive + declared | VATS-PLAY-010: gives the player's body to the landed attack's clip and back when playback ends, and writes `ActorTimeOverrides`: the player animates while the world is slowed or stopped, and the player and target run at the shot's own rates (animation, movers, attack cooldown). After `vats_playback_system` |
 | `Early` | `sneak_stance_system` | exclusive + declared | M65 (SNK-STN-001): the sneak stance toggles on the Sneak key's press edge (Left Ctrl) through `set_player_sneaking`. After the parallel Early batch, beside VATS, so this frame's `ActionState` edges exist; the controller reads the stance next frame |
-| `PrePhysics` | `push_kinematic_blocking` | declared | MOT-SIM-007: pushes kinematic bone colliders to the layer-2 animation pose before character controllers and NPC movers run, so blocking colliders are at the sampled pose |
-| `PrePhysics` | `player_controller_system` | declared | Dispatches to `fly_camera_system` **or** `character_controller_system` by `PlayerMode`; moved from Early to run after animation sampling so it sees the layer-2 pose; access is the union of both inner systems (M28.5 + M27 Phase 3) |
-| `PrePhysics` | AI procedures (`make_wander_system()`, `make_travel_system()`, `make_follow_system()`, `make_escort_system()`, `make_guard_system()`, `make_flee_package_system()`, `make_find_package_system()`, `make_patrol_system()`), then `make_eat_sleep_system()` | exclusive | **Default-on since M42.10** — `BYRO_NO_AI_LOCOMOTION=1` is the single kill-switch. Moved from PostUpdate to run before walk animation so gait selection sees post-movement speed |
-| `PrePhysics` | `gait_selection_system` | exclusive | MOT-GAIT-001/002: selects gait clip (Walk/Run/Sprint/Sneak) by speed with 15% hysteresis; runs after NPC locomotion, before walk animation |
-| `PrePhysics` | `make_npc_walk_animation_system()` | exclusive | Walk playback registers after AI procedures; classifies motion from this frame's final position |
-| `PrePhysics` | `transition_system` | exclusive | MOT-TRN-001..005: handles clip switches with phase matching, velocity carryover, authored durations, "no blend" pairs |
-| `PrePhysics` | `console_walk_system`, `graph_locomotion_system` | exclusive | Fallout 4 behavior-graph locomotion follows walk animation for actors it does not drive |
 | `Update` | `detection_tick_system` | exclusive + declared | M65 (SNK-DET-001): the first Update exclusive (`byroredux/src/boot/schedule/update/interaction_and_crime/detection.rs`). Each detector in range of the player is re-evaluated on its own timer (`fDetectionTimerSetting`): the value by the load order's formula row, the level toward the player, the alert state, and `PlayerDetection`. Every later consumer (witnesses, the strike's sneak flag, hostility, guard rush, dead-body discovery, flee) reads this frame's levels |
 | `Update` | vitals upkeep (`restoration_system`, `bleedout_system`, `encumbrance_system`) | exclusive + declared | First Update exclusives (`update/interaction_and_crime.rs`): `TimedRestorations` onto `ActorValues`, essential actors back up when their bleedout runs out (M47.2), the player's carried weight against Carry Weight (the movement effect reads it next frame) |
 | `Update` | activation producers (`interaction_system`, `fragment_activation_flush_system`, `door_activation_system`, `container_loot_system`) | exclusive | Emits canonical activation/loot state before scripting consumers; the flush delivers fragment-queued `Activate` targets the following frame (#2654), ahead of the loot consumer (#4712); a scripted or relayed activation of a load door opens it (#5868) |
@@ -185,9 +199,16 @@ The live schedule built in `App::new` is:
 | `Update` | `player_body_facing_system` | exclusive + declared | Third-person body facing from the shared yaw accumulator (#4995); Update placement so PostUpdate propagation resolves it same-frame |
 | `PostUpdate` | `make_transform_propagation_system()` | declared | Parent→child `GlobalTransform` (BFS) |
 | `PostUpdate` | `particle_system` | exclusive + declared | Needs final emitter world origin (#401); consumes `ParticleEmitter::rate` one frame after Late's submersion write (#3653) |
-| `PostUpdate` | AI procedures (`make_sandbox_seat_system()`, `make_wander_system()`, `make_travel_system()`, `make_follow_system()`, `make_escort_system()`, `make_guard_system()`, `make_flee_package_system()`, `make_find_package_system()`, `make_patrol_system()`, `make_eat_sleep_system()`), then `make_npc_walk_animation_system()`, `console_walk_system`, `graph_locomotion_system` | exclusive | **Default-on since M42.10** — `BYRO_NO_AI_LOCOMOTION=1` is the single kill-switch. Walk playback registers after the procedures because it classifies motion from this frame's final position; `console_walk_system` and `graph_locomotion_system` follow it for the actors it does not drive (behavior-graph `Speed` / `Direction`, Fallout 4) |
-| `PostUpdate` | `make_combat_feedback_system()` | exclusive | Attack/hit/death clip takes + combat sounds; deliberately outside the kill-switch (#4709), after walk playback when registered |
+| `PostUpdate` | `make_sandbox_seat_system()` | exclusive | Seat placement and sit clip for Sandbox actors, after transform propagation. Behind the `BYRO_NO_AI_LOCOMOTION=1` kill-switch like the `PrePhysics` movers |
+| `PostUpdate` | `make_combat_feedback_system()` | exclusive | Attack/hit/death clip takes + combat sounds; deliberately outside the kill-switch (#4709). Runs before the `PrePhysics` walk playback in frame order |
 | `PostUpdate` | `make_world_bound_propagation_system()` | exclusive + declared | Runs last so it sees final PostUpdate world transforms (#217); billboard rotations moved to Late (#3652) |
+| `PrePhysics` | `push_kinematic_blocking` | declared | MOT-SIM-007: pushes kinematic bone colliders to the layer-2 animation pose before character controllers and NPC movers run, so blocking colliders are at the sampled pose |
+| `PrePhysics` | `player_controller_system` | declared | Dispatches to `fly_camera_system` **or** `character_controller_system` by `PlayerMode`; moved from Early to run after animation sampling so it sees the layer-2 pose; access is the union of both inner systems (M28.5 + M27 Phase 3) |
+| `PrePhysics` | AI procedures (`make_wander_system()`, `make_travel_system()`, `make_follow_system()`, `make_escort_system()`, `make_guard_system()`, `make_patrol_system()`, `make_flee_package_system()`, `make_find_package_system()`), then `make_eat_sleep_system()` | exclusive | **Default-on since M42.10** — `BYRO_NO_AI_LOCOMOTION=1` is the single kill-switch. Moved from PostUpdate to run before walk animation so gait selection sees post-movement speed |
+| `PrePhysics` | `gait_selection_system` | exclusive | MOT-GAIT-001/002: selects gait clip (Walk/Run/Sprint/Sneak) by speed with 15% hysteresis; runs after NPC locomotion, before walk animation |
+| `PrePhysics` | `make_npc_walk_animation_system()` | exclusive | Walk playback registers after AI procedures; classifies motion from this frame's final position |
+| `PrePhysics` | `transition_system` | exclusive | MOT-TRN-001..005: handles clip switches with phase matching, velocity carryover, authored durations, "no blend" pairs |
+| `PrePhysics` | `console_walk_system`, `graph_locomotion_system` | exclusive | Fallout 4 behavior-graph locomotion follows walk animation for actors it does not drive |
 | `Physics` | `physics_sync_system` | declared | Rapier step → `Transform` writeback |
 | `Late` | `camera_follow_system` | declared | M28.5 — runs after physics settle |
 | `Late` | `make_billboard_system()` | exclusive + declared | Overwrites computed world rotation (#225); moved from PostUpdate (#3652) to read this frame's camera pose |
@@ -251,8 +272,11 @@ documented gravity rule exists, so every launcher gains it at once.
 
 ## Event Flow
 
-The `App` struct implements `winit::application::ApplicationHandler`, so
-each event lands on a method.
+The `App` struct implements `winit::application::ApplicationHandler`
+([`app_events.rs`](../../byroredux/src/app_events.rs)), so each event lands on a
+method. `render_one_frame` is in
+[`app_frame.rs`](../../byroredux/src/app_frame.rs) and the `step_*` methods are
+in [`app_step.rs`](../../byroredux/src/app_step.rs).
 
 ### `resumed` (once, on first window creation)
 
@@ -413,8 +437,9 @@ world_resource_set::<TotalTime>(&self.world, |r| r.0 += dt);
 
 ## App Struct
 
-The `App` struct has grown well past the four-field sketch the earlier
-version of this doc carried. The structurally important fields:
+The `App` struct ([`main.rs`](../../byroredux/src/main.rs)) has grown well past
+the four-field sketch the earlier version of this doc carried. The structurally
+important fields:
 
 ```rust
 struct App {
@@ -432,8 +457,8 @@ struct App {
     skin_offsets: FxHashMap<EntityId, u32>,  // hot path: Fx-hashed (#2985)
     material_table: MaterialTable,           // R1 deduplicated material SSBO
     streaming: Option<WorldStreamingState>,  // M40 exterior cell streaming
-    // bench_* fields: --bench-frames / --bench-hold / --screenshot plumbing
-    // camera_pos_override / camera_forward_override
+    bench: BenchState,                       // --bench-frames / --bench-hold plumbing
+    capture: CaptureState,                   // --screenshot, camera pose overrides
     #[cfg(feature = "debug-server")] debug_server: Option<DebugServerHandle>,
     debug_ui: Option<DebugUiState>,          // egui overlay state
     debug_ui_refresh_entities: bool,
