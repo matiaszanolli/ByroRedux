@@ -5,7 +5,8 @@
 use super::*;
 use crate::crafting::transaction::{confirm_with, preview, Confirmation, Hooks};
 use byroredux_plugin::esm::records::common::CommonItemFields;
-use byroredux_plugin::esm::records::{ItemKind, ItemRecord};
+use byroredux_plugin::esm::records::{GameSetting, ItemKind, ItemRecord, SettingValue};
+use byroredux_scripting::story_manager::PendingPlayerXp;
 
 const STOVE: u32 = 0x1AD;
 const STEEL: u32 = 0x6B00;
@@ -38,6 +39,11 @@ fn kitchen(steel: u32, rubber: u32) -> (World, EntityId, Station) {
 
 /// [`kitchen`] with the bench keyword named `keyword`.
 fn bench_of(steel: u32, rubber: u32, keyword: &str) -> (World, EntityId, Station) {
+    bench_with(steel, rubber, keyword, |_| {})
+}
+
+/// [`bench_of`], with `tweak` applied to the index before the world is built from it.
+fn bench_with(steel: u32, rubber: u32, keyword: &str, tweak: impl FnOnce(&mut EsmIndex)) -> (World, EntityId, Station) {
     let mut index = EsmIndex { game: GameKind::Fallout4, ..Default::default() };
     index.keywords.insert(COOK_KW, byroredux_plugin::esm::records::KywdRecord { form_id: COOK_KW, editor_id: keyword.into(), attraction_rule: 0 });
     index.recipes.insert(
@@ -51,12 +57,13 @@ fn bench_of(steel: u32, rubber: u32, keyword: &str) -> (World, EntityId, Station
             ..Default::default()
         },
     );
-    index.component_scrap_items.extend([(STEEL, STEEL_SCRAP), (RUBBER, RUBBER_SCRAP)]);
+    index.component_records.extend([(STEEL, ComponentRecord { scrap_item: STEEL_SCRAP, value: 0 }), (RUBBER, ComponentRecord { scrap_item: RUBBER_SCRAP, value: 0 })]);
     index.record_types.insert(FOOD, *b"ALCH");
     junk(&mut index, WRENCH, &[(STEEL, 3), (RUBBER, 1)]);
     junk(&mut index, CLOCK, &[(STEEL, 1)]);
     junk(&mut index, TOY, &[(STEEL, 1), (NO_SCRAP, 1)]);
     furniture(&mut index, STOVE, COOK_KW, WorkbenchData::ALCHEMY, SKILL_NONE);
+    tweak(&mut index);
     let (mut world, player) = crafting_world(&index);
     let station = Station::at(place(&mut world, STOVE));
     world.insert_resource(crate::inventory::InventoryCatalog::with_pickup_bases(&[STEEL_SCRAP, RUBBER_SCRAP, WRENCH, CLOCK, TOY, FOOD]));
@@ -190,4 +197,96 @@ fn an_item_exchange_raises_the_stat_its_bench_keyword_names() {
         assert_eq!((stat("Food Cooked"), stat("Chems Crafted")), (cooked, chems), "{keyword}");
         assert_eq!(stat("Items Crafted"), 0, "{keyword}: the New Vegas stat is not raised");
     }
+}
+
+/// The cooking settings `Fallout4.esm` authors: Base 1, Mult 0.15, Max 10.
+fn cooking_settings(index: &mut EsmIndex) {
+    for (form_id, name, value) in [(0x9001, "fCookingExpBase", 1.0), (0x9002, "fCookingExpMult", 0.15), (0x9003, "fCookingExpMax", 10.0)] {
+        index.insert_game_setting(GameSetting { form_id, editor_id: name.into(), value: SettingValue::Float(value) });
+    }
+}
+
+/// The two components valued `steel` and `rubber`; their scrap items carry 1000, which a recipe's experience must not read.
+fn valued(index: &mut EsmIndex, steel: u32, rubber: u32) {
+    index.component_records.extend([
+        (STEEL, ComponentRecord { scrap_item: STEEL_SCRAP, value: steel }),
+        (RUBBER, ComponentRecord { scrap_item: RUBBER_SCRAP, value: rubber }),
+    ]);
+    for scrap in [STEEL_SCRAP, RUBBER_SCRAP] {
+        index.items.insert(scrap, ItemRecord { form_id: scrap, common: CommonItemFields { value: 1000, ..Default::default() }, kind: ItemKind::Junk });
+    }
+}
+
+fn queued_xp(world: &World) -> Vec<(u32, bool)> {
+    world.resource::<PendingPlayerXp>().0.clone()
+}
+
+/// A chemistry lab or cooking stove craft awards `floor(min(Base + Mult × the summed value of its ingredients, Max))`
+/// experience, queued as a direct grant so Intelligence's modifier is not applied (corpus §6, #7761). The components
+/// are valued by their own record, not by the scrap item that pays for them.
+#[test]
+fn a_chemistry_or_cooking_craft_queues_its_experience_as_a_direct_grant() {
+    // (steel, rubber, steel value, rubber value, experience)
+    for (steel, rubber, steel_value, rubber_value, xp) in [
+        (1, 0, 0, 0, 1),  // 1 + 0.15 × 0: the base
+        (2, 0, 5, 0, 2),  // 1 + 0.15 × 10 = 2.5: floored, not rounded
+        (1, 0, 20, 0, 4), // 1 + 0.15 × 20 = 4: an exact step the single-precision setting must not drop below
+        (3, 1, 20, 5, 10), // 1 + 0.15 × 65 = 10.75: the cap
+    ] {
+        for keyword in ["WorkbenchCooking", "WorkbenchChemlab"] {
+            let (mut world, player, station) = bench_with(steel, rubber, keyword, |index| {
+                cooking_settings(index);
+                valued(index, steel_value, rubber_value);
+            });
+            world.insert_resource(PendingPlayerXp::default());
+            give(&mut world, player, STEEL_SCRAP, steel);
+            if rubber > 0 {
+                give(&mut world, player, RUBBER_SCRAP, rubber);
+            }
+            make(&world, station).unwrap();
+            assert_eq!(queued_xp(&world), vec![(xp, true)], "{keyword}: {steel} × {steel_value} + {rubber} × {rubber_value}");
+        }
+    }
+}
+
+/// An ingredient that is an item, not a component, counts at its own value.
+#[test]
+fn an_item_ingredient_counts_at_its_own_value() {
+    let (mut world, player, station) = bench_with(1, 0, "WorkbenchChemlab", |index| {
+        cooking_settings(index);
+        index.recipes.get_mut(&RECIPE).unwrap().components = vec![(WRENCH, 1)];
+        index.items.get_mut(&WRENCH).unwrap().common.value = 30;
+    });
+    world.insert_resource(PendingPlayerXp::default());
+    give(&mut world, player, WRENCH, 1);
+    make(&world, station).unwrap();
+    assert_eq!(queued_xp(&world), vec![(5, true)], "1 + 0.15 × 30 = 5.5");
+}
+
+/// Only a committed chemistry or cooking craft awards it: another bench, a refusal, and a master that authors no
+/// cooking setting award none.
+#[test]
+fn another_bench_a_refusal_or_missing_settings_award_no_experience() {
+    let (mut world, player, station) = bench_with(1, 0, "GeneralWorkBench", |index| {
+        cooking_settings(index);
+        valued(index, 20, 0);
+    });
+    world.insert_resource(PendingPlayerXp::default());
+    give(&mut world, player, STEEL_SCRAP, 1);
+    make(&world, station).unwrap();
+    assert!(queued_xp(&world).is_empty(), "a bench that is not the lab or the stove");
+
+    let (mut world, _player, station) = bench_with(1, 0, "WorkbenchCooking", |index| {
+        cooking_settings(index);
+        valued(index, 20, 0);
+    });
+    world.insert_resource(PendingPlayerXp::default());
+    assert!(make(&world, station).is_err(), "no materials held");
+    assert!(queued_xp(&world).is_empty(), "a refusal");
+
+    let (mut world, player, station) = bench_with(1, 0, "WorkbenchCooking", |index| valued(index, 20, 0));
+    world.insert_resource(PendingPlayerXp::default());
+    give(&mut world, player, STEEL_SCRAP, 1);
+    make(&world, station).unwrap();
+    assert!(queued_xp(&world).is_empty(), "the master authors no cooking setting");
 }

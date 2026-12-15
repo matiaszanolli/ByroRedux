@@ -27,9 +27,9 @@ pub(super) fn dispatch_item_group(
     }
 
     if label == b"CMPO" {
-        // A component is held as its scrap item; the recipe translator reads this map.
+        // A component is held as its scrap item and has a value of its own; the recipe translator reads this map.
         return extract_records(reader, end, b"CMPO", &mut |fid, subs| {
-            index.component_scrap_items.insert(fid, parse_cmpo_scrap_item(subs, &remap));
+            index.component_records.insert(fid, parse_cmpo(subs, &remap));
         });
     }
 

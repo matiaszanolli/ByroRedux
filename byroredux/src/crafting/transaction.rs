@@ -69,6 +69,8 @@ pub(crate) struct Plan {
     pub(crate) skill: Option<&'static str>,
     /// The misc stat a committed craft raises.
     pub(crate) stat: Option<&'static str>,
+    /// The experience a committed craft awards the player ([`Recipe::experience`]); a modification awards none.
+    pub(crate) experience: u32,
 }
 
 /// The ticket a preview hands out; [`confirm`] spends it.
@@ -231,6 +233,7 @@ fn plan_branch(world: &World, recipe_form: u32, branch: i32, station: Station, t
         modify: None,
         skill,
         stat: recipe.stat,
+        experience: recipe.experience,
     })
 }
 
@@ -320,6 +323,7 @@ pub(super) fn plan_modification(
             Some(_) => Some("Armor Improved"),
             None => None,
         },
+        experience: 0,
     })
 }
 
@@ -713,6 +717,17 @@ fn credit(world: &World, plan: &Plan, xp: f32) {
     }
 }
 
+/// Queue `xp` for the player as a direct grant: the amount is the whole accepted rule, so the Intelligence modifier
+/// that scripted rewards take is not applied (corpus §6, #7761). The engine's experience system drains it into the
+/// level roll, so nothing here holds a character guard.
+fn award_experience(world: &World, xp: u32) {
+    if xp > 0
+        && let Some(mut pending) = world.try_resource_mut::<byroredux_scripting::story_manager::PendingPlayerXp>()
+    {
+        pending.0.push((xp, true));
+    }
+}
+
 /// An output below full health: its own row carrying that condition. Returns the instance, which a
 /// rollback releases.
 fn add_worn(world: &World, player: EntityId, item: u32, health: f32) -> Option<ItemInstanceId> {
@@ -858,6 +873,7 @@ fn apply(world: &World, plan: &Plan, hooks: &Hooks) -> Result<String, String> {
     }
     let value = world.try_resource::<InventoryCatalog>().map_or(0, |catalog| catalog.item_value(plan.item));
     credit(world, plan, smithing_xp(value));
+    award_experience(world, plan.experience);
     if let Some(stat) = plan.stat {
         byroredux_scripting::obscript_more::mod_misc_stat(world, stat, 1);
     }

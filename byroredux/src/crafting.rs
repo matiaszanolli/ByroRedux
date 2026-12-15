@@ -22,6 +22,10 @@
 //! skill (Dragonborn's staff enchanter) is credited nothing: no source gives
 //! the amount (`docs/engine/crafting-corpus.md` §6).
 //!
+//! A Fallout 4 chemistry lab or cooking stove craft awards character experience: the master's `fCookingExp` settings
+//! applied to the summed value of the recipe's ingredients ([`item_experience`], corpus §6, #7761), queued as a direct
+//! grant (`PendingPlayerXp`) so a script's Intelligence modifier is not applied. No other operation awards any.
+//!
 //! **Improving** (tempering) is the other half of the Smithing bench: the recipes at a bench whose `WBDT` Bench
 //! Type is Smithing Weapon or Smithing Armor (the grindstone, the armor workbench) name the item they improve and
 //! the material it costs, and *improve a held copy* instead of making one ([`improve_item`], with the quality
@@ -37,7 +41,7 @@
 //! through the same transaction ([`schematics`]).
 //!
 //! **Fallout 4**'s `COBJ` authors its ingredients as components (`FVPA`), which `parse_cobj` reads; the catalog
-//! turns each component into the scrap item that yields it (`component_scrap_items`). A modification recipe names
+//! turns each component into the scrap item that yields it (`component_records`). A modification recipe names
 //! no bench and is offered on the selected copy instead ([`modify`]).
 //!
 //! Not modelled: the crafting animation.
@@ -92,6 +96,9 @@ pub(crate) struct Recipe {
     pub(crate) name: Option<String>,
     /// The misc stat a committed craft raises: New Vegas's `Items Crafted` (corpus §6, interim rule).
     pub(crate) stat: Option<&'static str>,
+    /// The experience a committed craft awards the player: a Fallout 4 chemistry or cooking craft's
+    /// [`item_experience`], 0 for every other recipe (corpus §6, #7761).
+    pub(crate) experience: u32,
     /// Why the recipe can never be crafted as authored: it is listed and blocked (CRFT-GATE-006).
     pub(crate) unusable: Option<&'static str>,
     /// Whether what it makes runs its `OnAdd` block. A New Vegas recipe's output does not (GECK *Recipe
@@ -256,6 +263,33 @@ fn item_stat(index: &EsmIndex, bench_keyword: u32) -> Option<&'static str> {
     }
 }
 
+/// The experience a Fallout 4 chemistry or cooking craft awards: the cooking settings the master authors applied to
+/// the summed value of the recipe's ingredients, `floor(min(fCookingExpBase + fCookingExpMult × value,
+/// fCookingExpMax))` (corpus §6, #7761). A community table of the original's XP per craft fits it in 49 of 51 rows
+/// (`scripts/crafting-census.py fo4-xp-fit`); the owner accepted it at community level on 2026-12-15. Intelligence's
+/// factor is not applied. 0 when the master authors no cooking setting.
+fn item_experience(index: &EsmIndex, ingredients: &[(u32, u32)]) -> u32 {
+    let (Some(base), Some(mult), Some(max)) = (
+        index.game_setting_float("fCookingExpBase"),
+        index.game_setting_float("fCookingExpMult"),
+        index.game_setting_float("fCookingExpMax"),
+    ) else {
+        return 0;
+    };
+    // The census sums in double precision over the single-precision settings; so does this.
+    let value: f64 = ingredients.iter().map(|&(form, count)| f64::from(count) * f64::from(ingredient_value(index, form))).sum();
+    (f64::from(base) + f64::from(mult) * value).min(f64::from(max)).floor().max(0.0) as u32
+}
+
+/// An ingredient's own value: a component's (not its scrap item's, which is lower), otherwise the item's. 0 for a
+/// form the index does not hold.
+fn ingredient_value(index: &EsmIndex, form: u32) -> u32 {
+    match index.component_records.get(&form) {
+        Some(component) => component.value,
+        None => index.items.get(&form).map_or(0, |item| item.common.value),
+    }
+}
+
 /// Whether `form` is an object modification a Fallout 4 recipe can make: Fallout 4's `OMOD`s are the modifications
 /// (Starfield authors another recipe dialect, a later phase; Fallout 76 is out of scope, CRFT-NG-003).
 fn is_modification(index: &EsmIndex, form: u32) -> bool {
@@ -276,7 +310,7 @@ fn junk_table(index: &EsmIndex) -> sourcing::JunkTable {
         .filter_map(|item| {
             let mut yields: std::collections::BTreeMap<u32, u32> = std::collections::BTreeMap::new();
             for &(component, count) in &item.common.components {
-                let scrap = index.component_scrap_items.get(&component).copied().filter(|&scrap| scrap != 0)?;
+                let scrap = index.component_scrap_item(component).filter(|&scrap| scrap != 0)?;
                 let total = yields.entry(scrap).or_insert(0);
                 *total = total.checked_add(count)?;
             }
@@ -323,6 +357,7 @@ fn recipe_from_rcpe(rcpe: &byroredux_plugin::esm::records::RcpeRecord) -> Option
         gate: u32::try_from(rcpe.skill).ok().filter(|_| rcpe.level > 0).map(|code| SkillGate { code, level: rcpe.level }),
         name: Some(rcpe.full_name.clone()).filter(|name| !name.is_empty()),
         stat: Some("Items Crafted"),
+        experience: 0,
         unusable: (rcpe.sub_category == 0).then_some("the recipe has no sub-category, so it cannot be crafted"),
         runs_on_add: false,
         schematic: None,
@@ -391,20 +426,24 @@ impl CraftingBook {
                 is_modification(index, cobj.created_form)
                     || !index.record_types.get(&cobj.created_form).is_some_and(is_not_an_exchange_result)
             })
-            .map(|cobj| Recipe {
-                form_id: cobj.form_id,
-                output: cobj.created_form,
-                output_count: cobj.created_count.max(1),
-                extra_outputs: Vec::new(),
-                ingredients: cobj.components.iter().map(|&(form, count)| (index.component_scrap_items.get(&form).copied().unwrap_or(form), count)).collect(),
-                station: cobj.workbench_form,
-                conditions: cobj.conditions.clone(),
-                gate: None,
-                name: None,
-                stat: item_stat(index, cobj.workbench_form),
-                unusable: None,
-                runs_on_add: true,
-                schematic: None,
+            .map(|cobj| {
+                let stat = item_stat(index, cobj.workbench_form);
+                Recipe {
+                    form_id: cobj.form_id,
+                    output: cobj.created_form,
+                    output_count: cobj.created_count.max(1),
+                    extra_outputs: Vec::new(),
+                    ingredients: cobj.components.iter().map(|&(form, count)| (index.component_scrap_item(form).unwrap_or(form), count)).collect(),
+                    station: cobj.workbench_form,
+                    conditions: cobj.conditions.clone(),
+                    gate: None,
+                    name: None,
+                    stat,
+                    experience: if stat.is_some() { item_experience(index, &cobj.components) } else { 0 },
+                    unusable: None,
+                    runs_on_add: true,
+                    schematic: None,
+                }
             })
             .collect();
         // New Vegas: every `RCPE` with a category and an output, whose category a bench script opens
@@ -1216,7 +1255,7 @@ pub(crate) fn nearest_bench(world: &World) -> Option<EntityId> {
 mod tests {
     use super::*;
     use byroredux_core::ecs::components::ItemStack;
-    use byroredux_plugin::esm::records::CobjRecord;
+    use byroredux_plugin::esm::records::{CobjRecord, ComponentRecord};
 
     const FORGE_KW: u32 = 0x88105;
     const COOK_KW: u32 = 0xA5CB3;

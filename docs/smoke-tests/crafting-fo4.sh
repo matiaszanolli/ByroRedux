@@ -8,11 +8,13 @@
 #
 # Expected outcomes (the recipes' COBJ data; the modification link is corpus §5):
 #   1. Stove: `co_food_VegetableStarch` (000657FD) turns 3 Tato, 3 Corn, 3 Mutfruit and 1 WaterPurified
-#      into the authored count (1) of VegetableStarch (000657FE), and raises `Food Cooked` once.
+#      into the authored count (1) of VegetableStarch (000657FE), raises `Food Cooked` once and awards 10 XP:
+#      the ingredients are worth 83, which puts the cooking settings' amount at their cap of 10 (corpus §6,
+#      #7761; the community table lists this craft at 10, and Intelligence's factor is not applied).
 #   2. Weapons workbench, a held 10mm pistol (00004822): `co_mod_10mm_Receiver_MoreDamage1` (0014FC8F, no
 #      perk) is offered for the selected copy and spends 6 steel, 4 screws, 3 oil, 3 adhesive, 4 gears.
 #      The 10mm is equipped first: the receiver raises its equipped damage by a quarter.
-#      Both modifications raise `Weapons Improved` and `Armor Improved` once each (corpus §6, #7761).
+#      Both modifications raise `Weapons Improved` and `Armor Improved` once each and award no XP (corpus §6, #7761).
 #   3. Armor workbench, a held leather chest piece (Armor_Leather_Torso 0007B9C6):
 #      `co_mod_armor_Leather_Lining_Torso_Lighter` (00194436, no perk) spends 4 cork, 3 adhesive,
 #      3 rubber, 4 fiberglass, and the copy weighs two fifths less.
@@ -46,6 +48,10 @@ crafting_expect "$LOG_DIR/stove.log" "000657FD " "the stove does not list co_foo
 crafting_make_expect 000657FD "the vegetable starch" 0009DCC4:-3 000330F8:-3 00033102:-3 000366C0:-1 000657FE:1
 crafting_cmd "misc.stat Food_Cooked" "$LOG_DIR/stat-food.log" || crafting_fail "misc.stat unavailable"
 crafting_expect "$LOG_DIR/stat-food.log" "Food Cooked = 1" "the stove craft did not raise Food Cooked once"
+# The experience reaches the player through the engine's XP queue, so it shows within a frame or two.
+sleep 1
+crafting_cmd "levelup" "$LOG_DIR/xp-stove.log" || crafting_fail "levelup unavailable"
+crafting_expect "$LOG_DIR/xp-stove.log" " xp=10 " "the stove craft did not award its 10 XP"
 
 # 2. The weapons workbench: a receiver on the held 10mm.
 crafting_goto_bench 001AB76D
@@ -95,6 +101,10 @@ awk -v before="$WEIGHT_BEFORE" -v after="$WEIGHT_AFTER" 'BEGIN { d = after - bef
 echo "crafting-fo4: leather chest piece weight $WEIGHT_BEFORE -> $WEIGHT_AFTER"
 crafting_cmd "misc.stat Armor_Improved" "$LOG_DIR/stat-armor.log" || crafting_fail "misc.stat unavailable"
 crafting_expect "$LOG_DIR/stat-armor.log" "Armor Improved = 1" "the lining did not raise Armor Improved once"
+
+# The two modifications of steps 2 and 3 award no experience: the stove's 10 stands.
+crafting_cmd "levelup" "$LOG_DIR/xp-mods.log" || crafting_fail "levelup unavailable"
+crafting_expect "$LOG_DIR/xp-mods.log" " xp=10 " "a modification changed the player's experience"
 
 # 4. The ledger (CRFT-TXN-005, interim rule §6.1): a second plain 10mm takes the same receiver with one steel
 # short; a Tin Can (two steel when broken down, 0001F90A) covers it, and the steel it gives beyond the need

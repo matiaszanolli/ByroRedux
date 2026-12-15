@@ -82,6 +82,7 @@ pub(super) fn recipe(script: u32, schematic: &Schematic) -> Recipe {
         name: None,
         // The script raises its own stat.
         stat: None,
+        experience: 0,
         unusable: None,
         runs_on_add: true,
         schematic: Some(Arc::new(schematic.clone())),

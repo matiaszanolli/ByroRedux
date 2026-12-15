@@ -124,7 +124,7 @@ pub(crate) fn interim_rules(game: &str) -> &'static [InterimRule] {
     const FO3: &[InterimRule] = &[rule(7661, "a crafted condition above full health is stored as full health")];
     const SKYRIM: &[InterimRule] = &[rule(7766, "crafting at a station whose Uses Skill is not Smithing credits no experience")];
     const FO4: &[InterimRule] = &[
-        rule(7761, "crafting awards no experience until the amount is sourced (the original does award it); each operation raises the tracked stat named for it"),
+        rule(7761, "a chemistry or cooking craft awards floor(min(base + mult x the summed value of its ingredients, max)) experience from the master's cooking settings, a community-level rule without Intelligence's factor; a weapon or armor modification and a settlement build award none until their amount is sourced; each operation raises the tracked stat named for it"),
         rule(7764, "bench-to-class, swap, removal and other copies follow the crafting design's equipment contract"),
         rule(7664, "a component shortfall is met by breaking down whole junk items in inventory order, and the surplus returns loose to the inventory; no workshop stock is drawn"),
     ];
@@ -202,7 +202,7 @@ pub(crate) fn recipe_entries(index: &EsmIndex, plugin: impl Fn(u32) -> String) -
             RecipeStatus::Invalid(format!("no {} has attach point {:08X}", String::from_utf8_lossy(&record.form_type), record.attach_point))
         } else if let Some(status) = items(&cobj.components, "the ingredient") {
             status
-        } else if let Some(&(component, _)) = cobj.components.iter().find(|(form, _)| index.component_scrap_items.get(form) == Some(&0)) {
+        } else if let Some(&(component, _)) = cobj.components.iter().find(|(form, _)| index.component_scrap_item(*form) == Some(0)) {
             RecipeStatus::Invalid(format!("the component {component:08X} names no scrap item to pay with"))
         } else if let Some(reason) = unmodeled(&cobj.conditions) {
             RecipeStatus::Unsupported(reason)
@@ -237,7 +237,7 @@ pub(crate) fn recipe_entries(index: &EsmIndex, plugin: impl Fn(u32) -> String) -
             } else if let Some(status) = items(&cobj.components, "the ingredient") {
                 status
             } else if let Some(&(component, _)) =
-                cobj.components.iter().find(|(form, _)| index.component_scrap_items.get(form) == Some(&0))
+                cobj.components.iter().find(|(form, _)| index.component_scrap_item(*form) == Some(0))
             {
                 RecipeStatus::Invalid(format!("the component {component:08X} names no scrap item to pay with"))
             } else if !stations.contains(&cobj.workbench_form) {
@@ -458,7 +458,7 @@ mod tests {
         }
         fallout4.placed_object_keywords.insert(BENCH, vec![FORGE_KW]);
         fallout4.workbenches.insert(BENCH, WorkbenchData { bench_type: WorkbenchData::ALCHEMY, uses_skill: -1 });
-        fallout4.component_scrap_items.insert(COMPONENT, ITEM);
+        fallout4.component_records.insert(COMPONENT, byroredux_plugin::esm::records::ComponentRecord { scrap_item: ITEM, value: 0 });
         let cobj = |form_id, created_form, workbench_form, components: Vec<(u32, u32)>| CobjRecord {
             form_id,
             created_form,
@@ -480,7 +480,7 @@ mod tests {
             fallout4.recipes.insert(recipe.form_id, recipe);
         }
         fallout4.record_types.insert(0x80, *b"CMPO");
-        fallout4.component_scrap_items.insert(0x80, 0);
+        fallout4.component_records.insert(0x80, byroredux_plugin::esm::records::ComponentRecord::default());
         let entries = recipe_entries(&fallout4, |_| String::new());
         assert_eq!(status(&entries, 1), &RecipeStatus::Supported);
         assert!(matches!(status(&entries, 2), RecipeStatus::Unsupported(reason) if reason.contains("CRFT-NG-001")));

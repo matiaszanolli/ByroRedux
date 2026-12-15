@@ -86,7 +86,7 @@ fn fo4_exchange(yield_count: u32) -> (World, EntityId, Station) {
             ..Default::default()
         },
     );
-    index.component_scrap_items.extend([(C_STEEL, IRON_INGOT), (C_RUBBER, LEATHER)]);
+    index.component_records.extend([(C_STEEL, ComponentRecord { scrap_item: IRON_INGOT, value: 0 }), (C_RUBBER, ComponentRecord { scrap_item: LEATHER, value: 0 })]);
     index.record_types.insert(IRON_DAGGER, *b"ALCH");
     furniture(&mut index, COOKPOT, COOK_KW, WorkbenchData::ALCHEMY, SKILL_NONE);
     let (mut world, player) = crafting_world(&index);

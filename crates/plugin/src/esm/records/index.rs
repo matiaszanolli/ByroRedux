@@ -336,9 +336,10 @@ pub struct EsmIndex {
     /// [`EsmIndex::categories`] under the label `OMOD` (#2990). Nothing else
     /// counts OMOD — `dispatch_items.rs` inserts here and nowhere else.
     pub object_mods: HashMap<u32, super::ObjectModRecord>,
-    /// Fallout 4 / 76 `CMPO` FormID → the loose item the component is held as (`MNAM` Scrap Item), 0 when the record
-    /// names none. A recipe's `FVPA` component rows resolve through it (crafting-support PRD CRFT-TXN-005).
-    pub component_scrap_items: HashMap<u32, u32>,
+    /// Fallout 4 / 76 `CMPO` FormID → the component: the loose item it is held as (`MNAM` Scrap Item, 0 when the
+    /// record names none) and its own value. A recipe's `FVPA` component rows resolve through it (crafting-support
+    /// PRD CRFT-TXN-005, and §6.1 for the value). Read the scrap item through [`Self::component_scrap_item`].
+    pub component_records: HashMap<u32, super::ComponentRecord>,
     pub containers: HashMap<u32, ContainerRecord>,
     pub leveled_items: HashMap<u32, LeveledList>,
     pub leveled_npcs: HashMap<u32, LeveledList>,
@@ -1161,7 +1162,7 @@ impl EsmIndex {
             // own closure, like every other map (2,409 OMODs on Fallout4.esm;
             // same rule as #1773's `trees` and #2907).
             map_category!("OMOD", object_mods),
-            map_category!("CMPO", component_scrap_items),
+            map_category!("CMPO", component_records),
             map_category!("armor_addons", armor_addons),
             map_category!("outfits", outfits),
             map_category!("body_parts", body_parts),
@@ -1404,6 +1405,12 @@ impl EsmIndex {
             super::SettingValue::Short(value) => Some(f32::from(value)),
             super::SettingValue::String(_) => None,
         })
+    }
+
+    /// The loose item the `CMPO` `component` is held as: `Some(0)` for a component that names none, `None` for a
+    /// form that is not a component (a recipe row that names an item directly).
+    pub fn component_scrap_item(&self, component: u32) -> Option<u32> {
+        self.component_records.get(&component).map(|record| record.scrap_item)
     }
 
     /// M65 (SNK-HUD-002) — a string GMST by EditorID (the indicator's

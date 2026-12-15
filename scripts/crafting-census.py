@@ -409,8 +409,8 @@ def fo4_xp():
 
 # Experience per crafted item at Intelligence 1, from the Fallout wiki's Chemistry station and Cooking station pages
 # (https://fallout.fandom.com/wiki/Chemistry_station_(Fallout_4), .../Cooking_station_(Fallout_4), read 2026-12-15,
-# #7761): every row whose item is an `ALCH` record with a recipe in Fallout4.esm. A community source. The other
-# rows (grenades, fireworks, add-on items) are not `ALCH` records of that master and are not checked.
+# #7761): every row whose item has a recipe in Fallout4.esm. A community source. The other rows (fireworks and the
+# Far Harbor and Nuka-World items) are not records of that master and are not checked.
 FO4_XP_WIKI = {
     "Berry Mentats": 10, "Buffjet": 10, "Bufftats": 10, "Fury": 10, "Grape Mentats": 10, "Jet": 2,
     "Jet Fuel": 9, "Mentats": 4, "Orange Mentats": 10, "Overdrive": 10, "Psycho": 10, "Psycho jet": 10,
@@ -421,7 +421,9 @@ FO4_XP_WIKI = {
     "Mole rat chunks": 2, "Mutant hound chops": 2, "Mutt chops": 2, "Radscorpion egg omelette": 10,
     "Radscorpion steak": 9, "Roasted mirelurk meat": 6, "Squirrel on a stick": 1, "Stingwing filet": 5,
     "Yao guai ribs": 10, "Yao guai roast": 10, "Iguana soup": 5, "Noodle cup": 2, "Radstag stew": 10,
-    "Squirrel stew": 5, "Vegetable soup": 3,
+    "Squirrel stew": 5, "Vegetable soup": 3, "Baseball grenade": 10, "Cryogenic grenade": 10,
+    "Fragmentation grenade": 10, "HalluciGen gas grenade": 10, "Molotov cocktail": 10, "Plasma grenade": 10,
+    "Pulse grenade": 10, "Vegetable starch": 10,
 }
 
 
@@ -439,12 +441,12 @@ def fo4_xp_fit():
     data = ba2_file(f"{FO4}/Fallout4 - Interface.ba2", "strings\\fallout4_en.strings")
     names = dict(lstrings(data, False))
     value, product, recipes = {}, {}, {}
-    for t, fid, body in load(path, [b"ALCH", b"MISC", b"AMMO", b"CMPO", b"COBJ"]):
+    for t, fid, body in load(path, [b"ALCH", b"MISC", b"AMMO", b"WEAP", b"CMPO", b"COBJ"]):
         fields = dict(subs(body or b""))
+        if t in (b"ALCH", b"MISC", b"AMMO", b"WEAP") and len(fields.get(b"FULL", b"")) == 4:
+            product.setdefault(names.get(u32(fields[b"FULL"]), "").lower(), []).append(fid)
         if t == b"ALCH" and b"ENIT" in fields:
             value[fid] = struct.unpack_from("<i", fields[b"ENIT"])[0]
-            if b"FULL" in fields:
-                product.setdefault(names.get(u32(fields[b"FULL"]), "").lower(), []).append(fid)
         elif t in (b"MISC", b"AMMO", b"CMPO") and b"DATA" in fields:
             value[fid] = struct.unpack_from("<i", fields[b"DATA"])[0]
         elif t == b"COBJ" and b"CNAM" in fields:
@@ -460,7 +462,7 @@ def fo4_xp_fit():
     for name, xp in FO4_XP_WIKI.items():
         fid = next((f for f in product.get(name.lower(), []) if f in recipes), None)
         if fid is None:
-            print(f"  {name}: no recipe for an ALCH of that name")
+            print(f"  {name}: no recipe for an item of that name")
             continue
         cost = sum(value.get(f, 0) * n for f, n in recipes[fid])
         unvalued = sum(1 for f, _n in recipes[fid] if f not in value)

@@ -1441,13 +1441,27 @@ pub fn parse_omod(subs: &[SubRecord], game: GameKind, remap: &Option<FormIdRemap
     out
 }
 
-/// The loose item a Fallout 4 / 76 `CMPO` (a crafting component) is held as: its `MNAM` "Scrap Item" (xEdit
-/// `wbDefinitionsFO4.pas`, `RegisterRecordDef(CMPO …)`). A recipe's `FVPA` row names the component, and the stock
-/// that pays for it is this item (crafting-support PRD CRFT-TXN-005). 0 when the record names none.
-pub fn parse_cmpo_scrap_item(subs: &[SubRecord], remap: &Option<FormIdRemap>) -> u32 {
-    subs.iter()
-        .find(|sub| &sub.sub_type == b"MNAM" && sub.data.len() >= 4)
-        .map_or(0, |sub| remap_fid(SubReader::new(&sub.data).u32_or_default(), remap))
+/// A Fallout 4 / 76 `CMPO`, a crafting component. A recipe's `FVPA` row names the component; what pays for it and
+/// what it is worth are read from here.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ComponentRecord {
+    /// The loose item the component is held as: its `MNAM` "Scrap Item" (xEdit `wbDefinitionsFO4.pas`,
+    /// `RegisterRecordDef(CMPO …)`). The stock that pays for a recipe's component row is this item (crafting-support
+    /// PRD CRFT-TXN-005). 0 when the record names none.
+    pub scrap_item: u32,
+    /// The component's own value, its 4-byte `DATA` (every `CMPO` of `Fallout4.esm` carries one). It is not the scrap
+    /// item's value: a Cloth component is 4 and its scrap item 1. A chemistry or cooking craft's experience sums it
+    /// over the recipe's ingredients (corpus §6, #7761). 0 when the record has none.
+    pub value: u32,
+}
+
+/// Read a `CMPO` ([`ComponentRecord`]).
+pub fn parse_cmpo(subs: &[SubRecord], remap: &Option<FormIdRemap>) -> ComponentRecord {
+    let find = |tag: &[u8; 4]| subs.iter().find(|sub| &sub.sub_type == tag && sub.data.len() >= 4);
+    ComponentRecord {
+        scrap_item: find(b"MNAM").map_or(0, |sub| remap_fid(SubReader::new(&sub.data).u32_or_default(), remap)),
+        value: find(b"DATA").map_or(0, |sub| SubReader::new(&sub.data).u32_or_default()),
+    }
 }
 
 pub fn parse_keym(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>) -> ItemRecord {
@@ -2842,9 +2856,20 @@ mod tests {
     fn cmpo_mnam_names_the_scrap_item_a_component_is_held_as() {
         let subs = vec![sub(b"EDID", b"c_Steel\0"), sub(b"MNAM", 0x0100_31A4u32.to_le_bytes())];
         let remap = Some(FormIdRemap::regular(2, vec![0]));
-        assert_eq!(parse_cmpo_scrap_item(&subs, &remap), 0x0200_31A4);
-        assert_eq!(parse_cmpo_scrap_item(&[sub(b"EDID", b"c_Steel\0")], &remap), 0, "no MNAM, no scrap item");
-        assert_eq!(parse_cmpo_scrap_item(&[sub(b"MNAM", [0u8; 4])], &remap), 0, "a NULL stays NULL");
+        assert_eq!(parse_cmpo(&subs, &remap).scrap_item, 0x0200_31A4);
+        assert_eq!(parse_cmpo(&[sub(b"EDID", b"c_Steel\0")], &remap).scrap_item, 0, "no MNAM, no scrap item");
+        assert_eq!(parse_cmpo(&[sub(b"MNAM", [0u8; 4])], &remap).scrap_item, 0, "a NULL stays NULL");
+    }
+
+    /// A component's `DATA` is its own value (Cloth 4, not its scrap item's 1), kept beside the scrap item and read
+    /// as 0 when absent or short (#7761).
+    #[test]
+    fn cmpo_data_is_the_components_own_value() {
+        let remap = None;
+        let subs = vec![sub(b"MNAM", 0x0001_5000u32.to_le_bytes()), sub(b"DATA", 4u32.to_le_bytes())];
+        assert_eq!(parse_cmpo(&subs, &remap), ComponentRecord { scrap_item: 0x0001_5000, value: 4 });
+        assert_eq!(parse_cmpo(&[sub(b"MNAM", 0x0001_5000u32.to_le_bytes())], &remap).value, 0, "no DATA");
+        assert_eq!(parse_cmpo(&[sub(b"DATA", [4u8, 0])], &remap).value, 0, "a short DATA is not read");
     }
 
     // ── Fallout 4 item-schema regression guards (#2992–#2996) ──────────

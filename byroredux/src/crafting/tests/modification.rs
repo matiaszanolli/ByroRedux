@@ -70,7 +70,7 @@ fn gear() -> (World, EntityId, Station, Station) {
     let mut index = EsmIndex { game: GameKind::Fallout4, ..Default::default() };
     furniture(&mut index, WEAPONS_BENCH, BENCH_KW, WorkbenchData::SMITHING_WEAPON, SKILL_NONE);
     furniture(&mut index, ARMOR_BENCH, BENCH_KW, WorkbenchData::SMITHING_ARMOR, SKILL_NONE);
-    index.component_scrap_items.insert(C_STEEL_FORM, STEEL_SCRAP);
+    index.component_records.insert(C_STEEL_FORM, ComponentRecord { scrap_item: STEEL_SCRAP, value: 0 });
     for (form, class, keywords, slots) in [
         (PISTOL, b"WEAP", vec![MA_PISTOL], vec![AP_RECEIVER, AP_MATERIAL]),
         (LEATHER_CHEST, b"ARMO", vec![], vec![AP_LINING, AP_SIZE, AP_PAINT]),
@@ -171,6 +171,7 @@ fn a_bench_lists_what_the_held_items_of_its_class_take() {
 fn a_weapon_modification_installs_on_the_copy_and_spends_its_components() {
     let (mut world, player, weapons, _) = gear();
     world.insert_resource(byroredux_scripting::PendingSkillAdvances::default());
+    world.insert_resource(byroredux_scripting::story_manager::PendingPlayerXp::default());
     give(&mut world, player, PISTOL, 1);
     let line = crate::crafting::craft_for_copy(&world, recipe_of(MOD_DAMAGE), weapons, None).unwrap();
     assert!(line.starts_with("Installed"), "{line}");
@@ -181,6 +182,7 @@ fn a_weapon_modification_installs_on_the_copy_and_spends_its_components() {
     assert_eq!(byroredux_scripting::obscript_more::misc_stat(&world, "Weapons Improved"), 1);
     assert_eq!(byroredux_scripting::obscript_more::misc_stat(&world, "Armor Improved"), 0);
     assert!(world.try_resource::<byroredux_scripting::PendingSkillAdvances>().unwrap().0.is_empty(), "no experience (corpus §6)");
+    assert!(world.resource::<byroredux_scripting::story_manager::PendingPlayerXp>().0.is_empty(), "a modification awards none (corpus §6, #7761)");
 }
 
 /// Qualification is judged on the selected copy (CRFT-GATE-005): of two copies of one base, the one that already

@@ -347,6 +347,9 @@ stat its bench keyword names: `Chems Crafted` at the chemistry lab
 none at any other bench. Both are bench type Alchemy and the output's `Food Item`
 flag does not tell them apart (14 of the 35 items the chemistry lab makes carry
 it), so the keyword's editor id is the discriminator.
+A craft at either bench also awards experience: the master's `fCookingExp` Base, Mult and Max applied to the
+summed value of the recipe's ingredients (a component at its own value), floored, queued as a direct grant so
+Intelligence's modifier is not applied (corpus §6, #7761).
 
 A modified item looks like its base item. The visual attachment is not built, and it
 is not Hand Equipment's to build either: the `BSConnectPoint` parents and children a
@@ -376,10 +379,10 @@ is the station's (CRFT-DATA-009). The Story Manager's `CRFT` event is the
 Skyrim event today (`raise_craft_story_event`). A refusal emits nothing.
 
 Where no source names a rule, the corpus states an interim and the design
-follows it: no XP outside Skyrim and Fallout 3's misc stat; one tracked-stat
+follows it: no XP outside Skyrim, Fallout 4's chemistry and cooking crafts and Fallout 3's misc stat; one tracked-stat
 step per commit; a batch is one commit, one event and one reward. Fallout 4's
-"no XP" is a known shortfall: the original awards it, and the owner accepted the amount for a chemistry or cooking craft at community level on
-2026-12-15 (corpus §6); the engine does not apply it yet, and a modification and a build stay unsourced. A Starfield
+"no XP" is a known shortfall: the original awards it. The owner accepted the amount for a chemistry or cooking craft at community level on
+2026-12-15 (corpus §6) and the engine awards it; a modification and a build stay at none, their amount unsourced. A Starfield
 perk that scales a craft's cost or result is reported by preflight as not
 modeled, and the recipe shows its authored cost
 ([corpus §6](crafting-corpus.md#6-per-title-reward-table)).
