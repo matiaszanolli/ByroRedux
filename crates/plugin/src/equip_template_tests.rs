@@ -328,7 +328,7 @@ fn a_placed_leveled_actor_pick_follows_the_list_rules() {
     rare.chance_none = 75;
     index.leveled_creatures.insert(102, rare);
     index.leveled_creatures.insert(103, list(103, &[(1, 102)]));
-assert_eq!(pick_leveled_actor(103, 1, &index, &mut || 74, &|_| None), None);
+    assert_eq!(pick_leveled_actor(103, 1, &index, &mut || 74, &|_| None), None);
     assert_eq!(pick_leveled_actor(103, 1, &index, &mut || 75, &|_| None), Some((10, 1)));
 
     // #7935 — counts multiply down the nesting and are capped.
@@ -349,4 +349,30 @@ assert_eq!(pick_leveled_actor(103, 1, &index, &mut || 74, &|_| None), None);
     index.leveled_creatures.get_mut(&105).unwrap().creature_template = Some(12);
     assert_eq!(leveled_actor_template(105, 10, &index), Some(12));
     assert_eq!(leveled_actor_template(105, 13, &index), None, "not an actor of this list");
+}
+
+/// #7978 — a placed creature list reads Chance None through its `LVLG` global,
+/// the same way the loot walker does, so a perk's override reaches the picker.
+/// The global *replaces* the authored `LVLD` in both directions, and an
+/// unresolved global keeps the authored chance.
+#[test]
+fn a_placed_leveled_actor_pick_reads_its_chance_none_global() {
+    const GLOBAL: u32 = 0x77;
+    let mut index = EsmIndex::default();
+    index.creatures.insert(10, NpcRecord { form_id: 10, ..Default::default() });
+    let mut creatures = list(200, &[(1, 10)]);
+    creatures.chance_none_global = Some(GLOBAL);
+    index.leveled_creatures.insert(200, creatures);
+    let mut pick = |authored: u8, live: Option<f32>| {
+        index.leveled_creatures.get_mut(&200).unwrap().chance_none = authored;
+        pick_leveled_actor(200, 1, &index, &mut || 99, &|id| live.filter(|_| id == GLOBAL))
+    };
+
+    // Authored 0, global at 100: the perk has not been taken, nothing generates.
+    assert_eq!(pick(0, Some(100.0)), None);
+    // Authored 100, global at 0: the perk replaces the authored value.
+    assert_eq!(pick(100, Some(0.0)), Some((10, 1)));
+    // A global the caller cannot resolve falls back to the authored chance.
+    assert_eq!(pick(100, None), None);
+    assert!(pick(10, None).is_some());
 }

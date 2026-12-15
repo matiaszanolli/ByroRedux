@@ -1057,9 +1057,12 @@ fn non_item_leaf_kind(form_id: u32, index: &EsmIndex) -> Option<&'static str> {
 /// `Calculate for each item` (bit 1 / `0x02`) repeats that one roll for the
 /// list entry's count; it does not turn a level-tier ladder into a bundle.
 ///
-/// **`chance_none`.** Treated as 0 (always produce a result) for the
-/// same render-audit reason. A future RNG-driven dispatch can opt in
-/// per-actor; for now stable visible gear is the higher priority.
+/// **`chance_none`.** Not rolled: treated as 0 (always produce a result) for
+/// the same render-audit reason. A future RNG-driven dispatch can opt in
+/// per-actor; for now stable visible gear is the higher priority. Because this
+/// walk does not roll, a list's `LVLG` global is ignored here too — read it
+/// through [`crate::esm::records::LeveledList::effective_chance_none`] in a
+/// walk that rolls ([`pick_leveled_actor`], `expand_leveled_loot`) (#7978).
 ///
 /// Recursion is capped at [`LVLI_MAX_DEPTH`]; over-cap LVLIs return
 /// without expanding further and emit a one-shot debug log.
@@ -1258,6 +1261,11 @@ fn racial_spells<'a>(resolved: &'a ResolvedNpc<'_>, index: &'a EsmIndex) -> &'a 
 /// [`expand_leveled_spell`]: `is_leaf` names the base records the list
 /// resolves to, `lists` the leveled records, `on_unknown` sees any form that
 /// is neither.
+///
+/// Deterministic: it never rolls Chance None, so a list's `LVLG` global does
+/// not change the gear or spells this returns (stable outfits by design,
+/// #7978). A rolling walk reads the chance through
+/// [`crate::esm::records::LeveledList::effective_chance_none`] instead.
 fn expand_leveled_list(
     form_id: u32,
     actor_level: i16,

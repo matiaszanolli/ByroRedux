@@ -78,7 +78,8 @@ impl ActorSpawn {
 /// reference with no body. `enabled` is the placement's state in this load.
 ///
 /// The roll is seeded by the reference and the list, so a run repeats; each
-/// spawn point still rolls its own.
+/// spawn point still rolls its own. A list's Chance None is read through its
+/// `LVLG` global live, the same way the loot walker does (#7830, #7978).
 pub(crate) fn actor_spawn(world: &World, index: &EsmIndex, placed: &PlacedRef, base: u32, enabled: bool) -> ActorSpawn {
     let reference = placed.form_id;
     if !is_leveled_actor_list(base, index) {
@@ -102,7 +103,7 @@ pub(crate) fn actor_spawn(world: &World, index: &EsmIndex, placed: &PlacedRef, b
         let pick = pick_leveled_actor(base, level, index, &mut || {
             state = byroredux_core::hash::splitmix64(state);
             state
-        }, &|_| None);
+        }, &|global| byroredux_scripting::globals::live_value(world, global));
         let picked = pick.map_or(0, |(actor, _)| actor);
         if let Some(mut ledger) = world.try_resource_mut::<LeveledActorPicks>() {
             ledger.picks.insert((reference, base), picked);
@@ -268,5 +269,48 @@ mod tests {
         // A marker that picks while disabled gives its one actor.
         actor_spawn(&world, &index, &placed(0x203, 0), LIST, false);
         assert_eq!(created(&world).len(), 2);
+    }
+
+    /// #7978 — the picker reads the list's Chance None through its `LVLG`
+    /// global from the live table, so a perk's override reaches a placed
+    /// creature the same way it reaches container loot.
+    #[test]
+    fn a_placed_list_reads_its_chance_none_global_live() {
+        use byroredux_scripting::globals::Globals;
+
+        const GLOBAL: u32 = 0x77;
+        let mut index = EsmIndex::default();
+        index.creatures.insert(RAT, NpcRecord { form_id: RAT, ..Default::default() });
+        let entry = |level, form_id| LeveledEntry { level, form_id, count: 1, condition: None };
+        index.leveled_creatures.insert(
+            LIST,
+            LeveledList {
+                creature_template: None,
+                marker_script: None,
+                form_id: LIST,
+                editor_id: String::new(),
+                chance_none: 0,
+                chance_none_global: Some(GLOBAL),
+                flags: 0,
+                entries: vec![entry(1, RAT)],
+            },
+        );
+        let mut world = World::new();
+        world.insert_resource(LeveledActorPicks::default());
+        let player = world.spawn();
+        world.insert(player, CharacterLevel { level: 1, xp: 0 });
+        world.insert_resource(crate::components::PlayerEntity(Some(player)));
+        let mut globals = Globals::new();
+        globals.set(GLOBAL, 100.0);
+        world.insert_resource(globals);
+        let actor_base = |world: &World, reference| {
+            actor_spawn(world, &index, &PlacedRef::at(reference, LIST, [0.0; 3], [0.0; 3]), LIST, true).base
+        };
+
+        // The global the list names still says "nothing": the marker generates no actor.
+        assert_eq!(actor_base(&world, 0x400), LIST);
+        // A perk lowers the global: the next reference generates the rat.
+        world.resource_mut::<Globals>().set(GLOBAL, 0.0);
+        assert_eq!(actor_base(&world, 0x401), RAT);
     }
 }

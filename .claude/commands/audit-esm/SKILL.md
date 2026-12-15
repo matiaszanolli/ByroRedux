@@ -329,7 +329,7 @@ closure, like `dialogues` and `game_settings` — or a reasoned exclusion: `reco
   `parse_mgef_for_game`; Oblivion `parse_clot` → `ItemRecord`; `IMOD`/`CCRD`/`CMNY`
   carried as items; `LVLI` multi-pick (flag `0x04`) vs single-pick highest-eligible,
   pinned on the shipped FNV master. `expand_leveled_loot` retains unknown terminal ids and
-  saturates counts — check it agrees with the decoder's `LeveledEntry` semantics. A placed `LVLC`/`LVLN` reference's actor comes from the rolling `pick_leveled_actor` (returns the base and a count, capped at `MAX_LEVELED_ACTORS`; Chance None per list, top level, all-levels window; `97de2b987`, #7811), with `leveled_actor_template` giving the outermost list's `TNAM` template (`ab5cc882b`, #7935); the engine-side use (spawn, saved pick) is `/audit-gameplay`.
+  saturates counts — check it agrees with the decoder's `LeveledEntry` semantics. A placed `LVLC`/`LVLN` reference's actor comes from the rolling `pick_leveled_actor` (returns the base and a count, capped at `MAX_LEVELED_ACTORS`; Chance None per list through `LeveledList::rolls_nothing`, so an `LVLG` global replaces the authored `LVLD` like the loot walker's, `#7978`; top level, all-levels window; `97de2b987`, #7811), with `leveled_actor_template` giving the outermost list's `TNAM` template (`ab5cc882b`, #7935); the engine-side use (spawn, saved pick) is `/audit-gameplay`.
 - **Oblivion magic / ranged-weapon fields** (decode only; the cast and bow rules are `/audit-gameplay` / `/audit-character`;
   `c44ed44f3` #7055, `9feaee8c5` #7079, `fba412ebb`): `SPIT` is `decode_spit` → `(type, cost, flags, level)` — Oblivion's
   cost is meaningful only with the Manual Spell Cost flag (bit 0), its `level` is the Novice..Master byte at @8, FO3/FNV

@@ -617,6 +617,7 @@ pub struct LeveledList {
     pub form_id: u32,
     pub editor_id: String,
     pub chance_none: u8,        // 0–100, "list rolls nothing" probability
+    pub chance_none_global: Option<u32>, // LVLG: GLOB that replaces chance_none (#7830)
     pub flags: u8,              // bit 0 = calc from all, bit 1 = calc per item
     pub entries: Vec<LeveledEntry>,
 }
@@ -625,7 +626,9 @@ pub struct LeveledList {
 `LVLI` (items), `LVLN` (NPCs), and `LVLC` (creatures, #448) all share
 `parse_leveled_list` / `LeveledList` because their sub-record layout is
 byte-identical — they only differ in which type of base record the
-entries reference.
+entries reference. A rolling walk reads the chance through
+`LeveledList::effective_chance_none` / `rolls_nothing` (the `LVLG`
+replaces `LVLD`); the flat `expand_leveled_form_id` never rolls (#7978).
 
 ### Actors (`actor/`)
 
