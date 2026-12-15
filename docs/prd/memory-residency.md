@@ -1,6 +1,6 @@
 # Memory Residency — Product Requirements
 
-**Status**: ACTIVE (2026-12-13). Revision 1 widened the
+**Status**: ACTIVE (2026-12-14). Revision 1 widened the
 [Starfield Memory Efficiency PRD](starfield-memory.md) to every supported
 title and superseded it. Revision 2 folds in review round 1 and adds session
 growth. Revision 3 records the owner's decisions on §10, and the owner
@@ -14,7 +14,8 @@ now counts the emissive map. Revision 13 records the owner's Q9 decision
 Phase 2 gate and A15. Revision 15 records the owner's rewording of
 MRS-GRW-004 (a cache bounded by a constant needs no `mem:` field) and closes
 Phase 2. Revision 16 records the Phase 3 digest and `PlacedRef`'s size. Revision 17 closes Phase 3. Revision 18 closes Phase 4. Revision 19 builds Phase 5's geometry pools; revision 20 closes Phase 5. Revision 21 builds Phase 6's locator. Revision 22
-builds the release of unloaded cells' references.
+builds the release of unloaded cells' references. Revision 23 prints
+MRS-G-007's `mem:` line.
 Statements about how an original engine, format, tool or library behaves
 cite external sources; a claim that could not be verified is marked
 **Phase 0: verify** instead of being stated as fact.
@@ -682,9 +683,10 @@ releases the cells (MRS-IDX-006, -010, MRS-G-007) and measures the exit.
 Revision 22 builds slice 2 and the release and off-thread decode of slice 3
 ([Memory Budget § Phase 6 slices 2 and
 3](../engine/memory-budget.md#phase-6-slices-2-and-3-cells-release-2026-12-13));
-MRS-G-007's `mem:` line and the exit are open. The
-parse's own peak (MRS-IDX-008) rides on a file-backed read and waits for the
-owner's call on a memory-mapping dependency.
+Revision 23 prints MRS-G-007's `mem:` line ([Memory Budget § Memory
+report](../engine/memory-budget.md#memory-report)); A16 and the exit are open.
+The parse's own peak (MRS-IDX-008) rides on a file-backed read and waits for
+the owner's call on a memory-mapping dependency.
 
 **Phase 7 — Starfield (wave 2).** Follows Phases 4 and 6, and needs the
 [Texture Streaming PRD](texture-streaming.md)'s streaming on Starfield for
@@ -857,3 +859,4 @@ Where the superseded draft's items went:
 | 20 | 2026-12-09 | Phase 5 closed (#7721). MRS-TEX-001: a spawn resolves none of the four roles whose sampling is static; `map_secondary_texture_handles` asks `role_is_sampled`, the table §3.1 row 12 already counted with, so the gate and the telemetry cannot drift (test `dead_roles_are_not_resolved`). Starfield's emissive map is not bound while its settings are parked (test `cdb_emissive_settings_are_parked_not_forwarded_raw`); MRS-TEX-002's measurement stays with Phase 7. §3.1 row 12 describes the built state. A rebuild step now packs runs up to the chunk size: one step per surviving run held the FO4 soak's baseline 1 417 TLAS instances short and slowed the boundary settle by 40 ms (test `many_small_runs_share_steps`). Exit measured on six scenes against the parent commit: host geometry pools read 0.0 on all six (A2); FNV exterior RSS after load falls 577–599 MiB; A7 inside the control spread on every scene; A13 `frame_p95` 20.6–20.9 against 20.4–20.6 ms; A14 equal; A8 passes on FNV, FO4's `physics_bodies` growth fails the same way on the control; A15 streaming off passes (153 cycles, Q8 0.963). Shortfalls published with owners: FNV interior peak about 130 MiB and the A15 plateau 0.3–0.5 GiB above the control, both freed heap with the live heap equal (allocator return, MRS-ALC-001/002); A15 streaming on not measured under host load; A1 and A3 read as numbers until the Q1 budgets are set; no Starfield scene. No requirement changed | — |
 | 21 | 2026-12-09 | Phase 6 slice 1 (#7722) built: the locator (MRS-IDX-007's one reverse index). A placed reference carries a `RefSource` (plugin index + record offset); `ParseOptions::backing` registers the plugin's decoder; `locate_refr` returns the reference borrowed while its cell holds it and decoded from the plugin file once the cell has released it (`release_cell_references`); the decode is the walker's own, extracted, plus Starfield's unit lift. Every placed reference of Oblivion, Fallout 3, New Vegas, Skyrim SE, Fallout 4 and Starfield (7.2 million) decodes again equal to the one the walk read (`esm_dim8_bench --locator`); a lookup on a released cell takes 6.5–7.8 µs on average and under 12 µs at p99 on every master, with a maximum under 0.76 ms in the reported runs (two earlier Starfield runs under heavier load had a few lookups up to 2.1 ms, and one record is slow on repeat); the locator holds 12–89 MiB. Nothing releases yet, so RSS is unchanged; MRS-IDX-006, -008, -009, -010 and MRS-G-007 are open. No requirement changed | — |
 | 22 | 2026-12-13 | Phase 6 (#7722): MRS-IDX-009 (the walks over every cell read placement facts built at parse time), MRS-IDX-006 (the shared parse releases unloaded cells' references, and every cell load reads them back) and MRS-IDX-010 (the cell-stream worker decodes an incoming cell's references) built, fixing #8035, #8037 and #8040. Departure from MRS-IDX-006's wording: pack-in template cells stay held (prefabs; at most 2.2 MiB on FO4), as do load doors, map and audio markers, which are persistent on every wave 1 master. On FO4 `MedTekResearch01` the index's references go 206.6 → 37.2 MiB and, with the allocator return on, RSS after load falls about 150 MiB; with it off RSS does not move. MRS-G-007's `mem:` line, A16 and the Phase 6 exit are open. No requirement changed | — |
+| 23 | 2026-12-14 | Phase 6 (#7722): MRS-G-007's `mem:` line built (#8048). The index's placed references print split per reference into persistent, pack-in prefab, other (bytes and a count, `placed_refs_other`) and released, with the locator's bytes as their own field; the loaded-cell share reads 0 because the shared index is immutable and a load reads its references into the job that spawns them. Wording to settle with the owner: the line shows pack-in template cells apart from the count MRS-G-007 wants at zero. A16 and the Phase 6 exit are open. No requirement changed | — |

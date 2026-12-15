@@ -18,16 +18,20 @@ formatter (`MemoryReport::line`). In order:
 ```text
 mem: rss_mib peak_rss_mib swap_mib vram_mib vram_heap_usage_mib alloc_free_mib alloc_in_use_mib
      unattributed_mib unattributed_share last_return_ms last_return_drop_mib
-     live_heap_mib peak_upload_queue_mib owner_coverage <owner>_mib=…:<disposition> …
+     live_heap_mib peak_upload_queue_mib placed_refs_other owner_coverage
+     <owner>_mib=…:<disposition> …
 ```
 
 (one line in the output, each field `key=value`). A value nobody measured prints
 `?`. `<disposition>` is `needed`, `deferrable` or `dupdead`, the three of the
 PRD's §3. The owners are the rows of its §3.1, in row order: `navmesh_bodies`,
-`placed_refs`, `terrain_records`, `other_records`, `plugin_bytes`,
+`placed_refs_loaded`, `_persistent`, `_prefab`, `_other`, `_released`,
+`record_locator`, `terrain_records`, `other_records`, `plugin_bytes`,
 `walker_tables`, `geometry_pools`, `collision`, `upload_queue`, `idle_clips`,
-`dead_texture_roles`, `material_index`, `other`. `p5-soak.sh` writes the same
-keys, without the disposition, as `soak.csv` columns (MRS-GRW-001).
+`dead_texture_roles`, `material_index`, `other`. The one field before them that
+is a count, not a byte figure, is `placed_refs_other` (below). `p5-soak.sh`
+writes the same keys, without the disposition, as `soak.csv` columns
+(MRS-GRW-001).
 
 Two continuation lines follow the `mem:` line in the bench output and in the
 `mem` command's reply, and the soak turns their fields into columns too.
@@ -42,13 +46,27 @@ caches keyed by content whose values carry no heap accounting:
 the command, never on the per-frame telemetry cadence. With no renderer (a
 console command before the device exists), the GPU-side readings come from the
 last `OwnershipTelemetry` snapshot, which gained `geometry_pool_bytes` and
-`upload_queue_bytes`. Phase 6 adds the held placed references (loaded-cell,
-persistent, other) and the locator's own bytes to the line (MRS-G-007).
+`upload_queue_bytes`.
+
+**Placed references and the locator** (MRS-G-007, Phase 6). The index's
+references are split per reference, not per cell kind:
+
+| Field | What it counts |
+|---|---|
+| `placed_refs_loaded_mib` | 0 by design. The index is immutable once shared, so a cell load reads its references into the job that spawns them and the index never holds them |
+| `placed_refs_persistent_mib` | Persistent references wherever they are, and everything in a worldspace's persistent cell |
+| `placed_refs_prefab_mib` | Non-persistent references of pack-in template cells |
+| `placed_refs_other_mib`, `placed_refs_other` | Non-persistent references held for any other reason, as bytes and as a count. MRS-G-007 wants the count at zero |
+| `placed_refs_released_mib` | The 16-byte `ReleasedRef` entries a release leaves behind |
+| `record_locator_mib` | The locator's own heap (`EsmCellIndex::locator_heap_bytes`) |
+
+A load door, map marker or audio marker that a mod places as non-persistent is
+kept by the release and counts in `placed_refs_other`.
 
 | Owner (§3.1 row) | How it is sized |
 |---|---|
 | Allocator-held (1) | glibc `mallinfo2().fordblks`, which sums every arena (`__libc_mallinfo2`, glibc 2.44). It counts free chunk space whether or not its pages were already released, so after a trim it overstates resident bytes; the line therefore also reports the RSS drop of the last trim. `alloc_in_use_mib` is `uordblks + hblkhd`. Absent on other platforms |
-| Raw navmesh bodies (2), placed references (3), terrain (4) | `EsmIndex::heap_bytes_by_owner()` (`crates/plugin/src/esm/heap_bytes.rs`): capacities, not lengths. Row 2 reads 0 since MRS-IDX-001 (below) |
+| Raw navmesh bodies (2), placed references (3), terrain (4) | `EsmIndex::heap_bytes_by_owner()` (`crates/plugin/src/esm/heap_bytes.rs`): capacities, not lengths. Row 2 reads 0 since MRS-IDX-001 (below); row 3's fields are the table above |
 | Other records (5) | The record index total less rows 2–4, where the total is the allocator's in-use bytes read before and after the parse and exterior processing in `SharedParseCache`. Anything another thread allocates during the parse is counted here. A `dhat-heap` build differences the profiler's live heap instead (`allocator::retained_by`): the profiler's bookkeeping goes through `malloc` too, and the in-use delta read about twice the retained bytes there |
 | Plugin bytes (6) | 0: the plugin's bytes are dropped once the parse returns, and the line is never printed during one |
 | Walker tables (7) | The allocator's in-use delta across `populate_scene_runtime`, which runs every whole-index walker but the per-cell ones (corpse forms, travel data, pack-ins). Summed over every build: a rebuild replaces the tables it installs, so the sum stays the current size. An estimate, like row 5 (`memory_report::measure_walker_tables`) |
@@ -1999,9 +2017,11 @@ Measured on FO4 `MedTekResearch01` against the parent commit (`a19fc580c`) with
   `spawn-probe:` line equal the parent's, as do the walks' installed counts
   (2 024 activate-parent edges, 81 vendors, 1 028 scene PACK references, 63 975
   linked routes over 77 274 references).
-- **Not built.** MRS-G-007's `mem:` line (held references split loaded and
-  persistent, a zero count of others, the locator's bytes) is not printed yet,
-  so A16 is not run. Exteriors and the other masters were not measured here.
+- **The `mem:` line** splits the held references and prints the locator
+  (§ Memory report; added 2026-12-14). Pack-in template cells have their own
+  field, so `placed_refs_other` counts only what the departure above does not
+  cover. A16 is not run yet. Exteriors and the other masters were not measured
+  here.
 
 ---
 

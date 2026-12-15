@@ -1462,6 +1462,11 @@ impl EsmCellIndex {
         target.map_or(0, |cell| release(cell, &self.plugin_sources))
     }
 
+    /// The FormIDs a `PKIN` names, its template cells among them.
+    pub(crate) fn pack_in_template_forms(&self) -> HashSet<u32> {
+        self.packins.values().flat_map(|packin| packin.contents.iter().copied()).collect()
+    }
+
     /// [`Self::release_cell_references`] for every interior and exterior cell.
     /// Pack-in template cells keep theirs: they are prefabs the loader
     /// instances wherever a `PKIN` is placed. Returns how many references were
@@ -1471,7 +1476,7 @@ impl EsmCellIndex {
     /// [`EsmIndex::release_unloaded_references`](crate::esm::records::EsmIndex::release_unloaded_references),
     /// which reads the placement facts first.
     pub(crate) fn release_all_references(&mut self) -> usize {
-        let templates: HashSet<u32> = self.packins.values().flat_map(|packin| packin.contents.iter().copied()).collect();
+        let templates = self.pack_in_template_forms();
         let sources = &self.plugin_sources;
         let interiors = self.cells.values_mut().filter(|cell| !templates.contains(&cell.form_id));
         let exteriors = self.exterior_cells.values_mut().flat_map(|grids| grids.values_mut());

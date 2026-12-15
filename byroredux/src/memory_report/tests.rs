@@ -45,6 +45,10 @@ fn unattributed_is_rss_less_host_owners_and_free_allocator_bytes() {
     report.set_owner(Owner::PlacedRefsLoaded, 15 * 1024 * 1024);
     report.set_owner(Owner::PlacedRefsPersistent, 10 * 1024 * 1024);
     report.set_owner(Owner::PlacedRefsReleased, 5 * 1024 * 1024);
+    report.set_owner(Owner::PlacedRefsPrefab, 0);
+    report.set_owner(Owner::PlacedRefsOther, 0);
+    report.set_owner(Owner::RecordLocator, 0);
+    report.other_placed_refs = Some(0);
     // Device memory is printed but not taken from RSS.
     report.set_owner(Owner::DeadTextureRoles, 500 * 1024 * 1024);
     assert_eq!(report.unattributed(), Some(60 * 1024 * 1024));
@@ -53,6 +57,10 @@ fn unattributed_is_rss_less_host_owners_and_free_allocator_bytes() {
     assert!(line.contains(" placed_refs_loaded_mib=15.0:deferrable "), "{line}");
     assert!(line.contains(" placed_refs_persistent_mib=10.0:deferrable "), "{line}");
     assert!(line.contains(" placed_refs_released_mib=5.0:deferrable "), "{line}");
+    // MRS-G-007: the count of other held references and the locator's bytes.
+    assert!(line.contains(" placed_refs_other=0 "), "{line}");
+    assert!(line.contains(" placed_refs_prefab_mib=0.0:deferrable "), "{line}");
+    assert!(line.contains(" record_locator_mib=0.0:needed "), "{line}");
     assert!(line.contains(" dead_texture_roles_mib=500.0:dupdead "), "{line}");
 }
 

@@ -104,16 +104,21 @@ impl LandscapeData {
     }
 }
 
-/// The record index's bytes in the owners the memory report names.
+/// The record index's bytes in the owners the memory report names. Placed references are split by what keeps each one
+/// in memory (MRS-G-007). None are held for a loaded cell: a load reads its references into the job that spawns them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct IndexHeapBytes {
     /// Undecoded navmesh bodies (PRD §3.1 row 2).
     pub navmesh_bodies: usize,
-    /// Placed references in loaded cells (not persistent, not released).
-    pub placed_refs_loaded: usize,
-    /// Placed references in persistent cells (worldspace_persistent_cells).
+    /// Persistent references, and everything a worldspace's persistent cell holds.
     pub placed_refs_persistent: usize,
-    /// What released cells hold: the references they keep and an entry per released one.
+    /// The other references of pack-in template cells, which are never released.
+    pub placed_refs_prefab: usize,
+    /// Held references that are neither. MRS-IDX-006 wants none; [`Self::other_refs`] counts them.
+    pub placed_refs_other: usize,
+    /// How many references [`Self::placed_refs_other`] holds.
+    pub other_refs: usize,
+    /// The entry each released reference leaves behind.
     pub placed_refs_released: usize,
     /// Decoded terrain (row 4).
     pub terrain: usize,
@@ -122,7 +127,30 @@ pub struct IndexHeapBytes {
 impl IndexHeapBytes {
     /// Total placed references across all categories.
     pub fn total_placed_refs(&self) -> usize {
-        self.placed_refs_loaded + self.placed_refs_persistent + self.placed_refs_released
+        self.placed_refs_persistent + self.placed_refs_prefab + self.placed_refs_other + self.placed_refs_released
+    }
+
+    /// Add what one interior or exterior cell holds; `prefab` for a pack-in's template.
+    fn add_cell_references(&mut self, cell: &CellData, prefab: bool) {
+        // Spare capacity goes with what the cell is.
+        let spare = (cell.references.capacity() - cell.references.len()) * size_of::<PlacedRef>();
+        if prefab {
+            self.placed_refs_prefab += spare;
+        } else {
+            self.placed_refs_persistent += spare;
+        }
+        for reference in &cell.references {
+            let bytes = size_of::<PlacedRef>() + reference.heap_bytes();
+            if reference.is_persistent() {
+                self.placed_refs_persistent += bytes;
+            } else if prefab {
+                self.placed_refs_prefab += bytes;
+            } else {
+                self.placed_refs_other += bytes;
+                self.other_refs += 1;
+            }
+        }
+        self.placed_refs_released += std::mem::size_of_val(&*cell.released);
     }
 }
 
@@ -150,17 +178,11 @@ impl EsmIndex {
             ..Default::default()
         };
         // Interior and exterior cells
-        let interiors = self.cells.cells.values();
-        let exteriors = self.cells.exterior_cells.values().flat_map(|grids| grids.values());
-        for cell in interiors.chain(exteriors) {
-            let cell_bytes = vec(&cell.references)
-                + cell.references.iter().map(PlacedRef::heap_bytes).sum::<usize>()
-                + std::mem::size_of_val(&*cell.released);
-            if cell.released.is_empty() {
-                bytes.placed_refs_loaded += cell_bytes;
-            } else {
-                bytes.placed_refs_released += cell_bytes;
-            }
+        let templates = self.cells.pack_in_template_forms();
+        let interiors = self.cells.cells.values().map(|cell| (cell, templates.contains(&cell.form_id)));
+        let exteriors = self.cells.exterior_cells.values().flat_map(|grids| grids.values()).map(|cell| (cell, false));
+        for (cell, prefab) in interiors.chain(exteriors) {
+            bytes.add_cell_references(cell, prefab);
             bytes.terrain += cell.landscape.as_ref().map_or(0, StoredLandscape::heap_bytes);
         }
         // Worldspace persistent cells (never released)

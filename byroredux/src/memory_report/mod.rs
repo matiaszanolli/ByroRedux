@@ -48,7 +48,10 @@ pub(crate) enum Owner {
     NavmeshBodies,
     PlacedRefsLoaded,
     PlacedRefsPersistent,
+    PlacedRefsPrefab,
+    PlacedRefsOther,
     PlacedRefsReleased,
+    RecordLocator,
     TerrainRecords,
     OtherRecords,
     PluginBytes,
@@ -63,12 +66,15 @@ pub(crate) enum Owner {
 }
 
 impl Owner {
-    pub(crate) const COUNT: usize = 15;
+    pub(crate) const COUNT: usize = 18;
     pub(crate) const ALL: [Owner; Self::COUNT] = [
         Self::NavmeshBodies,
         Self::PlacedRefsLoaded,
         Self::PlacedRefsPersistent,
+        Self::PlacedRefsPrefab,
+        Self::PlacedRefsOther,
         Self::PlacedRefsReleased,
+        Self::RecordLocator,
         Self::TerrainRecords,
         Self::OtherRecords,
         Self::PluginBytes,
@@ -88,7 +94,10 @@ impl Owner {
             Self::NavmeshBodies => "navmesh_bodies",
             Self::PlacedRefsLoaded => "placed_refs_loaded",
             Self::PlacedRefsPersistent => "placed_refs_persistent",
+            Self::PlacedRefsPrefab => "placed_refs_prefab",
+            Self::PlacedRefsOther => "placed_refs_other",
             Self::PlacedRefsReleased => "placed_refs_released",
+            Self::RecordLocator => "record_locator",
             Self::TerrainRecords => "terrain_records",
             Self::OtherRecords => "other_records",
             Self::PluginBytes => "plugin_bytes",
@@ -112,11 +121,14 @@ impl Owner {
             | Self::DeadTextureRoles => Disposition::DupDead,
             Self::PlacedRefsLoaded
             | Self::PlacedRefsPersistent
+            | Self::PlacedRefsPrefab
+            | Self::PlacedRefsOther
             | Self::PlacedRefsReleased
             | Self::TerrainRecords
             | Self::WalkerTables
             | Self::IdleClips => Disposition::Deferrable,
             Self::OtherRecords
+            | Self::RecordLocator
             | Self::PluginBytes
             | Self::UploadQueue
             | Self::MaterialIndex
@@ -156,6 +168,9 @@ pub(crate) struct MemoryReport {
     /// The session's high water of queued upload bytes (MRS-UPL-002).
     pub(crate) peak_upload_queue: Option<u64>,
     pub(crate) owners: [Option<u64>; Owner::COUNT],
+    /// Held placed references that are neither persistent nor a pack-in
+    /// template's (MRS-G-007: the index should hold none).
+    pub(crate) other_placed_refs: Option<u64>,
     /// The parts of owner row 14 the report summed, kept so the `mem.other:`
     /// line prints what the row was built from instead of walking the storages
     /// again (#7965).
@@ -236,6 +251,10 @@ impl MemoryReport {
         field("live_heap", self.live_heap);
         field("peak_upload_queue", self.peak_upload_queue);
         line.push_str(&format!(
+            " placed_refs_other={}",
+            self.other_placed_refs.map_or("?".to_owned(), |count| count.to_string())
+        ));
+        line.push_str(&format!(
             " owner_coverage={}",
             self.owner_coverage().map_or("?".to_owned(), |c| format!("{c:.3}"))
         ));
@@ -277,6 +296,7 @@ pub(crate) fn collect(world: &World, renderer: Option<&VulkanContext>) -> Memory
         live_heap: heap_profile::live_heap_bytes(),
         peak_upload_queue: None,
         owners: [None; Owner::COUNT],
+        other_placed_refs: None,
         other: other::OtherParts::default(),
     };
     sample_record_index(&mut report);
@@ -344,16 +364,34 @@ fn sample_record_index(report: &mut MemoryReport) {
     let Some((index, index_bytes)) = crate::cell_loader::load_order::resident_record_index()
     else {
         // No load order was parsed (a loose-NIF session): the index holds nothing.
-        for owner in [Owner::NavmeshBodies, Owner::PlacedRefsLoaded, Owner::PlacedRefsPersistent, Owner::PlacedRefsReleased, Owner::TerrainRecords, Owner::OtherRecords] {
+        for owner in [
+            Owner::NavmeshBodies,
+            Owner::PlacedRefsLoaded,
+            Owner::PlacedRefsPersistent,
+            Owner::PlacedRefsPrefab,
+            Owner::PlacedRefsOther,
+            Owner::PlacedRefsReleased,
+            Owner::RecordLocator,
+            Owner::TerrainRecords,
+            Owner::OtherRecords,
+        ] {
             report.set_owner(owner, 0);
         }
+        report.other_placed_refs = Some(0);
         return;
     };
     let bytes = index.heap_bytes_by_owner();
     report.set_owner(Owner::NavmeshBodies, bytes.navmesh_bodies as u64);
-    report.set_owner(Owner::PlacedRefsLoaded, bytes.placed_refs_loaded as u64);
+    // MRS-G-007 splits held references into loaded-cell and persistent ones.
+    // The index holds none for a loaded cell: a load reads them into the job
+    // that spawns them, and the index is immutable once shared.
+    report.set_owner(Owner::PlacedRefsLoaded, 0);
     report.set_owner(Owner::PlacedRefsPersistent, bytes.placed_refs_persistent as u64);
+    report.set_owner(Owner::PlacedRefsPrefab, bytes.placed_refs_prefab as u64);
+    report.set_owner(Owner::PlacedRefsOther, bytes.placed_refs_other as u64);
     report.set_owner(Owner::PlacedRefsReleased, bytes.placed_refs_released as u64);
+    report.set_owner(Owner::RecordLocator, index.cells.locator_heap_bytes() as u64);
+    report.other_placed_refs = Some(bytes.other_refs as u64);
     report.set_owner(Owner::TerrainRecords, bytes.terrain as u64);
     // Row 5 is the index's total less rows 2–4; unknown where the total is.
     if let Some(total) = index_bytes {

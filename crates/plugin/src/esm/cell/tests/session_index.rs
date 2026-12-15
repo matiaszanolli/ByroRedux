@@ -48,6 +48,14 @@ fn session_index_holds_no_unloaded_cells_references() {
         format!("{:?}", std::borrow::Cow::Borrowed(whole.cells.cells["room"].references.as_slice()))
     );
     assert_eq!(index.release_unloaded_references(), 0, "nothing is left to let go");
+
+    // MRS-G-007 — the report splits what is held by what keeps it. The load door here is placed outside the
+    // persistent group, which no vanilla master does, so it is counted among the others.
+    assert_eq!(whole.heap_bytes_by_owner().other_refs, 3, "nothing released: the actor, the door and the prop");
+    let held = index.heap_bytes_by_owner();
+    assert_eq!((held.other_refs, held.placed_refs_prefab), (1, 0));
+    assert!(held.placed_refs_persistent > 0 && held.placed_refs_other > 0);
+    assert_eq!(held.placed_refs_released, 2 * std::mem::size_of::<ReleasedRef>());
 }
 
 /// MRS-IDX-009 — the walks over every cell read the placement facts, which a release leaves as they were.
@@ -100,4 +108,7 @@ fn a_release_spares_pack_in_templates_and_persistent_cells() {
     assert_eq!(index.cells.cells["prefab"].references.len(), 3);
     assert_eq!(index.cells.worldspace_persistent_cells["wastes"].references.len(), 3);
     assert_eq!(index.cells.exterior_cells["wastes"][&(0, 0)].references.len(), 1);
+    let held = index.heap_bytes_by_owner();
+    assert!(held.placed_refs_prefab > 0, "the template's references count as the pack-in's");
+    assert_eq!(held.other_refs, 1, "the exterior cell's door alone");
 }
