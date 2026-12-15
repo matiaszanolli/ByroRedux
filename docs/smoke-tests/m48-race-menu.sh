@@ -1,16 +1,27 @@
 #!/usr/bin/env bash
-# M48 Phase 5 A9 (#6667) — interactive race and sex selection menu (RaceSex Menu).
+# M48 Phase 5 A9 (#6667) — interactive race and sex selection menu (the RaceSex page).
 #
-#   Skyrim SE: MQ101 "Unbound" at the stage whose fragment calls Game.ShowRaceMenu()
-#   Fallout NV: VCG01 at its first ShowRaceMenu call (stage 36)
+#   Skyrim SE:  a new game in Tamriel (the profile's `new_game_*` target); MQ101 "Unbound" is set to
+#               the stage whose fragment calls Game.ShowRaceMenu() (75; normal flow reaches it later)
+#   Fallout NV: a new game in Doc Mitchell's house; VCG01 is set to its first ShowRaceMenu call (36)
 #
-# The test verifies:
-#   1. The race menu opens on the native page and is listed in the registry
-#   2. ui.menus shows "RaceSex Menu" open with code 1036
-#   3. ui.close "RaceSex Menu" accept closes it
-#   4. The quest state advances on accept
+# The gate verifies:
+#   1. quest.setstage reports the stage set, and the race menu opens on the native CharGen page and
+#      owns input with the world paused (ui.menus: "RaceSex Menu" with no menu code on Skyrim,
+#      "RaceSexMenu" code=1036 on FNV)
+#   2. `ui.close <menu> accept` queues the close, the engine logs the accepted close, and the
+#      registry drops the menu
+#   3. the quest follows: MQ101 keeps running with stage 75 done; VCG01's `Begin MenuMode 1036` block
+#      moves it from 36 to 40 or beyond
 #
-# Pre-conditions: game data installed, Vulkan device, Xvfb, debug build.
+# The menu is named as the registry names it, unquoted: the console keeps a quote in the name, so a
+# quoted name is "not open"; a name with a space takes the result as its last word.
+#
+# The engine is launched the way fnv-new-game.sh launches it, from the data folder with the fixture's
+# explicit arguments, not through `--game`: that flag reads assets/debug_profiles.toml from the
+# working directory, which is the data folder here.
+#
+# Pre-conditions: game data installed, Vulkan device, Xvfb, release build.
 #
 # Usage: docs/smoke-tests/m48-race-menu.sh [skyrim_se|fnv]
 #        (default: skyrim_se)
@@ -26,6 +37,8 @@ smoke_load_fixture m48-race-menu "$GAME"
 smoke_require_data
 
 ROOT_DIR="$SMOKE_ROOT_DIR"
+ENGINE_BIN="$ROOT_DIR/target/release/byroredux"
+DEBUG_BIN="$ROOT_DIR/target/release/byro-dbg"
 PORT="${BYRO_DEBUG_PORT:-9876}"
 BENCH_FRAMES="${BYROREDUX_SMOKE_FRAMES:-30}"
 TIMEOUT="${BYROREDUX_SMOKE_TIMEOUT:-300}"
@@ -51,14 +64,14 @@ fail() {
 }
 pass() { echo "smoke[m48-race-menu]: PASS -- $*"; }
 
-if [[ ! -x "$SMOKE_ENGINE_BIN" || ! -x "$SMOKE_DEBUG_BIN" ]]; then
+if [[ ! -x "$ENGINE_BIN" || ! -x "$DEBUG_BIN" ]]; then
     echo "smoke[m48-race-menu]: building release binaries"
     (cd "$ROOT_DIR" && cargo build --release --quiet -p byroredux -p byro-dbg)
 fi
 
 debug_command() {
     local commands="$1" out="${2:-/dev/stdout}"
-    { printf '%s\n' "$commands"; echo .quit; } | env BYRO_DEBUG_PORT="$PORT" "$SMOKE_DEBUG_BIN" >"$out" 2>&1
+    { printf '%s\n' "$commands"; echo .quit; } | env BYRO_DEBUG_PORT="$PORT" "$DEBUG_BIN" >"$out" 2>&1
 }
 
 require() {
@@ -67,107 +80,106 @@ require() {
     pass "$description"
 }
 
+# `wait_for <seconds> <description> <command...>`: run the command once a second until it succeeds.
+wait_for() {
+    local seconds="$1" description="$2" deadline
+    shift 2
+    deadline=$((SECONDS + seconds))
+    until "$@"; do
+        kill -0 "$engine_pid" 2>/dev/null || fail "engine exited while waiting: $description"
+        (( SECONDS < deadline )) || fail "timeout waiting: $description"
+        sleep 1
+    done
+}
+
 smoke_require_free_port "$PORT"
+
+case "$GAME" in
+    skyrim_se)
+        # MQ101 Fragment_13 at stage 75 calls Game.ShowRaceMenu(). The location is the profile's
+        # new_game_worldspace / new_game_grid / new_game_radius (assets/debug_profiles.toml).
+        QUEST=0x3372B
+        QUEST_STAGE=75
+        RACE_MENU_NAME="RaceSex Menu"
+        RACE_MENU_CODE="-" # a Skyrim menu carries no numeric code
+        LAUNCH_ARGS=(--wrld Tamriel --grid 5,-24 --radius 1 --new-game)
+        ;;
+    fnv)
+        # VCG01 stage 36 calls ShowRaceMenu; the quest is running from the new game's first frame.
+        smoke_require_fixture_fields NG_CELL
+        QUEST=0x104C1C
+        QUEST_STAGE=36
+        RACE_MENU_NAME="RaceSexMenu"
+        RACE_MENU_CODE=1036
+        LAUNCH_ARGS=(--cell "$NG_CELL" --new-game)
+        ;;
+    *)
+        fail "unknown game '$GAME' (expected skyrim_se or fnv)"
+        ;;
+esac
+
 cd "$SMOKE_DATA"
-
-if [[ "$GAME" == "skyrim_se" ]]; then
-    # Skyrim SE: start MQ101 at stage 75 (Fragment_13 calls ShowRaceMenu)
-    MQ101=0x3372B
-    MQ101_STAGE=75
-    ENGINE_ARGS=(
-        --game skyrim_se --new-game --bench-frames "$BENCH_FRAMES" --bench-hold
-    )
-    RACE_MENU_NAME="RaceSex Menu"
-    RACE_MENU_CODE=1036
-    # Stage 75 is not set by normal game flow; set it explicitly after boot
-    SET_STAGE_CMD="quest.setstage $MQ101 $MQ101_STAGE"
-elif [[ "$GAME" == "fnv" ]]; then
-    # Fallout NV: VCG01 stage 36 calls ShowRaceMenu
-    VCG01=0x104C1C
-    VCG01_STAGE=36
-    ENGINE_ARGS=(
-        --game fnv --new-game --bench-frames "$BENCH_FRAMES" --bench-hold
-    )
-    RACE_MENU_NAME="RaceSex"
-    RACE_MENU_CODE=1036
-    SET_STAGE_CMD="quest.setstage $VCG01 $VCG01_STAGE"
-else
-    fail "unknown game '$GAME' (expected skyrim_se or fnv)"
-fi
-
 env BYRO_DEBUG_PORT="$PORT" BYRO_DEBUG_SERVER=1 \
     BYROREDUX_SETTINGS_PATH="$LOG_DIR/settings.toml" \
     BYROREDUX_SAVE_DIR="$LOG_DIR/saves" \
-    RUST_LOG="warn,byroredux::app_step=info,byroredux::systems::script_requests=info,byroredux::chargen=info" \
-    "${SMOKE_HEADLESS[@]}" "$SMOKE_ENGINE_BIN" "${SMOKE_ENGINE_ARGS[@]}" \
-    "${ENGINE_ARGS[@]}" \
+    RUST_LOG="warn,byroredux::app_step=info,byroredux::menu_stack=info,byroredux::systems::script_requests=info,byroredux::chargen=info" \
+    "${SMOKE_HEADLESS[@]}" "$ENGINE_BIN" "${SMOKE_ENGINE_ARGS[@]}" \
+    "${LAUNCH_ARGS[@]}" --bench-frames "$BENCH_FRAMES" --bench-hold \
     >"$LOG_DIR/engine.stdout" 2>"$LOG_DIR/engine.stderr" &
 engine_pid=$!
 
-deadline=$((SECONDS + 180))
-until grep -q 'bench-hold:' "$LOG_DIR/engine.stderr" 2>/dev/null; do
-    kill -0 "$engine_pid" 2>/dev/null || fail "engine exited before bench-hold"
-    (( SECONDS < deadline )) || fail "timeout waiting for bench-hold"
-    sleep 0.5
-done
+wait_for "$TIMEOUT" "the engine to hold open" grep -q 'bench-hold:' "$LOG_DIR/engine.stderr"
 pass "engine reached bench-hold"
 
-# Set the quest stage that triggers ShowRaceMenu
-debug_command "$SET_STAGE_CMD" "$LOG_DIR/setstage.log"
-require "$LOG_DIR/setstage.log" "stage set" "quest stage set to trigger ShowRaceMenu"
-sleep 2
+# ── 1 — the quest stage that calls ShowRaceMenu opens the menu ───────────────────────────────────
+quest_stage_set() {
+    debug_command "quest.setstage $QUEST $QUEST_STAGE" "$LOG_DIR/setstage.log"
+    grep -Fq "result: set stage=$QUEST_STAGE" "$LOG_DIR/setstage.log"
+}
+wait_for 30 "quest $QUEST to take stage $QUEST_STAGE (setstage.log)" quest_stage_set
+pass "quest $QUEST set to stage $QUEST_STAGE, which calls ShowRaceMenu"
 
-# Wait for the race menu to open
-deadline=$((SECONDS + 60))
-menu_opened=0
-while (( SECONDS < deadline )); do
-    kill -0 "$engine_pid" 2>/dev/null || fail "engine exited while waiting for race menu"
-    debug_command "ui.menus" "$LOG_DIR/menus.log"
-    if grep -Fq "$RACE_MENU_NAME" "$LOG_DIR/menus.log"; then
-        menu_opened=1
-        break
-    fi
-    sleep 1
-done
-(( menu_opened )) || fail "RaceSex Menu never opened (ui.menus output: $(cat "$LOG_DIR/menus.log" | head -5))"
+menu_line="] $RACE_MENU_NAME code=$RACE_MENU_CODE surface=native CharGen"
+race_menu_open() {
+    debug_command ui.menus "$LOG_DIR/menus.log"
+    grep -Fq -- "$menu_line" "$LOG_DIR/menus.log"
+}
+wait_for 60 "'$RACE_MENU_NAME' on the native CharGen page (menus.log)" race_menu_open
+pass "$RACE_MENU_NAME is open on the native CharGen page with code $RACE_MENU_CODE"
+require "$LOG_DIR/menus.log" "input_owner=$RACE_MENU_NAME paused=yes" "the menu owns input and pauses the world"
 
-# Verify the menu is listed with the correct code
-require "$LOG_DIR/menus.log" "code=$RACE_MENU_CODE" "RaceSex Menu has code $RACE_MENU_CODE"
-require "$LOG_DIR/menus.log" "surface=native" "RaceSex Menu is on native surface"
-pass "RaceSex Menu is open and listed in the registry"
+# ── 2 — ui.close accept ──────────────────────────────────────────────────────────────────────────
+debug_command "ui.close $RACE_MENU_NAME accept" "$LOG_DIR/close.log"
+require "$LOG_DIR/close.log" "ui.close: $RACE_MENU_NAME queued" "ui.close accepted the open menu"
 
-# Close the menu with accept
-debug_command "ui.close \"$RACE_MENU_NAME\" accept" "$LOG_DIR/close.log"
-require "$LOG_DIR/close.log" "ui.close: $RACE_MENU_NAME closed result=accept" "menu closed with accept"
+menu_gone() {
+    debug_command ui.menus "$LOG_DIR/menus_after.log"
+    ! grep -Fq -- "] $RACE_MENU_NAME " "$LOG_DIR/menus_after.log"
+}
+wait_for 30 "$RACE_MENU_NAME to leave the registry" menu_gone
+pass "$RACE_MENU_NAME closed and left the registry"
+wait_for 30 "the engine's accepted-close log line" \
+    grep -Fq "ui.close: $RACE_MENU_NAME closed result=accept" "$LOG_DIR/engine.stderr"
+pass "the engine logged the accepted close"
 
-# Verify the menu is gone
-debug_command "ui.menus" "$LOG_DIR/menus_after.log"
-if grep -Fq "$RACE_MENU_NAME" "$LOG_DIR/menus_after.log"; then
-    fail "RaceSex Menu still open after ui.close accept"
-fi
-pass "RaceSex Menu closed and removed from registry"
-
-# Verify quest state advanced
-if [[ "$GAME" == "skyrim_se" ]]; then
-    # MQ101 Fragment_13 at stage 75 just calls ShowRaceMenu and ends
-    # The next stage should be set by the quest script (unknown who sets it)
-    # At minimum, verify the quest is still running
-    debug_command "quest.show $MQ101" "$LOG_DIR/quest.log"
-    require "$LOG_DIR/quest.log" "state: running" "MQ101 is still running"
-elif [[ "$GAME" == "fnv" ]]; then
-    # VCG01 stage 36: Begin MenuMode 1036 sets stage 40 while race menu is open
-    # After accept, GameMode should continue
-    debug_command "quest.show $VCG01" "$LOG_DIR/quest.log"
-    # Stage should be 40 or higher (set by MenuMode block while menu was open)
-    if grep -Eq 'current-stage: (4[0-9]|[5-9][0-9]|[1-9][0-9]{2,})' "$LOG_DIR/quest.log"; then
-        pass "VCG01 stage advanced (MenuMode block ran while menu was open)"
-    else
-        # Stage might still be 36 if MenuMode hasn't run yet
-        grep -q 'current-stage: 36' "$LOG_DIR/quest.log" && pass "VCG01 at stage 36 (MenuMode runs on next frame)"
-    fi
-fi
-
-# Verify the engine logged the close
-require "$LOG_DIR/engine.stderr" "ui.close: $RACE_MENU_NAME closed result=accept" "engine logged the menu close"
+# ── 3 — the quest follows ────────────────────────────────────────────────────────────────────────
+quest_followed() {
+    debug_command "quest.show $QUEST" "$LOG_DIR/quest.log"
+    case "$GAME" in
+        # MQ101's fragment only calls ShowRaceMenu: stage 75 stays done and the quest keeps running.
+        skyrim_se)
+            grep -Fq 'state: running' "$LOG_DIR/quest.log" &&
+                grep -Eq 'done-stages: ([0-9]+,)*75([^0-9]|$)' "$LOG_DIR/quest.log"
+            ;;
+        # VCG01's `Begin MenuMode 1036` block sets stage 40 while the menu is open.
+        fnv)
+            local stage
+            stage="$(grep -Eo 'current-stage: [0-9]+' "$LOG_DIR/quest.log" | head -1 | grep -Eo '[0-9]+' || true)"
+            [[ -n "$stage" ]] && (( stage >= 40 ))
+            ;;
+    esac
+}
+wait_for 30 "quest $QUEST to follow the menu (quest.log)" quest_followed
+pass "quest $QUEST followed the menu"
 
 echo "smoke[m48-race-menu]: PASS -- $GAME interactive race menu works"
