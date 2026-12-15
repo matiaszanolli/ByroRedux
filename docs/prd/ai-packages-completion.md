@@ -1135,6 +1135,12 @@ Publish the R+A procedure coverage from §8 alongside these results.
 decline as `unsupported-object-type` (AIP-FIND-004). AIP-FIND-001…003 and
 AIP-UW-009 still have Phase 0 verification items (#6655).
 
+**Closed on code (2026-12-14, #6656).** Every Phase 1 requirement above has a
+runtime, Crouch To Reload (AIP-UW-006) last. Its exit — the two live FNV smoke
+legs, the FO3/FNV install census and the R/A/P coverage publication — needs
+real masters and is carried by #8053; until it runs, the §7.2 FNV scenarios are
+unverified, not passing.
+
 **Phase 2 — Schedules.** AIP-SCHED-001…004 (Skyrim+ weekday per Q2, month
 decode). Exit: the schedule tests pass, and the census shows zero
 day- or month-constrained packages left unevaluated on any game whose
@@ -1366,4 +1372,4 @@ option.
 | 17 | 2026-11-24 | Review round 5 folded in: Oblivion target values and door gates, HEAD census and door claims, Skyrim weekday provenance, design ownership, tree classes and decline taxonomy, AIP-FIND-008, acceptance metrics, and phase exits | codex: revise |
 | 18 | 2026-12-04 | Review round 6 folded in: stale HEAD claims (Patrol doc, Lean test, sweep hits, navmesh table path, UW-003/-004 status), LE record claim as a verify item, §7.2 test names and census pass rule, month exception (AIP-G-005, §6 row 15), decision-deferred requirements stated outright, unpublished metrics and seat-rate cells, Phase 0 verify rows, §6 pointers (new AIP-NG-008, rows 15-17), document map; AIP-SEAT-002 and -SIT-002 evidence moved to NPC Spawn → AI Packages §5, AIP-WALK-003 history left to rows 12-13 | claude: revise |
 | 19 | 2026-12-07 | Phase 0 verify items answered from the editor wikis and plugin data: legacy marker refs by their `IDLE` clips (AIP-SEAT-002 now bars 19, 20 and 22 from Sit, and the importer does so; `idle-marker-census.py` checked in), creature seating (§6 row 9), Continue if PC near is the player's cell (AIP-FLG-003, §6 row 16 withdrawn), a zero duration on Oblivion's Travel, Follow and Accompany (AIP-SCHED-003), the in-cell door key rule (AIP-DOOR-003, -005), and the FO4 / Starfield leaf names (§3.2) | claude: revise |
-| 20 | 2026-12-14 | AIP-UW-006 built, so Phase 1's last unshipped requirement lands: `npc_spawn::load_sneak_reload_clips` resolves one crouched reload clip per FO3/FNV weapon animation class at cell load into `SneakReloadClips`, and `use_weapon_system` holds it through each `PKW3` pause; the per-class pick the sources never gave is a recorded engine choice (§6 row 18), the Phase 0 verify row is closed by that decision, and §7.2 gains its fixture gate | claude: revise |
+| 20 | 2026-12-14 | AIP-UW-006 built, so Phase 1's last unshipped requirement lands: `npc_spawn::load_sneak_reload_clips` resolves one crouched reload clip per FO3/FNV weapon animation class at cell load into `SneakReloadClips`, and `use_weapon_system` holds it through each `PKW3` pause; the per-class pick the sources never gave is a recorded engine choice (§6 row 18), the Phase 0 verify row is closed by that decision, and §7.2 gains its fixture gate; Phase 1 then closed on code, its live exit gates carried by #8053 | claude: revise |
