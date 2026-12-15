@@ -1235,13 +1235,61 @@ mod dialect_boundary {
         assert_eq!(PerkCalculation::VatsHitChance.hook(Fallout3NV), Some(8));
         assert_eq!(PerkCalculation::VatsHitChance.hook(Skyrim), None);
         assert_eq!(PerkCalculation::VatsHitChance.hook(Fallout4), None);
-        assert_eq!(PerkCalculation::ExperienceGain.hook(Fallout4), None);
+        assert_eq!(PerkCalculation::ExperienceGain.hook(Fallout4), Some(22), "Mod Exp: all EXP the owner earns");
 
         let idx = index(GameKind::Skyrim, vec![perk(1, vec![entry_point(0, 0, 9, 3, float(2.0), vec![])])]);
         let (world, actor) = world_with(&idx, &[(1, 1)]);
         // Hook 9 is a different hook on Skyrim (Add Leveled List On Death) and no calculation names it for
         // Experience gain there: the base value comes back whatever perk the actor holds.
         assert_eq!(compose_calculation(&world, actor, PerkCalculation::ExperienceGain, 100.0, &[]), 100.0);
+    }
+
+    /// FO4 *Mod Exp* (22) is the experience calculation's hook, and only it: the temporary XP bonuses multiply
+    /// (Well Rested ×1.1, Lover's Embrace ×1.15 on `Fallout4.esm`), the three other XP hooks (*Mod Kill
+    /// Experience* 82, *Mod Exp Location* 120, *Mod Exp Speech* 121) leave the value alone until the engine grants
+    /// that experience (PERK-HOOK-013).
+    #[test]
+    fn fallout4_mod_exp_composes_the_experience_calculation() {
+        const WELL_RESTED: u32 = 0x5C526;
+        const LOVERS_EMBRACE: u32 = 0xF3C1A;
+        const GIFT_OF_GAB: u32 = 0x178D54;
+        const KILLER: u32 = 0x1F6B02;
+        let idx = index(
+            GameKind::Fallout4,
+            vec![
+                perk(WELL_RESTED, vec![entry_point(0, 0, fo4::MOD_EXP, 3, float(1.1), vec![])]),
+                perk(LOVERS_EMBRACE, vec![entry_point(0, 0, fo4::MOD_EXP, 3, float(1.15), vec![])]),
+                // Gift of Gab's two entries and Idiot Savant's kill boost sit on hooks 120, 121 and 82.
+                perk(GIFT_OF_GAB, vec![entry_point(0, 0, 120, 3, float(2.0), vec![]), entry_point(0, 0, 121, 3, float(2.0), vec![])]),
+                perk(KILLER, vec![entry_point(0, 0, 82, 3, float(3.0), vec![])]),
+            ],
+        );
+        // 200 × 1.1 × 1.15 = 253; the other perks' hooks are not the experience calculation.
+        let (world, actor) = world_with(&idx, &[(WELL_RESTED, 1), (LOVERS_EMBRACE, 1), (GIFT_OF_GAB, 1), (KILLER, 1)]);
+        let both = compose_calculation(&world, actor, PerkCalculation::ExperienceGain, 200.0, &[]);
+        assert!((both - 253.0).abs() < 1e-3, "{both}");
+        let (world, actor) = world_with(&idx, &[(GIFT_OF_GAB, 1), (KILLER, 1)]);
+        assert_eq!(compose_calculation(&world, actor, PerkCalculation::ExperienceGain, 200.0, &[]), 200.0);
+        // Fallout 3 / New Vegas's own hook (9) is not Fallout 4's: the same entry on index 9 does nothing there.
+        let idx = index(GameKind::Fallout4, vec![perk(WELL_RESTED, vec![entry_point(0, 0, 9, 3, float(1.1), vec![])])]);
+        let (world, actor) = world_with(&idx, &[(WELL_RESTED, 1)]);
+        assert_eq!(compose_calculation(&world, actor, PerkCalculation::ExperienceGain, 200.0, &[]), 200.0);
+    }
+
+    /// The four Fallout 4 experience hooks' states: *Mod Exp* is consumed with the perk owner alone, the others
+    /// wait on a grant that does not exist (PERK-HOOK-013).
+    #[test]
+    fn the_fallout4_experience_hooks_have_their_states() {
+        let dialect = PerkEntryPointDialect::Fallout4;
+        let mod_exp = hook(dialect, fo4::MOD_EXP).unwrap();
+        assert_eq!(mod_exp.name, "Mod Exp");
+        assert!(matches!(mod_exp.state, HookState::Consumed { site } if site.ends_with("experience.rs::modified_experience")), "{:?}", mod_exp.state);
+        assert_eq!(mod_exp.subjects, Some(&[][..]));
+        for (index, name) in [(82u8, "Mod Kill Experience"), (120, "Mod Exp Location"), (121, "Mod Exp Speech")] {
+            let row = hook(dialect, index).unwrap();
+            assert_eq!(row.name, name);
+            assert!(matches!(row.state, HookState::Pending { id: "PERK-HOOK-013" }), "{name}: {:?}", row.state);
+        }
     }
 
     /// No consumer outside the module names a hook constant of a dialect (the translation boundary).

@@ -1,6 +1,6 @@
 # Perk Entry Points — Product Requirements
 
-**Status**: ACTIVE (2026-12-09). Revision 10 records the owner's approval of revision 9, which folds in review round 5; the history is §12. Statements
+**Status**: ACTIVE (2026-12-15). Revision 11 adds PERK-HOOK-013 (the Fallout 4 XP hooks) and awaits the owner's approval; revision 10 recorded the owner's approval of revision 9, which folds in review round 5; the history is §12. Statements
 about how an original engine, format or tool behaves cite external sources
 (the Creation Kit and GECK wikis in their local dumps, xEdit's record
 definitions); a claim that could not be verified is marked **Phase 0:
@@ -523,6 +523,31 @@ these close the Phase 0 verify rows they name):
   script (PERK-DEC-008). Shipped for FO3/FNV and Skyrim in #6657 (`683d9a92b`, per the ROADMAP M24.2
   row); the FO4 leg is open (#6659).
 
+- **PERK-HOOK-013.** The experience hooks MUST be composed where the engine grants the experience they name.
+  Fallout 4 *Mod Exp* (22), "Modifies all EXP earned by the perk owner" (FO4 CK entry-point template), and FO3 / FNV
+  *Adjust Experience Points* (9), "Run when the player gains any experience" (GECK *Entry Point*), compose over a
+  kill's reward and over a script's non-direct grant (`PendingPlayerXp`, `byroredux/src/combat/experience.rs`
+  `modified_experience`, through `PerkCalculation::ExperienceGain`), after the Intelligence factor and before the one
+  rounding; `abDirect` "will bypass any XP modifiers applied to the player" (CK *RewardPlayerXP*) and skips them.
+  The other three Fallout 4 hooks are Pending under this ID until the engine grants their experience:
+  *Mod Kill Experience* (82, "the experience earned from killing enemies"; Fallout 4 has no kill-experience model
+  in the engine), *Mod Exp Location* (120, "when discovering a new location") and *Mod Exp Speech* (121, "when
+  passing a Charisma-based dialogue challenge"; tab 1 is the persuaded NPC, which `PerkMagLiveNLove04` and `-07`
+  test with `GetIsSex`). The census (`perk_entry_census`, `Fallout4.esm`, 2026-12-15) puts 40 entries on 22, all
+  *Multiply Value*: the temporary bonuses (Well Rested ×1.1, Lover's Embrace ×1.15, Quiet Reflection ×1.05, the
+  Squirrel Stew perk ×1.02, the Hardcore variants, and two ×1.05 entries conditioned on one global,
+  `GetGlobalValue` 0x145867 > 0, one of them `PerkMagLiveNLove08`, the wiki's companion bonus) and Idiot Savant's
+  three ranks, whose entries test `HasMagicEffect` (214) on their own boost effect, Intelligence and
+  `GetRandomPercent`. Condition 214 is answered only on Fallout 3 / New Vegas
+  (`condition_getter_game`), so on Fallout 4 every Idiot Savant entry is Unmodelled and fails closed, and the perk
+  does nothing: a declared gap, pinned by `vanilla_fo4_experience_perks_compose_as_their_descriptions_say`. Unsourced:
+  the order of the perk entries against the Intelligence factor and the rounding (every vanilla entry multiplies, so
+  only the rounding is a choice), how Idiot Savant rank 3 reaches ×5 (its ten entries multiply by 1.0 and bind
+  fragments), and the one rank 3 entry whose conditions sit on tab 1 (it multiplies by 1.0 and stays Subject-gated).
+  The temporary bonuses reach the player only by a sleep, a seat or a meal that adds the perk, which the engine
+  does not do yet; a perk added by another route (a script's `AddPerk`) composes. `levelup perk` honours the Playable
+  byte (PERK-GATE-003), which is 0 in Well Rested's `DATA` and 1 in Idiot Savant's.
+
 ### 5.5 Quest and Ability bodies (`PERK-BODY`)
 
 - **PERK-BODY-001.** While an actor holds a perk at the rank an Ability entry
@@ -948,3 +973,4 @@ Each needs the project owner. The recommendation is the first option.
 | 8 | 2026-11-22 | Review round 4 folded in: the unclassified-hook count read from `perk.hooks pending` (271 of 324, not 272) in §3.3 and §9; §8 says which metrics are published and which wait on open phases, and the M24.2 row publishes decode mismatches (0 on five masters, #6652) and body coverage (3 of 3 on four games, `perk_body_census` 2026-11-22); D12 names its test; the status line trimmed | claude: revise |
 | 9 | 2026-12-09 | Review round 5 folded in: FNV hooks 39/40 consumed (`db042e899`) and their verify settled by the VATS design (PERK-HOOK-005, §9); the FO3/FNV level-up menu calls the gate plan (PERK-NG-003, §6 row 8, R8); draft-skill evaluation marked Phase 0: verify (PERK-GATE-001); hook 35's subjects supplied (PERK-HOOK-004); unwritten live legs of scenarios 7 and 8 named in Phase 3; shipped tags on DX-002/-003, GATE-003, HOOK-001/-002/-004/-006/-011 | claude: revise |
 | 10 | 2026-12-09 | Owner approved revision 9: the review round 5 corrections as folded in | owner: approved |
+| 11 | 2026-12-15 | Owner asked for the Fallout 4 XP perk hooks (a community table of the XP modifiers, each row checked against `Fallout4.esm`): PERK-HOOK-013 added; *Mod Exp* (22) Consumed by the experience system and `ExperienceGain` mapped to it on Fallout 4, which also makes FO3 / FNV *Adjust Experience Points* apply to a script's grant as the GECK says it does ("any experience"); hooks 82, 120 and 121 classified Pending under it; Idiot Savant recorded as a gap on condition 214. No other requirement changed | claude: revise |

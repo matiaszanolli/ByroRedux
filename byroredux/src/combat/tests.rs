@@ -2355,3 +2355,119 @@ fn combat_input_system_does_not_close_combat_state_equipped_weapon_lock_cycle() 
 
     combat_input_system(&world, 1.0 / 60.0);
 }
+
+/// A one-entry perk on `entry_point`, multiplying by `factor`.
+fn xp_perk(form_id: u32, entry_point: u8, factor: f32) -> byroredux_plugin::esm::records::PerkRecord {
+    use byroredux_plugin::esm::records::{PerkEntry, PerkEntryBody, PerkFunctionData, PerkRecord};
+    PerkRecord {
+        form_id,
+        entries: vec![PerkEntry {
+            rank: 0,
+            priority: 0,
+            body: PerkEntryBody::EntryPoint {
+                entry_point_index: entry_point,
+                function: 3,
+                tab_count: 3,
+                param_type: 1,
+                function_data: PerkFunctionData::Float(factor),
+                formatter: Vec::new(),
+                extra_flags: Vec::new(),
+                details: Default::default(),
+            },
+            condition_tabs: Vec::new(),
+        }],
+        ..Default::default()
+    }
+}
+
+/// A world with a player at level 1 holding `held` perks of `index`, and the grants `grants` queued.
+fn xp_world(
+    index: &byroredux_plugin::esm::records::EsmIndex,
+    held: &[u32],
+    intelligence: f32,
+    grants: &[(u32, bool)],
+) -> (World, EntityId) {
+    use byroredux_core::character::Perks;
+    use byroredux_plugin::esm::records::AvifRecord;
+    const INTELLIGENCE: u32 = 0x2C6;
+    let mut world = World::new();
+    byroredux_scripting::register(&mut world);
+    world.register::<Perks>();
+    world.register::<ActorValues>();
+    world.register::<CharacterLevel>();
+    let mut names = byroredux_plugin::esm::records::EsmIndex::default();
+    names.actor_values.insert(INTELLIGENCE, AvifRecord { form_id: INTELLIGENCE, editor_id: "AVIntelligence".into(), ..Default::default() });
+    world.insert_resource(byroredux_scripting::ActorValueNames::from_index(&names));
+    byroredux_scripting::perk_entry_points::install_perk_entry_points(&mut world, index);
+    crate::combat::install_xp_modifier_rules(&mut world, index);
+    let player = world.spawn();
+    world.insert_resource(PlayerEntity(Some(player)));
+    let mut values = ActorValues::default();
+    values.set_base(INTELLIGENCE, intelligence);
+    world.insert(player, values);
+    world.insert(player, CharacterLevel { level: 1, xp: 0 });
+    let mut perks = Perks::default();
+    for &perk in held {
+        perks.set_rank(perk, 1);
+    }
+    world.insert(player, perks);
+    world
+        .resource_mut::<byroredux_scripting::story_manager::PendingPlayerXp>()
+        .0
+        .extend(grants.iter().copied());
+    (world, player)
+}
+
+/// Fallout 4 *Mod Exp* (22), "all EXP earned by the perk owner" (FO4 CK): a non-direct grant is scaled by each held
+/// perk's entry on top of the Intelligence factor and rounded once, and `abDirect` "will bypass any XP modifiers
+/// applied to the player" (CK *RewardPlayerXP*), perks included. The perk rows are `Fallout4.esm`'s: Well Rested
+/// ×1.1 and Quiet Reflection ×1.05 (`WellRestedXPBonus`, `QuietReflectionXPBonus`).
+#[test]
+fn a_scripted_grant_takes_the_players_fallout4_mod_exp_perks() {
+    use byroredux_core::character::CharacterRulesProfile;
+    use byroredux_plugin::esm::reader::GameKind;
+    use byroredux_plugin::esm::records::{EsmIndex, GameSetting, SettingValue};
+    const WELL_RESTED: u32 = 0x5C526;
+    const QUIET_REFLECTION: u32 = 0x1C4028;
+    const SQUIRREL_STEW_PERK: u32 = 0x21188D;
+    let mut index = EsmIndex { game: GameKind::Fallout4, character_rules: CharacterRulesProfile::FALLOUT4, ..Default::default() };
+    for perk in [xp_perk(WELL_RESTED, 22, 1.1), xp_perk(QUIET_REFLECTION, 22, 1.05), xp_perk(SQUIRREL_STEW_PERK, 22, 1.02)] {
+        index.perks.insert(perk.form_id, perk);
+    }
+    let xp = |index: &EsmIndex, held: &[u32], intelligence: f32, grants: &[(u32, bool)]| {
+        let (world, player) = xp_world(index, held, intelligence, grants);
+        crate::combat::scripted_experience_system(&world, 0.0);
+        world.get::<CharacterLevel>(player).unwrap().xp
+    };
+
+    // No Intelligence rules in this load order: the perks alone. 100 × 1.1 = 110; 200 × 1.1 × 1.05 = 231.
+    assert_eq!(xp(&index, &[], 1.0, &[(100, false)]), 100, "no perk, no change");
+    assert_eq!(xp(&index, &[WELL_RESTED], 1.0, &[(100, false)]), 110);
+    assert_eq!(xp(&index, &[WELL_RESTED, QUIET_REFLECTION], 1.0, &[(200, false)]), 231, "the two multiply");
+    assert_eq!(xp(&index, &[WELL_RESTED], 1.0, &[(100, true)]), 100, "a direct grant bypasses the perk");
+    // The food perk's ×1.02.
+    assert_eq!(xp(&index, &[SQUIRREL_STEW_PERK], 1.0, &[(100, false)]), 102);
+
+    // With fXPModBase 1.0 + fXPModMult 0.03: Intelligence 10 makes 100 → 130, then × 1.1 = 143.
+    for (form_id, name, value) in [(0x9101, "fXPModBase", 1.0), (0x9102, "fXPModMult", 0.03)] {
+        index.insert_game_setting(GameSetting { form_id, editor_id: name.into(), value: SettingValue::Float(value) });
+    }
+    assert_eq!(xp(&index, &[], 10.0, &[(100, false)]), 130);
+    assert_eq!(xp(&index, &[WELL_RESTED], 10.0, &[(100, false)]), 143, "the factor and the perk compose");
+    assert_eq!(xp(&index, &[WELL_RESTED], 10.0, &[(100, true), (100, false)]), 243, "direct 100, then 143");
+}
+
+/// FO3 / FNV *Adjust Experience Points* (9) is "run when the player gains any experience" (GECK *Entry Point*), so
+/// a script's `RewardXP` takes it too, as a kill's reward does. Swift Learner's shape: ×1.1 at rank 1.
+#[test]
+fn a_scripted_grant_takes_the_players_fallout_new_vegas_experience_perks() {
+    use byroredux_core::character::CharacterRulesProfile;
+    use byroredux_plugin::esm::reader::GameKind;
+    use byroredux_plugin::esm::records::EsmIndex;
+    const SWIFT_LEARNER: u32 = 0x31DD3;
+    let mut index = EsmIndex { game: GameKind::Fallout3NV, character_rules: CharacterRulesProfile::FALLOUT_NEW_VEGAS, ..Default::default() };
+    index.perks.insert(SWIFT_LEARNER, xp_perk(SWIFT_LEARNER, 9, 1.1));
+    let (world, player) = xp_world(&index, &[SWIFT_LEARNER], 5.0, &[(100, false)]);
+    crate::combat::scripted_experience_system(&world, 0.0);
+    assert_eq!(world.get::<CharacterLevel>(player).unwrap().xp, 110);
+}

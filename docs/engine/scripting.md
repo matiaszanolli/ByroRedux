@@ -281,6 +281,20 @@ levels by the ruleset's `LevelingModel`, up to its cap. The masters author no
 `CharacterLevel` is saved since (v46), which retired #2947's
 `validate_progression_state` guard.
 
+Every other experience the player earns through a script is composed the same
+way (PERK-HOOK-013). A non-direct `RewardPlayerXP` / `RewardXP` grant and a
+Fallout 4 craft's experience (`PendingPlayerXp`) take, in order, FO4's
+Intelligence factor, the player's perks' experience entries
+(`modified_experience`: FO3 / FNV hook 9 `Adjust Experience Points`, FO4 hook 22
+`Mod Exp`, both "any experience"), and one rounding; `abDirect` skips all of
+it. On Fallout 4 that makes Well Rested (×1.1), Lover's Embrace (×1.15), Quiet
+Reflection (×1.05) and the Squirrel Stew perk (×1.02) scale a script's reward
+once something adds the perk. Hooks 82 (*Mod Kill Experience*), 120 (*Mod Exp
+Location*) and 121 (*Mod Exp Speech*) wait on grants the engine does not make
+(no Fallout 4 kill, discovery or speech-challenge experience), and Idiot
+Savant is inert on Fallout 4 until condition 214 (`HasMagicEffect`) is
+answered there.
+
 Each level the player reaches (`grant_experience`, shared by kill experience
 and the `levelup xp` console command) banks the ruleset's
 `LevelReward::SkillPoints` in the saved `LevelUpPoints`. Fallout 3 grants

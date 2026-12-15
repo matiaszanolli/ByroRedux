@@ -269,7 +269,11 @@ pub(super) const SKYRIM_HOOKS: &[Hook] = &[
 /// (35) tab 1 carries weapon-keyword `HasKeyword` conditions (Rifleman, Gunslinger, Heavy Gunner, ...) and tab 2 target
 /// conditions (`GetIsSex`, `GetInFaction`, `GetIsID`, `GetDead`); *Add Leveled List On Death* (9) names its target in
 /// the FO4 CK ("to the target upon death"); no vanilla entry authors a tab above 0 on *Set Max Carry Weight* (10),
-/// which the engine composes with the perk owner alone. *Activate* (14) is pending PERK-HOOK-007 and *Mod Typed Weapon
+/// which the engine composes with the perk owner alone. *Mod Exp* (22) has the owner alone too: of its 40 vanilla entries
+/// (`Fallout4.esm`, `perk_entry_census`) 39 put every condition on tab 0 (`GetValue` on Intelligence,
+/// `GetRandomPercent`, `HasMagicEffect`, `HasPerk`, and `GetGlobalValue` for the companion bonus), and the other, an
+/// Idiot Savant rank 3 entry, puts an Intelligence and a roll test on tab 1; it multiplies by 1.0 and stays
+/// Subject-gated. *Activate* (14) is pending PERK-HOOK-007 and *Mod Typed Weapon
 /// Attack Damage* (93, damage-type scoped: `EPIsDamageType` on tab 2) waits on a damage-type model.
 pub(super) const FALLOUT4_HOOKS: &[Hook] = &[
     Hook { index: 0, name: "Mod Breath Timer", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
@@ -294,7 +298,7 @@ pub(super) const FALLOUT4_HOOKS: &[Hook] = &[
     Hook { index: 19, name: "Mod Max Placeable Mines", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 20, name: "Mod Bow Zoom", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 21, name: "Mod Recover Arrow Chance", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
-    Hook { index: 22, name: "Mod Exp", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
+    Hook { index: 22, name: "Mod Exp", state: HookState::Consumed { site: "byroredux/src/combat/experience.rs::modified_experience" }, subjects: Some(&[]) },
     Hook { index: 23, name: "Mod Telekinesis Distance", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 24, name: "Mod Telekinesis Damage Mult", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 25, name: "Mod Telekinesis Damage", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
@@ -355,7 +359,7 @@ pub(super) const FALLOUT4_HOOKS: &[Hook] = &[
     Hook { index: 79, name: "Mod VATS Attack Action Points", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 80, name: "Mod Reflect Damage Chance", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 81, name: "Set Activate Label", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
-    Hook { index: 82, name: "Mod Kill Experience", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
+    Hook { index: 82, name: "Mod Kill Experience", state: HookState::Pending { id: "PERK-HOOK-013" }, subjects: None },
     Hook { index: 83, name: "Mod Poison Dose Count", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 84, name: "Set Apply Placed Item", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 85, name: "Mod Armor Rating", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
@@ -393,8 +397,8 @@ pub(super) const FALLOUT4_HOOKS: &[Hook] = &[
     Hook { index: 117, name: "Mod VATS Reload Action Points", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 118, name: "Mod Incoming Battery Damage", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 119, name: "Mod VATS Critical Charge", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
-    Hook { index: 120, name: "Mod Exp Location", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
-    Hook { index: 121, name: "Mod Exp Speech", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
+    Hook { index: 120, name: "Mod Exp Location", state: HookState::Pending { id: "PERK-HOOK-013" }, subjects: None },
+    Hook { index: 121, name: "Mod Exp Speech", state: HookState::Pending { id: "PERK-HOOK-013" }, subjects: None },
     Hook { index: 122, name: "Mod VATS Head Shot Chance", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 123, name: "Mod VATS Hit Chance", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 124, name: "Mod Incoming Explosion Damage", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },

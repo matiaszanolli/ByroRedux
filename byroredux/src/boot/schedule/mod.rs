@@ -1428,8 +1428,10 @@ mod system_access_declaration_tests {
     }
 
     // #7362 — `grant_experience`'s cross-file tails, shared by the two script XP systems.
-    const XP_SOURCES_EXPERIENCE: [(&str, &str); 5] = [
+    const XP_SOURCES_EXPERIENCE: [(&str, &str); 6] = [
         (COMBAT_SRC, "scripted_experience_system"),
+        // The perks' experience entries (FO3 / FNV Adjust Experience Points, FO4 Mod Exp).
+        (COMBAT_SRC, "modified_experience"),
         (NOTIFICATIONS_SRC, "push"),
         (MUSIC_SRC, "raise_sting"),
         (STORY_EVENTS_SRC, "raise_level_story_event"),

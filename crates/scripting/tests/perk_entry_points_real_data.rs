@@ -19,7 +19,7 @@ use byroredux_plugin::esm::test_paths;
 use byroredux_scripting::perk_entry_points::{
 
     compose_damage_threshold, compose_entry_point, compose_entry_point_traced, compose_outgoing_damage, fnv,
-    install_perk_entry_points, PerkEntryTable,
+    install_perk_entry_points, PerkEntryTable, SkipReason,
 };
 
 mod common;
@@ -27,6 +27,11 @@ mod common;
 fn fnv_index() -> Option<EsmIndex> {
     let dir = std::env::var(test_paths::FNV_ENV).unwrap_or_else(|_| test_paths::FNV_DEFAULT.into());
     let bytes = std::fs::read(PathBuf::from(dir).join("FalloutNV.esm")).ok()?;
+    byroredux_plugin::esm::parse_esm(&bytes).ok()
+}
+
+fn fo4_index() -> Option<EsmIndex> {
+    let bytes = std::fs::read(test_paths::fo4_data_dir().join("Fallout4.esm")).ok()?;
     byroredux_plugin::esm::parse_esm(&bytes).ok()
 }
 
@@ -335,4 +340,64 @@ fn vanilla_fnv_to_hit_perks_compose() {
     };
     // MS08RewardPerk authors one unconditional x1.1 on hook 8.
     assert!((table_hits("MS08RewardPerk") - 55.0).abs() < 1e-3);
+}
+
+/// Fallout 4 *Mod Exp* (22) on the real records: the temporary XP bonuses multiply by the percentages the Fallout
+/// wiki lists (Well Rested +10 %, Lover's Embrace +15 %, Quiet Reflection +5 %, Squirrel Stew +2 %), Gift of
+/// Gab (hooks 120 and 121) is not an all-experience perk, and Idiot Savant's entries are all Unmodelled (the gap
+/// the test pins).
+#[test]
+#[ignore = "needs Fallout4.esm on disk"]
+fn vanilla_fo4_experience_perks_compose_as_their_descriptions_say() {
+    use byroredux_scripting::perk_entry_points::{compose_calculation, PerkCalculation};
+    const INTELLIGENCE: u32 = 0x2C6;
+    let Some(index) = fo4_index() else {
+        common::require_or_skip("Fallout4.esm", &"fo4_index()");
+        eprintln!("SKIP: Fallout4.esm not found");
+        return;
+    };
+    let id = |editor_id: &str| {
+        index
+            .perks
+            .values()
+            .find(|perk| perk.editor_id == editor_id)
+            .unwrap_or_else(|| panic!("{editor_id} is a vanilla FO4 perk"))
+            .form_id
+    };
+    let compose = |world: &World, actor: EntityId, base: f32| compose_calculation(world, actor, PerkCalculation::ExperienceGain, base, &[]);
+
+    for (editor_id, factor) in [
+        ("WellRestedXPBonus", 1.1f32),
+        ("LoversEmbracePerk", 1.15),
+        ("QuietReflectionXPBonus", 1.05),
+        ("FortifyXPBonusFoodPerk", 1.02),
+    ] {
+        let (world, actor) = actor_with(&index, &[(id(editor_id), 1)]);
+        let xp = compose(&world, actor, 1000.0);
+        assert!((xp - 1000.0 * factor).abs() < 0.01, "{editor_id}: {xp}");
+    }
+    let (world, actor) = actor_with(&index, &[]);
+    assert_eq!(compose(&world, actor, 1000.0), 1000.0, "no perk");
+    // Gift of Gab's two entries sit on Mod Exp Location (120) and Mod Exp Speech (121), not on Mod Exp.
+    let (world, actor) = actor_with(&index, &[(id("CompPiperPerk"), 1)]);
+    assert_eq!(compose(&world, actor, 1000.0), 1000.0, "Gift of Gab is not an all-experience perk");
+
+    // Idiot Savant's 32 entries (three ranks) all test `HasMagicEffect` (condition 214) on its own boost effect, which
+    // the evaluator answers only on Fallout 3 / New Vegas (`condition_getter_game`): on Fallout 4 every entry is
+    // Unmodelled and fails closed, so the perk contributes nothing. This pins the gap: when 214 is modelled for
+    // Fallout 4 the assertion flips, and the chance (Intelligence and `GetRandomPercent`, both modelled) is next.
+    for editor_id in ["IdiotSavant01", "IdiotSavant02", "IdiotSavant03"] {
+        let (mut world, actor) = actor_with(&index, &[(id(editor_id), 1)]);
+        world.register::<ActorValues>();
+        world.insert(actor, ActorValues::from_pairs([(INTELLIGENCE, 5.0)]));
+        let trace = compose_entry_point_traced(&world, actor, 22, 100.0, &[]);
+        assert!(trace.applied.is_empty(), "{editor_id}: {:?}", trace.applied);
+        assert!(!trace.skipped.is_empty(), "{editor_id} authors entries on Mod Exp");
+        assert!(
+            trace.skipped.iter().all(|skip| matches!(skip.reason, SkipReason::Unmodelled { function_index: 214 })),
+            "{editor_id}: {:?}",
+            trace.skipped
+        );
+        assert_eq!(compose(&world, actor, 100.0), 100.0, "{editor_id}");
+    }
 }

@@ -367,7 +367,8 @@ fn player_intelligence(
 }
 
 /// M47.2 — script `Game.RewardPlayerXP` grants (`PendingPlayerXp`): a
-/// non-direct grant takes the XP modifier, then the shared level roll. A
+/// non-direct grant takes the XP modifier and the player's perks' experience
+/// entries ([`modified_experience`]), then the shared level roll. A
 /// Fallout 4 chemistry or cooking craft queues its experience the same way
 /// (`crafting::transaction::award_experience`, #7761).
 pub(crate) fn scripted_experience_system(world: &World, _dt: f32) {
@@ -384,18 +385,40 @@ pub(crate) fn scripted_experience_system(world: &World, _dt: f32) {
     };
     let modifier = world.try_resource::<XpModifierRules>().map(|rules| *rules);
     for (amount, direct) in grants {
-        let xp = match modifier {
-            Some(rules) if !direct => {
-                let mult = rules.base
-                    + rules.per_intelligence
-                        * player_intelligence(world, player, byroredux_scripting::condition::ActorValueView::Current);
-                (amount as f32 * mult).round().max(0.0) as u32
-            }
-            _ => amount,
-        };
+        // `abDirect` "will bypass any XP modifiers applied to the player" (FO4 CK *RewardPlayerXP*): neither the
+        // Intelligence factor nor the perks' experience entries touch it.
+        let xp = if direct { amount } else { modified_experience(world, player, amount, modifier) };
         log::info!("Script experience: +{xp} XP");
         grant_experience(world, player, xp);
     }
+}
+
+/// What a non-direct experience grant is worth to `player`: `amount` scaled by the Intelligence factor where the
+/// load order authors one ([`XpModifierRules`]), composed through the perks' experience entries
+/// ([`PerkCalculation::ExperienceGain`]: FO3 / FNV *Adjust Experience Points*, FO4 *Mod Exp*), then rounded once.
+///
+/// The order of the factor against the perk entries and the single rounding are not sourced: every vanilla entry
+/// multiplies (`Fallout4.esm`: 40 *Multiply Value* entries on *Mod Exp*), so the two commute and only the rounding
+/// is a choice. A world with no perk table, or a dialect with no hook, composes to the scaled amount unchanged.
+fn modified_experience(world: &World, player: EntityId, amount: u32, modifier: Option<XpModifierRules>) -> u32 {
+    let scaled = match modifier {
+        Some(rules) => {
+            amount as f32
+                * (rules.base
+                    + rules.per_intelligence
+                        * player_intelligence(world, player, byroredux_scripting::condition::ActorValueView::Current))
+        }
+        None => amount as f32,
+    };
+    byroredux_scripting::perk_entry_points::compose_calculation(
+        world,
+        player,
+        byroredux_scripting::perk_entry_points::PerkCalculation::ExperienceGain,
+        scaled,
+        &[],
+    )
+    .round()
+    .max(0.0) as u32
 }
 
 /// M47.2 — script `Game.AdvanceSkill` calls (`PendingSkillAdvances`): the

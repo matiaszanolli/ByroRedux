@@ -288,6 +288,62 @@ fn a_crafts_experience_is_scaled_by_the_players_intelligence() {
     }
 }
 
+/// The queued grant is not direct, so the player's *Mod Exp* perks scale it too (hook 22 is
+/// "all EXP earned by the perk owner", FO4 CK): Well Rested's ×1.1 takes the stove craft's 10 to 11. A perk the
+/// player does not hold does nothing.
+#[test]
+fn a_crafts_experience_is_scaled_by_the_players_mod_exp_perks() {
+    use crate::combat::scripted_experience_system;
+    use byroredux_core::character::{CharacterLevel, CharacterRulesProfile, Perks};
+    use byroredux_plugin::esm::reader::GameKind;
+    use byroredux_plugin::esm::records::{PerkEntry, PerkEntryBody, PerkFunctionData, PerkRecord};
+    const WELL_RESTED: u32 = 0x5C526;
+    for (held, gained) in [(false, 10), (true, 11)] {
+        let (mut world, player, station) = bench_with(1, 0, "WorkbenchCooking", |index| {
+            cooking_settings(index);
+            valued(index, 83, 0); // 1 + 0.15 × 83 = 13.45, held to the cap of 10
+        });
+        let mut master = EsmIndex { game: GameKind::Fallout4, character_rules: CharacterRulesProfile::FALLOUT4, ..Default::default() };
+        master.perks.insert(
+            WELL_RESTED,
+            PerkRecord {
+                form_id: WELL_RESTED,
+                entries: vec![PerkEntry {
+                    rank: 0,
+                    priority: 0,
+                    body: PerkEntryBody::EntryPoint {
+                        entry_point_index: 22,
+                        function: 3,
+                        tab_count: 3,
+                        param_type: 1,
+                        function_data: PerkFunctionData::Float(1.1),
+                        formatter: Vec::new(),
+                        extra_flags: Vec::new(),
+                        details: Default::default(),
+                    },
+                    condition_tabs: Vec::new(),
+                }],
+                ..Default::default()
+            },
+        );
+        byroredux_scripting::perk_entry_points::install_perk_entry_points(&mut world, &master);
+        world.insert_resource(PendingPlayerXp::default());
+        world.register::<Perks>();
+        world.register::<CharacterLevel>();
+        let mut perks = Perks::default();
+        if held {
+            perks.set_rank(WELL_RESTED, 1);
+        }
+        world.insert(player, perks);
+        world.insert(player, CharacterLevel { level: 1, xp: 0 });
+        give(&mut world, player, STEEL_SCRAP, 1);
+        make(&world, station).unwrap();
+        assert_eq!(queued_xp(&world), vec![(10, false)], "the craft's own amount");
+        scripted_experience_system(&world, 0.0);
+        assert_eq!(world.get::<CharacterLevel>(player).unwrap().xp, gained, "Well Rested held: {held}");
+    }
+}
+
 /// An ingredient that is an item, not a component, counts at its own value.
 #[test]
 fn an_item_ingredient_counts_at_its_own_value() {

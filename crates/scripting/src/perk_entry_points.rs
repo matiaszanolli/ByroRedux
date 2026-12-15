@@ -164,6 +164,11 @@ pub mod fo4 {
     pub const MOD_DETECTION_MOVEMENT: u8 = 48;
     /// `Mod Detection Sneak Skill`, over the target's Sneak in the agility term (`0x140cc08b6`).
     pub const MOD_DETECTION_SNEAK_SKILL: u8 = 57;
+    /// `Mod Exp`: "Modifies all EXP earned by the perk owner" (FO4 CK entry-point template). Vanilla authors 40
+    /// entries on it in `Fallout4.esm`, every one *Multiply Value* (function 3): the temporary XP bonuses
+    /// (Well Rested, Lover's Embrace, Quiet Reflection, the Squirrel Stew food perk, the companion bonus) and
+    /// Idiot Savant's three ranks, whose chance entries test Intelligence and *GetRandomPercent* on tab 0.
+    pub const MOD_EXP: u8 = 22;
 }
 
 /// An engine calculation a perk can modify (PERK-DIA-002). A consumer names the calculation; the dialect maps it
@@ -171,7 +176,9 @@ pub mod fo4 {
 /// combat, encumbrance or tempering. A calculation the dialect has no hook for composes to its base value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PerkCalculation {
-    /// The experience a kill awards (FO3 / FNV *Adjust Experience Points*).
+    /// The experience the owner earns: FO3 / FNV *Adjust Experience Points* ("Run when the player gains any
+    /// experience", GECK *Entry Point*) and Fallout 4 *Mod Exp* ("Modifies all EXP earned by the perk owner", FO4
+    /// CK entry-point template). Composed over a kill's reward and over a script's non-direct grant.
     ExperienceGain,
     /// The skill points a level-up banks (FO3 / FNV *Adjust Gained Skill Points*).
     GainedSkillPoints,
@@ -220,6 +227,7 @@ impl PerkCalculation {
         use PerkEntryPointDialect::{Fallout3NV, Fallout4, Skyrim};
         match (self, dialect) {
             (Self::ExperienceGain, Fallout3NV) => Some(fnv::ADJUST_EXPERIENCE_POINTS),
+            (Self::ExperienceGain, Fallout4) => Some(fo4::MOD_EXP),
             (Self::GainedSkillPoints, Fallout3NV) => Some(fnv::ADJUST_GAINED_SKILL_POINTS),
             (Self::MaxCarryWeight, Fallout3NV) => Some(fnv::GET_MAX_CARRY_WEIGHT),
             (Self::MaxCarryWeight, Skyrim) => Some(skyrim::GET_MAX_CARRY_WEIGHT),

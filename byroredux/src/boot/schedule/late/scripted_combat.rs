@@ -24,7 +24,13 @@ pub(super) fn register_scripted_combat_systems(scheduler: &mut Scheduler) {
             .writes_resource::<crate::notifications::PlayerNotifications>()
             .writes_resource::<crate::music::MusicCatalog>()
             .reads_resource::<byroredux_scripting::obscript_ledger::ObScriptLedger>()
-            .reads_resource::<byroredux_scripting::ActorValueNames>(),
+            .reads_resource::<byroredux_scripting::ActorValueNames>()
+            // The perks' experience entries (`modified_experience`: FO3 / FNV Adjust Experience Points, FO4 Mod Exp):
+            // the perk table, the player's perks, the condition evaluator behind their tabs, and the fragment
+            // report an applied entry can carry.
+            .reads_resource::<byroredux_scripting::perk_entry_points::PerkEntryTable>()
+            .reads::<byroredux_core::character::Perks>()
+            .with(byroredux_scripting::perk_entry_points::perk_fragment_report_access),
     );
     // M47.2 — script Game.AdvanceSkill: skill usage XP, skill level-ups, and the
     // character XP a rank-up feeds through the same level roll.
