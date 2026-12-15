@@ -1099,6 +1099,21 @@ mod catalog {
         assert_eq!(HookState::Pending { id: "X" }.report(), "pending: X");
     }
 
+    /// PERK-NG-002: *Adjust Limb Damage* (FO3 / FNV 6) modifies the damage to the player's own limbs (GECK *Entry
+    /// Point*), a calculation the engine does not have. It is Blocked on the VATS PRD's incoming-limb path
+    /// (VATS-PERK-006, #6649), not Pending under this PRD, and the catalog says so.
+    #[test]
+    fn adjust_limb_damage_is_blocked_on_the_vats_incoming_limb_path() {
+        let row = hook(PerkEntryPointDialect::Fallout3NV, 6).unwrap();
+        assert_eq!(row.name, "Adjust Limb Damage");
+        assert_eq!(
+            row.state,
+            HookState::Blocked { system: "the player's incoming limb damage", owner: "VATS-PERK-006 (#6649)" }
+        );
+        assert_eq!(row.state.name(), "blocked");
+        assert_eq!(row.state.report(), "blocked: the player's incoming limb damage, VATS-PERK-006 (#6649)");
+    }
+
     #[test]
     fn action_point_hooks_are_consumed_with_a_weapon_subject() {
         for (calculation, index) in [

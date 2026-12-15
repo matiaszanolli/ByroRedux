@@ -91,7 +91,10 @@ pub(super) const FALLOUT3_NV_HOOKS: &[Hook] = &[
     Hook { index: 3, name: "Calculate Weapon Attack AP Cost", state: HookState::Pending { id: "PERK-HOOK-005" }, subjects: Some(&["Weapon"]) },
     Hook { index: 4, name: "Calculate Mine Explode Chance", state: HookState::Pending { id: UNCLASSIFIED }, subjects: Some(&["Item"]) },
     Hook { index: 5, name: "Adjust Range Penalty", state: HookState::Inert { source: "GECK Entry Point: \"Not Implemented\"" }, subjects: Some(&["Weapon"]) },
-    Hook { index: 6, name: "Adjust Limb Damage", state: HookState::Pending { id: UNCLASSIFIED }, subjects: Some(&["Attacker", "Attacker Weapon"]) },
+    // The GECK *Entry Point* page: "Run when the player's limbs are damaged by something". The engine has no
+    // incoming-limb path, so the calculation does not exist; PERK-NG-002 hands it to the VATS PRD (VATS-PERK-006,
+    // tracked by #6649), which composes it through the limb path of VATS-LIMB-004 / -007.
+    Hook { index: 6, name: "Adjust Limb Damage", state: HookState::Blocked { system: "the player's incoming limb damage", owner: "VATS-PERK-006 (#6649)" }, subjects: Some(&["Attacker", "Attacker Weapon"]) },
     Hook { index: 7, name: "Calculate Weapon Range", state: HookState::Inert { source: "GECK Entry Point: \"Not Implemented\"" }, subjects: Some(&["Weapon"]) },
     // §10 Q6: composed on FO3 and FNV alike (the GECK's "Broken as of 1.1.0035 patch" is the shipped game's, not a
     // rule to reproduce), an engine-behaviour fix of builtin-fixes.md §2 with id `perk.fo3-calculate-to-hit-chance`
