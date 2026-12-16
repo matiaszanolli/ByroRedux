@@ -13,17 +13,18 @@ pub(super) fn register_footstep_systems(scheduler: &mut Scheduler) {
     // exclusive, #848) when the camera was the character-mode walker, so it
     // would read `camera_follow_system`'s pose, not last frame's. #5146 made
     // the player body the only accumulating emitter in character mode: its
-    // `GlobalTransform` comes from Early `character_controller_system` plus
-    // PostUpdate propagation (Physics writes back only the local
-    // `Transform`), so no audible footstep reads `camera_follow_system`'s
-    // pose any more, and the FlyCam camera is likewise resolved by
-    // PostUpdate. What the Late slot after `camera_follow_system` still buys
+    // `GlobalTransform` comes from `character_controller_system` (PrePhysics)
+    // plus that stage's second propagation pass (#8042; Physics writes back
+    // only the local `Transform`), so no audible footstep reads
+    // `camera_follow_system`'s pose any more, and the FlyCam camera is
+    // likewise resolved by that pass. What the Late slot after
+    // `camera_follow_system` still buys
     // is the re-seed of the skipped camera emitter (#5348): it tracks the
     // boom's current pose, so a later FlyCam switch starts its stride from
     // where the camera actually is. `footstep_runs_after_camera_follow_in_late`
-    // pins that order; moving the system to PostUpdate after propagation
-    // would be equally correct for the body and would cost only that
-    // one-frame re-seed lag. Also gains a declared Access here for the first
+    // pins that order; PostUpdate is no alternative now: it runs before the
+    // PrePhysics controller, so the body would be read a frame late. Also
+    // gains a declared Access here for the first
     // time (previously a bare `add_exclusive`, unlike every neighboring
     // exclusive in this file).
     // #5146 adds the character-mode locomotion reads: `PlayerEntity` picks

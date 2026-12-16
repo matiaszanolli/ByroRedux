@@ -3,7 +3,7 @@
 //! `escort_system`'s straight-line walk primitive via
 //! `super::locomotion::step_toward`. **Live by default since M42.10**
 //! (kill-switch: `BYRO_NO_AI_LOCOMOTION=1`; see
-//! `boot/schedule/post_update.rs`).
+//! `boot/schedule/pre_physics.rs`).
 //!
 //! Guard needs only `PLDT` — no new sub-record decode work. Anchor
 //! resolution tries a `NearReference`-type FormID first (via

@@ -2,7 +2,7 @@
 //! locomotion, reusing `wander_system`/`travel_system`'s straight-line
 //! walk primitive via `super::locomotion::step_toward`. **Registered only
 //! M42.10 made this live by default (kill-switch:
-//! `BYRO_NO_AI_LOCOMOTION=1`; see `boot/schedule/post_update.rs`).
+//! `BYRO_NO_AI_LOCOMOTION=1`; see `boot/schedule/pre_physics.rs`).
 //!
 //! Follow reads the target's live transform each tick. If the target has
 //! not streamed in yet or has despawned, Follow retries the authored reference

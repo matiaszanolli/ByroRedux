@@ -24,11 +24,6 @@ pub(crate) fn push_kinematic_blocking(world: &byroredux_core::ecs::World, _dt: f
     pose_blocking_colliders(world);
 }
 
-/// Check if AI locomotion is enabled (BYRO_NO_AI_LOCOMOTION kill switch).
-fn ai_locomotion_enabled() -> bool {
-    std::env::var_os("BYRO_NO_AI_LOCOMOTION").is_none()
-}
-
 /// Register the pre-physics stage: blocking collider push + movement systems.
 pub(super) fn register_pre_physics_systems(scheduler: &mut Scheduler) {
     // Phase 1: push kinematic bone colliders to layer-2 pose (blocking colliders)
@@ -145,7 +140,7 @@ pub(super) fn register_pre_physics_systems(scheduler: &mut Scheduler) {
             .writes::<byroredux_core::ecs::GlobalTransform>(),
     );
 
-    let locomotion_enabled = ai_locomotion_enabled();
+    let locomotion_enabled = super::ai_locomotion_enabled();
     if locomotion_enabled {
         // Phase 3: NPC locomotion procedures (need blocking colliders at layer-2 pose)
         scheduler.add_exclusive(Stage::PrePhysics, NamedSystem::new("wander_system", make_wander_system()));

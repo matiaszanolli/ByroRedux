@@ -6,7 +6,8 @@
 //! `physics_sync_system` Phase 4 over Transform writes.
 //!
 //! Layout:
-//!   - [`character_controller_system`] — Stage::Early. WASD →
+//!   - [`character_controller_system`] — Stage::PrePhysics, dispatched by
+//!     `player_controller_system` (MOT-SIM-007). WASD →
 //!     desired horizontal motion + gravity-integrated vertical motion
 //!     → Rapier's `KinematicCharacterController.move_shape` →
 //!     corrected motion → Transform + Rapier kinematic next-position.

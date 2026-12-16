@@ -527,28 +527,6 @@ pub(crate) fn make_wander_system() -> impl FnMut(&World, f32) + Send + Sync {
     }
 }
 
-/// Named wrapper for `make_wander_system` so the scheduler sees a unique name.
-pub(crate) struct WanderSystem {
-    scratch: OscillateScratch,
-}
-
-impl WanderSystem {
-    #[allow(dead_code)]
-    pub(crate) fn new() -> Self {
-        Self { scratch: OscillateScratch::default() }
-    }
-}
-
-impl byroredux_core::ecs::System for WanderSystem {
-    fn run(&mut self, world: &byroredux_core::ecs::World, dt: f32) {
-        oscillating_walk_system_inner::<WanderBehavior>(world, dt, &mut self.scratch);
-    }
-
-    fn name(&self) -> &'static str {
-        "wander_system"
-    }
-}
-
 /// Kept for test ergonomics — tests call this directly and don't need
 /// persistent scratch. Production code uses [`make_wander_system`].
 #[cfg(test)]

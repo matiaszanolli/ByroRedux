@@ -2,7 +2,7 @@
 //! locomotion, reusing `wander_system`'s straight-line walk primitive via
 //! `super::locomotion::step_toward`. **Live by default since M42.10**
 //! (kill-switch: `BYRO_NO_AI_LOCOMOTION=1`; see
-//! `boot/schedule/post_update.rs`).
+//! `boot/schedule/pre_physics.rs`).
 //!
 //! Unlike Wander (walk to a random point, pause, repeat forever), Travel
 //! walks **once** to a destination and stops — [`Traveled`] is a terminal

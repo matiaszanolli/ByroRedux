@@ -165,18 +165,20 @@ pub(super) fn register_early_systems(scheduler: &mut Scheduler) {
             .writes::<crate::components::WalkAnimation>()
             .writes::<byroredux_core::animation::AnimationPlayer>(),
     );
-    // #3111 — weather writes WindField while the player controller samples it
-    // for water waves. Keep weather in the same stage but serialize it after
-    // the parallel batch so the access analyzer and runtime agree: there is no
-    // same-stage read/write race, and the controller sees one stable snapshot.
-    // #4186 — "stable" means *last frame's*: the exclusive phase runs after
-    // Early's parallel batch, so `player_controller_system` (parallel) reads
-    // the WindField `weather_system` wrote on the previous frame. Accepted
-    // cross-stage lag — wave-scroll/wind-wave scale change over
-    // seconds-to-minutes timescales — and structurally invisible to
-    // `analyze_pair`, which never compares a parallel entry against an
-    // exclusive one (#3653 is the documented-and-pinned precedent). Any new
-    // Early-parallel WindField consumer silently inherits the same lag.
+    // #3111 — weather writes WindField, which the player controller samples
+    // for water waves. Weather is exclusive, serialized after the parallel
+    // batch, so the access analyzer and runtime agree: there is no same-stage
+    // read/write race inside Early.
+    // #4186 — the exclusive phase runs after Early's parallel batch, so an
+    // Early-parallel WindField reader sees the WindField `weather_system`
+    // wrote on the previous frame. Accepted cross-stage lag — wave-scroll and
+    // wind-wave scale change over seconds-to-minutes timescales — and
+    // structurally invisible to `analyze_pair`, which never compares a
+    // parallel entry against an exclusive one (#3653 is the documented-and-
+    // pinned precedent). `player_controller_system` was that reader until
+    // MOT-SIM-007 moved it to PrePhysics; it now runs after this system and
+    // samples this frame's write. Any new Early-parallel WindField consumer
+    // silently inherits the lag.
     scheduler.add_exclusive_with_access(
         Stage::Early,
         weather_system,

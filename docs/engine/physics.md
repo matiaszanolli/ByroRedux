@@ -280,7 +280,8 @@ character controller** (`byroredux/src/systems/character.rs`):
   `--player`; `--mesh` / `--tree` / `--fly` boot in `FlyCam`).
 - `physics_sync_system` Phase 1 registers it as a
   `KinematicPositionBased` Rapier body with rotations locked.
-- `character_controller_system` (`Stage::Early`) integrates gravity +
+- `character_controller_system` (`Stage::PrePhysics`, dispatched by
+  `player_controller_system`) integrates gravity +
   jump, builds a `desired_translation`, asks Rapier's
   `KinematicCharacterController.move_shape` (via
   `PhysicsWorld::move_character`) for the collide-and-slide-corrected

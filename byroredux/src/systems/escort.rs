@@ -2,7 +2,7 @@
 //! locomotion, reusing `wander_system`/`travel_system`/`follow_system`'s
 //! straight-line walk primitive via `super::locomotion::step_toward`.
 //! **Live by default since M42.10** (kill-switch:
-//! `BYRO_NO_AI_LOCOMOTION=1`; see `boot/schedule/post_update.rs`).
+//! `BYRO_NO_AI_LOCOMOTION=1`; see `boot/schedule/pre_physics.rs`).
 //!
 //! Escort is the first M42 procedure that needs no new sub-record decode
 //! work — it combines two pieces already parsed for prior procedures:
