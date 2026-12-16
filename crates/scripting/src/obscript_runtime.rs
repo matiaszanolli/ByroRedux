@@ -12,9 +12,7 @@ use byroredux_core::ecs::sparse_set::SparseSetStorage;
 use byroredux_core::ecs::storage::{Component, EntityId};
 use byroredux_core::ecs::{Resource, World};
 use byroredux_plugin::esm::records::ScriptRecord;
-use byroredux_sdk::compatibility::{
-    adapt_legacy_obscript_load_order, LegacyObscriptLoadOrderCall, LegacyObscriptLoadOrderResult,
-};
+use byroredux_sdk::compatibility::LegacyObscriptLoadOrderCall;
 use byroredux_sdk::content::ContentCatalog;
 use byroredux_sdk::legacy_script::{
     decode_legacy_obscript_sdk_call, LEGACY_OBSCRIPT_SDK_CALL_OPCODE,

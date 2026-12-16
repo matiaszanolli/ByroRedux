@@ -66,7 +66,7 @@ pub(crate) struct LoadOrder {
 
 // Trait for test-only constructors to accept both Vec<GlobalSlot> and Vec<Option<GlobalSlot>>.
 #[cfg(test)]
-trait IntoLoadOrderSlots {
+pub(crate) trait IntoLoadOrderSlots {
     fn into_slots(self) -> Vec<Option<esm::reader::GlobalSlot>>;
 }
 
@@ -1241,19 +1241,19 @@ where
                 // LMC-REC-010 — keep what no parser decodes of every plugin but the first, the game's own master.
                 // LMC-ID-008 — a light or medium plugin's own records past its object space are masked into it;
                 // say so, since two of them may then share an id.
-                if let Some(slot) = plugin_slot {
-                    if !matches!(slot, esm::reader::GlobalSlot::Regular(_)) {
-                        let outside = own_records_outside_object_space(esm::reader::EsmReader::over_file(&file), &remap.as_ref().unwrap());
-                        if let Some(first) = outside.first() {
-                            log::warn!(
-                                "plugin '{}' is a {} plugin, but {} of its own records have object ids its space cannot \
-                                 hold (first {:08X}); they are masked into it and may collide (LMC-ID-008)",
-                                path,
-                                if matches!(slot, esm::reader::GlobalSlot::Light(_)) { "light (0xFFF)" } else { "medium (0xFFFF)" },
-                                outside.len(),
-                                first
-                            );
-                        }
+                if let Some(slot) = plugin_slot
+                    && !matches!(slot, esm::reader::GlobalSlot::Regular(_))
+                {
+                    let outside = own_records_outside_object_space(esm::reader::EsmReader::over_file(&file), remap.as_ref().unwrap());
+                    if let Some(first) = outside.first() {
+                        log::warn!(
+                            "plugin '{}' is a {} plugin, but {} of its own records have object ids its space cannot \
+                             hold (first {:08X}); they are masked into it and may collide (LMC-ID-008)",
+                            path,
+                            if matches!(slot, esm::reader::GlobalSlot::Light(_)) { "light (0xFFF)" } else { "medium (0xFFFF)" },
+                            outside.len(),
+                            first
+                        );
                     }
                 }
                 // MRS-IDX-006, -007 — the locator reads this plugin's placements from its file once their cell's copy is
@@ -1461,10 +1461,7 @@ fn allocate_global_slot(
             return None; // configuration error: treat as overflow
         }
         let slot = esm::reader::GlobalSlot::Medium(*next_medium);
-        *next_medium = match next_medium.checked_add(1) {
-            Some(v) => v,
-            None => return None,
-        };
+        *next_medium = next_medium.checked_add(1)?;
         return Some(slot);
     }
     if light_master {
@@ -1472,10 +1469,7 @@ fn allocate_global_slot(
             return None; // overflow: no light slot available
         }
         let slot = esm::reader::GlobalSlot::Light(*next_light);
-        *next_light = match next_light.checked_add(1) {
-            Some(v) => v,
-            None => return None,
-        };
+        *next_light = next_light.checked_add(1)?;
         return Some(slot);
     }
     // #4639 — 0xFD belongs to the medium-master space once any medium
@@ -1489,10 +1483,7 @@ fn allocate_global_slot(
         return None; // overflow: no regular slot available
     }
     let slot = esm::reader::GlobalSlot::Regular(*next_regular as u8);
-    *next_regular = match next_regular.checked_add(1) {
-        Some(v) => v,
-        None => return None,
-    };
+    *next_regular = next_regular.checked_add(1)?;
     Some(slot)
 }
 

@@ -104,7 +104,7 @@ impl VirtualLegacyIndex {
 
         // Iterate in load order (catalog order matches load order).
         for (catalog_pos, plugin) in catalog.iter().enumerate() {
-            let name_key = plugin_key(&plugin.name());
+            let name_key = plugin_key(plugin.name());
             let slot = load_order_slots.get(catalog_pos).copied().flatten();
 
             match plugin.kind() {
@@ -331,10 +331,11 @@ impl VirtualLegacyIndex {
 
     /// Get dependency count for a plugin at virtual index.
     pub fn get_dependency_count_at(&self, catalog: &ContentCatalog, kind: PluginKind, virtual_index: i32) -> i32 {
-        if let Some(name) = self.get_plugin_at_virtual_index(kind, virtual_index) {
-            if let Some((_, plugin)) = catalog.find(name) {
-                return plugin.dependencies().len() as i32;
-            }
+        if let Some((_, plugin)) = self
+            .get_plugin_at_virtual_index(kind, virtual_index)
+            .and_then(|name| catalog.find(name))
+        {
+            return plugin.dependencies().len() as i32;
         }
         0
     }
@@ -370,9 +371,12 @@ pub enum VirtualLegacyObscriptResult {
 ///
 /// This NEVER rejects the whole catalog. Overflow plugins return documented
 /// sentinels instead of causing a PluginBudgetExceeded error.
+///
+/// `_catalog` is not read: every answer comes from `index`, which already snapshotted the catalog.
+/// The parameter stays so the callers, which hold both, keep one call shape.
 pub fn adapt_virtual_legacy_obscript_load_order(
     index: &VirtualLegacyIndex,
-    catalog: &ContentCatalog,
+    _catalog: &ContentCatalog,
     call: VirtualLegacyObscriptCall,
 ) -> VirtualLegacyObscriptResult {
     match call {
