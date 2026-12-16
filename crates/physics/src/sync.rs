@@ -8,7 +8,10 @@
 //!    GlobalTransform)` without `RapierHandles` → build & insert
 //!    Rapier body + collider, attach `RapierHandles`.
 //! 2. **Push kinematic** transforms: keyframed bodies track the ECS
-//!    `GlobalTransform` via `set_next_kinematic_position`.
+//!    `GlobalTransform` via `set_next_kinematic_position`. A body the
+//!    `PrePhysics` blocking pass ([`pose_blocking_colliders`], #8044) moved to
+//!    its layer-2 pose for the sweeps is put back first, so the step derives
+//!    its velocity from the pose it had last tick.
 //!
 //! 2.5. **Buoyancy** (`crate::water::apply_buoyancy`, WATAL Phase 2):
 //!    Archimedes lift + submerged damping on dynamic bodies inside a
@@ -36,7 +39,7 @@ use byroredux_core::ecs::components::{
 use byroredux_core::ecs::storage::EntityId;
 use byroredux_core::ecs::world::World;
 use byroredux_core::form_id::{FormId, FormIdPool};
-use rapier3d::prelude::{ColliderBuilder, RigidBodyBuilder, RigidBodyType};
+use rapier3d::prelude::{ColliderBuilder, Pose, RigidBodyBuilder, RigidBodyHandle, RigidBodyType};
 use rayon::iter::{IntoParallelIterator, ParallelIterator};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1276,22 +1279,14 @@ fn register_newcomers(world: &World, newcomers: Vec<Newcomer>) {
 
 // ── Phase 2 ─────────────────────────────────────────────────────────────
 
-/// Push kinematic (keyframed) bodies to their current ECS `GlobalTransform`.
-/// Exported for use in the PrePhysics stage (MOT-SIM-007) so blocking colliders
-/// reflect the layer-2 animation pose before character controllers and NPC movers run.
-pub fn push_kinematic(world: &World) {
-    let Some(handles_q) = world.query::<RapierHandles>() else {
-        return;
-    };
-    let Some(body_q) = world.query::<RigidBodyData>() else {
-        return;
-    };
-    let Some(global_q) = world.query::<GlobalTransform>() else {
-        return;
-    };
+/// Every keyframed body with its current ECS `GlobalTransform` as a Rapier pose,
+/// or `None` when a storage is missing. Snapshotted before the `PhysicsWorld`
+/// resource guard is taken: the storage guards must not overlap it (#2404).
+fn keyframed_targets(world: &World) -> Option<Vec<(RigidBodyHandle, Pose)>> {
+    let handles_q = world.query::<RapierHandles>()?;
+    let body_q = world.query::<RigidBodyData>()?;
+    let global_q = world.query::<GlobalTransform>()?;
 
-    // Snapshot ECS poses before taking the PhysicsWorld resource guard. The
-    // storage guards must not overlap the resource guard (#2404).
     let mut targets = Vec::new();
     for (entity, handles) in handles_q.iter() {
         let Some(body_data) = body_q.get(entity) else {
@@ -1305,11 +1300,58 @@ pub fn push_kinematic(world: &World) {
         };
         targets.push((handles.body, pose_from_trs(g.translation, g.rotation)));
     }
-    drop(handles_q);
-    drop(body_q);
-    drop(global_q);
+    Some(targets)
+}
+
+/// Whether a keyframed body at `cur` needs re-targeting to `target`. Idle bodies
+/// are left alone: re-pushing one every frame gives it a near-zero but nonzero
+/// kinematic velocity (see `push_kinematic`).
+fn keyframe_pose_changed(cur: &Pose, target: &Pose) -> bool {
+    let dt = (cur.translation - target.translation).length();
+    let dr = cur.rotation.angle_between(target.rotation);
+    dt * dt > 1e-6 || dr > 1e-5
+}
+
+/// #8044 — pose the keyframed bodies at their layer-2 `GlobalTransform` NOW, for
+/// the `PrePhysics` sweeps (MOT-SIM-007): the player's character controller and
+/// the NPC movers query the colliders as they stand, and `push_kinematic` only
+/// sets a target Rapier applies at the step, after them. Moves the body, its
+/// colliders and their query leaves; [`push_kinematic`] puts each body back
+/// before its own push, so the step's kinematic velocities do not change.
+///
+/// Same filter as `push_kinematic` (a changed pose; idle bodies stay read-only),
+/// but an insane target is skipped without being counted: the real push counts
+/// the refusal once. Returns the number of bodies posed.
+pub fn pose_blocking_colliders(world: &World) -> usize {
+    let Some(mut targets) = keyframed_targets(world) else {
+        return 0;
+    };
+    let mut pw = world.resource_mut::<PhysicsWorld>();
+    // Judge "changed" against the true pose, not one a pass earlier this tick posed.
+    pw.restore_blocking_bodies();
+    targets.retain(|(handle, target)| {
+        PhysicsWorld::keyframe_target_is_sane(target)
+            && pw
+                .bodies
+                .get(*handle)
+                .is_some_and(|body| keyframe_pose_changed(body.position(), target))
+    });
+    pw.pose_blocking_bodies(&targets)
+}
+
+/// Push kinematic (keyframed) bodies to their current ECS `GlobalTransform`.
+/// Run from `physics_sync_system`, so Rapier moves them at the step and derives
+/// their kinematic velocity from last tick's pose to this one. The `PrePhysics`
+/// blocking pass is [`pose_blocking_colliders`].
+pub fn push_kinematic(world: &World) {
+    let Some(targets) = keyframed_targets(world) else {
+        return;
+    };
 
     let mut pw = world.resource_mut::<PhysicsWorld>();
+    // #8044 — a body the blocking pass moved goes back to last tick's pose before it is compared and
+    // re-targeted: its velocity must come from there to the final pose, as it did before that pass existed.
+    pw.restore_blocking_bodies();
     let mut pushed = false;
     for (body_handle, target) in targets {
         if let Some(body) = pw.bodies.get(body_handle) {
@@ -1321,9 +1363,7 @@ pub fn push_kinematic(world: &World) {
             // whole simulation awake. Skipping the no-op push leaves its
             // velocity at exactly zero (the solver skips it) and lets the
             // static-scene fast path engage. See `PhysicsWorld::step`.
-            let dt = (cur.translation - target.translation).length();
-            let dr = cur.rotation.angle_between(target.rotation);
-            if dt * dt > 1e-6 || dr > 1e-5 {
+            if keyframe_pose_changed(&cur, &target) {
                 // #5161 — refuse an insane target before it reaches Rapier.
                 // A keyframed bone's ECS pose is animation-authored; when the
                 // animation goes insane-but-finite, the kinematic velocity
@@ -2736,6 +2776,129 @@ mod actor_bone_group_tests {
              value reference (#3967); got: {lines:?}"
         );
     }
+
+    // ── #8044 — the blocking pass moves the bone colliders for the sweeps ───
+
+    /// A world with one registered bone (a 4 BU half-extent cuboid) at the origin, its collider in the query BVH.
+    fn bone_world() -> (World, EntityId) {
+        let mut world = world();
+        let bone = spawn_bone(&mut world, true);
+        physics_sync_system(&world, 0.0);
+        world.resource_mut::<PhysicsWorld>().update_query_pipeline();
+        (world, bone)
+    }
+
+    fn move_bone(world: &World, bone: EntityId, to: Vec3) {
+        world
+            .query_mut::<GlobalTransform>()
+            .unwrap()
+            .get_mut(bone)
+            .unwrap()
+            .translation = to;
+    }
+
+    /// Whether a ray cast down onto `at` (what the character sweeps and the support probe do) meets the bone.
+    fn scene_queries_see_the_bone_at(world: &World, at: Vec3) -> bool {
+        world
+            .resource::<PhysicsWorld>()
+            .cast_ray(at + Vec3::Y * 50.0, -Vec3::Y, 100.0, None)
+            .is_some()
+    }
+
+    fn bone_body(world: &World, bone: EntityId) -> rapier3d::prelude::RigidBodyHandle {
+        world.get::<RapierHandles>(bone).expect("registered bone").body
+    }
+
+    /// The defect: `push_kinematic` only sets a target Rapier applies at the step, so a sweep that runs before the
+    /// step queries the bone where it stood last tick.
+    #[test]
+    fn a_plain_push_leaves_the_scene_queries_at_last_ticks_pose() {
+        let (world, bone) = bone_world();
+        let target = Vec3::new(100.0, 0.0, 0.0);
+        move_bone(&world, bone, target);
+        push_kinematic(&world);
+        assert!(scene_queries_see_the_bone_at(&world, Vec3::ZERO));
+        assert!(!scene_queries_see_the_bone_at(&world, target));
+    }
+
+    #[test]
+    fn the_blocking_pass_moves_a_bone_collider_for_the_sweeps_before_the_step() {
+        let (world, bone) = bone_world();
+        let target = Vec3::new(100.0, 0.0, 0.0);
+        assert!(scene_queries_see_the_bone_at(&world, Vec3::ZERO));
+        assert!(!scene_queries_see_the_bone_at(&world, target));
+
+        move_bone(&world, bone, target);
+        assert_eq!(pose_blocking_colliders(&world), 1);
+        assert!(scene_queries_see_the_bone_at(&world, target), "the sweep sees the bone at its sampled pose");
+        assert!(!scene_queries_see_the_bone_at(&world, Vec3::ZERO), "and not where it stood last tick");
+    }
+
+    /// An idle bone is left read-only, like `push_kinematic` leaves it: posing it would flag it modified every tick.
+    #[test]
+    fn the_blocking_pass_leaves_an_idle_bone_alone() {
+        let (world, _bone) = bone_world();
+        assert_eq!(pose_blocking_colliders(&world), 0);
+        assert!(scene_queries_see_the_bone_at(&world, Vec3::ZERO));
+    }
+
+    /// The step derives a keyframed bone's velocity from the pose it had last tick to the final pose. The blocking
+    /// pass must not change that: `push_kinematic` puts the bone back first.
+    #[test]
+    fn the_blocking_pass_does_not_change_the_kinematic_velocity_the_step_derives() {
+        let tick = |blocking: bool| {
+            let (world, bone) = bone_world();
+            move_bone(&world, bone, Vec3::new(30.0, 8.0, -12.0));
+            if blocking {
+                assert_eq!(pose_blocking_colliders(&world), 1);
+            }
+            physics_sync_system(&world, crate::world::PHYSICS_DT);
+            let pw = world.resource::<PhysicsWorld>();
+            let body = pw.bodies.get(bone_body(&world, bone)).expect("body");
+            (body.position().translation, body.linvel())
+        };
+        let (plain_position, plain_velocity) = tick(false);
+        let (posed_position, posed_velocity) = tick(true);
+        assert!(plain_velocity.length() > 1.0, "the baseline bone moves: {plain_velocity:?}");
+        assert_eq!(posed_position, plain_position, "the step lands the bone on the final pose either way");
+        assert_eq!(posed_velocity, plain_velocity, "and derives the same velocity to get there");
+    }
+
+    /// `push_kinematic` returns a posed bone to its real pose before it targets the final one, and a second blocking
+    /// pass in one tick restores before it poses, so neither keeps a posed pose as the "previous" one.
+    #[test]
+    fn the_push_restores_a_posed_bone_and_a_second_pass_keeps_the_true_previous_pose() {
+        let (world, bone) = bone_world();
+        let (first, second) = (Vec3::new(40.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 70.0));
+        move_bone(&world, bone, first);
+        assert_eq!(pose_blocking_colliders(&world), 1);
+        move_bone(&world, bone, second);
+        assert_eq!(pose_blocking_colliders(&world), 1);
+        assert!(scene_queries_see_the_bone_at(&world, second));
+
+        push_kinematic(&world);
+        let pw = world.resource::<PhysicsWorld>();
+        let body = pw.bodies.get(bone_body(&world, bone)).expect("body");
+        assert_eq!(body.position().translation, Vec3::ZERO, "back at last tick's pose until the step");
+        assert_eq!(body.next_position().translation, second, "targeting the final pose");
+        drop(pw);
+        assert!(scene_queries_see_the_bone_at(&world, Vec3::ZERO));
+        assert!(!scene_queries_see_the_bone_at(&world, second));
+    }
+
+    /// #5161 — an insane target is refused. The blocking pass skips it without counting; the real push counts it, once.
+    #[test]
+    fn an_insane_target_is_counted_once_not_by_both_passes() {
+        let (world, bone) = bone_world();
+        move_bone(&world, bone, Vec3::new(3.0e11, 0.0, 0.0));
+        assert_eq!(pose_blocking_colliders(&world), 0, "the insane pose is not posed");
+        assert_eq!(world.resource::<PhysicsWorld>().keyframe_targets_refused_total(), 0);
+        assert!(scene_queries_see_the_bone_at(&world, Vec3::ZERO), "the bone keeps its last accepted pose");
+
+        push_kinematic(&world);
+        assert_eq!(world.resource::<PhysicsWorld>().keyframe_targets_refused_total(), 1);
+    }
+
 }
 
 #[cfg(test)]

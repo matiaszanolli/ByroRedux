@@ -5,7 +5,7 @@
 // movers run, and hit colliders are posed from the final pose after feedback
 // layers (in the Physics stage's `push_kinematic`).
 
-use byroredux_physics::push_kinematic;
+use byroredux_physics::pose_blocking_colliders;
 use byroredux_core::ecs::{Access, NamedSystem, Scheduler, Stage};
 
 use crate::systems::{
@@ -15,12 +15,13 @@ use crate::systems::{
     player_controller_system, transition_system,
 };
 
-/// Push kinematic bodies (actor bone colliders) to their current `GlobalTransform`
+/// Pose the kinematic bodies (actor bone colliders) at their current `GlobalTransform`
 /// for the blocking collider pass. This runs AFTER animation sampling (Update
-/// stage) so the bone colliders reflect the layer-2 pose when movement systems
-/// execute.
+/// stage) and propagation, and MOVES the colliders, so the scene queries the
+/// movement systems sweep against see the layer-2 pose (#8044). The Physics
+/// stage's `push_kinematic` puts them back before it targets the final pose.
 pub(crate) fn push_kinematic_blocking(world: &byroredux_core::ecs::World, _dt: f32) {
-    push_kinematic(world);
+    pose_blocking_colliders(world);
 }
 
 /// Check if AI locomotion is enabled (BYRO_NO_AI_LOCOMOTION kill switch).

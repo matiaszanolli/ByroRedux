@@ -434,6 +434,11 @@ pub struct PhysicsWorld {
     /// repeats every frame for as long as the animation keeps emitting the
     /// broken pose, so the `log::error!` fires once per body, not per frame.
     keyframe_refusals_logged: std::collections::HashSet<RigidBodyHandle>,
+    /// #8044 — the keyframed bodies [`Self::pose_blocking_bodies`] moved to their layer-2 pose for this tick's
+    /// sweeps, each with the pose it had before. [`Self::restore_blocking_bodies`] puts them back (and
+    /// `push_kinematic` calls it first), so the step still derives a bone's kinematic velocity from where it was
+    /// last tick. Empty outside the `PrePhysics`-to-`Physics` window of one tick.
+    blocking_posed: Vec<(RigidBodyHandle, Pose)>,
     /// Lifetime count of ragdoll activations refused at attach time (#5161)
     /// — a seed pose that failed `seed_pose_is_sane`, counted once per
     /// rejected spec whether the rejection came from `build_ragdoll`'s own
@@ -566,6 +571,7 @@ impl PhysicsWorld {
             bodies_parked_total: 0,
             keyframe_targets_refused_total: 0,
             keyframe_refusals_logged: std::collections::HashSet::new(),
+            blocking_posed: Vec::new(),
             ragdoll_seed_refusals_total: 0,
             body_labels: std::collections::HashMap::new(),
             velocity_clamps_total: 0,

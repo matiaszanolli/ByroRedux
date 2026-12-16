@@ -297,8 +297,7 @@ impl PhysicsWorld {
         target: &Pose,
     ) -> bool {
         let t = target.translation;
-        let sane = Self::translation_is_sane(t) && target.rotation.is_finite();
-        if sane {
+        if Self::keyframe_target_is_sane(target) {
             return true;
         }
         self.keyframe_targets_refused_total =
@@ -315,6 +314,79 @@ impl PhysicsWorld {
             );
         }
         false
+    }
+
+    /// Whether a keyframed target is one to hand Rapier: a sane translation
+    /// ([`Self::translation_is_sane`]) and a finite rotation. The one
+    /// definition [`Self::accept_keyframe_target`] counts a refusal against and
+    /// the blocking pose (#8044) skips a body by, without counting.
+    pub fn keyframe_target_is_sane(target: &Pose) -> bool {
+        Self::translation_is_sane(target.translation) && target.rotation.is_finite()
+    }
+
+    /// #8044 — move keyframed bodies to `targets` NOW, so the scene queries the
+    /// character sweeps and NPC movers run this tick see them at that pose.
+    /// `push_kinematic` only calls `set_next_kinematic_position`, which Rapier
+    /// applies at the step, after those sweeps: until it ran, MOT-SIM-007's
+    /// blocking colliders sat at the pose of the tick before.
+    ///
+    /// Each body's previous pose is kept; [`Self::restore_blocking_bodies`] puts
+    /// it back before the tick's real push, so the step derives the kinematic
+    /// velocity from the same old pose to the final one as without this pass.
+    /// The caller filters `targets` (changed and sane, as `push_kinematic` does)
+    /// and counts nothing: the real push owns the refusal count. Returns the
+    /// number of bodies posed.
+    pub fn pose_blocking_bodies(&mut self, targets: &[(RigidBodyHandle, Pose)]) -> usize {
+        // A second pass in one tick must not keep a posed body's teleported pose as its "previous" one.
+        self.restore_blocking_bodies();
+        for (handle, target) in targets {
+            let Some(body) = self.bodies.get_mut(*handle) else {
+                continue;
+            };
+            let previous = *body.position();
+            body.set_position(*target, false);
+            self.blocking_posed.push((*handle, previous));
+        }
+        self.refresh_posed_colliders();
+        self.blocking_posed.len()
+    }
+
+    /// #8044 — undo [`Self::pose_blocking_bodies`]: every posed body returns to
+    /// the pose it had, colliders and query leaves with it. Nothing to do (and
+    /// no work) when nothing was posed. A body removed since is skipped.
+    pub fn restore_blocking_bodies(&mut self) {
+        if self.blocking_posed.is_empty() {
+            return;
+        }
+        for index in 0..self.blocking_posed.len() {
+            let (handle, previous) = self.blocking_posed[index];
+            if let Some(body) = self.bodies.get_mut(handle) {
+                body.set_position(previous, false);
+            }
+        }
+        self.refresh_posed_colliders();
+        self.blocking_posed.clear();
+    }
+
+    /// Carry the posed bodies' new poses to their colliders and the scene-query
+    /// BVH: `RigidBodySet::propagate_modified_body_positions_to_colliders` is
+    /// Rapier's own call for moving bodies outside `step()` and querying at
+    /// once, and the BVH leaf is what the sweeps read (`Self::queries`).
+    fn refresh_posed_colliders(&mut self) {
+        self.bodies
+            .propagate_modified_body_positions_to_colliders(&mut self.colliders);
+        for index in 0..self.blocking_posed.len() {
+            let handle = self.blocking_posed[index].0;
+            let mut slot = 0;
+            while let Some(collider) = self
+                .bodies
+                .get(handle)
+                .and_then(|body| body.colliders().get(slot).copied())
+            {
+                self.set_query_leaf(collider);
+                slot += 1;
+            }
+        }
     }
 
     /// #5530 — whether a world-space translation is one the simulation
