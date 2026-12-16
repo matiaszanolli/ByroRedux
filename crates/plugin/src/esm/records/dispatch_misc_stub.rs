@@ -223,12 +223,12 @@ pub(super) fn dispatch_misc_stub_group(
                 .insert(fid, parse_minimal_esm_record(fid, subs));
         })?,
         // FNV Caravan + Casino (6):
-        b"CCRD" => extract_records_with_modl(reader, end, b"CCRD", statics, &mut |fid, subs| {
+        b"CCRD" => extract_records_with_modl_and_flags(reader, end, b"CCRD", statics, &mut |fid, flags, subs| {
             // xEdit wbDefinitionsFNV.pas: DATA is value(u32), with no
             // weight field. The shared item decoder leaves weight at zero.
-            index
-                .items
-                .insert(fid, parse_misc(fid, subs, GameKind::Fallout3NV, &remap));
+            let mut item = parse_misc(fid, subs, GameKind::Fallout3NV, &remap);
+            item.common.quest_item = common::CommonItemFields::header_quest_item(game, flags);
+            index.items.insert(fid, item);
             index
                 .caravan_cards
                 .insert(fid, parse_minimal_esm_record(fid, subs));
@@ -252,10 +252,10 @@ pub(super) fn dispatch_misc_stub_group(
                 .poker_chips
                 .insert(fid, parse_minimal_esm_record(fid, subs));
         })?,
-        b"CMNY" => extract_records_with_modl(reader, end, b"CMNY", statics, &mut |fid, subs| {
-            index
-                .items
-                .insert(fid, parse_misc(fid, subs, GameKind::Fallout3NV, &remap));
+        b"CMNY" => extract_records_with_modl_and_flags(reader, end, b"CMNY", statics, &mut |fid, flags, subs| {
+            let mut item = parse_misc(fid, subs, GameKind::Fallout3NV, &remap);
+            item.common.quest_item = common::CommonItemFields::header_quest_item(game, flags);
+            index.items.insert(fid, item);
             index
                 .caravan_money
                 .insert(fid, parse_minimal_esm_record(fid, subs));
@@ -283,7 +283,8 @@ pub(super) fn dispatch_misc_stub_group(
                 .birthsigns
                 .insert(fid, parse_minimal_esm_record(fid, subs));
         })?,
-        // CLOT, SGST and SLGM bypass `dispatch_item_group`, so they read the Quest Item flag themselves (#7842).
+        // CLOT, SGST and SLGM bypass `dispatch_item_group`, so they read the Quest Item flag themselves (#7842); so do
+        // CCRD and CMNY above, and IMOD in `dispatch_misc_gameplay_b` (#8047).
         b"CLOT" => extract_records_with_modl_and_flags(reader, end, b"CLOT", statics, &mut |fid, flags, subs| {
             let mut item = items::parse_clot(fid, subs, &remap);
             item.common.quest_item = common::CommonItemFields::header_quest_item(game, flags);

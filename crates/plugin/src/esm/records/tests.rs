@@ -3679,6 +3679,47 @@ fn the_quest_item_header_flag_is_read_on_oblivion_items_and_not_on_skyrim() {
     assert!(!index.items[&0x0200_1001].common.quest_item);
 }
 
+/// #8047 — the Quest Item flag also reaches the Fallout New Vegas item arms that bypass the shared item dispatch: `IMOD`
+/// (a weapon mod is itself the carried item), `CCRD` and `CMNY`. A walker that drops the record flags left a mod's quest
+/// weapon mod droppable and sellable.
+#[test]
+fn the_quest_item_header_flag_is_read_on_new_vegas_weapon_mods_and_caravan_items() {
+    const QUEST_ITEM: u32 = 1 << 10;
+    let flagged = |mut record: Vec<u8>| {
+        record[8..12].copy_from_slice(&QUEST_ITEM.to_le_bytes());
+        record
+    };
+    let subs: Vec<(&[u8; 4], Vec<u8>)> = vec![
+        (b"EDID", b"TestQuestThing\0".to_vec()),
+        (b"MODL", b"clutter\\thing.nif\0".to_vec()),
+        (b"DATA", 5u32.to_le_bytes().to_vec()),
+    ];
+    let mut bytes = tes4_with_hedr(1.34);
+    for (label, id, quest) in [
+        (b"IMOD", 0x0100_0010u32, true),
+        (b"IMOD", 0x0100_0011, false),
+        (b"CCRD", 0x0100_0020, true),
+        (b"CCRD", 0x0100_0021, false),
+        (b"CMNY", 0x0100_0030, true),
+        (b"CMNY", 0x0100_0031, false),
+    ] {
+        let record = build_record(label, id, &subs);
+        bytes.extend(wrap_group(label, &if quest { flagged(record) } else { record }));
+    }
+    let index = parse_esm_with_load_order(&bytes, Some(FormIdRemap::regular(2, vec![0]))).unwrap();
+    assert_eq!(index.game, GameKind::Fallout3NV);
+    for (form, quest) in [
+        (0x0200_0010, true),
+        (0x0200_0011, false),
+        (0x0200_0020, true),
+        (0x0200_0021, false),
+        (0x0200_0030, true),
+        (0x0200_0031, false),
+    ] {
+        assert_eq!(index.items[&form].common.quest_item, quest, "{form:08X}");
+    }
+}
+
 /// #7840 — an Oblivion sigil stone is an item: its 9-byte `DATA` (uses, value, weight) reaches `index.items`, which
 /// loot expansion, the inventory catalog and pickup read, and a leveled list holding it expands to it. The
 /// name-only `sigil_stones` table and the placement static stay.
