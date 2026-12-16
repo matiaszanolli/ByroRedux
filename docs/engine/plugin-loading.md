@@ -103,7 +103,8 @@ What the engine does today with a legacy plugin set (`--master …` `--esm`), th
    per the PRD's decision Q2) or `legacy`, the fold combines independent overrides of a record with lists (the levelled
    lists `LVLI`, `LVLN`, `LVLC`, `LVSP`, form lists `FLST`, outfits `OTFT`, containers `CONT`; actors `NPC_` and `CREA`:
    inventory, factions, spells, perks, keywords, actor values; races `RACE`: spells, keywords, race relations; carried
-   items `ALCH`, `AMMO`, `ARMO`, `BOOK`, `MISC`, `WEAP` and the rest: keywords; locations `LCTN`: keywords; the keyword
+   items `ALCH`, `AMMO`, `ARMO`, `BOOK`, `MISC`, `WEAP` and the rest: keywords; locations `LCTN`: keywords; quests `QUST`:
+   by member; the keyword
    lists of `ACTI`, `FLOR`,
    `FURN` and `CONT` bases, which `EsmIndex::placed_object_keywords` keeps apart from their records and which merge on
    their own, reported as `keywords merged from: …`) instead of keeping the last record whole
@@ -124,11 +125,13 @@ What the engine does today with a legacy plugin set (`--master …` `--esm`), th
    (`inventory 00000A02: added by mergea.esp`) and field, who decided it and whom they overruled; its carrier chain ends
    `(merged)`. Every such base has a keyword-list entry, empty when it authors none, so an override that drops every
    keyword clears them under either policy. A location's Master, Added and Removed reference tables are one field, won
-   whole by the last plugin to change any of them (how several plugins' tables combine is not documented, #7276). Quest
-   (`QUST`) lists still use the legacy last-wins policy. Under either policy, Fallout 4 and Starfield partial `QUST`,
+   whole by the last plugin to change any of them (how several plugins' tables combine is not documented, #7276). A quest
+   (`QUST`) merges by member, the unit its partial forms inherit by (scripts, name, general data, stages, objectives,
+   aliases, conditions and the rest), each member won whole by the last independent override that changed it; two
+   plugins' stages are never combined. Under either policy, Fallout 4 and Starfield partial `QUST`,
    `LCTN`, `CELL`, `DIAL` and `WRLD` forms (record flag `0x4000`) overlay their authored changes and inherit omitted
-   data; the merge lays a partial `LCTN` over the record it overrides before comparing it, so a sub-record it left out is
-   never a removal.
+   data; the merge lays a partial `LCTN` or `QUST` over the record it overrides before comparing it, so a sub-record it
+   left out is never a removal.
 
    The merge's ownership follows LMC-REC-006: an override identical to the record it would replace is a no-op that
    takes no ownership (it neither wins whole nor becomes a contributor), and an independent override identical to its
@@ -195,8 +198,8 @@ What the engine does today with a legacy plugin set (`--master …` `--esm`), th
 
 Not built yet in Phase 1: the mod profile beyond argv (discovery and the import that writes roots, LMC-ID-006; manifest
 identities for roots), the official/user boundary
-(LMC-REC-008), the `merge` policy for quests (LMC-REC-003; a location's keywords merge and its reference tables follow
-the last plugin to change them, #7276; partial forms of both are already overlaid, above), lifting the regular-plugin ceiling (LMC-ID-004: a global FormID's top byte is its plugin's slot, so
+(LMC-REC-008), a per-stage `merge` of quests (LMC-REC-003; a quest merges by member, a location's keywords merge and its
+reference tables follow the last plugin to change them, #7276; partial forms of both are already overlaid, above), lifting the regular-plugin ceiling (LMC-ID-004: a global FormID's top byte is its plugin's slot, so
 regular slots end at `0xFB`) and the virtual legacy index that follows from it (LMC-ID-005).
 
 ## Overview

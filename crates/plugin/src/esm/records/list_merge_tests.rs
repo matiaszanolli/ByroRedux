@@ -86,6 +86,7 @@ fn record_type(kind: ListKind) -> &'static [u8; 4] {
         ListKind::Item => b"ARMO",
         ListKind::ObjectKeywords => b"CONT",
         ListKind::Location => b"LCTN",
+        ListKind::Quest => b"QUST",
     }
 }
 
@@ -679,6 +680,123 @@ fn a_partial_location_with_nothing_carried_is_a_no_op() {
     let record = record(&merge);
     assert_eq!(record.no_ops, [1]);
     assert!(!record.legacy_differs);
+}
+
+fn qust_sub(tag: &[u8; 4], data: &[u8]) -> crate::esm::reader::SubRecord {
+    crate::esm::reader::SubRecord { sub_type: *tag, data: data.to_vec() }
+}
+
+fn cstr(text: &str) -> Vec<u8> {
+    let mut bytes = text.as_bytes().to_vec();
+    bytes.push(0);
+    bytes
+}
+
+/// A quest as the parser reads a full form: a name, a general block of `priority`, a description and the stages
+/// `stages`.
+fn quest(name: &str, priority: u8, stages: &[u16], description: &str) -> QustRecord {
+    let mut subs = vec![
+        qust_sub(b"EDID", &cstr("MQ101")),
+        qust_sub(b"FULL", &cstr(name)),
+        qust_sub(b"DNAM", &[0x01, 0x01, priority, 0, 0, 0, 0, 0, 1, 0, 0, 0]),
+        qust_sub(b"NNAM", &cstr(description)),
+    ];
+    subs.extend(stages.iter().map(|stage| qust_sub(b"INDX", &[*stage as u8, (*stage >> 8) as u8, 0, 0])));
+    let record = super::super::misc::parse_qust(LIST, &subs, &None);
+    assert_eq!((record.full_name.as_str(), record.priority, record.description.as_str()), (name, priority, description));
+    assert_eq!(record.stages.iter().map(|stage| stage.index).collect::<Vec<_>>(), stages);
+    record
+}
+
+/// A partial form, as the parser reads it: the editor ID and `subs`, which are the members it carries.
+fn partial_quest(subs: &[(&[u8; 4], Vec<u8>)]) -> QustRecord {
+    let mut all = vec![qust_sub(b"EDID", &cstr("MQ101"))];
+    all.extend(subs.iter().map(|(tag, data)| qust_sub(tag, data)));
+    super::super::misc::parse_qust(LIST, &all, &None)
+}
+
+fn quest_field<'a>(merge: &'a ListMerge, name: &str) -> Option<&'a Resolution<()>> {
+    record(merge).fields.iter().find(|(field, _)| *field == name).map(|(_, resolution)| resolution)
+}
+
+/// A quest merges by member: what one independent override changed holds against another that left it alone.
+#[test]
+fn quests_merge_by_member() {
+    let plugins = || {
+        vec![
+            plugin(&[], Some(quest("Main Quest", 80, &[10, 20], "The first quest"))),
+            plugin(&[0], Some(quest("Main Quest", 80, &[10, 20], "A better description"))),
+            plugin(&[0], Some(quest("Main Quest Reborn", 90, &[10, 20], "The first quest"))),
+        ]
+    };
+    let (merged, merge) = fold_records(MergePolicy::Merge, ListKind::Quest, plugins());
+    assert_eq!(merged.description, "A better description", "the first mod's description holds");
+    assert_eq!((merged.full_name.as_str(), merged.priority), ("Main Quest Reborn", 90), "the second mod's name and priority hold");
+    assert_eq!(merged.stages.len(), 2);
+    assert_eq!(record(&merge).kind, ListKind::Quest);
+    assert_eq!(quest_field(&merge, "description").map(|r| r.winner), Some(1));
+    assert_eq!(quest_field(&merge, "name").map(|r| r.winner), Some(2));
+    assert_eq!(quest_field(&merge, "general data").map(|r| r.winner), Some(2));
+    assert!(quest_field(&merge, "stages").is_none(), "no one changed the stages");
+    assert!(record(&merge).entries.is_empty(), "a quest has no list that merges per form");
+
+    let (legacy, _) = fold_records(MergePolicy::Legacy, ListKind::Quest, plugins());
+    assert_eq!(legacy.description, "The first quest", "legacy lets the last record undo the first's description");
+    assert_eq!(legacy.full_name, "Main Quest Reborn");
+}
+
+/// A member is carried or inherited whole: two independent overrides that both changed the stages do not combine them,
+/// the later one wins and the earlier is overruled.
+#[test]
+fn two_changed_stage_lists_are_not_combined() {
+    let (merged, merge) = fold_records(
+        MergePolicy::Merge,
+        ListKind::Quest,
+        vec![
+            plugin(&[], Some(quest("Main Quest", 80, &[10, 20], ""))),
+            plugin(&[0], Some(quest("Main Quest", 80, &[10, 20, 30], ""))),
+            plugin(&[0], Some(quest("Main Quest", 80, &[10, 25], ""))),
+        ],
+    );
+    let stages: Vec<u16> = merged.stages.iter().map(|stage| stage.index).collect();
+    assert_eq!(stages, [10, 25], "the second mod's stages replace the first's whole");
+    let resolution = quest_field(&merge, "stages").expect("stages changed");
+    assert_eq!((resolution.winner, resolution.overruled.as_slice()), (2, &[(1, ())][..]));
+}
+
+/// A partial form carries only the members it changes; the rest is the record it overrides, never a removal, under both
+/// policies.
+#[test]
+fn a_partial_quest_inherits_what_it_leaves_out_under_the_merge() {
+    let plugins = || {
+        vec![
+            plugin(&[], Some(quest("Main Quest", 80, &[10, 20], "The first quest"))),
+            plugin(&[0], Some(quest("Main Quest", 80, &[10, 20], "A better description"))),
+            partial_plugin(&[0], partial_quest(&[(b"FULL", cstr("Renamed"))])),
+        ]
+    };
+    let (merged, merge) = fold_records(MergePolicy::Merge, ListKind::Quest, plugins());
+    assert_eq!(merged.full_name, "Renamed");
+    assert_eq!(merged.description, "A better description", "the first mod's description holds, not the base's");
+    assert_eq!((merged.priority, merged.stages.len()), (80, 2), "what the partial left out is inherited, not removed");
+    assert_eq!(quest_field(&merge, "name").map(|r| r.winner), Some(2));
+    assert!(quest_field(&merge, "stages").is_none() && quest_field(&merge, "general data").is_none());
+    assert!(!record(&merge).legacy_differs, "legacy overlays the partial on the same record");
+
+    let (legacy, _) = fold_records(MergePolicy::Legacy, ListKind::Quest, plugins());
+    assert_eq!((legacy.full_name.as_str(), legacy.description.as_str()), ("Renamed", "A better description"));
+}
+
+/// A partial form that carries nothing but its editor ID changes nothing: a no-op that takes no ownership.
+#[test]
+fn a_partial_quest_with_nothing_carried_is_a_no_op() {
+    let (merged, merge) = fold_records(
+        MergePolicy::Merge,
+        ListKind::Quest,
+        vec![plugin(&[], Some(quest("Main Quest", 80, &[10, 20], "The first quest"))), partial_plugin(&[0], partial_quest(&[]))],
+    );
+    assert_eq!((merged.full_name.as_str(), merged.stages.len()), ("Main Quest", 2));
+    assert_eq!(record(&merge).no_ops, [1]);
 }
 
 #[test]

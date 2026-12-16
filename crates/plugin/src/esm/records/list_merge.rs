@@ -6,8 +6,9 @@
 //! that carry lists: the levelled lists (`LVLI`, `LVLN`, `LVLC`, `LVSP`), form lists (`FLST`), outfits (`OTFT`),
 //! containers (`CONT`), actors (`NPC_`, `CREA`: inventory, factions, spells, perks, keywords, actor values), races
 //! (`RACE`: spells, keywords, race relations), carried items (`ALCH`, `AMMO`, `ARMO`, `BOOK`, `MISC`, `WEAP`, ...:
-//! keywords), locations (`LCTN`: keywords) and the keyword lists of activator, flora, furniture and container bases,
-//! which the index keeps apart from their records (`EsmIndex::placed_object_keywords`) and which merge on their own:
+//! keywords), locations (`LCTN`: keywords), quests (`QUST`: by member, below) and the keyword lists of activator, flora,
+//! furniture and container bases, which the index keeps apart from their records
+//! (`EsmIndex::placed_object_keywords`) and which merge on their own:
 //!
 //! - **Scope.** Only *independent* overrides merge: a plugin that declares, directly or through its masters, every
 //!   plugin whose changes the record holds so far (a patch) wins it whole, as under `legacy`.
@@ -40,9 +41,9 @@
 //! their positions. Of an entry's extra data (`COED`), the condition is decoded and compared with the entry, so an
 //! override that changes only the condition is an operation; the owner fields are not decoded and take no part.
 //!
-//! **Partial forms.** Fallout 4 and Starfield write overrides of locations as *partial forms* (record flag `0x4000`),
-//! which carry only the sub-records they change. The fold overlays one on the record it overrides (#7275,
-//! `LctnRecord::overlaid_on`), and the merge does the same before it compares: an absent member is the record's own
+//! **Partial forms.** Fallout 4 and Starfield write overrides of locations and quests as *partial forms* (record flag
+//! `0x4000`), which carry only the sub-records they change. The fold overlays one on the record it overrides (#7275,
+//! `LctnRecord::overlaid_on`, `QustRecord::overlaid_on`), and the merge does the same before it compares: an absent member is the record's own
 //! value, so it is never read as a removal. `legacy` keeps the overlay of the partial on the previous carrier's own
 //! record, which is what [`ListMergeRecord::legacy_differs`] compares against.
 //!
@@ -52,9 +53,18 @@
 //! tables are mixed. The `carried` bits record which sub-records a record held, for its own overlay only, and take no
 //! part in the comparison.
 //!
-//! Quests (`QUST`) still follow `legacy`, as does every record without a list. A quest's lists are its stages,
-//! objectives and aliases, which are keyed by index and carry the fragments and conditions bound to them; the PRD
-//! names no quest list, and no source says how two plugins' stages combine, so they stay one record.
+//! **Quests.** A quest has no list that merges per form: its stages, objectives and aliases are keyed by index and carry
+//! the fragments, conditions and scripts bound to them, and no source says how two plugins' stages combine. It merges
+//! by *member* instead, the unit xEdit's `wbRecord(QUST)` and the game's own partial forms inherit by
+//! (`qust_carried`): the scripts, name, general data, script, story event, location, completion XP, display globals,
+//! filter, the two condition lists, the stages (with their start-up and shut-down stage), objectives, targets, next
+//! alias ID, aliases, description, group and SWF, each carried or inherited whole. A member an independent override
+//! changed against its base follows the scalar-field rule: last wins, the earlier overruled. Two plugins that both
+//! changed the stages do not combine them, and the one that changed a member alone keeps it. Members bound together
+//! (the stages and the fragments in the scripts, the aliases and their scripts) can therefore come from different
+//! plugins; the report names each member's winner.
+//!
+//! Every record without a list follows `legacy` too.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -63,7 +73,7 @@ use super::actor::{FactionMembership, NpcInventoryEntry, NpcRecord, RaceRecord};
 use super::common::CommonItemFields;
 use super::container::{ContainerRecord, InventoryEntry, LeveledEntry, LeveledList};
 use super::items::{ItemKind, ItemRecord};
-use super::misc::LctnRecord;
+use super::misc::{LctnRecord, QustRecord};
 use super::list_record::FlstRecord;
 use super::outfit::OtftRecord;
 use super::provenance::FoldProvenance;
@@ -118,6 +128,8 @@ pub enum ListKind {
     ObjectKeywords,
     /// A location (`LCTN`): its keywords.
     Location,
+    /// A quest (`QUST`): no list of its own, its members.
+    Quest,
 }
 
 /// One entry of a list that merges: the form it names, and the rest of it, which the multiset comparison sees.
@@ -479,6 +491,101 @@ impl ListRecord for LctnRecord {
     }
 }
 
+/// A [`QustRecord`] member as [`Field`]: the quest fields that make it up, compared and copied together.
+macro_rules! quest_member {
+    ($name:literal, $($field:ident),+) => {
+        Field {
+            name: $name,
+            same: |a, b| true $(&& a.$field == b.$field)+,
+            copy: |from, to| { $(to.$field.clone_from(&from.$field);)+ },
+        }
+    };
+}
+
+// A quest has no list that merges per form. Its stages, objectives and aliases are keyed by index and carry the
+// fragments, conditions and scripts bound to them, and no source says how two plugins' stages combine, so a quest
+// merges by member instead: the unit xEdit's `wbRecord(QUST)` and the game's own partial forms inherit by
+// (`qust_carried`, `misc/quest.rs`), each carried or inherited whole. An independent override that changed a member
+// against its base wins that member, last wins; a member no one changed stays the base's. `carried` only tells the
+// record's own overlay which members it held, so it is no member.
+const _: fn(&QustRecord) = |quest| {
+    let QustRecord {
+        form_id: _,
+        editor_id: _,
+        full_name: _,
+        skyrim_plus: _,
+        script_ref: _,
+        quest_flags: _,
+        priority: _,
+        quest_delay: _,
+        general_version: _,
+        general_aux: _,
+        quest_type: _,
+        event: _,
+        location: _,
+        completion_xp: _,
+        text_display_globals: _,
+        object_window_filter: _,
+        dialogue_conditions: _,
+        secondary_conditions: _,
+        stages: _,
+        start_up_stage: _,
+        shut_down_stage: _,
+        objectives: _,
+        targets: _,
+        next_alias_id: _,
+        description: _,
+        quest_group: _,
+        swf_file: _,
+        fragments: _,
+        script_instance: _,
+        alias_scripts: _,
+        aliases: _,
+        carried: _,
+    } = quest;
+};
+impl ListRecord for QustRecord {
+    const KINDS: &'static [ListKind] = &[ListKind::Quest];
+    const LISTS: &'static [List<Self>] = &[];
+    const FIELDS: &'static [Field<Self>] = &[
+        quest_member!("editor ID", editor_id),
+        quest_member!("scripts", fragments, script_instance, alias_scripts),
+        quest_member!("name", full_name),
+        quest_member!("general data", skyrim_plus, quest_flags, priority, quest_delay, general_version, general_aux, quest_type),
+        quest_member!("script", script_ref),
+        quest_member!("story event", event),
+        quest_member!("location", location),
+        quest_member!("completion XP", completion_xp),
+        quest_member!("display globals", text_display_globals),
+        quest_member!("filter", object_window_filter),
+        quest_member!("dialogue conditions", dialogue_conditions),
+        quest_member!("secondary conditions", secondary_conditions),
+        quest_member!("stages", stages, start_up_stage, shut_down_stage),
+        quest_member!("objectives", objectives),
+        quest_member!("targets", targets),
+        quest_member!("next alias ID", next_alias_id),
+        quest_member!("aliases", aliases),
+        quest_member!("description", description),
+        quest_member!("group", quest_group),
+        quest_member!("SWF", swf_file),
+    ];
+    fn records(kind: ListKind, index: &EsmIndex) -> &HashMap<u32, Self> {
+        match kind {
+            ListKind::Quest => &index.quests,
+            _ => unreachable!("{kind:?} is not a quest"),
+        }
+    }
+    fn records_mut(kind: ListKind, index: &mut EsmIndex) -> &mut HashMap<u32, Self> {
+        match kind {
+            ListKind::Quest => &mut index.quests,
+            _ => unreachable!("{kind:?} is not a quest"),
+        }
+    }
+    fn as_partial_over(&self, previous: &Self) -> Self {
+        QustRecord::overlaid_on(self, previous)
+    }
+}
+
 /// What an override did to one form's entries, against its base.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntryOp {
@@ -759,6 +866,7 @@ pub struct ListMerge {
     items: States<ItemRecord>,
     object_keywords: States<Vec<u32>>,
     locations: States<LctnRecord>,
+    quests: States<QustRecord>,
 }
 
 /// Fold the records of type `R` that `plugin` overrides into `states`, queueing the merged ones on `pending`.
@@ -853,6 +961,7 @@ impl ListMerge {
         note_records(&mut self.items, position, plugin, merged, provenance, depends_on, &mut pending);
         note_records(&mut self.object_keywords, position, plugin, merged, provenance, depends_on, &mut pending);
         note_records(&mut self.locations, position, plugin, merged, provenance, depends_on, &mut pending);
+        note_records(&mut self.quests, position, plugin, merged, provenance, depends_on, &mut pending);
         pending
     }
 
@@ -869,6 +978,7 @@ impl ListMerge {
             state_of(&self.items, form),
             state_of(&self.object_keywords, form),
             state_of(&self.locations, form),
+            state_of(&self.quests, form),
         ]
         .into_iter()
         .flatten()
@@ -885,6 +995,7 @@ impl ListMerge {
             .chain(records_in(&self.items))
             .chain(records_in(&self.object_keywords))
             .chain(records_in(&self.locations))
+            .chain(records_in(&self.quests))
             .filter(|(_, record)| record.is_merged())
     }
 
