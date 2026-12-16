@@ -4,7 +4,7 @@
 //! arrow damage from Agility, Marksman, Luck, and Fatigue. The spell-cast
 //! model shares the default Luck coefficients. Melee attack resolution in
 //! `byroredux/src/combat.rs` uses equipped-weapon or creature damage and a flat
-//! unarmed fallback. The Hand-to-Hand formula is covered by tests.
+//! unarmed fallback. The Hand-to-Hand settings are overlaid here, but no damage function reads them yet.
 //!
 //! Source: UESP *Oblivion:The Complete Damage Formula*, *Oblivion:Blade*,
 //! and *Oblivion:Blunt* (`docs/engine/charal-oblivion-ruleset.md`).
@@ -136,7 +136,8 @@ impl OblivionDamageSettings {
     /// `Attribute` is Strength for Blade/Blunt, Agility for Marksman; `weapon_skill` is the governing weapon-type skill.
     /// Both `Attribute` and the Luck-chained [`Self::modified_skill`] are clamped to `[0, 100]` before use — UESP
     /// states this explicitly ("Attribute and ModifiedSkill are constrained between 0 and 100"). The caller multiplies
-    /// this by `BaseWeaponDamage` and by [`Self::condition_factor`], **not** by the raw condition ratio (#6762).
+    /// this by `BaseWeaponDamage` and by the condition factor (`condition_base + ratio × condition_mult`), **not** by the raw
+    /// condition ratio (#6762).
     #[must_use]
     pub fn weapon_multiplier(&self, attribute: f32, weapon_skill: f32, luck: f32) -> f32 {
         let attribute = attribute.clamp(0.0, 100.0);
@@ -196,5 +197,89 @@ mod tests {
         let capped = DEFAULT.weapon_multiplier(100.0, 100.0, 100.0);
         let overdriven = DEFAULT.weapon_multiplier(200.0, 200.0, 100.0);
         assert_eq!(capped, overdriven);
+    }
+
+    /// #7199 — every setting is the load order's when authored: a rebalance that doubles `fDamageWeaponMult`
+    /// doubles the multiplier, a retuned `fActorLuckSkillMult` moves the effective skill, the Hand-to-Hand ceiling
+    /// follows `fHandHealthMax`, and a non-finite value keeps its default. Restored by #8049: it went with the
+    /// `hand_to_hand` method, whose one assertion it carried, though the rest read live code.
+    #[test]
+    fn the_damage_settings_follow_the_load_order() {
+        let doubled = DEFAULT.with_gmst(|name| (name == "fDamageWeaponMult").then_some(1.0));
+        assert!((doubled.weapon_multiplier(100.0, 100.0, 50.0) - 2.125).abs() < 1e-6);
+        let lucky = DEFAULT.with_gmst(|name| match name {
+            "fActorLuckSkillMult" => Some(1.0),
+            "iActorLuckSkillBase" => Some(-50.0),
+            _ => None,
+        });
+        assert_eq!(lucky.modified_skill(40.0, 100.0), 90.0);
+        // No damage function reads the Hand-to-Hand settings now, so pin the read itself: the ceiling moves, its floor
+        // does not.
+        let stronger = DEFAULT.with_gmst(|name| (name == "fHandHealthMax").then_some(29.0));
+        assert_eq!((stronger.hand_health_max, stronger.hand_health_min), (29.0, 1.0));
+        let tired = DEFAULT.with_gmst(|name| (name == "fFatigueMult").then_some(1.0));
+        assert_eq!(tired.fatigue_factor(0.0), 0.0);
+        assert_eq!(DEFAULT.with_gmst(|_| Some(f32::NAN)), DEFAULT);
+        // Every one of the nineteen is read: a setting the overlay forgot would keep its default here.
+        let every = DEFAULT.with_gmst(|_| Some(7.0));
+        let expected = OblivionDamageSettings {
+            luck_skill_mult: 7.0,
+            luck_skill_base: 7.0,
+            weapon_mult: 7.0,
+            strength_base: 7.0,
+            strength_mult: 7.0,
+            skill_base: 7.0,
+            skill_mult: 7.0,
+            condition_base: 7.0,
+            condition_mult: 7.0,
+            fatigue_base: 7.0,
+            fatigue_mult: 7.0,
+            hand_health_min: 7.0,
+            hand_health_max: 7.0,
+            hand_strength_base: 7.0,
+            hand_strength_mult: 7.0,
+            hand_skill_base: 7.0,
+            hand_skill_mult: 7.0,
+            hand_fatigue_base: 7.0,
+            hand_fatigue_mult: 7.0,
+        };
+        assert_eq!(every, expected, "all nineteen are read");
+    }
+
+    /// #7199 — each of the nineteen settings is read from its own `GMST` name. A name the overlay misspells, or gives
+    /// to the wrong field, leaves that setting at its default under every load order, and the all-names overlay above
+    /// answers any name, so it cannot see it: overlay one name at a time and require that only its own field moves.
+    #[test]
+    fn each_damage_setting_reads_its_own_gmst() {
+        type Setting = (&'static str, fn(&OblivionDamageSettings) -> f32);
+        let settings: [Setting; 19] = [
+            ("fActorLuckSkillMult", |s| s.luck_skill_mult),
+            ("iActorLuckSkillBase", |s| s.luck_skill_base),
+            ("fDamageWeaponMult", |s| s.weapon_mult),
+            ("fDamageStrengthBase", |s| s.strength_base),
+            ("fDamageStrengthMult", |s| s.strength_mult),
+            ("fDamageSkillBase", |s| s.skill_base),
+            ("fDamageSkillMult", |s| s.skill_mult),
+            ("fDamageWeaponConditionBase", |s| s.condition_base),
+            ("fDamageWeaponConditionMult", |s| s.condition_mult),
+            ("fFatigueBase", |s| s.fatigue_base),
+            ("fFatigueMult", |s| s.fatigue_mult),
+            ("fHandHealthMin", |s| s.hand_health_min),
+            ("fHandHealthMax", |s| s.hand_health_max),
+            ("fHandDamageStrengthBase", |s| s.hand_strength_base),
+            ("fHandDamageStrengthMult", |s| s.hand_strength_mult),
+            ("fHandDamageSkillBase", |s| s.hand_skill_base),
+            ("fHandDamageSkillMult", |s| s.hand_skill_mult),
+            ("fHandFatigueDamageBase", |s| s.hand_fatigue_base),
+            ("fHandFatigueDamageMult", |s| s.hand_fatigue_mult),
+        ];
+        for (name, _) in &settings {
+            // 7 is no default of any of them, so a moved field is told from an unmoved one.
+            let overlaid = DEFAULT.with_gmst(|asked| (asked == *name).then_some(7.0));
+            for (other, read) in &settings {
+                let expected = if other == name { 7.0 } else { read(&DEFAULT) };
+                assert_eq!(read(&overlaid), expected, "overlaying {name} left {other} at the wrong value");
+            }
+        }
     }
 }
