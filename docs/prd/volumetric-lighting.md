@@ -1,6 +1,6 @@
 # Volumetric Lighting — Product Requirements
 
-**Status**: ACTIVE (2026-12-14). The owner approved revision 63, which folds in review round 4 with
+**Status**: ACTIVE (2026-12-16). The owner approved revision 63, which folds in review round 4 with
 the owner's Q18 and Q19 decisions (revision 64); revision 65 records the fog-curve `env.health` key
 and record that follow from Q19. The revision history is §12. This document covers
 the remainder of ROADMAP milestone M55 after the froxel fog slice, the transported
@@ -581,7 +581,7 @@ The RT visibility replaces cascades (VLM-NG-006).
 
   | Cell(s) | Volumes inventoried | Exterior counterpart | Visibility path of the A9 pass |
   |---|---|---|---|
-  | `NellisHangar1`, `NellisHangar1b`, `NellisHangar2` | 96 of 96 marked planes ([record](../engine/interior-shaft-openings.md#nellis-hangar-aperture-geometry-2026-11-29)) | None: 0 clear paths through the shell toward noon | Marked-plane exception (Hangar 1 measured) |
+  | `NellisHangar1`, `NellisHangar1b`, `NellisHangar2` | 0 volumes and 0 marked planes since `c119c39c8` (2026-12-08); the 96 planes of the [2026-11-29 record](../engine/interior-shaft-openings.md#nellis-hangar-aperture-geometry-2026-11-29) were painted-card artefacts and are gone ([HEAD measurement](../engine/interior-shaft-openings.md#a9-on-the-nellis-hangars-at-head-2026-12-16-6727)) | Not recorded: the sun now enters through the shell's own openings | Alpha-aware sun ray through the daylight-backdrop shell, which VLM-INT-002's pose rule does not name (open with the owner, #6727) |
   | `ConcordMuseum01` | 10 of 10 shaft boxes ([record](../engine/interior-shaft-openings.md#concord-museum-window-shaft-geometry-2026-11-29)) | Balcony panes found, with opaque backing ([record](../engine/interior-shaft-openings.md#commonwealth-facade-correspondence-2026-11-29)); boarded window open | Not recorded |
   | `CambridgePD01` | 6 of 6 shafts, 3 panes ([record](../engine/interior-shaft-openings.md#cambridge-police-station-shaft-and-facade-geometry-2026-11-29)) | None found by the door projections | Not recorded |
   | `UniversityPoint01` | 4 of 4 shafts, boarded and solid-backed ([record](../engine/interior-shaft-openings.md#university-point-shaft-geometry-and-noon-response-2026-11-29)) | None found by the door projections | Show Sky rays that miss the panes |
@@ -875,6 +875,15 @@ scored row passing on clean build `090381767`, and A10 passed on the same binary
 those passes count, including Nellis Hangar 1 and University Point. Open: VLM-INT-001 (three FO4 cells not
 inventoried, and the open counterparts in its table) and VLM-INT-006 (full base and DLC live ratios). Skyrim's
 `AbandonedShackInterior` remains the reported gap outside the list.
+
+*Status, 2026-12-16 (#6727 open).* The 2026-12-05 paragraph no longer holds for FNV. `c119c39c8` (2026-12-08)
+removed the marked planes the three Nellis hangars passed A9 on, and A9 at HEAD does not pass them: with no volume
+to aim at the script's poses are arbitrary props (two cells invalid, one FAIL), and on the 2026-12-08 poses the live
+repeat noise (8 to 21 levels, local-light drift) exceeds the shaft's 4 to 7 level change, while the same poses
+frozen read 3.5, 2.5 and 14.8 % at under 2 levels of noise ([record](../engine/interior-shaft-openings.md#a9-on-the-nellis-hangars-at-head-2026-12-16-6727)).
+The published FNV rows of the ROADMAP M55 row (8 of 8 on `090381767`) stand for that build only. A10 passes at HEAD.
+Phase 3's exit is not met until the owner decides how a cell with no volume to aim at is measured (raised on #6727, not yet a §10 decision); VLM-INT-001's three FO4 cells and VLM-INT-006's full
+base and DLC ratios are open as before.
 
 **Phase 4 — Aerial perspective.** VLM-AP-001 to -003, in the form Q4
 decides. Exit: A6 and the VLM-AP-001 ridge sweep pass on the FNV and Skyrim
@@ -1194,3 +1203,4 @@ as VLM-NG-006 instead of being reopened.
 | 67 | 2026-12-08 | §6 verify item closed (#7427): the LOOT masterlists for the six games give no mod that a departure makes redundant, and Nexus listings could not be fetched, so no mod is named and the *Becomes redundant* cells stay as they were. The note under the table records the search. No requirement or promise changed | — |
 | 68 | 2026-12-08 | Owner decided Q20: a region's Weather section replaces the climate's list (engine choice, `env.health` `region_table=replaces-climate-list`). #6772 closed on Q9 and Q20; §5.1, VLM-REG-002, VLM-HF-008, §6 row 8 and EXAL §3.2 follow. No behaviour changed | — |
 | 69 | 2026-12-14 | Phase 2 re-run at `c71d3d0d6` (#6726) with the Oblivion view the owner named on 2026-12-13: A8 passes all five views; A7's golden frame has a new, owner-approved reference for the reshaped clouds; inject and integrate are published against the Phase 0 baseline. VLM-SH-012's note, the Phase 2 status and the ROADMAP M55 row follow. No requirement or promise changed | — |
+| 70 | 2026-12-16 | #6727: A9 re-measured on the Nellis hangars at HEAD. They no longer pass (the marked planes were removed on 2026-12-08); the cause is the pose rule and live light drift, not an absent shaft (frozen, Hangar 1 reads 3.5, 2.5 and 14.8 % on three poses). VLM-INT-001's Nellis row and the Phase 3 status follow. A10 passes at HEAD. No requirement or promise changed; the ROADMAP M55 row gains a note | — |

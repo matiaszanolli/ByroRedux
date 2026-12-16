@@ -267,6 +267,62 @@ Checked on `GSProspectorSaloonInterior` at noon, `cam.pos 45 3576 741`,
 yaw 160 / 180 / 200: the window shows the sky with the pane's cracks and edge
 dirt over it; frame, wall and room lighting match the base build.
 
+## A9 on the Nellis hangars at HEAD, 2026-12-16 (#6727)
+
+`c119c39c8` (2026-12-08) removed the marked planes the A9 pass of 2026-11-29 rested on, and said the three hangars
+would fail the content gate. This is that failure measured, with what it does and does not show. Binary:
+`target/release/byroredux` of 2026-12-15 17:45, which holds every volumetrics commit to date. FNV ran from a
+vanilla view directory (`FalloutNV.esm`, `Fallout - Meshes.bsa`, both texture archives and `Update.bsa`, nothing
+loose), because the Vortex-managed `Data` holds a loose `meshes/effects/nvnellishangarinteriorlightbeam.nif`, the
+model the hangar converter claims. RTX 4070 Ti under `xvfb-run`.
+
+**Unmodified `interior-shafts-content.sh`, direct route.** Inventory: 0 fog volumes and 0 apertures in all three
+cells, Show Sky off.
+
+| Cell | Result | Why |
+|---|---|---|
+| `NellisHangar1` | invalid | the camera moved between captures at all four poses; every region read 0.00 % (repeat-noise p99 24.6 to 90.2 levels) |
+| `NellisHangar1b` | invalid | the camera moved at three of four poses (0.00 to 0.03 %, noise 41 to 199); the one that held still read 6.11 % (mean 33.5 levels, noise 13.7), which the validity rule does not count |
+| `NellisHangar2` | FAIL | 0.00 % at all four poses, camera steady (noise p99 1.9 to 6.9) |
+
+With no volume to aim at, the script aims `cam.tp` at entities near the spawn (`door frame01`, `wheel`, `a01`, a
+hall segment), which puts the camera at an offset of (0, 50, 200) from each, whatever the room around it. Those
+poses are not aimed at an opening, so a 0.00 % there says nothing about whether the sun shaft exists. Why the
+camera moved on two of the cells is not isolated.
+
+**What the shaft does, on `NellisHangar1`** (`render.debug volumetric_radiance`, `time.pause`, exposure fixed, the
+A9 per-pose cycle of noon, hour 0, noon after 12 s settles, the A9 pixel rule). The poses are the 2026-12-08 ones
+(`cam.pos` x y z, `input.look` yaw pitch) and the spawn view:
+
+| Pose | Live: repeat p99 / region | Frozen (`BYRO_BENCH_HOLD_FREEZE_SIM=1`): repeat p99 / region (mean dL) |
+|---|---|---|
+| `-18 200 -400`, `0 20` | 14.8 / 0.00 % | 0.8 / 3.51 % (3.9) |
+| `900 200 300`, `90 10` | 21.1 / 0.16 % | 1.8 / 2.47 % (6.8) |
+| `-900 200 300`, `270 10` | 8.3 / 0.00 % | 1.0 / 14.80 % (4.3) |
+| spawn `2429.7 117 2187.2`, `90 0` | 6.6 / 0.00 % | 0.7 / 0.00 % |
+
+Two things follow. The sun-driven shaft is there: with the world frozen, three poses clear the 0.1 % gate by a wide
+margin and the noise is under 2 levels. And a live run cannot see it: the shaft's change is 4 to 7 levels and the
+repeat noise of the same pose is 8 to 21. The noise is drift, not frame noise: back-to-back captures with no time
+change differ by p99 1.0, 2.0 and 3.1 levels at 1, 2 and 3 s, and freezing the world systems removes it. Which
+system drives it (light flicker, an animation or an actor) is not isolated. A frozen run cannot take the door route
+(`BYRO_BENCH_HOLD_FREEZE_SIM` is rejected there: the transition needs live systems).
+
+**A quarter-turn sweep at the spawn is not an answer.** A scratch edit aiming four headings (0, 90, 180, 270, pitch
+10) at the camera's own position gave `NellisHangar1` FAIL (0.00 %, noise 0.72), `NellisHangar2` PASS (0.20 %, mean
+dL 4.4, noise 1.93) and `NellisHangar1b` an error (a screenshot never appeared during a 1 s frame stall). The spawn
+is 2,400 to 3,600 units from the three 2026-12-08 camera positions, so the sweep passes one cell by the heading it
+happens to land on. The edit is not kept.
+
+Not measured: the door route on these cells at HEAD, the frozen run on `NellisHangar1b` and `NellisHangar2`, and a
+pose search that finds the openings without naming them. The A9 rule as VLM-INT-002 states it needs one of those,
+or a change to what is measured, before the three hangars can count again; that choice is the owner's (raised on #6727). A10 passes on the same
+binary (centre 48.4, side 23.7 levels; sky 187.3 through the opening, 35.7 on the roof).
+
+**The section below is superseded for these cells.** The 96 marked planes it inventories no longer exist; the
+geometry facts (shell intersections, clear-ray counts) describe the removed planes, not the openings the sun now
+uses.
+
 ## Nellis hangar aperture geometry, 2026-11-29
 
 The [per-aperture inventory](interior-shaft-opening-inventory.csv) covers
