@@ -18,10 +18,17 @@ fn list(entries: &[LeveledEntry]) -> LeveledList {
 struct Plugin<R = LeveledList> {
     masters: Vec<u32>,
     list: Option<R>,
+    /// The record is a partial form (record flag `0x4000`).
+    partial: bool,
 }
 
 fn plugin<R>(masters: &[u32], list: Option<R>) -> Plugin<R> {
-    Plugin { masters: masters.to_vec(), list }
+    Plugin { masters: masters.to_vec(), list, partial: false }
+}
+
+/// [`plugin`] whose record is a partial form.
+fn partial_plugin<R>(masters: &[u32], list: R) -> Plugin<R> {
+    Plugin { masters: masters.to_vec(), list: Some(list), partial: true }
 }
 
 /// Fold levelled-list `plugins` in order under `policy`, the first defining `LIST`, and return the folded list and the
@@ -51,6 +58,9 @@ fn fold_records<R: ListRecord>(policy: MergePolicy, kind: ListKind, plugins: Vec
         if let Some(list) = plugin.list {
             index.record_types.insert(LIST, *record_type(kind));
             R::records_mut(kind, &mut index).insert(LIST, list);
+            if plugin.partial {
+                index.partial_records.insert(LIST);
+            }
         }
         provenance.note_plugin(position, &index, &merged, |id| Some((id >> 24) as usize));
         let pending = merge.note_plugin(position, &index, &merged, &provenance, &depends_on);
@@ -75,6 +85,7 @@ fn record_type(kind: ListKind) -> &'static [u8; 4] {
         ListKind::Race => b"RACE",
         ListKind::Item => b"ARMO",
         ListKind::ObjectKeywords => b"CONT",
+        ListKind::Location => b"LCTN",
     }
 }
 
@@ -546,6 +557,128 @@ fn a_container_and_its_keywords_merge_apart_and_count_once() {
     assert_eq!(merged.placed_object_keywords[&LIST], [DUNGEON, CLEARED]);
     assert_eq!(merged.containers[&LIST].contents.len(), 3);
     assert_eq!(merge.counts(), (1, 0));
+}
+
+const HOLD: u32 = 0x0000_0B01;
+
+fn location(name: &str, keywords: &[u32], parent: Option<u32>) -> LctnRecord {
+    LctnRecord {
+        form_id: LIST,
+        editor_id: "WhiterunLocation".into(),
+        full_name: name.into(),
+        keywords: keywords.to_vec(),
+        parent,
+        ..LctnRecord::default()
+    }
+}
+
+/// A partial form: `record` carrying only the sub-record groups in `carried`.
+fn partial_location(carried: u16, mut record: LctnRecord) -> LctnRecord {
+    record.carried = carried;
+    record
+}
+
+/// Two mods that each add a keyword to a location both keep it, and a field one changed holds.
+#[test]
+fn locations_merge_their_keywords_and_fields() {
+    let (merged, merge) = fold_records(
+        MergePolicy::Merge,
+        ListKind::Location,
+        vec![
+            plugin(&[], Some(location("Whiterun", &[DUNGEON], Some(HOLD)))),
+            plugin(&[0], Some(location("Whiterun", &[DUNGEON, MARKED], Some(HOLD)))),
+            plugin(&[0], Some(location("Whiterun City", &[DUNGEON, CLEARED], Some(HOLD)))),
+        ],
+    );
+    assert_eq!(merged.keywords, [DUNGEON, MARKED, CLEARED]);
+    assert_eq!((merged.full_name.as_str(), merged.parent), ("Whiterun City", Some(HOLD)));
+    assert_eq!(record(&merge).kind, ListKind::Location);
+    assert_eq!(resolution_in(&merge, "keyword", MARKED).winner, 1);
+    assert_eq!(resolution_in(&merge, "keyword", CLEARED).winner, 2);
+    assert_eq!(merge.counts(), (1, 0));
+
+    let (legacy, _) = fold_records(
+        MergePolicy::Legacy,
+        ListKind::Location,
+        vec![
+            plugin(&[], Some(location("Whiterun", &[DUNGEON], Some(HOLD)))),
+            plugin(&[0], Some(location("Whiterun", &[DUNGEON, MARKED], Some(HOLD)))),
+            plugin(&[0], Some(location("Whiterun City", &[DUNGEON, CLEARED], Some(HOLD)))),
+        ],
+    );
+    assert_eq!(legacy.keywords, [DUNGEON, CLEARED], "legacy keeps the last record whole");
+}
+
+/// The Master, Added and Removed tables are one field (#7276): the last plugin to change any of them wins them all, so
+/// two plugins' tables are never mixed.
+#[test]
+fn a_locations_reference_tables_are_one_field_the_last_changer_wins() {
+    const REF_A: u32 = 0x0000_0C01;
+    const REF_B: u32 = 0x0000_0C02;
+    const REF_C: u32 = 0x0000_0C03;
+    let with_tables = |master: &[u32], added: &[u32]| {
+        let mut record = location("Whiterun", &[DUNGEON], None);
+        record.master.persist = master.to_vec();
+        record.added.persist = added.to_vec();
+        record.editor_location_refs = master.iter().chain(added).map(|&reference| (reference, LIST)).collect();
+        record
+    };
+    let (merged, merge) = fold_records(
+        MergePolicy::Merge,
+        ListKind::Location,
+        vec![
+            plugin(&[], Some(with_tables(&[REF_A], &[]))),
+            plugin(&[0], Some(with_tables(&[REF_A, REF_B], &[]))),
+            plugin(&[0], Some(with_tables(&[REF_A], &[REF_C]))),
+        ],
+    );
+    assert_eq!((merged.master.persist.as_slice(), merged.added.persist.as_slice()), (&[REF_A][..], &[REF_C][..]));
+    assert_eq!(merged.editor_location_refs, [(REF_A, LIST), (REF_C, LIST)], "the derived references follow the tables");
+    let tables = &record(&merge).fields.iter().find(|(name, _)| *name == "reference tables").expect("tables changed").1;
+    assert_eq!((tables.winner, tables.overruled.as_slice()), (2, &[(1, ())][..]));
+}
+
+/// A partial form carries only what it changes; what it leaves out is the record it overrides, never a removal. The
+/// merge lays it over the record as it stands and `legacy` over the one it kept.
+#[test]
+fn a_partial_location_inherits_what_it_leaves_out() {
+    use super::super::misc::lctn_carried as carried;
+    let plugins = || {
+        vec![
+            plugin(&[], Some(location("Whiterun", &[DUNGEON], Some(HOLD)))),
+            partial_plugin(&[0], partial_location(carried::KEYWORDS, location("", &[DUNGEON, MARKED], None))),
+            partial_plugin(&[0], partial_location(carried::KEYWORDS, location("", &[DUNGEON, CLEARED], None))),
+            partial_plugin(&[0], partial_location(carried::FULL, location("Whiterun City", &[], None))),
+        ]
+    };
+    let (merged, merge) = fold_records(MergePolicy::Merge, ListKind::Location, plugins());
+    assert_eq!(merged.keywords, [DUNGEON, MARKED, CLEARED], "the keywords of two partial forms combine");
+    assert_eq!((merged.full_name.as_str(), merged.parent), ("Whiterun City", Some(HOLD)), "the name came from the third");
+    assert!(!record(&merge).fields.iter().any(|(name, _)| *name == "parent location"), "no one changed the parent");
+
+    let (legacy, _) = fold_records(MergePolicy::Legacy, ListKind::Location, plugins());
+    assert_eq!(legacy.keywords, [DUNGEON, CLEARED], "legacy keeps the second partial's keywords over the first's");
+    assert_eq!((legacy.full_name.as_str(), legacy.parent), ("Whiterun City", Some(HOLD)));
+    assert!(record(&merge).legacy_differs, "the merge keeps what legacy loses");
+}
+
+/// A partial form that carries nothing but its editor ID changes nothing: it is a no-op that takes no ownership, not a
+/// plugin that removes every keyword and the name.
+#[test]
+fn a_partial_location_with_nothing_carried_is_a_no_op() {
+    let (merged, merge) = fold_records(
+        MergePolicy::Merge,
+        ListKind::Location,
+        vec![
+            plugin(&[], Some(location("Whiterun", &[DUNGEON, MARKED], Some(HOLD)))),
+            partial_plugin(&[0], partial_location(0, location("", &[], None))),
+        ],
+    );
+    assert_eq!(merged.keywords, [DUNGEON, MARKED]);
+    assert_eq!((merged.full_name.as_str(), merged.parent), ("Whiterun", Some(HOLD)));
+    let record = record(&merge);
+    assert_eq!(record.no_ops, [1]);
+    assert!(!record.legacy_differs);
 }
 
 #[test]

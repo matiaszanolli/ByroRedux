@@ -6,8 +6,8 @@
 //! that carry lists: the levelled lists (`LVLI`, `LVLN`, `LVLC`, `LVSP`), form lists (`FLST`), outfits (`OTFT`),
 //! containers (`CONT`), actors (`NPC_`, `CREA`: inventory, factions, spells, perks, keywords, actor values), races
 //! (`RACE`: spells, keywords, race relations), carried items (`ALCH`, `AMMO`, `ARMO`, `BOOK`, `MISC`, `WEAP`, ...:
-//! keywords) and the keyword lists of activator, flora, furniture and container bases, which the index keeps apart from
-//! their records (`EsmIndex::placed_object_keywords`) and which merge on their own:
+//! keywords), locations (`LCTN`: keywords) and the keyword lists of activator, flora, furniture and container bases,
+//! which the index keeps apart from their records (`EsmIndex::placed_object_keywords`) and which merge on their own:
 //!
 //! - **Scope.** Only *independent* overrides merge: a plugin that declares, directly or through its masters, every
 //!   plugin whose changes the record holds so far (a patch) wins it whole, as under `legacy`.
@@ -39,18 +39,31 @@
 //! entries (`0xFFFFFFFF`, a slot the author left empty) hold a place, not a form: they are never an operation and keep
 //! their positions. Of an entry's extra data (`COED`), the condition is decoded and compared with the entry, so an
 //! override that changes only the condition is an operation; the owner fields are not decoded and take no part.
-//! Locations (`LCTN`) and quests (`QUST`) still follow `legacy`: Fallout 4 and Starfield write overrides of
-//! both as *partial forms* (record flag `0x4000`, xEdit "Partial Form"), which carry only the sub-records they change.
-//! The fold overlays a partial `LCTN` or `QUST` on the record it overrides (#7275, `LctnRecord::overlaid_on`,
-//! `QustRecord::overlaid_on`), so their absent members are inherited; extending the per-field merge to them is still
-//! to do. Every record without a list follows `legacy` too.
+//!
+//! **Partial forms.** Fallout 4 and Starfield write overrides of locations as *partial forms* (record flag `0x4000`),
+//! which carry only the sub-records they change. The fold overlays one on the record it overrides (#7275,
+//! `LctnRecord::overlaid_on`), and the merge does the same before it compares: an absent member is the record's own
+//! value, so it is never read as a removal. `legacy` keeps the overlay of the partial on the previous carrier's own
+//! record, which is what [`ListMergeRecord::legacy_differs`] compares against.
+//!
+//! **Locations.** A location's keywords merge per form. Its Master, Added and Removed reference tables are one scalar
+//! field, "reference tables", which the last plugin to change any of them wins whole: how the game combines the tables
+//! of several plugins' records is not documented (#7276), so no table entry is an operation and no two plugins'
+//! tables are mixed. The `carried` bits record which sub-records a record held, for its own overlay only, and take no
+//! part in the comparison.
+//!
+//! Quests (`QUST`) still follow `legacy`, as does every record without a list. A quest's lists are its stages,
+//! objectives and aliases, which are keyed by index and carry the fragments and conditions bound to them; the PRD
+//! names no quest list, and no source says how two plugins' stages combine, so they stay one record.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use super::actor::{FactionMembership, NpcInventoryEntry, NpcRecord, RaceRecord};
 use super::common::CommonItemFields;
 use super::container::{ContainerRecord, InventoryEntry, LeveledEntry, LeveledList};
 use super::items::{ItemKind, ItemRecord};
+use super::misc::LctnRecord;
 use super::list_record::FlstRecord;
 use super::outfit::OtftRecord;
 use super::provenance::FoldProvenance;
@@ -103,6 +116,8 @@ pub enum ListKind {
     /// The keyword lists of activator, flora, furniture and container bases, kept apart from their records
     /// (`EsmIndex::placed_object_keywords`).
     ObjectKeywords,
+    /// A location (`LCTN`): its keywords.
+    Location,
 }
 
 /// One entry of a list that merges: the form it names, and the rest of it, which the multiset comparison sees.
@@ -226,6 +241,11 @@ pub trait ListRecord: Clone + 'static {
     const FIELDS: &'static [Field<Self>];
     fn records(kind: ListKind, index: &EsmIndex) -> &HashMap<u32, Self>;
     fn records_mut(kind: ListKind, index: &mut EsmIndex) -> &mut HashMap<u32, Self>;
+    /// This record read as a partial form (record flag `0x4000`) over `previous`, the record it overrides: the members
+    /// it carried, and `previous`'s for those it left out. A type without partial forms is its own record.
+    fn as_partial_over(&self, _previous: &Self) -> Self {
+        self.clone()
+    }
 }
 
 /// [`List::diff`] for one list of entries.
@@ -394,6 +414,71 @@ list_record!(@impl ItemRecord, lists [common.keywords: "keyword", common.attach_
             common.enchantment: "enchantment", common.components: "components", kind: "type data" by ItemKind::same_authored],
     maps [Item => items]);
 
+// A location's keywords merge per form. Its Master, Added and Removed tables and the effective references derived from
+// them are one field: how several plugins' tables combine is not documented (#7276), so the last plugin to change any
+// of them wins them all and none is mixed with another's. `carried` only tells the record's own overlay which
+// sub-records it held, so it is no field.
+const _: fn(&LctnRecord) = |location| {
+    let LctnRecord {
+        form_id: _,
+        editor_id: _,
+        full_name: _,
+        keywords: _,
+        parent: _,
+        music: _,
+        master: _,
+        added: _,
+        removed: _,
+        carried: _,
+        editor_location_refs: _,
+        ref_type_refs: _,
+    } = location;
+};
+impl ListRecord for LctnRecord {
+    const KINDS: &'static [ListKind] = &[ListKind::Location];
+    const LISTS: &'static [List<Self>] = &[List {
+        entry: "keyword",
+        diff: |base, incoming| list_diff(&base.keywords, &incoming.keywords),
+        fold: |base, incoming, current| list_fold(&base.keywords, &incoming.keywords, &mut current.keywords),
+    }];
+    const FIELDS: &'static [Field<Self>] = &[
+        Field {
+            name: "editor ID",
+            same: |a, b| a.editor_id == b.editor_id,
+            copy: |from, to| to.editor_id.clone_from(&from.editor_id),
+        },
+        Field { name: "name", same: |a, b| a.full_name == b.full_name, copy: |from, to| to.full_name.clone_from(&from.full_name) },
+        Field { name: "parent location", same: |a, b| a.parent == b.parent, copy: |from, to| to.parent = from.parent },
+        Field { name: "music", same: |a, b| a.music == b.music, copy: |from, to| to.music = from.music },
+        Field {
+            name: "reference tables",
+            same: |a, b| a.master == b.master && a.added == b.added && a.removed == b.removed,
+            copy: |from, to| {
+                to.master.clone_from(&from.master);
+                to.added.clone_from(&from.added);
+                to.removed.clone_from(&from.removed);
+                to.editor_location_refs.clone_from(&from.editor_location_refs);
+                to.ref_type_refs.clone_from(&from.ref_type_refs);
+            },
+        },
+    ];
+    fn records(kind: ListKind, index: &EsmIndex) -> &HashMap<u32, Self> {
+        match kind {
+            ListKind::Location => &index.locations,
+            _ => unreachable!("{kind:?} is not a location"),
+        }
+    }
+    fn records_mut(kind: ListKind, index: &mut EsmIndex) -> &mut HashMap<u32, Self> {
+        match kind {
+            ListKind::Location => &mut index.locations,
+            _ => unreachable!("{kind:?} is not a location"),
+        }
+    }
+    fn as_partial_over(&self, previous: &Self) -> Self {
+        LctnRecord::overlaid_on(self, previous)
+    }
+}
+
 /// What an override did to one form's entries, against its base.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntryOp {
@@ -461,6 +546,9 @@ struct ListState<R> {
     carriers: Vec<(u32, R)>,
     /// The merged record as it stands.
     current: R,
+    /// The record `legacy` keeps, once a partial form has made it differ from the last carrier's own record (the
+    /// partial laid over the carrier before it); `None` while it is that carrier's record.
+    legacy: Option<R>,
 }
 
 /// The entries of `list` grouped by the form they name, in order of first appearance; null entries are left out.
@@ -557,6 +645,7 @@ impl<R: ListRecord> ListState<R> {
             },
             carriers: vec![(previous, record.clone())],
             current: record.clone(),
+            legacy: None,
         }
     }
 
@@ -669,6 +758,7 @@ pub struct ListMerge {
     races: States<RaceRecord>,
     items: States<ItemRecord>,
     object_keywords: States<Vec<u32>>,
+    locations: States<LctnRecord>,
 }
 
 /// Fold the records of type `R` that `plugin` overrides into `states`, queueing the merged ones on `pending`.
@@ -697,9 +787,18 @@ fn note_records<R: ListRecord>(
                 let previous = carriers.len().checked_sub(2).map_or(0, |at| carriers[at].plugin);
                 ListState::new(kind, previous, current)
             });
-            let write_back = state.fold(position, incoming, depends_on);
+            // A partial form carries only what it changes: what it left out is the record it overrides, so no
+            // absent member is read as a removal. `legacy` lays it over the record it kept, the merge over its own.
+            let partial = plugin.partial_records.contains(&form);
+            let legacy_record = partial.then(|| {
+                let kept = state.legacy.as_ref().unwrap_or_else(|| &state.carriers.last().expect("seeded").1);
+                incoming.as_partial_over(kept)
+            });
+            let incoming = if partial { Cow::Owned(incoming.as_partial_over(&state.current)) } else { Cow::Borrowed(incoming) };
+            let write_back = state.fold(position, &incoming, depends_on);
             // `legacy` keeps this plugin's own record whole; the merge reports where it does not.
-            state.record.legacy_differs = !same_record(&state.current, incoming);
+            state.record.legacy_differs = !same_record(&state.current, legacy_record.as_ref().unwrap_or(&incoming));
+            state.legacy = legacy_record;
             if write_back {
                 let record = state.current.clone();
                 pending.0.push(Box::new(move |merged| {
@@ -753,6 +852,7 @@ impl ListMerge {
         note_records(&mut self.races, position, plugin, merged, provenance, depends_on, &mut pending);
         note_records(&mut self.items, position, plugin, merged, provenance, depends_on, &mut pending);
         note_records(&mut self.object_keywords, position, plugin, merged, provenance, depends_on, &mut pending);
+        note_records(&mut self.locations, position, plugin, merged, provenance, depends_on, &mut pending);
         pending
     }
 
@@ -768,6 +868,7 @@ impl ListMerge {
             state_of(&self.races, form),
             state_of(&self.items, form),
             state_of(&self.object_keywords, form),
+            state_of(&self.locations, form),
         ]
         .into_iter()
         .flatten()
@@ -783,6 +884,7 @@ impl ListMerge {
             .chain(records_in(&self.races))
             .chain(records_in(&self.items))
             .chain(records_in(&self.object_keywords))
+            .chain(records_in(&self.locations))
             .filter(|(_, record)| record.is_merged())
     }
 

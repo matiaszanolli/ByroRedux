@@ -34,7 +34,7 @@
 #
 # Dispositions: D1 works, D2 redundant, D3 not applicable, D4 port / served by
 # an engine service, D5 unsupported and tracked.
-catalog_version = 8
+catalog_version = 9
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
 
 [[mechanism]]
@@ -56,9 +56,9 @@ name = "Record overrides of a master's records"
 examples = "patches, overhauls"
 disposition = "D1"
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
-reason = "Last-in-order wins at the fold (the legacy policy). Under the default merge policy independent overrides of a levelled list, form list, outfit, container, actor, race, carried item or base object's keyword list combine per list entry form and per field (LMC-REC-003). Deletions are carried. Partial QUST, LCTN, CELL, DIAL and WRLD forms (flag 0x4000 in Fallout 4 and Starfield) overlay their authored changes and inherit omitted data."
+reason = "Last-in-order wins at the fold (the legacy policy). Under the default merge policy independent overrides of a levelled list, form list, outfit, container, actor, race, carried item, location or base object's keyword list combine per list entry form and per field (LMC-REC-003); a location's reference tables are one field, the last plugin to change them winning them whole. Deletions are carried. Partial QUST, LCTN, CELL, DIAL and WRLD forms (flag 0x4000 in Fallout 4 and Starfield) overlay their authored changes and inherit omitted data; a partial LCTN is laid over the record it overrides before the merge compares it, so an omitted sub-record is never a removal."
 citations = ["docs/prd/legacy-mod-compatibility.md §5.2 LMC-REC-001", "docs/prd/legacy-mod-compatibility.md §5.2 LMC-REC-003", "crates/plugin/src/esm/records/list_merge.rs", "2831d317a", "83a4eb7cf"]
-version = 6
+version = 7
 
 [[mechanism]]
 id = "R3"
@@ -727,9 +727,9 @@ name = "Generated patch plugins: the need for them where record merging covers i
 examples = "Bashed Patch, Smashed Patch, Synthesis output"
 disposition = "D2"
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
-reason = "The per-form merge policy covers levelled lists, form lists, outfits, containers, the lists of actors and races, and the keywords of items, activators, flora, furniture and containers. Location and quest lists still use the legacy last-wins policy."
+reason = "The per-form merge policy covers levelled lists, form lists, outfits, containers, the lists of actors and races, and the keywords of items, activators, flora, furniture, containers and locations. Quest lists still use the legacy last-wins policy."
 citations = ["docs/prd/legacy-mod-compatibility.md §5.2 LMC-REC-003", "crates/plugin/src/esm/records/list_merge.rs"]
-version = 6
+version = 7
 
 [[mechanism]]
 id = "T3.plugin"
