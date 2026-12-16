@@ -680,12 +680,14 @@ mod tests {
     }
 
     /// #7275 — a partial-form override of a location keeps the master's name and parent through the fold, and the report
-    /// marks it `[partial]`.
+    /// marks it `[partial]`. The partial carries one keyword: since LMC-REC-003 a partial that carries nothing is a
+    /// no-op that takes no ownership (the plugin crate pins that), so it would not be the winner this test reports.
     #[test]
     fn a_partial_location_override_inherits_and_is_marked() {
         use byroredux_plugin::esm::records::list_merge::ListMerge;
         use byroredux_plugin::esm::records::{EsmIndex, FoldProvenance, LctnRecord};
         const LOC: u32 = 0x0001_0DFB;
+        const KEYWORD: u32 = 0x0001_0AAA;
         let master = LctnRecord {
             form_id: LOC,
             editor_id: "CityNewAtlantis".into(),
@@ -694,7 +696,13 @@ mod tests {
             carried: byroredux_plugin::esm::records::lctn_carried::FULL | byroredux_plugin::esm::records::lctn_carried::PARENT,
             ..Default::default()
         };
-        let partial = LctnRecord { form_id: LOC, editor_id: "CityNewAtlantis".into(), ..Default::default() };
+        let partial = LctnRecord {
+            form_id: LOC,
+            editor_id: "CityNewAtlantis".into(),
+            keywords: vec![KEYWORD],
+            carried: byroredux_plugin::esm::records::lctn_carried::KEYWORDS,
+            ..Default::default()
+        };
         let (mut merged, mut provenance, mut merge) = (EsmIndex::default(), FoldProvenance::default(), ListMerge::new(MergePolicy::Merge));
         for (position, (record, is_partial)) in [(master, false), (partial, true)].into_iter().enumerate() {
             let mut index = EsmIndex::default();
@@ -710,6 +718,7 @@ mod tests {
         }
         assert_eq!(merged.locations[&LOC].full_name, "New Atlantis");
         assert_eq!(merged.locations[&LOC].parent, Some(0x60));
+        assert_eq!(merged.locations[&LOC].keywords, [KEYWORD], "the partial's keyword is the change it carries");
 
         let mut order = LoadOrder::all_regular(vec!["starfield.esm".into(), "sfbgs003.esm".into()]);
         order.set_fold(provenance, merge);
