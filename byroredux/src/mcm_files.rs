@@ -118,6 +118,7 @@ fn profile_dir(settings_dir: &Path, area: &str, base_master: &str, profile: Opti
 }
 
 /// The profile and FormID slots shared by the MCM host and its installed helper.
+/// Overflow plugins (LMC-ID-004) have no slots and are not included.
 #[derive(PartialEq, Eq)]
 struct McmInstallation {
     profile_dir: PathBuf,
@@ -129,6 +130,7 @@ impl Resource for McmInstallation {}
 
 /// Install the MCM helper for the active profile and load order. A cell load
 /// keeps the open page, hotkeys and config-quest registrations together (#7476).
+/// Overflow plugins (LMC-ID-004) have no slots and are not included.
 pub(crate) fn install(world: &mut World) {
     let Some((plugins, slots)) = world
         .try_resource::<ActiveLoadOrder>()
@@ -137,7 +139,8 @@ pub(crate) fn install(world: &mut World) {
             let plugins = order.0.iter()
                 .map(|name| Path::new(name).file_name().map_or_else(|| name.clone(), |file| file.to_string_lossy().into_owned()))
                 .collect::<Vec<_>>();
-            (plugins, order.0.slots().to_vec())
+            let slots = order.0.slots().iter().filter_map(|s| *s).collect::<Vec<_>>();
+            (plugins, slots)
         })
     else {
         return;
@@ -428,7 +431,7 @@ mod tests {
         // A new slot assignment invalidates both the registered menus and
         // the helper's form-dependent registrations.
         world.insert_resource(ActiveLoadOrder(Arc::new(LoadOrder::new(
-            plugins, vec![GlobalSlot::Regular(0), GlobalSlot::Light(0)],
+            plugins, vec![Some(GlobalSlot::Regular(0)), Some(GlobalSlot::Light(0))],
         ))));
         crate::scene::populate_scene_runtime(&mut world, &index);
         let host = world.resource::<McmHost>();

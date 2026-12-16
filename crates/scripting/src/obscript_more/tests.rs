@@ -3,7 +3,8 @@ use byroredux_core::ecs::components::{
     ActorVitals, ActorValues, Dead, EquippedWeapon, FactionRanks, FormIdComponent, Inventory,
 };
 use byroredux_core::form_id::{FormIdPair, FormIdPool, LocalFormId, PluginId};
-use byroredux_plugin::esm::reader::GameKind;
+use byroredux_plugin::esm::reader::{GameKind, GlobalSlot as PluginGlobalSlot};
+use byroredux_sdk::virtual_legacy_index::{GlobalSlot, VirtualLegacyIndex};
 
 use crate::obscript_ledger::FactionFlag;
 
@@ -1323,7 +1324,12 @@ fn the_vm_runs_the_extenders_load_order_queries() {
         world.insert_resource(ScriptExtender(dialect));
         let plugins = [("Base.esm", 1), ("Companion Pack.esp", 2)]
             .map(|(name, source)| PluginInfo::new(name, [source; 16], PluginKind::Regular).unwrap());
-        crate::set_legacy_obscript_content_catalog(&world, std::sync::Arc::new(ContentCatalog::new(plugins.to_vec()).unwrap()));
+        let catalog = std::sync::Arc::new(ContentCatalog::new(plugins.to_vec()).unwrap());
+        crate::set_legacy_obscript_content_catalog(&world, catalog.clone());
+        // Build virtual legacy index for the test (LMC-ID-005).
+        let slots = vec![Some(GlobalSlot::Regular(0)), Some(GlobalSlot::Regular(1))];
+        let virtual_index = std::sync::Arc::new(VirtualLegacyIndex::new(&catalog, &slots));
+        crate::set_legacy_obscript_virtual_legacy_index(&world, virtual_index);
 
         let program = ObScriptProgram::new(&script);
         let block = program.blocks().unwrap()[0];

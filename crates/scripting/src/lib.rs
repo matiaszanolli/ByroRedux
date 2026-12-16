@@ -282,9 +282,10 @@ pub use obscript_runtime::{
     attach_legacy_obscript_program, compile_legacy_obscript_bytecode_program,
     compile_legacy_obscript_program, legacy_obscript_load_order_system,
     set_extension_script_function_invoker, set_legacy_obscript_content_catalog,
+    set_legacy_obscript_virtual_legacy_index,
     ExtensionScriptFunctionCallback, ExtensionScriptFunctionInvoker, LegacyObscriptAssignment,
     LegacyObscriptCall, LegacyObscriptContentCatalog, LegacyObscriptEvent, LegacyObscriptProgram,
-    LegacyObscriptStatement,
+    LegacyObscriptStatement, LegacyObscriptVirtualLegacyIndex,
 };
 pub use package::{
     install_package_linked_references, install_package_records, install_package_target_directions,

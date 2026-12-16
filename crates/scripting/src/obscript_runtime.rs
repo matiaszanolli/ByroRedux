@@ -84,7 +84,12 @@ impl LegacyObscriptProgram {
 #[derive(Clone, Debug, Default)]
 pub struct LegacyObscriptContentCatalog(pub Arc<ContentCatalog>);
 
+/// Resource holding the virtual legacy index for OBSE/xNVSE load-order queries (LMC-ID-005).
+#[derive(Default)]
+pub struct LegacyObscriptVirtualLegacyIndex(pub Arc<byroredux_sdk::virtual_legacy_index::VirtualLegacyIndex>);
+
 impl Resource for LegacyObscriptContentCatalog {}
+impl Resource for LegacyObscriptVirtualLegacyIndex {}
 
 pub type ExtensionScriptFunctionCallback =
     dyn Fn(&str, &[ScriptValue]) -> Result<ScriptValue, String> + Send + Sync;
@@ -112,9 +117,21 @@ pub fn set_legacy_obscript_content_catalog(world: &World, catalog: Arc<ContentCa
         }
 }
 
+/// Set the virtual legacy index for OBSE/xNVSE load-order compatibility (LMC-ID-005).
+pub fn set_legacy_obscript_virtual_legacy_index(
+    world: &World,
+    index: Arc<byroredux_sdk::virtual_legacy_index::VirtualLegacyIndex>,
+) {
+    if let Some(mut current) = world.try_resource_mut::<LegacyObscriptVirtualLegacyIndex>()
+        && !Arc::ptr_eq(&current.0, &index) && *current.0 != *index {
+            current.0 = index;
+        }
+}
+
 pub fn register(world: &mut World) {
     world.register::<LegacyObscriptProgram>();
     world.insert_resource(LegacyObscriptContentCatalog::default());
+    world.insert_resource(LegacyObscriptVirtualLegacyIndex::default());
     world.insert_resource(ExtensionScriptFunctionInvoker::default());
 }
 
@@ -626,6 +643,11 @@ pub fn legacy_obscript_load_order_system(world: &World, _dt: f32) {
         Some(catalog) => Arc::clone(&catalog.0),
         None => return,
     };
+    // Get virtual legacy index for LMC-ID-005 (overflow-safe load-order queries).
+    let virtual_legacy_index = match world.try_resource::<LegacyObscriptVirtualLegacyIndex>() {
+        Some(index) => Arc::clone(&index.0),
+        None => return,
+    };
     let extension_functions = world
         .try_resource::<ExtensionScriptFunctionInvoker>()
         .and_then(|invoker| invoker.0.clone());
@@ -667,6 +689,7 @@ pub fn legacy_obscript_load_order_system(world: &World, _dt: f32) {
     for (entity, statements) in handlers {
         collect_writes(
             &catalog,
+            &virtual_legacy_index,
             extension_functions.as_deref(),
             entity,
             &statements,
@@ -686,6 +709,7 @@ pub fn legacy_obscript_load_order_system(world: &World, _dt: f32) {
 
 fn collect_writes(
     catalog: &ContentCatalog,
+    virtual_legacy_index: &byroredux_sdk::virtual_legacy_index::VirtualLegacyIndex,
     extension_functions: Option<&ExtensionScriptFunctionCallback>,
     entity: EntityId,
     statements: &[LegacyObscriptStatement],
@@ -694,7 +718,7 @@ fn collect_writes(
     for statement in statements {
         match statement {
             LegacyObscriptStatement::Assignment(assignment) => {
-                let Some(value) = evaluate_call(catalog, extension_functions, &assignment.call)
+                let Some(value) = evaluate_call(catalog, virtual_legacy_index, extension_functions, &assignment.call)
                     .and_then(script_value_number)
                 else {
                     continue;
@@ -706,14 +730,14 @@ fn collect_writes(
                 then_branch,
                 else_branch,
             } => {
-                let branch = if evaluate_call(catalog, extension_functions, condition)
+                let branch = if evaluate_call(catalog, virtual_legacy_index, extension_functions, condition)
                     .is_some_and(script_value_truthy)
                 {
                     then_branch
                 } else {
                     else_branch
                 };
-                collect_writes(catalog, extension_functions, entity, branch, writes);
+                collect_writes(catalog, virtual_legacy_index, extension_functions, entity, branch, writes);
             }
         }
     }
@@ -721,20 +745,41 @@ fn collect_writes(
 
 fn evaluate_call(
     catalog: &ContentCatalog,
+    virtual_legacy_index: &byroredux_sdk::virtual_legacy_index::VirtualLegacyIndex,
     extension_functions: Option<&ExtensionScriptFunctionCallback>,
     call: &LegacyObscriptCall,
 ) -> Option<ScriptValue> {
     match call {
         LegacyObscriptCall::LoadOrder(call) => {
-            adapt_legacy_obscript_load_order(catalog, call.clone())
-                .ok()
-                .map(|result| match result {
-                    LegacyObscriptLoadOrderResult::Bool(value) => ScriptValue::Boolean(value),
-                    LegacyObscriptLoadOrderResult::Integer(value) => {
-                        ScriptValue::Integer(i64::from(value))
-                    }
-                    LegacyObscriptLoadOrderResult::String(value) => ScriptValue::String(value),
-                })
+            // Use virtual legacy index for LMC-ID-005: never rejects catalog, returns sentinels for overflow.
+            // Convert from LegacyObscriptLoadOrderCall to VirtualLegacyObscriptCall.
+            let virtual_call = match call {
+                byroredux_sdk::compatibility::LegacyObscriptLoadOrderCall::IsModLoaded { plugin } => {
+                    byroredux_sdk::virtual_legacy_index::VirtualLegacyObscriptCall::IsModLoaded { plugin: plugin.clone() }
+                }
+                byroredux_sdk::compatibility::LegacyObscriptLoadOrderCall::GetModIndex { plugin } => {
+                    byroredux_sdk::virtual_legacy_index::VirtualLegacyObscriptCall::GetModIndex { plugin: plugin.clone() }
+                }
+                byroredux_sdk::compatibility::LegacyObscriptLoadOrderCall::GetNumLoadedMods => {
+                    byroredux_sdk::virtual_legacy_index::VirtualLegacyObscriptCall::GetNumLoadedMods
+                }
+                byroredux_sdk::compatibility::LegacyObscriptLoadOrderCall::GetNumLoadedPlugins => {
+                    byroredux_sdk::virtual_legacy_index::VirtualLegacyObscriptCall::GetNumLoadedPlugins
+                }
+                byroredux_sdk::compatibility::LegacyObscriptLoadOrderCall::GetNthModName { index } => {
+                    byroredux_sdk::virtual_legacy_index::VirtualLegacyObscriptCall::GetNthModName { index: *index }
+                }
+            };
+            let result = byroredux_sdk::virtual_legacy_index::adapt_virtual_legacy_obscript_load_order(
+                virtual_legacy_index, catalog, virtual_call,
+            );
+            Some(match result {
+                byroredux_sdk::virtual_legacy_index::VirtualLegacyObscriptResult::Bool(value) => ScriptValue::Boolean(value),
+                byroredux_sdk::virtual_legacy_index::VirtualLegacyObscriptResult::Integer(value) => {
+                    ScriptValue::Integer(i64::from(value))
+                }
+                byroredux_sdk::virtual_legacy_index::VirtualLegacyObscriptResult::String(value) => ScriptValue::String(value),
+            })
         }
         LegacyObscriptCall::Extension {
             qualified_name,
@@ -796,6 +841,7 @@ mod tests {
     use byroredux_plugin::esm::records::ScriptLocalVar;
     use byroredux_sdk::content::{PluginInfo, PluginKind};
     use byroredux_sdk::legacy_script::encode_legacy_obscript_sdk_call;
+    use byroredux_sdk::virtual_legacy_index::{GlobalSlot, VirtualLegacyIndex};
     use std::sync::Mutex;
 
     fn script(source: &str) -> ScriptRecord {
@@ -1044,7 +1090,12 @@ mod tests {
         "#;
         let mut world = World::new();
         crate::register(&mut world);
-        set_legacy_obscript_content_catalog(&world, catalog());
+        let catalog = catalog();
+        set_legacy_obscript_content_catalog(&world, catalog.clone());
+        // Build virtual legacy index for LMC-ID-005.
+        let slots = vec![Some(GlobalSlot::Regular(0)), Some(GlobalSlot::Regular(1))];
+        let virtual_index = std::sync::Arc::new(VirtualLegacyIndex::new(&catalog, &slots));
+        set_legacy_obscript_virtual_legacy_index(&world, virtual_index);
         let entity = world.spawn();
         let mut record = script(source);
         record.locals.push(ScriptLocalVar {
@@ -1237,7 +1288,12 @@ mod tests {
         record.compiled = compiled;
         let mut world = World::new();
         crate::register(&mut world);
-        set_legacy_obscript_content_catalog(&world, catalog());
+        let catalog = catalog();
+        set_legacy_obscript_content_catalog(&world, catalog.clone());
+        // Build virtual legacy index for LMC-ID-005.
+        let slots = vec![Some(GlobalSlot::Regular(0)), Some(GlobalSlot::Regular(1))];
+        let virtual_index = std::sync::Arc::new(VirtualLegacyIndex::new(&catalog, &slots));
+        set_legacy_obscript_virtual_legacy_index(&world, virtual_index);
         let calls = Arc::new(Mutex::new(Vec::new()));
         let observed = Arc::clone(&calls);
         set_extension_script_function_invoker(
@@ -1286,7 +1342,12 @@ mod tests {
         "#;
         let mut world = World::new();
         crate::register(&mut world);
-        set_legacy_obscript_content_catalog(&world, catalog());
+        let catalog = catalog();
+        set_legacy_obscript_content_catalog(&world, catalog.clone());
+        // Build virtual legacy index for LMC-ID-005.
+        let slots = vec![Some(GlobalSlot::Regular(0)), Some(GlobalSlot::Regular(1))];
+        let virtual_index = std::sync::Arc::new(VirtualLegacyIndex::new(&catalog, &slots));
+        set_legacy_obscript_virtual_legacy_index(&world, virtual_index);
         let entity = world.spawn();
         assert!(attach_legacy_obscript_program(
             &mut world,
@@ -1319,7 +1380,12 @@ mod tests {
         "#;
         let mut source_world = World::new();
         crate::register(&mut source_world);
-        set_legacy_obscript_content_catalog(&source_world, catalog());
+        let catalog = catalog();
+        set_legacy_obscript_content_catalog(&source_world, catalog.clone());
+        // Build virtual legacy index for LMC-ID-005.
+        let slots = vec![Some(GlobalSlot::Regular(0)), Some(GlobalSlot::Regular(1))];
+        let virtual_index = std::sync::Arc::new(VirtualLegacyIndex::new(&catalog, &slots));
+        set_legacy_obscript_virtual_legacy_index(&source_world, virtual_index);
         let source_entity = source_world.spawn();
         assert!(attach_legacy_obscript_program(
             &mut source_world,
@@ -1352,7 +1418,11 @@ mod tests {
         record.compiled = compiled;
         let mut bytecode_world = World::new();
         crate::register(&mut bytecode_world);
-        set_legacy_obscript_content_catalog(&bytecode_world, catalog());
+        set_legacy_obscript_content_catalog(&bytecode_world, catalog.clone());
+        // Build virtual legacy index for LMC-ID-005.
+        let slots = vec![Some(GlobalSlot::Regular(0)), Some(GlobalSlot::Regular(1))];
+        let virtual_index = std::sync::Arc::new(VirtualLegacyIndex::new(&catalog, &slots));
+        set_legacy_obscript_virtual_legacy_index(&bytecode_world, virtual_index);
         let bytecode_entity = bytecode_world.spawn();
         assert!(attach_legacy_obscript_program(
             &mut bytecode_world,
@@ -1391,7 +1461,12 @@ mod tests {
         "#;
         let mut world = World::new();
         crate::register(&mut world);
-        set_legacy_obscript_content_catalog(&world, catalog());
+        let catalog = catalog();
+        set_legacy_obscript_content_catalog(&world, catalog.clone());
+        // Build virtual legacy index for LMC-ID-005.
+        let slots = vec![Some(GlobalSlot::Regular(0)), Some(GlobalSlot::Regular(1))];
+        let virtual_index = std::sync::Arc::new(VirtualLegacyIndex::new(&catalog, &slots));
+        set_legacy_obscript_virtual_legacy_index(&world, virtual_index);
         let entity = world.spawn();
         assert!(attach_legacy_obscript_program(
             &mut world,
@@ -1483,7 +1558,12 @@ mod tests {
 
         let mut world = World::new();
         crate::register(&mut world);
-        set_legacy_obscript_content_catalog(&world, catalog());
+        let catalog = catalog();
+        set_legacy_obscript_content_catalog(&world, catalog.clone());
+        // Build virtual legacy index for LMC-ID-005.
+        let slots = vec![Some(GlobalSlot::Regular(0)), Some(GlobalSlot::Regular(1))];
+        let virtual_index = std::sync::Arc::new(VirtualLegacyIndex::new(&catalog, &slots));
+        set_legacy_obscript_virtual_legacy_index(&world, virtual_index);
         let entity = world.spawn();
         assert!(attach_legacy_obscript_program(
             &mut world,
@@ -1512,7 +1592,12 @@ mod tests {
 
         let mut world = World::new();
         crate::register(&mut world);
-        set_legacy_obscript_content_catalog(&world, catalog());
+        let catalog = catalog();
+        set_legacy_obscript_content_catalog(&world, catalog.clone());
+        // Build virtual legacy index for LMC-ID-005.
+        let slots = vec![Some(GlobalSlot::Regular(0)), Some(GlobalSlot::Regular(1))];
+        let virtual_index = std::sync::Arc::new(VirtualLegacyIndex::new(&catalog, &slots));
+        set_legacy_obscript_virtual_legacy_index(&world, virtual_index);
         let entity = world.spawn();
         assert!(attach_legacy_obscript_program(
             &mut world,

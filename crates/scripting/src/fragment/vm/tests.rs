@@ -3,6 +3,8 @@ use crate::papyrus_demo::PapyrusPlayerEntity;
 use crate::translate::effects::Effect;
 use byroredux_core::ecs::components::FormIdComponent;
 use byroredux_core::form_id::{FormIdPair, FormIdPool, LocalFormId, PluginId};
+use byroredux_plugin::esm::reader::GlobalSlot as PluginGlobalSlot;
+use byroredux_sdk::virtual_legacy_index::{GlobalSlot, VirtualLegacyIndex};
 
 const Q: QuestFormId = QuestFormId(0x0001_0F00);
 const GUARD: u32 = 0x0001_0F01;
@@ -7458,7 +7460,7 @@ fn has_magic_effect_with_keyword_reads_only_applied_effects() {
 fn json_util_storage_util_files_and_mod_index_reads() {
     use crate::json_util::{tests::MemoryJsonFiles, JsonUtilStore};
     use byroredux_core::form_id::PluginId;
-    use byroredux_plugin::esm::reader::GlobalSlot;
+    use byroredux_plugin::esm::reader::GlobalSlot as PluginGlobalSlot;
     use byroredux_sdk::content::{ContentCatalog, PluginInfo, PluginKind};
     const SWORD: u32 = 0x0001_2EB7;
     let script = parsed_source(
@@ -7489,13 +7491,15 @@ fn json_util_storage_util_files_and_mod_index_reads() {
     world.insert_resource(crate::QuestScriptVariables::default());
     world.insert_resource(crate::QuestScriptObjects::default());
     let plugin = |name: &str| PluginInfo::new(name, PluginId::from_filename(name).0.to_be_bytes(), PluginKind::Regular).unwrap();
-    crate::set_legacy_obscript_content_catalog(
-        &world,
-        std::sync::Arc::new(ContentCatalog::new(vec![plugin("Skyrim.esm"), plugin("Update.esm")]).unwrap()),
-    );
+    let catalog = std::sync::Arc::new(ContentCatalog::new(vec![plugin("Skyrim.esm"), plugin("Update.esm")]).unwrap());
+    crate::set_legacy_obscript_content_catalog(&world, catalog.clone());
+    // Build virtual legacy index for LMC-ID-005.
+    let slots = vec![Some(GlobalSlot::Regular(0)), Some(GlobalSlot::Regular(1))];
+    let virtual_index = std::sync::Arc::new(VirtualLegacyIndex::new(&catalog, &slots));
+    crate::set_legacy_obscript_virtual_legacy_index(&world, virtual_index);
     world.insert_resource(crate::LoadOrderIdentity::new(vec![
-        (GlobalSlot::Regular(0), PluginId::from_filename("Skyrim.esm")),
-        (GlobalSlot::Regular(1), PluginId::from_filename("Update.esm")),
+        (PluginGlobalSlot::Regular(0), PluginId::from_filename("Skyrim.esm")),
+        (PluginGlobalSlot::Regular(1), PluginId::from_filename("Update.esm")),
     ]));
     let files = std::sync::Arc::new(MemoryJsonFiles {
         shipped: std::collections::HashMap::from([(
@@ -7552,7 +7556,7 @@ fn json_util_storage_util_files_and_mod_index_reads() {
 fn storage_util_form_values_and_json_util_paths() {
     use crate::json_util::{tests::MemoryJsonFiles, JsonUtilStore, StorageUtilValues};
     use byroredux_core::form_id::PluginId;
-    use byroredux_plugin::esm::reader::GlobalSlot;
+    use byroredux_plugin::esm::reader::GlobalSlot as PluginGlobalSlot;
     use byroredux_sdk::content::{ContentCatalog, PluginInfo, PluginKind};
     const LYDIA: u32 = 0x000A_2C94;
     let script = parsed_source(
@@ -7594,8 +7598,13 @@ fn storage_util_form_values_and_json_util_paths() {
     world.insert_resource(crate::QuestScriptVariables::default());
     world.insert_resource(crate::QuestScriptObjects::default());
     let plugin = |name: &str| PluginInfo::new(name, PluginId::from_filename(name).0.to_be_bytes(), PluginKind::Regular).unwrap();
-    crate::set_legacy_obscript_content_catalog(&world, std::sync::Arc::new(ContentCatalog::new(vec![plugin("Skyrim.esm")]).unwrap()));
-    world.insert_resource(crate::LoadOrderIdentity::new(vec![(GlobalSlot::Regular(0), PluginId::from_filename("Skyrim.esm"))]));
+    let catalog = std::sync::Arc::new(ContentCatalog::new(vec![plugin("Skyrim.esm")]).unwrap());
+    crate::set_legacy_obscript_content_catalog(&world, catalog.clone());
+    // Build virtual legacy index for LMC-ID-005.
+    let slots = vec![Some(GlobalSlot::Regular(0))];
+    let virtual_index = std::sync::Arc::new(VirtualLegacyIndex::new(&catalog, &slots));
+    crate::set_legacy_obscript_virtual_legacy_index(&world, virtual_index);
+    world.insert_resource(crate::LoadOrderIdentity::new(vec![(PluginGlobalSlot::Regular(0), PluginId::from_filename("Skyrim.esm"))]));
     world.insert_resource(JsonUtilStore::new(std::sync::Arc::new(MemoryJsonFiles::default())));
     let player = world.spawn();
     world.insert_resource(PapyrusPlayerEntity(player));
@@ -7640,7 +7649,7 @@ fn jcontainers_objects_paths_files_and_version() {
     use crate::jcontainers::JcHeap;
     use crate::json_util::{tests::MemoryJsonFiles, JsonUtilStore};
     use byroredux_core::form_id::PluginId;
-    use byroredux_plugin::esm::reader::GlobalSlot;
+    use byroredux_plugin::esm::reader::GlobalSlot as PluginGlobalSlot;
     use byroredux_sdk::content::{ContentCatalog, PluginInfo, PluginKind};
     const LYDIA: u32 = 0x000A_2C94;
     let script = parsed_source(
@@ -7678,8 +7687,13 @@ fn jcontainers_objects_paths_files_and_version() {
     world.insert_resource(crate::QuestScriptVariables::default());
     world.insert_resource(crate::QuestScriptObjects::default());
     let plugin = |name: &str| PluginInfo::new(name, PluginId::from_filename(name).0.to_be_bytes(), PluginKind::Regular).unwrap();
-    crate::set_legacy_obscript_content_catalog(&world, std::sync::Arc::new(ContentCatalog::new(vec![plugin("Skyrim.esm")]).unwrap()));
-    world.insert_resource(crate::LoadOrderIdentity::new(vec![(GlobalSlot::Regular(0), PluginId::from_filename("Skyrim.esm"))]));
+    let catalog = std::sync::Arc::new(ContentCatalog::new(vec![plugin("Skyrim.esm")]).unwrap());
+    crate::set_legacy_obscript_content_catalog(&world, catalog.clone());
+    // Build virtual legacy index for LMC-ID-005.
+    let slots = vec![Some(GlobalSlot::Regular(0))];
+    let virtual_index = std::sync::Arc::new(VirtualLegacyIndex::new(&catalog, &slots));
+    crate::set_legacy_obscript_virtual_legacy_index(&world, virtual_index);
+    world.insert_resource(crate::LoadOrderIdentity::new(vec![(PluginGlobalSlot::Regular(0), PluginId::from_filename("Skyrim.esm"))]));
     let files = std::sync::Arc::new(MemoryJsonFiles::default());
     world.insert_resource(JsonUtilStore::new(files.clone()));
     let player = world.spawn();

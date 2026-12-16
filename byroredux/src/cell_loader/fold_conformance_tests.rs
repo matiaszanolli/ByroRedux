@@ -20,11 +20,12 @@ use std::collections::{HashMap, HashSet};
 use std::io::Write as _;
 
 /// (position, object id) ↔ global FormID, from the order's slots.
+/// Overflow plugins (LMC-ID-004) have None slots.
 struct Keys {
     regular: HashMap<u8, usize>,
     light: HashMap<u16, usize>,
     medium: HashMap<u16, usize>,
-    slots: Vec<GlobalSlot>,
+    slots: Vec<Option<GlobalSlot>>,
 }
 
 impl Keys {
@@ -38,7 +39,7 @@ impl Keys {
     }
 
     fn global(&self, position: usize, object: u32) -> Option<u32> {
-        Some(self.slots.get(position)?.compose(object))
+        Some(self.slots.get(position)?.as_ref()?.compose(object))
     }
 }
 
@@ -57,11 +58,13 @@ fn dump_fold() {
 
     let mut keys = Keys { regular: HashMap::new(), light: HashMap::new(), medium: HashMap::new(), slots: order.slots().to_vec() };
     for (position, slot) in order.slots().iter().enumerate() {
-        match *slot {
-            GlobalSlot::Regular(b) => keys.regular.insert(b, position),
-            GlobalSlot::Light(sub) => keys.light.insert(sub, position),
-            GlobalSlot::Medium(sub) => keys.medium.insert(sub, position),
-        };
+        if let Some(slot) = slot {
+            match *slot {
+                GlobalSlot::Regular(b) => keys.regular.insert(b, position),
+                GlobalSlot::Light(sub) => keys.light.insert(sub, position),
+                GlobalSlot::Medium(sub) => keys.medium.insert(sub, position),
+            };
+        }
     }
     let create = |name: &str| std::io::BufWriter::new(std::fs::File::create(out.join(name)).expect(name));
 
@@ -154,9 +157,10 @@ fn dump_fold() {
         .slots()
         .iter()
         .map(|slot| match slot {
-            GlobalSlot::Regular(b) => format!("\"R{b}\""),
-            GlobalSlot::Light(sub) => format!("\"L{sub}\""),
-            GlobalSlot::Medium(sub) => format!("\"M{sub}\""),
+            Some(GlobalSlot::Regular(b)) => format!("\"R{b}\""),
+            Some(GlobalSlot::Light(sub)) => format!("\"L{sub}\""),
+            Some(GlobalSlot::Medium(sub)) => format!("\"M{sub}\""),
+            None => "\"Overflow\"".to_string(),
         })
         .collect();
     let mut fold = create("fold.json");

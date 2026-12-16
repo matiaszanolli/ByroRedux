@@ -29,3 +29,4 @@ pub mod settings;
 pub mod spatial;
 pub mod storage;
 pub mod studio;
+pub mod virtual_legacy_index;

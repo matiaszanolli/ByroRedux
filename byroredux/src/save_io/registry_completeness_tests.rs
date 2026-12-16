@@ -451,6 +451,8 @@ fn every_component_or_resource_impl_is_saved_or_explicitly_allowlisted() {
     const NOT_SAVED_BY_DESIGN: &[(&str, &str)] = &[
         // ── M-LIGHT reference rungs (#6600) ─────────────────────────
         ("CornellMeshSources", "CPU copies of a Cornell reference rung's uploaded meshes, held only for --export-mitsuba; rebuilt by the rung's scene setup and keyed by session-local mesh handles"),
+        // ── LMC-ID-005 Virtual legacy index ──────────────────────────
+        ("LegacyObscriptVirtualLegacyIndex", "overflow-safe virtual load-order index for OBSE/xNVSE/Papyrus compatibility calls (GetModIndex, GetModByName, GetNthModName, GetFormFromFile); rebuilt from the active load order's slots and ContentCatalog on every cell load, contains no session state that must persist"),
         ("CornellTextureSources", "CPU copies of a Cornell reference rung's registered textures, held only for --export-mitsuba; rebuilt by the rung's scene setup and keyed by session-local texture handles"),
         ("RungMeasurements", "a Cornell reference rung's measurement geometry and optional uniform-sky radiance, rebuilt by scene setup for --export-mitsuba"),
         ("ReferenceSkyOnly", "a Cornell sky rung's marker that the directional sun is off (M-LIGHT RLT-REF-019), inserted by the rung's scene setup each launch"),

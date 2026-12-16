@@ -217,6 +217,7 @@ pub(crate) fn unrouted_record_types(
 }
 
 /// The remap that gives the plugin at `position` the merged index's FormIDs, and the header it was built from.
+/// Returns an error for overflow plugins (LMC-ID-004) which have no global slot and thus no remap.
 fn plugin_remap(
     order: &LoadOrder,
     paths: &[String],
@@ -224,7 +225,8 @@ fn plugin_remap(
 ) -> anyhow::Result<(byroredux_plugin::esm::reader::FormIdRemap, byroredux_plugin::esm::reader::FileHeader)> {
     let path = &paths[position];
     let (header, game) = byroredux_plugin::activation::read_plugin_header(std::path::Path::new(path))?;
-    let remap = crate::cell_loader::load_order::build_remap_for_plugin(path, &header, game, order.slots()[position], order, order.slots())?;
+    let remap_opt = crate::cell_loader::load_order::build_remap_for_plugin(path, &header, game, order.slots()[position], order, order.slots())?;
+    let remap = remap_opt.ok_or_else(|| anyhow::anyhow!("Plugin at position {} is an overflow plugin with no remap (LMC-ID-004)", position))?;
     Ok((remap, header))
 }
 
@@ -249,7 +251,7 @@ fn plugin_name(order: &LoadOrder, position: usize) -> &str {
 /// The slot owner of `form_id`: the plugin whose ID space it is in.
 fn slot_owner(order: &LoadOrder, form_id: u32) -> Option<usize> {
     let slot = byroredux_scripting::load_order::global_slot_of(form_id);
-    order.slots().iter().position(|owner| *owner == slot)
+    order.slots().iter().position(|owner| owner.as_ref() == Some(&slot))
 }
 
 /// The merge record that says who owns `form_id`'s record: the record's own, not the keyword list a base keeps apart
@@ -627,7 +629,7 @@ mod tests {
 
         let lines = form_lines(&order, 0x0100_0001, Some(*b"STAT")).join("\n");
         assert!(lines.contains("carried by deadmoney.esm alone: no conflict"), "{lines}");
-        assert_eq!(order.slots()[1], GlobalSlot::Regular(1));
+        assert_eq!(order.slots()[1], Some(GlobalSlot::Regular(1)));
     }
 
     /// LMC-REC-006 in the report (LMC-REC-007): an override the merge judged a no-op takes no ownership, so the report
@@ -799,7 +801,7 @@ mod tests {
         let merged = forms(&index);
         assert!(!merged.contains(&0x0002_3736), "the patch's removal stands: {merged:08X?}");
         assert!(merged.contains(&0x0019_C0D9), "the patch's addition stands: {merged:08X?}");
-        let mojave = order.slots()[names.len() - 1];
+        let mojave = order.slots()[names.len() - 1].expect("MojaveImports should have a slot");
         let mojave_own = merged.iter().filter(|&&form| byroredux_scripting::load_order::global_slot_of(form) == mojave).count();
         assert!(mojave_own > 0, "MojaveImports' own addition stands: {merged:08X?}");
 
@@ -841,7 +843,7 @@ mod tests {
         let (merged, order) = fold(MergePolicy::Merge);
         let quantum = &merged.items[&QUANTUM];
         assert_eq!(quantum.common.full_name, "Nuka-Cola - Quantum", "Inventory Organizer's name stands");
-        let mojave = order.slots()[names.len() - 1];
+        let mojave = order.slots()[names.len() - 1].expect("MojaveImports should have a slot");
         let keyword = quantum.common.keywords.iter().copied().find(|&form| byroredux_scripting::load_order::global_slot_of(form) == mojave);
         let keyword = keyword.expect("MojaveImports' keyword stands");
         assert_eq!(quantum.kind, legacy.items[&QUANTUM].kind, "MojaveImports' effects stand");
@@ -885,7 +887,7 @@ mod tests {
         assert_eq!(legacy.npcs[&HADRIAN].perks.len(), 5);
 
         let (merged, order) = fold(MergePolicy::Merge);
-        let companion = order.slots()[8];
+        let companion = order.slots()[8].expect("companion mod should have a slot");
         assert_eq!(rank(&merged, PERK), Some(2), "the companion mod's rank stands");
         let added: Vec<u32> = merged.npcs[&HADRIAN]
             .perks
@@ -922,7 +924,7 @@ mod tests {
         let fold = |policy| crate::cell_loader::load_order::parse_record_indexes_in_load_order_with_policy(&refs, policy).expect("parse");
         let (legacy, _) = fold(MergePolicy::Legacy);
         let (merged, order) = fold(MergePolicy::Merge);
-        let hearthfires = order.slots()[3];
+        let hearthfires = order.slots()[3].expect("HearthFires should have a slot");
         for form in [0x0007_434B, 0x0007_434D, 0x0007_434E] {
             let contents = |index: &byroredux_plugin::esm::records::EsmIndex| -> Vec<(u32, i32)> {
                 index.containers[&form].contents.iter().map(|entry| (entry.item_form_id, entry.count)).collect()
@@ -971,7 +973,7 @@ mod tests {
         assert_eq!(items(&legacy), [VANILLA_ITEM], "legacy: the unofficial patch's vanilla record wins whole");
 
         let (merged, order) = fold(MergePolicy::Merge);
-        let revival = order.slots()[9];
+        let revival = order.slots()[9].expect("Resource Revival should have a slot");
         let items = items(&merged);
         assert!(!items.contains(&VANILLA_ITEM), "the resource revival's swap stands: {items:08X?}");
         assert!(items.iter().any(|&item| byroredux_scripting::load_order::global_slot_of(item) == revival), "{items:08X?}");

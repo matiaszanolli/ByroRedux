@@ -15,6 +15,8 @@ pub(super) fn register_script_hosts_and_dialogue(scheduler: &mut Scheduler) {
         byroredux_scripting::legacy_obscript_load_order_system,
         Access::new()
             .reads_resource::<byroredux_scripting::LegacyObscriptContentCatalog>()
+            // LMC-ID-005: Virtual legacy index for script compatibility (overflow-safe load-order queries).
+            .reads_resource::<byroredux_scripting::LegacyObscriptVirtualLegacyIndex>()
             // #3951 — the host-function invoker was missing. These
             // declarations do not affect scheduling today (the analyzer only
             // walks parallel-stage pairs, and exclusives run serially), so

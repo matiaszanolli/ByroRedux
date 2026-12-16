@@ -418,8 +418,8 @@ fn trap_update_command(world: &World, _fallout: bool, _cmd: u16, args: &[ObScrip
 /// game's extender has no such opcode or no load order is installed.
 pub(crate) fn load_order_answer(world: &World, cmd: u16, plugin: &str) -> Option<f32> {
     use crate::obscript::ObscriptDialect::{Obse, Xnvse};
-    use byroredux_sdk::compatibility::{
-        adapt_legacy_obscript_load_order, LegacyObscriptLoadOrderCall as Call, LegacyObscriptLoadOrderResult as Answer,
+    use byroredux_sdk::virtual_legacy_index::{
+        adapt_virtual_legacy_obscript_load_order, VirtualLegacyObscriptCall as Call, VirtualLegacyObscriptResult as Answer,
     };
     let dialect = world.try_resource::<crate::obscript::ScriptExtender>().and_then(|extender| extender.0)?;
     let plugin = plugin.to_owned();
@@ -430,10 +430,12 @@ pub(crate) fn load_order_answer(world: &World, cmd: u16, plugin: &str) -> Option
         _ => return None,
     };
     let catalog = world.try_resource::<crate::LegacyObscriptContentCatalog>()?.0.clone();
+    let virtual_legacy_index = world.try_resource::<crate::LegacyObscriptVirtualLegacyIndex>()?.0.clone();
     if catalog.is_empty() {
         return None;
     }
-    match adapt_legacy_obscript_load_order(&catalog, call).ok()? {
+    let result = adapt_virtual_legacy_obscript_load_order(&virtual_legacy_index, &catalog, call);
+    match result {
         Answer::Bool(value) => Some(f32::from(u8::from(value))),
         Answer::Integer(value) => Some(value as f32),
         Answer::String(_) => None,

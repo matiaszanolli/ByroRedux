@@ -9,6 +9,7 @@ byroredux-core = { workspace = true }
 semver = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
+ahash = "0.8"
 
 [dev-dependencies]
 serde_json = { workspace = true }

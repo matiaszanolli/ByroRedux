@@ -130,7 +130,7 @@ fn kept_deletions(paths: &[String]) -> Measured {
                 .get(master)
                 .map(|name| order.iter().position(|plugin| plugin.eq_ignore_ascii_case(name)).expect("master in the order"))
                 .unwrap_or(position);
-            order.slots()[position]
+            order.slots()[position].expect("plugin should have a slot")
         };
         for (raw, carrier) in records {
             if raw == 0 {

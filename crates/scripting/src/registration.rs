@@ -187,7 +187,7 @@ mod tests {
     fn register_installs_the_same_resource_set() {
         let mut world = World::new();
         register(&mut world);
-        assert_eq!(world.resource_count(), 162, "the resource set `register` installs changed");
+        assert_eq!(world.resource_count(), 163, "the resource set `register` installs changed");
 
         macro_rules! present {
             ($($ty:path),+ $(,)?) => {$(

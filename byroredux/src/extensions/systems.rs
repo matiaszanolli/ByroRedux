@@ -323,23 +323,20 @@ pub(crate) fn extension_custom_event_dispatch_system(world: &World, _dt: f32) {
 /// The resolver owns the immutable catalog, so the common path is one Arc
 /// clone plus a pointer comparison and never rebuilds plugin metadata.
 pub(crate) fn extension_content_catalog_sync_system(world: &World, _dt: f32) {
-    let (resolver, catalog, faction_relationships) = {
-        let Some(resolver) =
-            world.try_resource::<crate::cell_loader::load_order::GlobalFormIdResolver>()
-        else {
-            byroredux_scripting::set_papyrus_provider_form_resolver(world, None);
-            return;
-        };
-        (
-            resolver.clone(),
-            resolver.content_catalog(),
-            resolver.faction_relationships(),
-        )
+    let Some(resolver) =
+        world.try_resource::<crate::cell_loader::load_order::GlobalFormIdResolver>()
+    else {
+        byroredux_scripting::set_papyrus_provider_form_resolver(world, None);
+        return;
     };
+    let catalog = resolver.content_catalog();
+    let faction_relationships = resolver.faction_relationships();
+    let virtual_legacy_index = resolver.virtual_legacy_index();
+    // Clone the identity for the form resolver closure (to avoid RwLockReadGuard send/lifetime issues).
+    let identity = resolver.identity().clone();
     let form_resolver = Arc::new(move |form_id: u32| {
-        resolver
-            .resolve(form_id)
-            .map(form_ref)
+        identity
+            .form_ref(form_id)
             .ok_or_else(|| format!("global FormID {form_id:#010x} is not in the active load order"))
     }) as Arc<byroredux_scripting::PapyrusProviderFormResolver>;
     byroredux_scripting::set_papyrus_provider_form_resolver(world, Some(form_resolver));
@@ -347,6 +344,8 @@ pub(crate) fn extension_content_catalog_sync_system(world: &World, _dt: f32) {
     // guests. Publish it even when no ExtensionHost is configured so OBSE/
     // xNVSE-compatible engine behavior never depends on an external runtime.
     byroredux_scripting::set_legacy_obscript_content_catalog(world, Arc::clone(&catalog));
+    // LMC-ID-005: Virtual legacy index for script compatibility (overflow-safe load-order queries).
+    byroredux_scripting::set_legacy_obscript_virtual_legacy_index(world, virtual_legacy_index);
     let host = {
         let Some(slot) = world.try_resource::<ExtensionHostSlot>() else {
             return;

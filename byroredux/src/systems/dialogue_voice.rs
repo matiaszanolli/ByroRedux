@@ -752,7 +752,7 @@ mod tests {
         });
         let order = LoadOrder::new(
             vec!["falloutnv.esm".into(), "deadmoney.esm".into()],
-            vec![GlobalSlot::Regular(0), GlobalSlot::Regular(1)],
+            vec![Some(GlobalSlot::Regular(0)), Some(GlobalSlot::Regular(1))],
         );
         world.insert_resource(GlobalFormIdResolver::from_load_order(&order));
         assert_eq!(
@@ -1032,7 +1032,7 @@ mod tests {
         });
         let order = LoadOrder::new(
             vec!["falloutnv.esm".into()],
-            vec![GlobalSlot::Regular(0)],
+            vec![Some(GlobalSlot::Regular(0))],
         );
         world.insert_resource(GlobalFormIdResolver::from_load_order(&order));
 

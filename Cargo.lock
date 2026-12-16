@@ -923,6 +923,7 @@ dependencies = [
 name = "byroredux-sdk"
 version = "0.1.0"
 dependencies = [
+ "ahash",
  "byroredux-core",
  "semver",
  "serde",
