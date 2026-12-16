@@ -65,7 +65,7 @@ use super::navmesh_path::resolve_cached_waypoints;
 use super::wander::pick_wander_target;
 use crate::components::NavPath;
 use byroredux_core::ecs::components::{
-    EatSleepLocation, GlobalTransform, Transform, TravelBehavior, TravelState, Traveled,
+    EatSleepLocation, Furniture, GlobalTransform, Transform, TravelBehavior, TravelState, Traveled,
 };
 use byroredux_core::ecs::{Component, EntityId, SparseSetStorage, World};
 use byroredux_core::math::{Quat, Vec3};
@@ -113,6 +113,38 @@ pub(crate) fn resolve_near_reference_target(
     world
         .get::<GlobalTransform>(target_entity)
         .map(|gt| gt.translation)
+}
+
+/// Travel's destination for a reference: a furniture target resolves to its
+/// nearest sit marker (the spot the actor actually sits at), not the furniture
+/// pivot the seat clip composes the actor onto. A furniture pivot often lies
+/// inside the furniture collider, so a Travel package could never come within
+/// `LOCOMOTION_ARRIVAL_EPSILON` of it; the marker is on the navmesh or close to
+/// it and is what `seat_arrived_travelers` seats at on arrival.
+fn resolve_travel_reference(
+    world: &World,
+    target_form_id: Option<u32>,
+    from: Vec3,
+) -> Option<Vec3> {
+    let fid = target_form_id?;
+    let target_entity = resolve_entity_by_global_form_id(world, fid)?;
+    let furn_gt = *world.get::<GlobalTransform>(target_entity)?;
+    if let Some(furniture) = world.get::<Furniture>(target_entity) {
+        let nearest_marker = furniture
+            .markers
+            .iter()
+            .filter(|marker| super::sandbox::is_sit_marker(marker))
+            .map(|marker| super::sandbox::seat_world_transform(&furn_gt, marker).translation)
+            .min_by(|a, b| {
+                let da = Vec3::new(a.x - from.x, 0.0, a.z - from.z).length_squared();
+                let db = Vec3::new(b.x - from.x, 0.0, b.z - from.z).length_squared();
+                da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+            });
+        if let Some(marker) = nearest_marker {
+            return Some(marker);
+        }
+    }
+    Some(furn_gt.translation)
 }
 
 /// Whether to defer a fallback while a `NearReference` target may still be
@@ -275,6 +307,58 @@ struct TravelScratch {
     /// respawn from a snapshot: the state is saved, the hop is not) is routed once, as its first tick
     /// would have, instead of being trusted to walk a door approach it cannot pass.
     routed: std::collections::HashSet<EntityId>,
+    /// #7818 — per-travel waypoint recovery: a navmesh portal midpoint can
+    /// sit inside a furniture collider's capsule clearance, so the actor is
+    /// held for good trying to reach it even though the next waypoint beyond
+    /// is clear. Skips the blocked intermediate head once it has stayed held,
+    /// and remembers each skipped position so a pathgrid repath does not
+    /// reinsert it.
+    waypoint_recovery: HashMap<EntityId, WaypointRecovery>,
+}
+
+/// How long an actor may stay held against one intermediate waypoint before
+/// Travel skips past it. Longer than [`GridWalk::AFTER_BLOCKED_SECS`] so a
+/// walk gets its pathgrid switch/repath first, and the same horizon the
+/// oscillating movers use to give up on a target (`LOCOMOTION_STUCK_REPICK_SECS`).
+const BLOCKED_WAYPOINT_SKIP_SECS: f32 = super::locomotion::LOCOMOTION_STUCK_REPICK_SECS;
+/// Two waypoint positions within this horizontal distance are the same portal.
+const SKIPPED_WAYPOINT_MATCH_SQ: f32 = 1.0;
+
+#[derive(Default)]
+struct WaypointRecovery {
+    destination: Option<Vec3>,
+    blocked_waypoint: Option<Vec3>,
+    blocked_secs: f32,
+    skipped: Vec<Vec3>,
+}
+
+impl WaypointRecovery {
+    fn start(&mut self, destination: Vec3) {
+        if self.destination != Some(destination) {
+            *self = Self {
+                destination: Some(destination),
+                ..Default::default()
+            };
+        }
+    }
+
+    /// Drop skipped positions from a cached or freshly recomputed queue.
+    /// The final goal is never skipped, even if a stale entry matches it.
+    fn filter_skipped(&self, waypoints: &mut VecDeque<Vec3>, goal: Vec3) {
+        if self.skipped.is_empty() {
+            return;
+        }
+        let is_goal = |wp: Vec3| {
+            Vec3::new(wp.x - goal.x, 0.0, wp.z - goal.z).length_squared() <= f32::EPSILON
+        };
+        waypoints.retain(|wp| {
+            is_goal(*wp)
+                || !self
+                    .skipped
+                    .iter()
+                    .any(|skipped| skipped.distance_squared(*wp) <= SKIPPED_WAYPOINT_MATCH_SQ)
+        });
+    }
 }
 
 /// How close to the floor in front of a load door a traveler passes it: the
@@ -295,11 +379,13 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
         scratch.anchor_retry.clear();
         scratch.unroutable.clear();
         scratch.routed.clear();
+        scratch.waypoint_recovery.clear();
         return;
     };
     scratch.anchor_retry.retain(|entity, _| behavior_q.contains(*entity));
     scratch.unroutable.retain(|entity, _| behavior_q.contains(*entity));
     scratch.routed.retain(|entity| behavior_q.contains(*entity));
+    scratch.waypoint_recovery.retain(|entity, _| behavior_q.contains(*entity));
     scratch.hops.clear();
 
     // ── Pass 1a: resolve destinations (reads only; `resolve_destination`
@@ -416,7 +502,7 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
                         }
                         Route::SameSpace => {
                             if linked {
-                                let Some(destination) = resolve_near_reference_target(world, target_form_id)
+                                let Some(destination) = resolve_travel_reference(world, target_form_id, current)
                                     .or_else(|| package_home(world, entity, false, current)) else {
                                         scratch.unroutable.insert(entity, ANCHOR_RETRY_SECS);
                                         continue;
@@ -427,7 +513,9 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
                                     continue;
                                 }
                                 let home = package_home(world, entity, behavior.near_editor_location, current).unwrap_or(current);
-                                resolve_destination(world, target_form_id, behavior.radius.unwrap_or(TRAVEL_DEFAULT_RADIUS), behavior.form_id, home)
+                                let radius = behavior.radius.unwrap_or(TRAVEL_DEFAULT_RADIUS);
+                                resolve_travel_reference(world, target_form_id, current)
+                                    .unwrap_or_else(|| pick_wander_target(home, radius, behavior.form_id, 0))
                             }
                         }
                     }
@@ -447,7 +535,7 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
             // A new destination (no `TravelState` yet) starts straight again, whatever a
             // previous walk cached: it must not inherit that walk's pathgrid switch.
             let cached = if state.is_some() { nav_path_q.as_ref().and_then(|q| q.get(entity)) } else { None };
-            let (_, waypoints, grid) = resolve_cached_waypoints(
+            let (_, mut waypoints, grid) = resolve_cached_waypoints(
                 cached,
                 tile_q.as_ref(),
                 current,
@@ -455,6 +543,9 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
                 0.0,
                 residency_generation,
             );
+            let recovery = scratch.waypoint_recovery.entry(entity).or_default();
+            recovery.start(destination);
+            recovery.filter_skipped(&mut waypoints, destination);
 
             let speed = crate::components::WalkSpeed::or_default(
                 walk_speed_q.as_ref().and_then(|q| q.get(entity)),
@@ -498,7 +589,8 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
             // Phase 3), falling back to the final destination directly
             // when no resident-tile path was found — unchanged straight-
             // line behavior in that case.
-            let (new_pos, rotation, waypoints, blocked) = step_along_waypoints_detailed(
+            let first_waypoint = p.waypoints.front().copied();
+            let (new_pos, rotation, mut waypoints, blocked) = step_along_waypoints_detailed(
                 p.current,
                 p.rotation,
                 p.waypoints,
@@ -507,6 +599,45 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
                 p.speed,
                 physics.as_deref(),
             );
+            let (mut grid, held) = p.grid.walked(blocked, new_pos, p.speed, dt);
+
+            if let Some(recovery) = scratch.waypoint_recovery.get_mut(&p.entity) {
+                let front_unchanged =
+                    first_waypoint.is_some() && waypoints.front().copied() == first_waypoint;
+                if !front_unchanged {
+                    recovery.blocked_waypoint = None;
+                    recovery.blocked_secs = 0.0;
+                } else {
+                    let front = first_waypoint.expect("front_unchanged checked it is Some");
+                    if recovery.blocked_waypoint != Some(front) {
+                        recovery.blocked_waypoint = Some(front);
+                        recovery.blocked_secs = 0.0;
+                    }
+                    if held {
+                        recovery.blocked_secs += dt.max(0.0);
+                        if recovery.blocked_secs >= BLOCKED_WAYPOINT_SKIP_SECS && waypoints.len() > 1 {
+                            if let Some(skipped) = waypoints.pop_front() {
+                                log::debug!(
+                                    "Travel: actor {} skipping unreachable waypoint {skipped:?} toward {:?}",
+                                    p.entity,
+                                    p.destination,
+                                );
+                                recovery.skipped.push(skipped);
+                            }
+                            recovery.blocked_waypoint = waypoints.front().copied();
+                            recovery.blocked_secs = 0.0;
+                            // A fresh obstacle after the skipped portal gets its own hold window.
+                            grid = crate::components::GridWalk {
+                                blocked_secs: 0.0,
+                                headway: Default::default(),
+                                ..grid
+                            };
+                        }
+                    } else {
+                        recovery.blocked_secs = 0.0;
+                    }
+                }
+            }
 
             let horiz_delta = Vec3::new(
                 new_pos.x - p.destination.x,
@@ -540,7 +671,7 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
                         goal: p.destination,
                         residency_generation,
                         waypoints,
-                        grid: p.grid.walked(blocked, new_pos, p.speed, dt).0,
+                        grid,
                     })
                 },
             });
@@ -553,6 +684,11 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
     // ── Pass 2: apply writes (each a scoped single-type lock). The shared
     // Transform + NavPath tail (#5580), then this system's own state. ──
     super::navmesh_path::write_back_walk(world, &mut scratch.decisions);
+    for d in &scratch.decisions {
+        if d.state.is_none() {
+            scratch.waypoint_recovery.remove(&d.entity);
+        }
+    }
     if !scratch.hops.is_empty()
         && let Some(mut hq) = world.query_mut::<crate::cell_loader::relocated::CrossSpaceHop>() {
             for (entity, hop) in scratch.hops.drain(..) {
@@ -1409,5 +1545,196 @@ mod tests {
             }
         }
         panic!("a clear straight walk must arrive");
+    }
+
+    /// #7818 — a Travel whose target is furniture walks to its nearest sit
+    /// marker, not the furniture pivot (which can sit inside its own
+    /// collider). Sleep / far markers are not picked, nearest sit marker is.
+    #[test]
+    fn a_travel_to_furniture_aims_at_its_nearest_sit_marker() {
+        use byroredux_core::ecs::components::{Furniture, FurnitureMarker, FurnitureMarkerKind};
+        let mut world = World::new();
+        world.register::<TravelBehavior>();
+        world.register::<TravelState>();
+        world.register::<Traveled>();
+        world.register::<Transform>();
+        world.register::<GlobalTransform>();
+        world.register::<Furniture>();
+        world.register::<FormIdComponent>();
+        let mut pool = FormIdPool::new();
+        let furniture_fid = pool.intern(FormIdPair {
+            plugin: PluginId::from_filename("FalloutNV.esm"),
+            local: LocalFormId(0x0105_5B8),
+        });
+        world.insert_resource(pool);
+
+        let furniture = world.spawn();
+        world.insert(furniture, FormIdComponent(furniture_fid));
+        world.insert(
+            furniture,
+            GlobalTransform::new(Vec3::new(200.0, 0.0, 0.0), Quat::IDENTITY, 1.0),
+        );
+        let marker = |offset: [f32; 3], kind: FurnitureMarkerKind, animation_type: u16| FurnitureMarker {
+            local_offset: offset,
+            heading_z_radians: None,
+            animation_type,
+            kind,
+        };
+        world.insert(
+            furniture,
+            Furniture {
+                markers: vec![
+                    // Closer to the actor, but a bed marker: not a Travel seat.
+                    marker([-100.0, 0.0, 0.0], FurnitureMarkerKind::Sleep, 2),
+                    marker([100.0, 0.0, 0.0], FurnitureMarkerKind::Sit, 0),
+                    marker([10.0, 0.0, 0.0], FurnitureMarkerKind::Sit, 0),
+                ],
+            },
+        );
+
+        let actor = world.spawn();
+        world.insert(actor, Transform::from_translation(Vec3::ZERO));
+        world.insert(
+            actor,
+            TravelBehavior {
+                radius: None,
+                target_form_id: Some(0x0105_5B8),
+                form_id: 0x0100_0042,
+                near_editor_location: false,
+            },
+        );
+
+        travel_system(&world, 0.001);
+        let destination = world
+            .get::<TravelState>(actor)
+            .expect("walking toward the furniture")
+            .destination;
+        assert!(
+            (destination - Vec3::new(210.0, 0.0, 0.0)).length() < 1e-4,
+            "destination must be the nearest sit marker (210,0,0), got {destination:?}"
+        );
+    }
+
+    /// #7818 — arriving at the furniture sit marker seats the traveler on it
+    /// (the Travel package's completion is sitting down, not merely stopping).
+    #[test]
+    fn a_traveler_reaching_a_furniture_sit_marker_sits_down() {
+        use byroredux_core::ecs::components::{
+            Furniture, FurnitureMarker, FurnitureMarkerKind, Seated,
+        };
+        let mut world = World::new();
+        world.register::<TravelBehavior>();
+        world.register::<TravelState>();
+        world.register::<Traveled>();
+        world.register::<Transform>();
+        world.register::<GlobalTransform>();
+        world.register::<Furniture>();
+        world.register::<Seated>();
+        world.register::<FormIdComponent>();
+        world.register::<byroredux_core::animation::AnimationPlayer>();
+        world.insert_resource(crate::components::SeatReservations::default());
+        world.insert_resource(crate::components::SandboxSitClip(Some((7, 0.5))));
+        let mut pool = FormIdPool::new();
+        let furniture_fid = pool.intern(FormIdPair {
+            plugin: PluginId::from_filename("FalloutNV.esm"),
+            local: LocalFormId(0x0105_5B8),
+        });
+        world.insert_resource(pool);
+
+        let furniture = world.spawn();
+        world.insert(furniture, FormIdComponent(furniture_fid));
+        world.insert(
+            furniture,
+            GlobalTransform::new(Vec3::new(200.0, 0.0, 0.0), Quat::IDENTITY, 1.0),
+        );
+        world.insert(
+            furniture,
+            Furniture {
+                markers: vec![FurnitureMarker {
+                    local_offset: [10.0, 0.0, 0.0],
+                    heading_z_radians: None,
+                    animation_type: 0,
+                    kind: FurnitureMarkerKind::Sit,
+                }],
+            },
+        );
+
+        let marker = Vec3::new(210.0, 0.0, 0.0);
+        let actor = world.spawn();
+        world.insert(actor, Transform::from_translation(marker));
+        world.insert(actor, GlobalTransform::new(marker, Quat::IDENTITY, 1.0));
+        world.insert(
+            actor,
+            TravelBehavior {
+                radius: None,
+                target_form_id: Some(0x0105_5B8),
+                form_id: 0x0100_0042,
+                near_editor_location: false,
+            },
+        );
+
+        make_travel_system()(&world, 0.1);
+        assert!(world.has::<Traveled>(actor), "the traveler reached the marker");
+        let seated = world
+            .get::<Seated>(actor)
+            .expect("the arrived traveler sits at the furniture marker");
+        assert_eq!(seated.furniture, furniture);
+        assert!(
+            world
+                .try_resource::<crate::components::SeatReservations>()
+                .is_some_and(|reservations| reservations.0.contains_key(&(furniture, 0))),
+            "the seat is reserved"
+        );
+    }
+
+    /// #7818 — a navmesh portal midpoint inside a furniture collider can be
+    /// unreachable while the waypoint beyond it is clear. Travel skips the
+    /// held waypoint instead of grinding against it forever, and keeps the
+    /// skip across the pathgrid repath.
+    #[test]
+    fn a_traveler_held_on_a_blocked_waypoint_skips_it_and_arrives() {
+        let mut world = World::new();
+        world.register::<TravelBehavior>();
+        world.register::<TravelState>();
+        world.register::<Traveled>();
+        world.register::<Transform>();
+        world.register::<NavmeshTile>();
+        world.register::<NavPath>();
+
+        let tile = world.spawn();
+        world.insert(tile, NavmeshTile(two_triangle_quad_scaled(1000.0)));
+        let mut physics = byroredux_physics::PhysicsWorld::new();
+        physics.spawn_fixed_cuboid(Vec3::new(2000.0, 20.0, 2000.0), Vec3::new(0.0, -20.0, 0.0));
+        // A post at the (500, 0, 500) portal midpoint: blocks reaching it, not
+        // the straight line from where the actor stalls to the goal at (900, 950).
+        physics.spawn_fixed_cuboid(Vec3::new(5.0, 100.0, 5.0), Vec3::new(500.0, 100.0, 500.0));
+        world.insert_resource(physics);
+
+        let goal = Vec3::new(900.0, 0.0, 950.0);
+        let actor = world.spawn();
+        world.insert(actor, Transform::from_translation(Vec3::new(900.0, 0.0, 100.0)));
+        world.insert(
+            actor,
+            TravelBehavior {
+                radius: Some(1.0),
+                target_form_id: None,
+                form_id: 0x0100_0042,
+                near_editor_location: false,
+            },
+        );
+        world.insert(actor, TravelState { destination: goal });
+
+        let mut tick = make_travel_system();
+        for _ in 0..200 {
+            tick(&world, 0.1);
+            if world.has::<Traveled>(actor) {
+                return;
+            }
+        }
+        panic!(
+            "a traveler held on a blocked intermediate waypoint must skip it and arrive; \
+             ended at {:?}",
+            world.get::<Transform>(actor).map(|t| t.translation)
+        );
     }
 }

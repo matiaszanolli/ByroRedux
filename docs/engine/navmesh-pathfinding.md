@@ -164,7 +164,15 @@ than one triangle at different heights (multi-story interiors, a bridge
 over a navmesh below). A surface more than 128 units above or below the point
 is no match at all: the navmesh is cut away round furniture, so the only
 triangle over such a point can be a balcony's, and taking it sent an actor
-upstairs to stand over a chair (#7851). A point that matches no triangle is
+upstairs to stand over a chair (#7851). A point that no triangle contains
+snaps to the nearest triangle whose surface is within the same 128-unit
+vertical gap and whose XZ outline is within 128 units horizontally: the mesh
+is cut away round furniture, so actors at a cutout's edge and furniture
+references at its centre are up to ~33 units off it (99% of placed furniture
+in `FalloutNV.esm` is within 128 units, and without this snap Doc Mitchell's
+Travel package in `GSDocMitchellHouse` had no navmesh route and stalled on a
+straight line, #7818). The vertically closest floor wins before horizontal
+distance, so the snap cannot undo #7851. A point farther than both limits is
 the "target isn't on a navmesh" case from §4 — not an error, a `None`.
 
 ## 6. Consumer integration

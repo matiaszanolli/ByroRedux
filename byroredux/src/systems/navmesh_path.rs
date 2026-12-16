@@ -87,6 +87,16 @@ const BARYCENTRIC_EPSILON: f32 = 1.0e-3;
 /// past 160 from every one.
 const MAX_SURFACE_GAP: f32 = 128.0;
 
+/// The farthest an XZ point may be outside every triangle and still snap to
+/// the nearest one. The mesh is cut away round furniture, so an actor pushed
+/// to the edge of a cutout and a furniture reference at the cutout's centre
+/// both lie off the mesh: Doc Mitchell's chair and the point he stalled at in
+/// `GSDocMitchellHouse` were 33 and 32 units out, leaving his Travel package
+/// with no navmesh route and a straight-line walk into the furniture (#7818).
+/// In FalloutNV.esm 99% of placed furniture references are within 128 units
+/// of a surface, so the cutout radius matches [`MAX_SURFACE_GAP`].
+const MAX_SNAP_DISTANCE: f32 = 128.0;
+
 fn vertex_yup(navm: &NavmRecord, idx: u16) -> Option<Vec3> {
     navm.vertices
         .get(idx as usize)
@@ -121,12 +131,12 @@ fn barycentric_xz(p: Vec3, v0: Vec3, v1: Vec3, v2: Vec3) -> Option<(f32, f32, f3
     Some((u, v, w))
 }
 
-/// Locate the triangle whose XZ projection contains `point`, per
+/// The triangle whose XZ projection strictly contains `point`, per
 /// design-doc §5. When more than one tile-triangle plausibly contains it
 /// (multi-story interiors, a bridge over a lower navmesh), the one whose
 /// interpolated surface height is closest to `point.y` wins. A surface more
 /// than [`MAX_SURFACE_GAP`] away does not contain it.
-pub(crate) fn find_containing_triangle(navm: &NavmRecord, point: Vec3) -> Option<usize> {
+fn containing_triangle(navm: &NavmRecord, point: Vec3) -> Option<usize> {
     let mut best: Option<(usize, f32)> = None;
     for tri_idx in 0..navm.triangles.len() {
         let Some(v) = triangle_vertices(navm, tri_idx) else {
@@ -148,6 +158,114 @@ pub(crate) fn find_containing_triangle(navm: &NavmRecord, point: Vec3) -> Option
         }
     }
     best.map(|(idx, _)| idx)
+}
+
+/// Closest point to `p`'s XZ projection on triangle `(v0, v1, v2)`'s own XZ
+/// projection, as `(barycentric weights, squared XZ distance)`. The weights
+/// interpolate the surface height at that closest point. `None` for a
+/// degenerate (zero-XZ-area) triangle, same as [`barycentric_xz`].
+fn closest_point_xz(
+    p: Vec3,
+    v0: Vec3,
+    v1: Vec3,
+    v2: Vec3,
+) -> Option<((f32, f32, f32), f32)> {
+    let barycentric = barycentric_xz(p, v0, v1, v2)?;
+    if barycentric.0 >= -BARYCENTRIC_EPSILON
+        && barycentric.1 >= -BARYCENTRIC_EPSILON
+        && barycentric.2 >= -BARYCENTRIC_EPSILON
+    {
+        return Some((barycentric, 0.0));
+    }
+    let closest_on_edge = |a: Vec3, b: Vec3| -> (f32, f32) {
+        let dx = b.x - a.x;
+        let dz = b.z - a.z;
+        let len_sq = dx * dx + dz * dz;
+        let t = if len_sq <= f32::EPSILON {
+            0.0
+        } else {
+            (((p.x - a.x) * dx + (p.z - a.z) * dz) / len_sq).clamp(0.0, 1.0)
+        };
+        let cx = a.x + t * dx;
+        let cz = a.z + t * dz;
+        (t, (p.x - cx) * (p.x - cx) + (p.z - cz) * (p.z - cz))
+    };
+    let (t_01, d_01) = closest_on_edge(v0, v1);
+    let (t_12, d_12) = closest_on_edge(v1, v2);
+    let (t_20, d_20) = closest_on_edge(v2, v0);
+    if d_01 <= d_12 && d_01 <= d_20 {
+        Some(((1.0 - t_01, t_01, 0.0), d_01))
+    } else if d_12 <= d_20 {
+        Some(((0.0, 1.0 - t_12, t_12), d_12))
+    } else {
+        Some(((t_20, 0.0, 1.0 - t_20), d_20))
+    }
+}
+
+/// Nearest triangle whose surface height is within [`MAX_SURFACE_GAP`] of
+/// `point` and whose XZ outline is within [`MAX_SNAP_DISTANCE`] of it, as
+/// `(triangle, vertical gap, XZ distance)`. The vertically closest floor wins
+/// first, so a point in a ground-floor cutout never snaps to the balcony above
+/// it (#7851); within one floor the XZ-nearest triangle wins.
+fn nearest_triangle(navm: &NavmRecord, point: Vec3) -> Option<(usize, f32, f32)> {
+    // A furniture cutout is a hole inside the tile's own footprint. A point
+    // outside the tile's XZ bounds is off the whole tile (another cell's floor,
+    // or a goal whose cell unloaded), so it must not snap back to this tile's
+    // border across the residency boundary.
+    let mut min_x = f32::INFINITY;
+    let mut max_x = f32::NEG_INFINITY;
+    let mut min_z = f32::INFINITY;
+    let mut max_z = f32::NEG_INFINITY;
+    for raw in &navm.vertices {
+        let v = zup_to_yup_pos(*raw);
+        min_x = min_x.min(v[0]);
+        max_x = max_x.max(v[0]);
+        min_z = min_z.min(v[2]);
+        max_z = max_z.max(v[2]);
+    }
+    if point.x < min_x - BARYCENTRIC_EPSILON
+        || point.x > max_x + BARYCENTRIC_EPSILON
+        || point.z < min_z - BARYCENTRIC_EPSILON
+        || point.z > max_z + BARYCENTRIC_EPSILON
+    {
+        return None;
+    }
+    let mut best: Option<(usize, f32, f32)> = None;
+    for tri_idx in 0..navm.triangles.len() {
+        let Some(v) = triangle_vertices(navm, tri_idx) else {
+            continue;
+        };
+        let Some(((u, vv, w), dist_sq)) = closest_point_xz(point, v[0], v[1], v[2]) else {
+            continue;
+        };
+        if dist_sq > MAX_SNAP_DISTANCE * MAX_SNAP_DISTANCE {
+            continue;
+        }
+        let height = u * v[0].y + vv * v[1].y + w * v[2].y;
+        let vertical = (height - point.y).abs();
+        if vertical > MAX_SURFACE_GAP {
+            continue;
+        }
+        let dist = dist_sq.sqrt();
+        if best.is_none_or(|(_, best_vertical, best_dist)| {
+            vertical < best_vertical || (vertical == best_vertical && dist < best_dist)
+        }) {
+            best = Some((tri_idx, vertical, dist));
+        }
+    }
+    best
+}
+
+/// Locate the triangle `point` is on: first one whose XZ projection contains
+/// it, else the nearest triangle within the furniture-cutout snap radius
+/// ([`MAX_SNAP_DISTANCE`], #7818). "Nearest" is decided by the rules above.
+/// A surface more than [`MAX_SURFACE_GAP`] away vertically or
+/// [`MAX_SNAP_DISTANCE`] horizontally is no match at all.
+pub(crate) fn find_containing_triangle(navm: &NavmRecord, point: Vec3) -> Option<usize> {
+    if let Some(tri_idx) = containing_triangle(navm, point) {
+        return Some(tri_idx);
+    }
+    nearest_triangle(navm, point).map(|(tri_idx, _, _)| tri_idx)
 }
 
 /// The two vertex indices shared between `a` and `b` — the "portal" edge
@@ -361,14 +479,27 @@ impl CrossTileGraph {
 /// Locate which resident tile's geometry contains `point`, returning its
 /// `(mesh_form, triangle)`. Mirrors [`find_containing_triangle`] but
 /// across every tile in `tiles` rather than one — the cross-tile
-/// equivalent of Phase 1's single-tile localization.
+/// equivalent of Phase 1's single-tile localization. A tile that contains the
+/// point exactly beats a tile only within the snap radius; between snap
+/// candidates the same vertical-then-XZ rule picks one.
 fn locate_across_tiles<'a>(
     tiles: impl Iterator<Item = &'a NavmRecord>,
     point: Vec3,
 ) -> Option<CrossTileNode> {
-    tiles
-        .into_iter()
-        .find_map(|navm| find_containing_triangle(navm, point).map(|tri| (navm.form_id, tri)))
+    let mut best_snap: Option<(CrossTileNode, f32, f32)> = None;
+    for navm in tiles {
+        if let Some(tri) = containing_triangle(navm, point) {
+            return Some((navm.form_id, tri));
+        }
+        if let Some((tri, vertical, dist)) = nearest_triangle(navm, point)
+            && best_snap.is_none_or(|(_, best_vertical, best_dist)| {
+                vertical < best_vertical || (vertical == best_vertical && dist < best_dist)
+            })
+        {
+            best_snap = Some(((navm.form_id, tri), vertical, dist));
+        }
+    }
+    best_snap.map(|(node, _, _)| node)
 }
 
 /// A\* over the combined within-tile (`edge_neighbours`) and cross-tile
@@ -500,25 +631,29 @@ pub(crate) fn find_path_within_tile(
 /// residency-boundary degrade, applied to "no tile at all" as well as
 /// "goal outside every known corridor").
 ///
-/// Tries the same-tile search first — unchanged from Phase 1, so a
-/// `current`/`goal` pair that both localize onto one tile costs and
-/// behaves exactly as before. Only when that fails (or no single tile
-/// contains both) does this reach for Phase 2's geometric cross-tile
-/// graph (#3802) across every resident tile.
+/// Localizes both points across every resident tile first; when both land on
+/// one tile (exactly or by the furniture-cutout snap), it runs Phase 1's
+/// same-tile search. Only when they land on different tiles (or the same-tile
+/// corridor cannot reach) does this reach for Phase 2's cross-tile graph
+/// (#3802).
 pub(crate) fn path_from_resident_tiles(
     tiles: &byroredux_core::ecs::QueryRead<'_, crate::components::NavmeshTile>,
     current: Vec3,
     goal: Vec3,
 ) -> Option<Vec<Vec3>> {
-    if let Some(path) = tiles.iter().find_map(|(_, tile)| {
-        find_path_within_tile(&tile.0, current, goal).map(|path| path.into_iter().skip(1).collect())
-    }) {
-        return Some(path);
-    }
-
     let navms: Vec<&NavmRecord> = tiles.iter().map(|(_, tile)| &tile.0).collect();
+    // Localise across every tile before choosing the same-tile search: a goal
+    // 2 units inside a neighbouring tile would otherwise snap onto the first
+    // tile's edge and be routed there without crossing the portal (#7818).
     let start = locate_across_tiles(navms.iter().copied(), current)?;
     let goal_node = locate_across_tiles(navms.iter().copied(), goal)?;
+    if start.0 == goal_node.0
+        && let Some(navm) = navms.iter().find(|navm| navm.form_id == start.0)
+        && let Some(path) = find_path_within_tile(navm, current, goal)
+    {
+        return Some(path.into_iter().skip(1).collect());
+    }
+
     let navm_by_form: HashMap<u32, &NavmRecord> =
         navms.iter().map(|navm| (navm.form_id, *navm)).collect();
     let graph = CrossTileGraph::build(navms.iter().copied());
@@ -1375,9 +1510,82 @@ mod tests {
     fn returns_none_for_a_point_outside_every_triangle() {
         let navm = two_triangle_quad();
         assert_eq!(
-            find_containing_triangle(&navm, Vec3::new(100.0, 0.0, 100.0)),
+            find_containing_triangle(&navm, Vec3::new(200.0, 0.0, 200.0)),
             None
         );
+    }
+
+    /// #7818 -- the navmesh is cut away round furniture, so Doc Mitchell's
+    /// chair (33 units outside the mesh) and the point he stalled at (32 units
+    /// outside) must still localize onto the floor under them; a point beyond
+    /// the cutout radius stays off-mesh (straight-line fallback).
+    #[test]
+    fn snaps_a_point_in_a_furniture_cutout_to_the_nearest_triangle() {
+        // A square floor 0..500 with a 50..450 hole cut out around furniture.
+        let outer = [[0.0f32, 0.0, 0.0], [500.0, 0.0, 0.0], [500.0, 0.0, 500.0], [0.0, 0.0, 500.0]];
+        let inner = [[50.0f32, 0.0, 50.0], [450.0, 0.0, 50.0], [450.0, 0.0, 450.0], [50.0, 0.0, 450.0]];
+        let vertices: Vec<[f32; 3]> = outer
+            .iter()
+            .chain(inner.iter())
+            .map(|v| yup_to_zup_pos(*v))
+            .collect();
+        let mut triangles = Vec::new();
+        for side in 0..4u16 {
+            let next = (side + 1) % 4;
+            let a = side; // outer corner
+            let b = next; // next outer corner
+            let c = 4 + next; // next inner corner
+            let d = 4 + side; // inner corner
+            triangles.push(NavmTriangle { vertices: [a, b, c], edge_neighbours: [None; 3], flags: 0 });
+            triangles.push(NavmTriangle { vertices: [a, c, d], edge_neighbours: [None; 3], flags: 0 });
+        }
+        let navm = NavmRecord { vertices, triangles, ..NavmRecord::default() };
+
+        // 5 units into the hole and 38 above the floor: inside the tile's
+        // footprint, off every triangle, just like Doc's chair reference.
+        let near = Vec3::new(250.0, 38.0, 55.0);
+        assert!(containing_triangle(&navm, near).is_none(), "the point is in the cutout");
+        assert!(find_containing_triangle(&navm, near).is_some());
+
+        let start = Vec3::new(250.0, 0.0, 45.0);
+        let path = find_path_within_tile(&navm, start, near)
+            .expect("an off-mesh goal inside the cutout routes onto the floor");
+        assert_eq!(path.first().copied(), Some(start));
+        assert_eq!(path.last().copied(), Some(near));
+
+        // Past the cutout radius, or outside the tile's own footprint (the
+        // unloaded-neighbour case), no snap.
+        assert_eq!(
+            find_containing_triangle(&navm, Vec3::new(250.0, 0.0, 250.0)),
+            None,
+            "200 units from the cutout edge is beyond MAX_SNAP_DISTANCE"
+        );
+        assert_eq!(
+            find_containing_triangle(&navm, Vec3::new(600.0, 0.0, 50.0)),
+            None,
+            "outside the tile's own footprint never snaps back across the residency boundary"
+        );
+    }
+
+    /// #7818 -- snapping must not undo #7851: on a spot cut away from the
+    /// ground floor with a balcony triangle nearby, a ground-floor point snaps
+    /// to the floor it is near vertically, not the closer balcony overhead.
+    #[test]
+    fn snapping_prefers_the_floor_closest_vertically() {
+        let mut navm = two_triangle_quad();
+        // A balcony above and slightly outside the ground quad's +x edge.
+        for v in [[20.0f32, 100.0, 0.0], [20.0, 100.0, 10.0], [10.0, 100.0, 10.0]] {
+            navm.vertices.push(yup_to_zup_pos(v));
+        }
+        navm.triangles.push(NavmTriangle {
+            vertices: [4, 5, 6],
+            edge_neighbours: [None, None, None],
+            flags: 0,
+        });
+        let ground = Vec3::new(12.0, 20.0, 5.0); // near the ground quad, below the balcony
+        assert_eq!(find_containing_triangle(&navm, ground), Some(0));
+        let balcony = Vec3::new(12.0, 90.0, 5.0);
+        assert_eq!(find_containing_triangle(&navm, balcony), Some(2));
     }
 
     #[test]
