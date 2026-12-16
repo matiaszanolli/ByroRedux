@@ -6,9 +6,9 @@
 //! module adds what only the binary knows (a player body to crouch, a player
 //! able to act), the Left Ctrl edge, and the per-load speed multipliers.
 //!
-//! Runs in `Stage::Early` after `player_controller_system`, like VATS, so this
-//! frame's `ActionState` edges are fresh; the controller reads the stance on
-//! the next frame. The same system keeps the player body's locomotion clips on
+//! Runs in `Stage::Early` after `refresh_action_state_system`, like VATS, so this
+//! frame's `ActionState` edges are fresh; the controller (PrePhysics) reads the
+//! stance on the same frame. The same system keeps the player body's locomotion clips on
 //! the stance's (SNK-STN-008), whichever path changed it.
 
 use crate::components::WalkAnimation;

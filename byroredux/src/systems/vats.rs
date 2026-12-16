@@ -2,8 +2,8 @@
 //! key edge, and (Phase 3c) the targeting scan + queue execution that
 //! ride the same resource.
 //!
-//! The system runs in `Stage::Early` after `player_controller_system`
-//! (so this frame's `ActionState` edges are refreshed) and — like every
+//! The system runs in `Stage::Early` after `refresh_action_state_system`
+//! (so this frame's `ActionState` edges are refreshed, #8041) and — like every
 //! Early system — it runs even while the world is frozen: dt is a
 //! parameter, not a precondition, the same property the loading cover's
 //! debug drain already relies on.

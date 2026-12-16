@@ -54,7 +54,7 @@ pub enum PlayerMode {
 
 impl Resource for PlayerMode {}
 
-/// M27 Phase 3 — single Stage::Early entry point for player control.
+/// M27 Phase 3 — single Stage::PrePhysics entry point for player control.
 ///
 /// Branches on [`PlayerMode`] and dispatches to either
 /// [`super::fly_camera_system`] or [`character_controller_system`]. The
@@ -71,8 +71,6 @@ impl Resource for PlayerMode {}
 /// reached from `build_scheduler`) is the union of the two inner systems' accesses.
 /// The `PlayerMode` read here is itself part of that union.
 pub(crate) fn player_controller_system(world: &World, dt: f32) {
-    crate::interaction::refresh_action_state(world);
-
     let mode = world
         .try_resource::<PlayerMode>()
         .map(|r| *r)

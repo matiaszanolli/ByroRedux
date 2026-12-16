@@ -1035,10 +1035,11 @@ impl ActionState {
 
 /// Refresh the physical-input → gameplay-action snapshot once per update.
 ///
-/// [`crate::systems::player_controller_system`] calls this in `Stage::Early`
-/// before either movement mode reads actions. [`interaction_system`] then
-/// observes the same edge snapshot later in `Stage::Update`, preventing a
-/// second refresh from consuming one-frame presses before activation runs.
+/// Runs as the first `Stage::Early` exclusive (#8041), so every action
+/// consumer — VATS and sneak in Early, the Update gameplay systems, and
+/// `player_controller_system` in PrePhysics — observes this frame's edges.
+/// Refreshing once prevents a second refresh from consuming one-frame presses
+/// before activation runs.
 pub(crate) fn refresh_action_state(world: &World) {
     let Some(input) = world.try_resource::<InputState>() else {
         return;

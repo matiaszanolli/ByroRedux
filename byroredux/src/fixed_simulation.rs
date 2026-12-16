@@ -803,6 +803,10 @@ mod tests {
         );
 
         let mut scheduler = Scheduler::new();
+        // #8041 — the snapshot refresh is its own Early system; the controller only reads it.
+        scheduler.add_exclusive(Stage::Early, |world: &World, _dt: f32| {
+            crate::input_actions::refresh_action_state(world)
+        });
         scheduler.add_exclusive(Stage::Early, crate::systems::player_controller_system);
         scheduler.add_exclusive(Stage::PostUpdate, crate::systems::make_travel_system());
         if let Some(manifest) = manifest {

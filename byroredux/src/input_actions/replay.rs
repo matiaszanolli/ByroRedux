@@ -1068,6 +1068,8 @@ mod tests {
         world.insert_resource(physics);
         start(&world, r#"{"version":1,"ticks":1,"trace_sweeps":true,"events":[{"tick":0,"look_degrees":[0,0],"held":["forward"]}]}"#).unwrap();
         super::super::advance_fixed_actions(&world);
+        // #8041 — the snapshot is its own Early system now, not the controller's first line.
+        super::super::refresh_action_state(&world);
         crate::systems::player_controller_system(&world, crate::fixed_simulation::STEP_SECONDS);
         finish_tick(&world);
         let report = InputReplayCommand.execute(&world, "report");

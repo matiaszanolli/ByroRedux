@@ -1,7 +1,16 @@
 //! `Stage ::Early` registrations (#3855, split from `boot.rs`).
 
-use byroredux_core::ecs::{Access, ActiveCamera, GlobalTransform, Scheduler, Stage, Transform};
+use byroredux_core::ecs::{Access, ActiveCamera, GlobalTransform, Scheduler, Stage, Transform, World};
 use crate::systems::weather_system;
+
+/// #8041 — publish this frame's `ActionState` edges before any consumer.
+///
+/// Kept separate from `player_controller_system`, which moved to
+/// `Stage::PrePhysics` (MOT-SIM-007), so VATS and sneak in Early, the Update
+/// gameplay systems, and the controller all observe the same refreshed snapshot.
+fn refresh_action_state_system(world: &World, _dt: f32) {
+    crate::interaction::refresh_action_state(world);
+}
 
 /// `Stage::Early` registrations (#3739 split of `build_scheduler`).
 pub(super) fn register_early_systems(scheduler: &mut Scheduler) {
@@ -11,6 +20,22 @@ pub(super) fn register_early_systems(scheduler: &mut Scheduler) {
     // mutually-exclusive and dispatched by player_controller_system based
     // on PlayerMode. Their declared accesses are the union of both inner
     // systems' accesses and are now declared in PrePhysics.
+    // #8041 — publish this frame's `ActionState` edges before any consumer.
+    // Registered first so VATS and sneak (Early exclusives below), Update
+    // gameplay (interaction, combat, bow, cast, seat), and the PrePhysics
+    // `player_controller_system` all see the same snapshot without a frame
+    // of latency. Exclusive because it drains the injected-key resources and
+    // writes `ActionState`.
+    scheduler.add_exclusive_with_access(
+        Stage::Early,
+        refresh_action_state_system,
+        Access::new()
+            .reads_resource::<crate::components::InputState>()
+            .reads_resource::<crate::interaction::ActionBindings>()
+            .writes_resource::<crate::interaction::ActionState>()
+            .writes_resource::<crate::interaction::InjectedKeyPulse>()
+            .writes_resource::<crate::interaction::InjectedKeyHold>(),
+    );
     // #6350 — VATS enter/exit on the key edge. EXCLUSIVE: the mode
     // state is the freeze switch the whole frame reads, and
     // `player_controller_system`'s VATS suppression gates read it too —
@@ -18,11 +43,12 @@ pub(super) fn register_early_systems(scheduler: &mut Scheduler) {
     // also runs after the parallel batch, i.e. after this frame's
     // `ActionState` edges exist.
     //
-    // #6812 — the accepted lag: `player_controller_system` (parallel, above)
-    // and the app loop's `dt` scaling read `VatsState` BEFORE this runs, so the
-    // movement gate and the world freeze trail the mode edge by one frame. Do
-    // not move this writer to remove it; pinned by
+    // #6812 — the app loop's `dt` scaling reads `VatsState` BEFORE this runs,
+    // so the world freeze trails the mode edge by one frame. Do not move this
+    // writer to remove it; pinned by
     // `vats_mode_is_written_after_the_early_movement_gate_and_before_its_action_consumers`.
+    // `player_controller_system` moved to PrePhysics (MOT-SIM-007), so its
+    // movement gate reads this frame's `VatsState`.
     //
     // #6429 — entering VATS runs `vats_scan` (the targeting scan), so the
     // declaration covers the scan's reads too, not just the mode switch's.

@@ -396,14 +396,41 @@ mod fragment_activation_order_tests {
         }
     }
 
+    /// #8041 — the input snapshot refreshes in the first Early exclusive, so
+    /// every action consumer sees this frame's edges: VATS and sneak in Early,
+    /// the Update gameplay systems, and `player_controller_system` in PrePhysics.
+    #[test]
+    fn input_snapshot_refreshes_in_early_before_every_action_consumer() {
+        let schedule = BuiltSchedule::new();
+        let refresh = schedule.position("refresh_action_state_system");
+        assert!(
+            refresh.is_exclusive_in(Stage::Early),
+            "`refresh_action_state_system` must stay an Early exclusive"
+        );
+        for consumer in [
+            "vats_mode_system",
+            "sneak_stance_system",
+            "combat_input_system",
+            "interaction_system",
+            "player_seat_system",
+            "player_bow_system",
+            "player_cast_system",
+            "player_controller_system",
+        ] {
+            assert!(
+                refresh.runs_before(schedule.position(consumer)),
+                "`{consumer}` reads `ActionState` and must see this frame's refreshed edges"
+            );
+        }
+    }
+
     /// #6812 — `VatsState` has one writer, `vats_mode_system`, an Early
     /// exclusive that must run after this frame's `ActionState` edges. The
-    /// exclusive phase follows Early's parallel batch, so `player_controller_system`'s
-    /// VATS movement gate reads the PREVIOUS frame's mode (and the app loop's `dt`
-    /// scaling reads it before the tick): the world freeze trails the enter/exit
-    /// edge by one frame. That lag is intentional and pinned here, like
-    /// `WindField`'s. Every other `player_can_act` consumer runs in Update or
-    /// later and sees this frame's mode.
+    /// app loop's `dt` scaling reads it before the tick, so the world freeze
+    /// trails the enter/exit edge by one frame. That lag is intentional and
+    /// pinned here, like `WindField`'s. Every `player_can_act` consumer runs
+    /// in Update or later (or in PrePhysics for `player_controller_system`)
+    /// and sees this frame's mode.
     #[test]
     fn vats_mode_is_written_after_the_early_movement_gate_and_before_its_action_consumers() {
         let schedule = BuiltSchedule::new();
@@ -1109,11 +1136,11 @@ mod system_access_declaration_tests {
     /// `player_controller_system`'s acquisition surface. It runs exclusive in
     /// `Stage::PrePhysics` (MOT-SIM-007), and its declaration stays checked.
     /// It branches on `PlayerMode` into `fly_camera_system` /
-    /// `character_controller_system` and calls `refresh_action_state` first.
+    /// `character_controller_system`; the input snapshot is refreshed earlier
+    /// in `Stage::Early` by `refresh_action_state_system` (#8041).
     const PLAYER_CONTROLLER_SURFACE: &[(&str, &str)] = &[
         (CHARACTER_SRC, "player_controller_system"),
         (CAMERA_SRC, "fly_camera_system"),
-        (INPUT_ACTIONS_SRC, "refresh_action_state"),
         // #4994 — cross-file hops out of character.rs.
         (COMBAT_SRC, "queue_dead_actor_reconciliation"),
         (PHYSICS_SYNC_SRC, "set_kinematic_translation"),
@@ -1459,6 +1486,18 @@ mod system_access_declaration_tests {
                 (OBSCRIPT_MORE_SRC, "ai_disabled_actors"),
             ],
             "detection_tick_system",
+        );
+    }
+
+    /// #8041 — the input snapshot moved out of `player_controller_system` into its own Early exclusive, so
+    /// its `InputState` read, the `ActionBindings` read and the `ActionState` / injected-key writes are this
+    /// row's to declare, not the controller's.
+    #[test]
+    fn refresh_action_state_system_declares_everything_it_acquires() {
+        // The registered wrapper only forwards, so the scan reads the function that does the acquiring.
+        assert_declares_everything_it_acquires(
+            &[(INPUT_ACTIONS_SRC, "refresh_action_state")],
+            "refresh_action_state_system",
         );
     }
 
