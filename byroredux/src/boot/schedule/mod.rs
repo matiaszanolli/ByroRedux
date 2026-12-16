@@ -424,6 +424,44 @@ mod fragment_activation_order_tests {
         }
     }
 
+    /// #8042 — the player controller and the NPC movers write `Transform` in `PrePhysics`, which follows
+    /// `PostUpdate`'s propagation (MOT-SIM-007 needs the animation pose propagated before them). Without a pass
+    /// after them, `camera_follow_system` and everything else that reads `GlobalTransform` saw those bodies a
+    /// frame late. The second pass must be the last row of the stage, so a mover registered later is covered
+    /// too, and must precede every reader of the moved poses.
+    #[test]
+    fn the_second_propagation_runs_after_every_prephysics_mover() {
+        const SECOND: &str = "pre_physics_transform_propagation_system";
+        let schedule = BuiltSchedule::new();
+        let rows = &schedule.stage(Stage::PrePhysics).systems;
+        let last = rows.last().expect("PrePhysics holds systems");
+        assert_eq!(
+            bare_name(&last.name),
+            SECOND,
+            "the PrePhysics propagation must register after every mover; the last row is `{}`",
+            last.name
+        );
+        assert!(last.is_exclusive, "the PrePhysics propagation must stay an exclusive");
+
+        let second = schedule.position(SECOND);
+        assert!(
+            schedule
+                .position("make_transform_propagation_system")
+                .runs_before(schedule.position("player_controller_system")),
+            "the PostUpdate pass poses the blocking colliders the controller collides against"
+        );
+        assert!(
+            schedule.position("player_controller_system").runs_before(second),
+            "the controller's `Transform` write must be propagated this frame"
+        );
+        for reader in ["physics_sync_system", "camera_follow_system"] {
+            assert!(
+                second.runs_before(schedule.position(reader)),
+                "`{reader}` reads `GlobalTransform` and must see this frame's mover poses"
+            );
+        }
+    }
+
     /// #6812 — `VatsState` has one writer, `vats_mode_system`, an Early
     /// exclusive that must run after this frame's `ActionState` edges. The
     /// app loop's `dt` scaling reads it before the tick, so the world freeze

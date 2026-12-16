@@ -11,8 +11,8 @@ use byroredux_core::ecs::{Access, NamedSystem, Scheduler, Stage};
 use crate::systems::{
     gait_selection_system, make_escort_system, make_flee_package_system, make_follow_system,
     make_find_package_system, make_guard_system, make_npc_walk_animation_system,
-    make_patrol_system, make_travel_system, make_wander_system, player_controller_system,
-    transition_system,
+    make_patrol_system, make_transform_propagation_system, make_travel_system, make_wander_system,
+    player_controller_system, transition_system,
 };
 
 /// Push kinematic bodies (actor bone colliders) to their current `GlobalTransform`
@@ -188,5 +188,24 @@ pub(super) fn register_pre_physics_systems(scheduler: &mut Scheduler) {
     scheduler.add_exclusive(
         Stage::PrePhysics,
         crate::systems::make_combat_feedback_system(),
+    );
+
+    // #8042 — propagate what the movers just wrote. `PostUpdate`'s propagation ran before this stage (the
+    // blocking colliders above need the layer-2 pose propagated first, MOT-SIM-007), so the player controller's
+    // and the NPC movers' `Transform` writes had no pass left this frame: `camera_follow_system` (Late) read the
+    // player body's `GlobalTransform` from a frame ago, and so did the audio listener, the body mesh, the hit
+    // colliders `physics_sync_system` pushes, and the renderer. A second instance of the same system (own
+    // change-detection state) walks only what was written since the first pass drained the dirty set, so an idle
+    // frame skips it. Registered LAST, after every mover, so a mover added above is covered too (pinned by
+    // `the_second_propagation_runs_after_every_prephysics_mover`). `WorldBound`s still fold in `PostUpdate`
+    // and trail the moved bodies by a frame, as they did for NPC movers before the stage existed.
+    scheduler.add_exclusive_with_access(
+        Stage::PrePhysics,
+        NamedSystem::new("pre_physics_transform_propagation_system", make_transform_propagation_system()),
+        Access::new()
+            .reads::<byroredux_core::ecs::Parent>()
+            .reads::<byroredux_core::ecs::Children>()
+            .writes::<byroredux_core::ecs::Transform>()
+            .writes::<byroredux_core::ecs::GlobalTransform>(),
     );
 }

@@ -859,6 +859,54 @@ mod tests {
         );
     }
 
+    /// #8042 — the binary runs a second instance of this system after the movers of `Stage::PrePhysics`, because
+    /// their `Transform` writes land after `PostUpdate`'s pass. The second instance (its own change-detection
+    /// state) must pick up exactly the write made since the first pass drained the dirty set, leave what the
+    /// first pass composed alone, and not make the first instance re-walk it next frame.
+    #[test]
+    fn a_second_instance_propagates_a_write_made_after_the_first_pass_in_the_same_frame() {
+        let mut world = World::new();
+        let parent = spawn_with_transform(&mut world, Vec3::new(10.0, 0.0, 0.0), Quat::IDENTITY, 1.0);
+        let child = spawn_with_transform(&mut world, Vec3::new(1.0, 0.0, 0.0), Quat::IDENTITY, 1.0);
+        let mover = spawn_with_transform(&mut world, Vec3::new(0.0, 5.0, 0.0), Quat::IDENTITY, 1.0);
+        let mover_child = spawn_with_transform(&mut world, Vec3::new(0.0, 1.0, 0.0), Quat::IDENTITY, 1.0);
+        world.insert(child, Parent(parent));
+        world.insert(parent, Children(vec![child]));
+        world.insert(mover_child, Parent(mover));
+        world.insert(mover, Children(vec![mover_child]));
+
+        let global = |world: &World, entity| world.get::<GlobalTransform>(entity).unwrap().translation;
+        let set_x = |world: &World, entity, x: f32| {
+            world.query_mut::<Transform>().unwrap().get_mut(entity).unwrap().translation.x = x;
+        };
+        let (mut first, mut second) = (make_transform_propagation_system(), make_transform_propagation_system());
+
+        // Frame 1: a full pass for each instance.
+        first(&world, 0.016);
+        second(&world, 0.016);
+        assert!((global(&world, child).x - 11.0).abs() < 1e-4);
+
+        // Frame 2: animation moves `parent` before the first pass; a mover moves `mover` after it.
+        set_x(&world, parent, 20.0);
+        first(&world, 0.016);
+        set_x(&world, mover, 30.0);
+        assert!(
+            (global(&world, mover_child).x - 0.0).abs() < 1e-4,
+            "before the second pass the mover's child still has last frame's pose"
+        );
+        second(&world, 0.016);
+        assert!((global(&world, child).x - 21.0).abs() < 1e-4, "the first pass's work stands");
+        assert!(
+            (global(&world, mover_child).x - 30.0).abs() < 1e-4,
+            "the second pass composes the mover's subtree from this frame's write"
+        );
+
+        // Frame 3: nothing moved. The first instance must not undo the second's work from a stale dirty set.
+        first(&world, 0.016);
+        assert!((global(&world, mover_child).x - 30.0).abs() < 1e-4);
+        assert!((global(&world, child).x - 21.0).abs() < 1e-4);
+    }
+
     /// A reparent that overwrites an existing `Parent` (no Transform moved,
     /// entity count unchanged) must NOT be skipped — the `Parent`/`Children`
     /// structural generation guards against the dirty-set blind spot.
