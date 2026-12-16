@@ -137,15 +137,17 @@ The `Scheduler` is built once, when `boot::run()` constructs the `App`:
 Registrations are split by stage under `byroredux/src/boot/schedule/`, listed
 here in run order:
 
-- **Early** (`early.rs`): VATS, sneak stance, weather, script timers.
+- **Early** (`early.rs`): the input snapshot, VATS, sneak stance, weather, script timers.
 - **Update** (`update/mod.rs`, which calls its segment files in the order
   `interaction_and_crime.rs`, `combat.rs`, `quest_scene.rs`,
   `script_runtime.rs`, `player_animation.rs`): gameplay, scripting and
   animation.
 - **PostUpdate** (`post_update.rs` and `post_update/`): transform propagation,
-  particles, sandbox seating, combat feedback, world bounds.
+  particles, sandbox seating, world bounds.
 - **PrePhysics** (`pre_physics.rs`): blocking colliders, the player controller,
-  AI movement and walk animation.
+  AI movement and walk animation, then combat feedback (after walk playback, so
+  a same-frame stagger is not overwritten) and a second transform propagation
+  for what the movers wrote.
 - **Physics** (`physics.rs`): `physics_sync_system`.
 - **Late** (`late.rs` and `late/`): camera follow and billboards, ragdoll and
   water, audio, extension and script dispatch, event cleanup.
