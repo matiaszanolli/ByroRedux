@@ -581,7 +581,7 @@ The RT visibility replaces cascades (VLM-NG-006).
 
   | Cell(s) | Volumes inventoried | Exterior counterpart | Visibility path of the A9 pass |
   |---|---|---|---|
-  | `NellisHangar1`, `NellisHangar1b`, `NellisHangar2` | 0 volumes and 0 marked planes since `c119c39c8` (2026-12-08); the 96 planes of the [2026-11-29 record](../engine/interior-shaft-openings.md#nellis-hangar-aperture-geometry-2026-11-29) were painted-card artefacts and are gone ([HEAD measurement](../engine/interior-shaft-openings.md#a9-on-the-nellis-hangars-at-head-2026-12-16-6727)) | Not recorded: the sun now enters through the shell's own openings | Alpha-aware sun ray through the daylight-backdrop shell, which VLM-INT-002's pose rule does not name (open with the owner, #6727) |
+  | `NellisHangar1`, `NellisHangar1b`, `NellisHangar2` | 0 volumes and 0 marked planes since `c119c39c8` (2026-12-08); the 96 planes of the [2026-11-29 record](../engine/interior-shaft-openings.md#nellis-hangar-aperture-geometry-2026-11-29) were painted-card artefacts and are gone ([HEAD measurement](../engine/interior-shaft-openings.md#a9-on-the-nellis-hangars-at-head-2026-12-16-6727)) | Not recorded: the sun now enters through the shell's own openings | Alpha-aware sun ray through the daylight-backdrop shell, which VLM-INT-002's pose rule names only since Q21 (frozen run, searched poses) |
   | `ConcordMuseum01` | 10 of 10 shaft boxes ([record](../engine/interior-shaft-openings.md#concord-museum-window-shaft-geometry-2026-11-29)) | Balcony panes found, with opaque backing ([record](../engine/interior-shaft-openings.md#commonwealth-facade-correspondence-2026-11-29)); boarded window open | Not recorded |
   | `CambridgePD01` | 6 of 6 shafts, 3 panes ([record](../engine/interior-shaft-openings.md#cambridge-police-station-shaft-and-facade-geometry-2026-11-29)) | None found by the door projections | Not recorded |
   | `UniversityPoint01` | 4 of 4 shafts, boarded and solid-backed ([record](../engine/interior-shaft-openings.md#university-point-shaft-geometry-and-noon-response-2026-11-29)) | None found by the door projections | Show Sky rays that miss the panes |
@@ -589,7 +589,8 @@ The RT visibility replaces cascades (VLM-NG-006).
 - **VLM-INT-002.** Each listed `shaft` cell MUST pass the day / night
   procedure below through `--bench-hold` + `byro-dbg`, as
   `interior-shafts-content.sh` runs it. A cell with no fog volume or sky
-  aperture fails. A pass counts whichever visibility path supplies its
+  aperture fails, except a daylight-backdrop cell (§10 Q21): it runs frozen on the direct route from
+  poses the script searches for, and otherwise follows the procedure. A pass counts whichever visibility path supplies its
   pixels, including the marked-plane exception (§2 *Sky aperture*) and Show
   Sky rays that miss the authored opening (§10 Q18, §6 row 14).
 
@@ -610,7 +611,8 @@ The RT visibility replaces cascades (VLM-NG-006).
 - **VLM-INT-004.** Each listed shaft and sealed control MUST pass its day /
   night criterion on direct `--cell` boot and after an exterior-to-interior
   door transition. The two Oblivion controls named in §10 Q17 MUST pass
-  direct entry and have an inapplicable door row.
+  direct entry and have an inapplicable door row; so MUST the three Nellis hangars (daylight-backdrop cells,
+  §10 Q21), which pass direct entry frozen.
 - **VLM-INT-005.** When marked sky apertures exceed `MAX_SKY_APERTURES`,
   the renderer MUST log the number dropped once per cell and MUST keep the
   apertures nearest the camera. *Shipped* (`context/sky_apertures.rs`: nearest-first selection that counts the dropped apertures; the log latch is keyed to the loaded interior root, rev 31).
@@ -749,7 +751,7 @@ adds them.
 | A6 | Grid seam | `docs/smoke-tests/fog-grid-seam.sh`: pinned `--camera-pos` / `--camera-forward`, `renderer-stepped`, captures at two `--fog-grid-far-m` values (a gate since Phase 4, tolerance 2.5 levels) | FNV and Skyrim exterior fixtures | VLM-HF-007 holds |
 | A7 | Exterior shaft lab | `docs/smoke-tests/exterior-shafts.sh`, `shaft_lab_golden_frame` | none | VLM-SH-002, -003, -005 and -009 pass. [Recheck and golden refresh, 2026-11-29](../audits/M55_LIGHTING_GATES_2026-11-15.md#exterior-shaft-lab-recheck-2026-11-29) |
 | A8 | Exterior shafts on content | `docs/smoke-tests/exterior-shafts-content.sh` at each VLM-SH-012 pose: `volumetric_radiance` and finished frames at noon and a low-sun hour, run again with `BYRO_FROXEL_SUN_OCCLUSION=0` | the `m-exteriors.sh` fixture cells for Oblivion, FO3, FNV, Skyrim, FO4 | per-pass ms recorded (VLM-SH-008); low-sun contrast recorded on the VLM-SH-012 poses (VLM-SH-006), each passing the content contrast rule (§2) |
-| A9 | Interior day / night | `--bench-hold` + `byro-dbg` per VLM-INT-002, `docs/smoke-tests/interior-shafts-content.sh` | the [sun-path census list](../engine/interior-shaft-openings.md#sun-path-census-vlm-int-001-measured-2026-11-09-6727) contains nine shaft cells, 12 sealed controls, and one reported gap. Oblivion's `TestCave01` and `WarehouseCaveGeneric` are direct-only (§10 Q17) | each listed shaft passes VLM-INT-002 and each control passes VLM-INT-003 on the routes designated in VLM-INT-004. Record the whole list on one commit from a clean tree. `BYRO_BENCH_HOLD_FREEZE_SIM=1` MAY be used only for a direct-route sealed control whose live failure is traced to moving geometry, with a live-sun positive control under the same setting. Record that result as frozen. [Passed on 090381767 with the frozen NCR direct check and live Trinity door repeat](../audits/M55_LIGHTING_GATES_2026-11-15.md#a9-clean-build-interior-matrix-2026-11-29) |
+| A9 | Interior day / night | `--bench-hold` + `byro-dbg` per VLM-INT-002, `docs/smoke-tests/interior-shafts-content.sh` | the [sun-path census list](../engine/interior-shaft-openings.md#sun-path-census-vlm-int-001-measured-2026-11-09-6727) contains nine shaft cells, 12 sealed controls, and one reported gap. Oblivion's `TestCave01` and `WarehouseCaveGeneric` are direct-only (§10 Q17) | each listed shaft passes VLM-INT-002 and each control passes VLM-INT-003 on the routes designated in VLM-INT-004. Record the whole list on one commit from a clean tree. `BYRO_BENCH_HOLD_FREEZE_SIM=1` MAY be used only for a direct-route sealed control whose live failure is traced to moving geometry, with a live-sun positive control under the same setting, and for a daylight-backdrop cell (§10 Q21), where the frozen sealed controls are the negative control. Record that result as frozen. [Passed on 090381767 with the frozen NCR direct check and live Trinity door repeat](../audits/M55_LIGHTING_GATES_2026-11-15.md#a9-clean-build-interior-matrix-2026-11-29) |
 | A10 | Interior lab regression | `docs/smoke-tests/interior-godrays.sh` | matched open-roof and sealed-roof lab scenes | the opening produces a localized shaft and exposes the outdoor sky. [Passed on clean build 090381767](../audits/M55_LIGHTING_GATES_2026-11-15.md#a10-interior-lab-recheck-2026-11-29) |
 | A11 | Distant-ridge fade | Pinned-camera captures at increasing ridge distance; no script yet | No fixture exists. The FNV and Skyrim far-ridge fixtures are unscouted; the [distant-LOD completion PRD](distant-lod-completion.md) they depend on shipped 2026-12-04, and #6728 (Phase 4) carries naming them | VLM-AP-001: the ridge-to-sky linear luminance difference falls monotonically with distance, on the same tracked terrain point. Open |
 | A12 | Starfield interior height fog | `cargo test -p byroredux --bin byroredux from_starfield_xcll_preserves_authored_fog_scale_height` | a synthetic Starfield interior `CELL` with a 108-byte `XCLL` and distinct near and far height ranges | the authored near height range of 42 m reaches `FogMedium::scale_height_meters` (VLM-HF-005). Passed 2026-11-29 |
@@ -882,8 +884,8 @@ to aim at the script's poses are arbitrary props (two cells invalid, one FAIL), 
 repeat noise (8 to 21 levels, local-light drift) exceeds the shaft's 4 to 7 level change, while the same poses
 frozen read 3.5, 2.5 and 14.8 % at under 2 levels of noise ([record](../engine/interior-shaft-openings.md#a9-on-the-nellis-hangars-at-head-2026-12-16-6727)).
 The published FNV rows of the ROADMAP M55 row (8 of 8 on `090381767`) stand for that build only. A10 passes at HEAD.
-Phase 3's exit is not met until the owner decides how a cell with no volume to aim at is measured (raised on #6727, not yet a §10 decision); VLM-INT-001's three FO4 cells and VLM-INT-006's full
-base and DLC ratios are open as before.
+The owner decided Q21 (option B) the same day: the three hangars are measured frozen on the direct route from searched poses, with an inapplicable door row, and all three pass that ([record](../engine/interior-shaft-openings.md#a9-on-the-nellis-hangars-frozen-with-a-pose-search-prd-q21-2026-12-16-6727)). Phase 3's exit is not met: VLM-INT-001's three FO4 cells and VLM-INT-006's full
+base and DLC ratios are open as before, and the VLM-INT-002 and -004 wording that Q21 needs awaits approval (revision 71).
 
 **Phase 4 — Aerial perspective.** VLM-AP-001 to -003, in the form Q4
 decides. Exit: A6 and the VLM-AP-001 ridge sweep pass on the FNV and Skyrim
@@ -1101,6 +1103,22 @@ as VLM-NG-006 instead of being reopened.
     list, which needs a rule for combining their chances and a code change. Alternative B: take the same choice
     and keep #6772 open for an original-engine observation.
     **Decided** (2026-12-08): the recommendation. #6772 closes on this and Q9, without an observation.
+21. **Q21 — How is A9 measured on a cell whose sun path is a daylight-backdrop shell, which has no volume to aim at?**
+    VLM-INT-002 fails a cell with no fog volume or sky aperture, and `c119c39c8` left the three Nellis hangars with
+    neither: the sun reaches their air through the shell's own window cut-outs (the alpha-aware froxel ray). At HEAD
+    the live pass cannot see the shaft: it changes the in-scatter by 4 to 7 levels where local-light drift gives a
+    repeat noise of 8 to 21 ([record](../engine/interior-shaft-openings.md#a9-on-the-nellis-hangars-at-head-2026-12-16-6727)).
+    Recommended: B, the only option with a measurement behind it. Alternative A: keep VLM-INT-002 as written, count
+    the three hangars as failing (FNV 5 of 8 on the 2026-11-29 matrix's terms) and treat the faint shaft as engine
+    work (strength is the owner's call, VLM-INT-007); Phase 3's exit then waits on that. Alternative B: a
+    daylight-backdrop cell is measured on the direct route with the world frozen (`BYRO_BENCH_HOLD_FREEZE_SIM=1`),
+    from poses the harness finds without naming them (a pose search over the shell's interior), with its door row
+    inapplicable as in Q17 and the frozen sealed controls as the negative control for that setting; Hangar 1 gave
+    3.5, 2.5 and 14.8 % on three of four frozen poses. Alternative C: add a sun-term-only radiance view and score
+    every shaft cell on it, which removes light drift on both routes and keeps the door row; it is renderer work (a
+    debug view, a shader change, SPIR-V) and no measurement yet shows the view is quiet live.
+    **Decided** (2026-12-16): Alternative B, the recommendation. VLM-INT-002, VLM-INT-004 and A9's freeze rule follow
+    (revision 71, awaiting approval of the reworded text); the three hangars pass it ([record](../engine/interior-shaft-openings.md#a9-on-the-nellis-hangars-frozen-with-a-pose-search-prd-q21-2026-12-16-6727)).
 
 ---
 
@@ -1204,3 +1222,4 @@ as VLM-NG-006 instead of being reopened.
 | 68 | 2026-12-08 | Owner decided Q20: a region's Weather section replaces the climate's list (engine choice, `env.health` `region_table=replaces-climate-list`). #6772 closed on Q9 and Q20; §5.1, VLM-REG-002, VLM-HF-008, §6 row 8 and EXAL §3.2 follow. No behaviour changed | — |
 | 69 | 2026-12-14 | Phase 2 re-run at `c71d3d0d6` (#6726) with the Oblivion view the owner named on 2026-12-13: A8 passes all five views; A7's golden frame has a new, owner-approved reference for the reshaped clouds; inject and integrate are published against the Phase 0 baseline. VLM-SH-012's note, the Phase 2 status and the ROADMAP M55 row follow. No requirement or promise changed | — |
 | 70 | 2026-12-16 | #6727: A9 re-measured on the Nellis hangars at HEAD. They no longer pass (the marked planes were removed on 2026-12-08); the cause is the pose rule and live light drift, not an absent shaft (frozen, Hangar 1 reads 3.5, 2.5 and 14.8 % on three poses). VLM-INT-001's Nellis row and the Phase 3 status follow. A10 passes at HEAD. No requirement or promise changed; the ROADMAP M55 row gains a note | — |
+| 71 | 2026-12-16 | Owner decided Q21 (#6727): a daylight-backdrop cell, the three Nellis hangars, is measured on the direct route with the world frozen, from poses the script searches for, and its door row is inapplicable. `interior-shafts-content.sh` does that (`BACKDROP`, `screen_poses`) and all three hangars pass (6.40, 1.86 and 99.56 %; the Hangar 2 best pose faces the baked sky and its inward pose reads 58.0 %). VLM-INT-002, VLM-INT-004 and A9's freeze rule are reworded for it; the reworded text awaits the owner's approval. The Phase 3 status follows | claude: revise |

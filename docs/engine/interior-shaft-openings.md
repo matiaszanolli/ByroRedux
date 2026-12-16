@@ -314,10 +314,39 @@ dL 4.4, noise 1.93) and `NellisHangar1b` an error (a screenshot never appeared d
 is 2,400 to 3,600 units from the three 2026-12-08 camera positions, so the sweep passes one cell by the heading it
 happens to land on. The edit is not kept.
 
-Not measured: the door route on these cells at HEAD, the frozen run on `NellisHangar1b` and `NellisHangar2`, and a
-pose search that finds the openings without naming them. The A9 rule as VLM-INT-002 states it needs one of those,
-or a change to what is measured, before the three hangars can count again; that choice is the owner's (raised on #6727). A10 passes on the same
+The owner chose how to measure these cells on 2026-12-16 (PRD §10 Q21, option B): see the next section. A10 passes on the same
 binary (centre 48.4, side 23.7 levels; sky 187.3 through the opening, 35.7 on the roof).
+
+## A9 on the Nellis hangars, frozen with a pose search (PRD Q21), 2026-12-16 (#6727)
+
+`interior-shafts-content.sh` now measures the three hangars (`BACKDROP`) on the direct route with the world frozen
+and poses it finds itself; their door row is inapplicable (a door transition needs live systems). `screen_poses`
+takes up to 48 entities spread through the cell, uses the 16 or fewer positions among them at least 300 units apart
+(a prop's camera spot, `cam.tp`'s offset (0, 50, 200) from it), views each at four headings (yaw 0 / 90 / 180 / 270,
+pitch 10), and scores one noon pass against one midnight pass by the pixels more than 3 levels brighter at noon (the
+world is frozen, so moving the camera between the two passes is fair). The best four poses then take the VLM-INT-002
+cycle unchanged: camera unmoved, noon, hour 0, noon, the 0.1 % rule. The sealed controls already run frozen on the
+direct route, so they are the negative control for this setting.
+
+Same binary, vanilla FNV view, RTX 4070 Ti, direct route:
+
+| Cell | Result | Best pose (`cam.pos` x y z; `input.look` yaw pitch) | Region / mean dL / repeat p99 | Poses over the 0.1 % rule |
+|---|---|---|---|---|
+| `NellisHangar1` | PASS | `2520.4 184.1 -875.2`; `180 10` | 6.40 % / 8.8 / 2.00 | 4 of 4 |
+| `NellisHangar1b` | PASS | `1762.4 98.1 764.3`; `180 10` | 1.86 % / 4.8 / 2.00 | 3 of 4 (the fourth read 0.00 %) |
+| `NellisHangar2` | PASS | `-349.6 83.5 2784.6`; `180 10` | 99.56 % / 14.7 / 0.93 | 4 of 4 (97.9, 97.1 and 58.0 % at the other headings) |
+
+What the Hangar 2 number is, from its finished frames at that position (noon, world frozen): yaw 180 faces the
+baked outdoor sky, so its 99.56 % is sun-lit haze along a long, unobstructed ray toward the backdrop, not a shaft
+across a window. Yaw 0 faces into the hangar (window panes with dust visible in them) and reads 58.0 % at mean dL
+3.9. The rule counts all four, and the best pose is the outward one. Hangar 1's and 1b's best poses were not
+inspected in the finished frame; the in-scatter frame of Hangar 1's shows steel framing in a lit haze.
+
+Limits: one screening pass, one noon pass and one midnight pass per candidate, so a pose the 16 positions and four
+headings do not land on is never seen; the positions are where props stand, not where the sun falls; a run of the
+three cells takes about 35 minutes under `xvfb-run`; the verdict is the in-scatter view, which holds every light's
+medium, so with the world frozen it is the sun that changes between hour 12 and hour 0 and nothing else. A live
+run of these cells still fails (the drift above).
 
 **The section below is superseded for these cells.** The 96 marked planes it inventories no longer exist; the
 geometry facts (shell intersections, clear-ray counts) describe the removed planes, not the openings the sun now

@@ -31,7 +31,9 @@
 # are all fixture-beam cones beside local lights (the inventory
 # line shows only `Homogeneous` volumes, Show Sky off) that is the authored content, not an engine fault: those
 # beams have no sun path to follow (docs/engine/interior-shaft-openings.md). A shaft cell with no volume at all
-# (the Nellis hangars, whose sun comes through modeled openings) is aimed at the entities nearest its spawn.
+# (the Nellis hangars, whose sun comes through modeled openings: BACKDROP) is measured on the direct route with the
+# world frozen, from the poses `screen_poses` finds, and its door row is inapplicable (PRD Q21, decided 2026-12-16):
+# live, the drift of the local lights is larger than the shaft's change.
 #
 # VLM-INT-004 (the same pass reached through an exterior-to-interior door) is `BYRO_INTERIOR_ROUTE=door`: after the
 # direct boot the run takes the cell's own exit door out (`door.teleport`, the console frontend of the E-key
@@ -53,8 +55,9 @@
 #   BYRO_INTERIOR_ONLY  comma-separated cell ids to run instead of the whole list.
 #   BYRO_INTERIOR_LOG   optional RUST_LOG filter; retain app_step=info for door transitions.
 #   BYRO_CLOUD_SEED     repeatable outdoor cloud field (default 0).
-#   BYRO_BENCH_HOLD_FREEZE_SIM=1 pauses world systems during direct-route captures. It can remove moving-actor
-#   depth confounds; use a live-sun positive control alongside it. Door routes require live world systems.
+#   BYRO_BENCH_HOLD_FREEZE_SIM=1 pauses world systems during direct-route captures. The script sets it itself for
+#   every direct-route `sealed` control and every BACKDROP cell (the controls are the negative control, a passing
+#   BACKDROP cell the positive one); a hand-set value applies to all cells. Door routes require live world systems.
 # Needs xvfb-run or a display, a Vulkan device, python3 with numpy and Pillow, and the games' data.
 # Exit 0 when the selected applicable rows pass, 1 when a row fails, or 77 when no applicable cell boots.
 
@@ -117,6 +120,11 @@ POSE_SETTLE_S = 2            # the free camera does not fall; this lets streamin
 READY_TIMEOUT_S = 300        # the cell must be loaded (not a loading cover) before anything is measured
 MIN_ENTITIES = 150           # a cell with fewer entities than this is not a loaded interior
 MAX_POSES = 4
+SCREEN_ENTITIES = 48        # daylight-backdrop cells: entities tried as in-room camera positions for the pose search
+SCREEN_POSITIONS = 16       # distinct positions kept (at least SCREEN_SEPARATION apart)
+SCREEN_SEPARATION = 300     # world units
+SCREEN_YAWS_DEG = (0, 90, 180, 270)
+SCREEN_PITCH_DEG = 10       # slightly up, toward the roof and upper walls where a hangar's windows sit
 TRANSITION_TIMEOUT_S = 300   # a door's destination (an exterior grid, then the interior again) must load in this time
 DOOR_WAIT_S = 300            # how long the exterior streaming has to load the door that leads back in (about 1 fps for FO4 under xvfb)
 DOOR_SETTLE_S = 30           # let the exterior's loading cover lift and its streaming settle before the second door
@@ -125,7 +133,7 @@ DOOR_SETTLE_S = 30           # let the exterior's loading cover lift and its str
 # (`interior_sun_path_census`, docs/engine/interior-shaft-openings.md). A `shaft` cell is one the census predicts
 # can show a sun-driven shaft: it has a marked SkyAperture plane, LightShaft volumes in a Show Sky cell (an
 # opening the sun can cross), or a daylight-backdrop shell, whose openings are the room's own geometry (no
-# volume to aim at, so the poses are the entities nearest the spawn). A `sealed` control has no such path: passive fixture beams, no medium, or LightShaft
+# volume to aim at, so the poses are searched: BACKDROP). A `sealed` control has no such path: passive fixture beams, no medium, or LightShaft
 # volumes with Show Sky off and no marked aperture, which measured as sun-independent. A `gap` cell has an
 # authored sun and no volume to carry it. FO3, Skyrim and Starfield have no `shaft` cell in the census.
 CELLS = [
@@ -156,9 +164,17 @@ SEALED = [
     ("fo4", "fo4", "Vault111Cryo", "sealed", "Vault 111"),
 ]
 CELLS += SEALED
+# Daylight-backdrop cells (PRD Q21, decided 2026-12-16): the sun reaches their air through the shell's own window
+# cut-outs, so there is no volume or aperture to aim at, and the local lights' drift in the live radiance view (8 to
+# 21 levels) is larger than the shaft's change (4 to 7). They run on the direct route with the world frozen, from poses
+# `screen_poses` finds, and their door row is inapplicable (a door transition needs live systems). The frozen sealed
+# controls are the negative control for the same setting; a passing cell here is its positive control.
+BACKDROP = {"NellisHangar1", "NellisHangar1b", "NellisHangar2"}
 DIRECT_ONLY = {
     "TestCave01": "its only linked door leads to TestCave02, with no path from an exterior",
     "WarehouseCaveGeneric": "no authored cross-cell teleport door",
+    **{cell: "daylight-backdrop cell: measured frozen on the direct route (PRD Q21); a door transition needs live systems"
+       for cell in BACKDROP},
 }
 
 def games():
@@ -238,8 +254,16 @@ def pick_targets(inv, max_poses=MAX_POSES):
     return [pool[round(i * (len(pool) - 1) / max(n - 1, 1))]["id"] for i in range(n)]
 
 def aim(port, target):
-    dbg(port, f"cam.tp {target}")
+    if isinstance(target, dict):  # a heading at a fixed position, not an entity
+        dbg(port, f"cam.pos {target['x']} {target['y']} {target['z']}", f"input.look {target['yaw']} {target['pitch']}")
+    else:
+        dbg(port, f"cam.tp {target}")
     time.sleep(POSE_SETTLE_S)
+
+def pose_label(target):
+    if isinstance(target, dict):
+        return f"cam.pos {target['x']:.1f} {target['y']:.1f} {target['z']:.1f}; input.look {target['yaw']} {target['pitch']}"
+    return f"cam.tp {target}"
 
 def cam_where(port):
     report = dbg(port, "cam.where")
@@ -270,7 +294,7 @@ def measure(port, tag, targets):
         d = (a + c) / 2 - mid
         region = d > thr
         frozen = bool(np.array_equal(a, mid) and np.array_equal(a, c) and a.mean() > 1.0)
-        res.append({"pose": f"cam.tp {target}", "noise_p99": round(noise, 2), "threshold": round(thr, 2),
+        res.append({"pose": pose_label(target), "noise_p99": round(noise, 2), "threshold": round(thr, 2),
                     "region_frac": float(region.mean()),
                     "region_mean_delta": float(d[region].mean()) if region.any() else 0.0,
                     "max_delta": float(d.max()), "noon_mean": float(a.mean()), "mid_mean": float(mid.mean()),
@@ -308,6 +332,42 @@ def nearby_targets(port, exclude):
         return ids
     n = min(MAX_POSES, len(ids))
     return [ids[round(i * (len(ids) - 1) / (n - 1))] for i in range(n)]
+
+def screen_poses(port, tag, entity_ids):
+    """Find views that see a sun-driven change when the cell has no volume to aim at (a daylight-backdrop shell).
+
+    Candidate positions are where the cell's own entities stand (props and fixtures are in the room), sampled evenly
+    through the entity list and thinned to SCREEN_SEPARATION apart; each is viewed at four headings. The world is
+    frozen, so one noon pass and one midnight pass over all candidates, camera moving between them, is a fair
+    comparison. Pixels more than MIN_THRESHOLD levels brighter at noon than at midnight score a candidate. This only
+    chooses poses: the verdict is the usual unmoved noon / midnight / noon cycle at the best MAX_POSES of them.
+    Returns (poses best first, [(region_frac, pose label)] for the record)."""
+    spots = []
+    step = max(1, len(entity_ids) // SCREEN_ENTITIES)
+    for ent in entity_ids[::step][:SCREEN_ENTITIES]:
+        dbg(port, f"cam.tp {ent}")
+        here = cam_where(port)
+        if here is None:
+            continue
+        x, y, z = here[:3]
+        if all((x - sx) ** 2 + (z - sz) ** 2 >= SCREEN_SEPARATION ** 2 for sx, _, sz in spots):
+            spots.append((x, y, z))
+        if len(spots) >= SCREEN_POSITIONS:
+            break
+    poses = [{"x": x, "y": y, "z": z, "yaw": yaw, "pitch": SCREEN_PITCH_DEG}
+             for x, y, z in spots for yaw in SCREEN_YAWS_DEG]
+    frames = {}
+    for hour, label in ((12, "noon"), (0, "mid")):
+        dbg(port, f"time.set {hour}"); time.sleep(TIME_SETTLE_S)
+        for k, pose in enumerate(poses):
+            aim(port, pose)
+            frames[(label, k)] = luma(shot(port, f"{tag}_screen_{label}_{k}.png"))
+    scored = sorted(((float(((frames[("noon", k)] - frames[("mid", k)]) > MIN_THRESHOLD).mean()), k)
+                     for k in range(len(poses))), reverse=True)
+    record = [(round(frac, 5), pose_label(poses[k])) for frac, k in scored[:8]]
+    for name in [f"{tag}_screen_{label}_{k}.png" for label in ("noon", "mid") for k in range(len(poses))]:
+        (OUT / name).unlink(missing_ok=True)  # 128 frames per cell; the best poses are re-shot by the verdict cycle
+    return [poses[k] for _, k in scored[:MAX_POSES]], record
 
 def applied(logfile):
     return logfile.read_text(errors="replace").count("Cell transition applied")
@@ -388,8 +448,9 @@ def run_cell(i, game, profile, cell, role, note):
     log = open(OUT / f"{tag}.engine.log", "w")
     # Freeze simulation for sealed cells on direct route to avoid moving geometry confounds (RT-16 / #7903)
     extra_env = {}
-    if ROUTE == "direct" and role == "sealed":
+    if ROUTE == "direct" and (role == "sealed" or cell in BACKDROP):
         extra_env["BYRO_BENCH_HOLD_FREEZE_SIM"] = "1"
+        rec["frozen_sim"] = True
     env = dict(os.environ, BYRO_DEBUG_SERVER="1", BYRO_DEBUG_PORT=str(port),
                BYROREDUX_SETTINGS_PATH=str(OUT / f"{tag}.settings.toml"),
                RUST_LOG=os.environ.get("BYRO_INTERIOR_LOG", "warn,byroredux::cell_loader::transition=info,byroredux::app_step=info"),
@@ -450,7 +511,10 @@ def run_cell(i, game, profile, cell, role, note):
             rec["status"] = "inventory"; return rec
         if role in ("shaft", "gap"):
             targets = pick_targets(inv)
-            if not targets and role == "shaft":
+            if not targets and role == "shaft" and cell in BACKDROP:
+                entity_ids = [int(m) for m in re.findall(r"Entity (\d+) ", entity_snapshot.read_text())]
+                targets, rec["screen_top"] = screen_poses(port, tag, entity_ids)
+            elif not targets and role == "shaft":
                 targets = nearby_targets(port, set())
             if not targets:
                 rec["status"] = "GAP-OPEN" if role == "gap" else "FAIL"
