@@ -1,0 +1,7 @@
+arm	run	seed_offset	reads	survivor_mean	all_sample_mean	mean_of_ratios	se_of_mean_ratio	ratio_of_means	ratio_min	ratio_max	gpu_cache_update_ms
+built order	real-s0	0	60	0.3277	0.3675	0.893	0.093	0.892	0.31	4.29	0.097
+built order	real-s1	1	60	0.3620	0.3651	0.993	0.112	0.991	0.27	4.49	0.492
+built order	pooled	0+1	120	0.3449	0.3663	0.943	0.073	0.941	0.27	4.49	-
+old identity order	ident-s0	0	60	0.5013	0.3668	1.374	0.198	1.367	0.33	6.27	0.478
+old identity order	ident-s1	1	60	0.4513	0.3660	1.224	0.179	1.233	0.27	7.64	0.097
+old identity order	pooled	0+1	120	0.4763	0.3664	1.299	0.133	1.300	0.27	7.64	-

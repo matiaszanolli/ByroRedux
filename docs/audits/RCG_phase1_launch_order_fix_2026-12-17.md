@@ -3,7 +3,7 @@
 Follow-up to [the order experiment](RCG_phase1_order_experiment_2026-12-17.md), which found that the order the GPU launches the
 update threads in picks the sample the cache's last-writer update keeps, and measured a random order on a throwaway patch. This file
 measures the same order built into `radiance_cache_update.comp` (`updateBlockOfThread`, commit `8f2fc9ac4`; the sweep ran on the
-working tree that became it). Raw rows: [sweeps](RCG_phase1_launch_order_fix_8f2fc9ac4.tsv).
+working tree that became it). Raw rows: [sweeps](RCG_phase1_launch_order_fix_8f2fc9ac4.tsv), [survivor probe](RCG_phase1_launch_order_fix_probe_40fd300d4.tsv).
 
 RTX 4070 Ti, release build, box rung (`lambert-box`), tier 2, `indirect_only`, cache on (`--rt-test-lod-telemetry`), level scheme as
 built, six seeds per arm, one run of each, [`a7_seed_sweep.py`](../../scripts/m-light/a7_seed_sweep.py), reference cache warm. The
@@ -14,7 +14,8 @@ the new binary with the cache off.
 
 The built order reproduces the experiment's permuted arm: the A7 mean on all three regions is within 0.5 standard errors of it and
 within 0.4 of the summed mean. The as-built control in the same session lands where the earlier as-built runs did, so the shift of
-+0.24 to +0.50 is the shader's, not the session's. The seed spread is not removed.
++0.24 to +0.50 is the shader's, not the session's. The seed spread is not removed. Read back from the cache, the sample the built
+shader keeps is 0.94 times the mean of the samples that landed in its voxel (1.30 with the old order in the same session).
 
 ## A7
 
@@ -56,10 +57,39 @@ Mean and 95th percentile of |engine − reference| ÷ the region's mean referenc
 The per-pixel figures carry no standard error here and the arms sit within a few hundredths of each other. I read no ranking out of
 them.
 
+## The survivor against the voxel's mean
+
+The order experiment's probe, unchanged ([patch](RCG_phase1_order_experiment_2026-12-17.md#the-patches-experiment-only)): the update
+pass also sums every sample that lands in a voxel in fixed point, and the resolve pass reads back the survivor's channel mean and the
+mean of all the voxel's samples through the `gi.cache` counters. The ratio is the survivor's mean over the 8 entries ÷ the all-sample
+mean over the 8 entries, per read. It ran in a
+throwaway worktree at `40fd300d4` with its own build directory, on the real shader (random order) and on the same shader with the
+old thread-to-block identity restored, same session, `--cornell-reference lambert-box --rt-test-ray-quality-tier 2
+--rt-test-lod-telemetry --bench-hold`, a held static frame, 60 `gi.cache` reads per run, seed offsets 0 and 1.
+
+| Arm | Run | Survivor ÷ voxel mean, mean of the 60 per-read ratios ± se | Ratio of the means | Survivor mean | All-sample mean |
+|---|---|---|---|---|---|
+| built order | seed 0 | 0.893 ± 0.093 | 0.892 | 0.3277 | 0.3675 |
+| built order | seed 1 | 0.993 ± 0.112 | 0.991 | 0.3620 | 0.3651 |
+| **built order, pooled (120 reads)** | | **0.943 ± 0.073** | **0.941** (bootstrap 95 % 0.81 to 1.09) | 0.3449 | 0.3663 |
+| old identity order | seed 0 | 1.374 ± 0.198 | 1.367 | 0.5013 | 0.3668 |
+| old identity order | seed 1 | 1.224 ± 0.179 | 1.233 | 0.4513 | 0.3660 |
+| **old identity order, pooled (120 reads)** | | **1.299 ± 0.133** | **1.300** (bootstrap 95 % 1.06 to 1.58) | 0.4763 | 0.3664 |
+
+- **Built against the experiment's patch:** 0.943 ± 0.073 against 0.92 ± 0.12; the old order reproduces the earlier as-built
+  1.37 ± 0.18 (1.37 and 1.22 here).
+- **Built against the old order:** the ratio of the means differs by +0.36 (bootstrap 95 % +0.07 to +0.67; resampling the reads
+  gave a difference at or below zero in 0.7 % of draws). The all-sample mean is the same in all four runs (0.3651 to 0.3675), so
+  the difference is in the survivor alone.
+- **Built against 1:** the interval includes 1, so the built order's pick reads as unbiased on this scene; it does not read
+  as exactly 1, and 0.89 and 0.99 are the two runs.
+- **Spread:** the per-read ratio is heavy-tailed (standard deviation 0.72 and 0.87 built, 1.54 and 1.39 old; largest read 4.5 built,
+  7.6 old), which is why the intervals are wide. One sample per voxel per frame is still one sample.
+
 ## What it shows
 
-- The shader as built agrees with the throwaway patch it came from: same A7 mean, to within the noise, on all three regions. That
-  is the check the experiment's numbers carry over to the code at HEAD.
+- The shader as built agrees with the throwaway patch it came from: same A7 mean, to within the noise, on all three regions, and the
+  same survivor ratio (0.94 ± 0.07 against 0.92 ± 0.12). That is the check the experiment's numbers carry over to the code at HEAD.
 - With the bias gone the cache leaves a deficit of 0.135 to 0.250 on this rung. It recovers 46 %, 41 % and 59 % of the cache-off
   deficit on the floor, back wall and ceiling. The as-built reading, above the reference on every region, came with the survivor
   bias the order experiment measured.
@@ -71,8 +101,12 @@ them.
 
 ## What it does not show
 
-- **The survivor probe was not repeated.** The 0.92 ± 0.12 ratio of the survivor to the voxel's mean is the experiment patch's. Here
-  the A7 means agree with it; I did not read the sample ratio back from the real shader.
+- **The probe adds atomics to the update pass**, as it did in the order experiment, so it times and orders the threads a little
+  differently from the shader as committed; the ratio is read from a probe build, not from `8f2fc9ac4` itself. The bench line's
+  `gpu_cache_update` read 0.10 ms in two of the four runs and 0.48 to 0.49 ms in the other two, split evenly between the arms, and
+  the held run is CPU-bound, so it is no reading of the order's cost.
+- **One scene, one held frame, two seeds per arm**, and the ratio pools the 8 entries; whether each entry is unbiased on its own
+  was not read.
 - **Tier 2 only, one run, one GPU, driver and resolution.** The Phase 1 rows at tiers 1 and 3, the RCG-LOD-001 band, the
   RCG-PERF-004 flatness figure and the RCG-VAL-003 variance in [the Phase 1 measurements](RCG_phase1_cache_measurements_2026-12-17.md)
   were taken with the previous order and were not re-measured.
@@ -85,5 +119,5 @@ them.
 ## Reproduce
 
 `cargo build --release -p byroredux`, then `a7_seed_sweep.py REPO OUTDIR REFERENCE_CACHE cache,control 6` as the script's header
-says. The as-built control is the same command against a binary built from `5598edc50`. Unit tests for the mapping are in
+says. The survivor probe is the order experiment's patch and held run, applied to a worktree of this commit. The as-built control is the same command against a binary built from `5598edc50`. Unit tests for the mapping are in
 `crates/renderer/src/vulkan/radiance_cache.rs` (`the_update_launch_order_*`, `the_last_launched_threads_*`).
