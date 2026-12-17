@@ -29,13 +29,20 @@ result = {}
 for side in sides:
     extra = ["--rt-test-lod-telemetry"] if side == "cache" else []
     per = {r: [] for r in g.L4_REGIONS}
+    err = {r: [] for r in g.L4_REGIONS}
     for seed in range(nseeds):
         img = g.load_exr(engine.capture(f"sweep_{side}", "lambert-box", "indirect_only", seed, 2, extra=extra))
         for r in g.L4_REGIONS:
             e = img * albedo[r]
             per[r].append(1.0 - g.region_mean(e, masks[r]) / g.region_mean(ref[0], masks[r]))
-    result[side] = {r: (float(np.mean(v)), float(np.std(v)), [round(x, 3) for x in v]) for r, v in per.items()}
+            # Per-pixel |engine - reference| over the region's mean reference (the A7 relative error), which
+            # a region mean hides: noise that averages out across a region still shows here.
+            pixel = np.abs(g.luminance(e)[masks[r]] - g.luminance(ref[0])[masks[r]]) / g.region_mean(ref[0], masks[r])
+            err[r].append((float(pixel.mean()), float(np.percentile(pixel, 95))))
+    result[side] = {r: (float(np.mean(v)), float(np.std(v)), [round(x, 3) for x in v],
+                        float(np.mean([a for a, _ in err[r]])), float(np.mean([b for _, b in err[r]])))
+                    for r, v in per.items()}
 print(json.dumps(result))
 for side, regs in result.items():
-    for r, (m, s, v) in regs.items():
-        print(f"SWEEP {side:8s} {r:12s} mean_deficit={m:+.3f} std={s:.3f} seeds={v}")
+    for r, (m, s, v, em, e95) in regs.items():
+        print(f"SWEEP {side:8s} {r:12s} mean_deficit={m:+.3f} std={s:.3f} relerr_mean={em:.3f} relerr_p95={e95:.3f} seeds={v}")

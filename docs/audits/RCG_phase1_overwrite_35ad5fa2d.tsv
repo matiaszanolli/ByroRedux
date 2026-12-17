@@ -1,0 +1,19 @@
+arm	voxel_edge_bu	update	region	mean_energy_deficit	std_over_seeds	relerr_mean	relerr_p95	seeds	occupancy	miss_fraction
+asbuilt-ow	level scheme as built (64/4/8)	overwrite	box_floor	-0.023	0.176	0.320	1.018	-0.387 0.093 -0.055 0.149 -0.014 0.078	8	0.2587
+asbuilt-ow	level scheme as built (64/4/8)	overwrite	box_back	-0.389	0.258	0.448	1.050	-0.913 -0.16 -0.428 -0.304 -0.389 -0.14	8	0.2587
+asbuilt-ow	level scheme as built (64/4/8)	overwrite	box_ceiling	-0.242	0.204	0.293	0.879	-0.672 -0.114 -0.277 -0.089 -0.214 -0.088	8	0.2587
+asbuilt-acc	level scheme as built (64/4/8)	accumulate	box_floor	0.235	0.002	0.303	0.686	0.235 0.237 0.233 0.237 0.233 0.238	8	0.2589
+asbuilt-acc	level scheme as built (64/4/8)	accumulate	box_back	0.227	0.002	0.271	0.605	0.226 0.229 0.226 0.229 0.225 0.229	8	0.2589
+asbuilt-acc	level scheme as built (64/4/8)	accumulate	box_ceiling	0.130	0.002	0.192	0.585	0.128 0.131 0.127 0.131 0.128 0.132	8	0.2589
+e70-ow	70	overwrite	box_floor	0.254	0.012	0.261	0.607	0.25 0.253 0.248 0.237 0.261 0.275	111	0.2589
+e70-ow	70	overwrite	box_back	0.279	0.013	0.283	0.528	0.265 0.282 0.29 0.26 0.281 0.296	111	0.2589
+e70-ow	70	overwrite	box_ceiling	0.450	0.013	0.450	0.877	0.454 0.47 0.439 0.434 0.44 0.463	111	0.2589
+e70-acc	70	accumulate	box_floor	0.162	0.001	0.191	0.492	0.161 0.161 0.16 0.163 0.161 0.163	112	0.2577
+e70-acc	70	accumulate	box_back	0.238	0.001	0.243	0.466	0.237 0.24 0.238 0.239 0.238 0.238	112	0.2577
+e70-acc	70	accumulate	box_ceiling	0.377	0.002	0.377	0.755	0.374 0.379 0.375 0.376 0.379 0.377	112	0.2577
+e17-ow	17.5	overwrite	box_floor	0.398	0.003	0.398	0.725	0.393 0.401 0.398 0.399 0.4 0.395	2195	0.2588
+e17-ow	17.5	overwrite	box_back	0.402	0.002	0.402	0.641	0.401 0.4 0.401 0.403 0.4 0.405	2195	0.2588
+e17-ow	17.5	overwrite	box_ceiling	0.313	0.005	0.314	0.592	0.306 0.312 0.31 0.319 0.318 0.315	2195	0.2588
+e17-acc	17.5	accumulate	box_floor	0.391	0.001	0.391	0.711	0.39 0.391 0.39 0.39 0.392 0.391	2195	0.2589
+e17-acc	17.5	accumulate	box_back	0.392	0.001	0.392	0.624	0.392 0.393 0.391 0.391 0.393 0.392	2195	0.2589
+e17-acc	17.5	accumulate	box_ceiling	0.271	0.003	0.272	0.518	0.268 0.275 0.268 0.271 0.274 0.272	2195	0.2589

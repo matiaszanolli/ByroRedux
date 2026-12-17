@@ -7,6 +7,10 @@ box rung (`lambert-box`), tier 2, `indirect_only`, cache on (`--rt-test-lod-tele
 
 ## Result
 
+*Qualified by [the overwrite experiment](RCG_phase1_overwrite_experiment_2026-12-17.md): with the same coarse voxels and an update
+that sums every sample, the seed spread is 0.002 and the engine sits below the reference, so the spread and the over-bright rows
+below come from the voxel size together with the last-writer update, not the voxel size alone.*
+
 Making the voxels smaller removes the seed spread and the bias. At 25 cm voxels the cache reproduces the cache-less indirect
 to within 0.02 of the reference.
 
@@ -31,10 +35,11 @@ six-seed means are within one standard deviation of that).
 - **Entries.** 8 at the scale as built and at 4 m, 2,198 at 25 cm, of 1,048,576 slots. The camera stands 5 to 7 m (350 to
   490 BU) from the room, past the 158 BU where the scheme as built reaches its top level, one voxel of 1,048,576 BU (about
   15 km); 8 entries is what the eight octants around the origin would give if the room straddles them (not checked).
-- **Hypothesis 2 is not what the spread depends on here.** Finer voxels get fewer update samples each, which an overwrite that
-  keeps one sample would make noisier; the spread fell instead. The overwrite may still add noise this scene cannot show,
-  because the voxels that shrank also stopped mixing the red wall, the green wall and the lit floor into one entry; it was not
-  tested on its own.
+- **Hypothesis 2 was not isolated here.** Finer voxels get fewer update samples each, which an overwrite that keeps one sample
+  would make noisier; the spread fell instead. The overwrite may still add noise this scene cannot show, because the voxels that
+  shrank also stopped mixing the red wall, the green wall and the lit floor into one entry. [The overwrite
+  experiment](RCG_phase1_overwrite_experiment_2026-12-17.md) tested it on its own: accumulating every sample takes the spread at
+  the scheme as built from 0.18–0.26 to 0.002.
 
 ## The miss fraction is not a lookup miss rate
 
