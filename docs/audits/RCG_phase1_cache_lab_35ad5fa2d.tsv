@@ -1,0 +1,119 @@
+gate	case	region	metric	value	floor_engine	floor_reference	floor_combined	frozen_floor	threshold	pass	tier	engine_frames	engine_seeds	reference_spp	reference_seeds	k_exp	reference_cache_key	revision	gpu
+RCG-STEP	cache	ground	level_step_ratio	5.56714	1.98	0	1.98			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-STEP	cache	ground	level_step_row	445	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-STEP	control	ground	level_step_ratio	5.42118	1.89	0	1.89			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-STEP	control	ground	level_step_row	445	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-STAB	final-cache	box_floor	relative_temporal_variance	0.0001545	9.47e-05	0	9.47e-05			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-STAB	final-cache	box_back	relative_temporal_variance	0.000284233	6.5e-05	0	6.5e-05			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-STAB	final-cache	box_ceiling	relative_temporal_variance	0.000107549	2.27e-05	0	2.27e-05			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-STAB	final-control	box_floor	relative_temporal_variance	3.74261e-06	3.23e-07	0	3.23e-07			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-STAB	final-control	box_back	relative_temporal_variance	2.68954e-06	7.16e-08	0	7.16e-08			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-STAB	final-control	box_ceiling	relative_temporal_variance	2.95531e-06	1.24e-07	0	1.24e-07			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-STAB	indirect_only-cache	box_floor	relative_temporal_variance	1.00333	0.234	0	0.234			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-STAB	indirect_only-cache	box_back	relative_temporal_variance	0.487267	0.0557	0	0.0557			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-STAB	indirect_only-cache	box_ceiling	relative_temporal_variance	0.957598	0.224	0	0.224			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-STAB	indirect_only-control	box_floor	relative_temporal_variance	4.18464	0.0029	0	0.0029			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-STAB	indirect_only-control	box_back	relative_temporal_variance	2.69716	0.00382	0	0.00382			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-STAB	indirect_only-control	box_ceiling	relative_temporal_variance	2.31565	0.000299	0	0.000299			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_floor	indirect_mean_f002	0.43131	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_floor	indirect_mean_f004	0.518045	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_floor	indirect_mean_f006	0.515541	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_floor	indirect_mean_f008	0.449323	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_floor	indirect_mean_f012	0.63011	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_floor	indirect_mean_f016	0.517914	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_floor	indirect_mean_f024	0.418218	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_floor	indirect_mean_f032	0.312767	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_floor	indirect_mean_f048	0.463384	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_floor	indirect_mean_f064	0.404854	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_floor	indirect_mean_f096	0.68006	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_floor	indirect_mean_f128	0.394792	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_floor	indirect_mean_f192	0.427467	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_floor	indirect_mean_f224	0.284948	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_floor	indirect_mean_f254	0.374968	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_floor	frames_to_within_5pct	-1	0	0	0		-1 = never inside before the converged frames	report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_floor	frames_to_within_10pct	128	0	0	0		-1 = never inside before the converged frames	report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_back	indirect_mean_f002	0.893425	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_back	indirect_mean_f004	1.10165	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_back	indirect_mean_f006	0.92088	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_back	indirect_mean_f008	0.796814	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_back	indirect_mean_f012	0.732024	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_back	indirect_mean_f016	0.615806	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_back	indirect_mean_f024	0.564931	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_back	indirect_mean_f032	0.466424	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_back	indirect_mean_f048	0.582037	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_back	indirect_mean_f064	0.759505	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_back	indirect_mean_f096	1.02546	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_back	indirect_mean_f128	0.576454	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_back	indirect_mean_f192	0.674802	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_back	indirect_mean_f224	0.534942	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_back	indirect_mean_f254	0.690573	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_back	frames_to_within_5pct	-1	0	0	0		-1 = never inside before the converged frames	report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_back	frames_to_within_10pct	128	0	0	0		-1 = never inside before the converged frames	report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_ceiling	indirect_mean_f002	0.525019	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_ceiling	indirect_mean_f004	0.62806	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_ceiling	indirect_mean_f006	0.578157	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_ceiling	indirect_mean_f008	0.502307	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_ceiling	indirect_mean_f012	0.586379	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_ceiling	indirect_mean_f016	0.487642	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_ceiling	indirect_mean_f024	0.414224	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_ceiling	indirect_mean_f032	0.326315	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_ceiling	indirect_mean_f048	0.472063	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_ceiling	indirect_mean_f064	0.47602	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_ceiling	indirect_mean_f096	0.706649	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_ceiling	indirect_mean_f128	0.414264	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_ceiling	indirect_mean_f192	0.449346	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_ceiling	indirect_mean_f224	0.335258	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_ceiling	indirect_mean_f254	0.425249	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_ceiling	frames_to_within_5pct	128	0	0	0		-1 = never inside before the converged frames	report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	cache	box_ceiling	frames_to_within_10pct	128	0	0	0		-1 = never inside before the converged frames	report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_floor	indirect_mean_f002	0.23158	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_floor	indirect_mean_f004	0.231765	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_floor	indirect_mean_f006	0.231494	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_floor	indirect_mean_f008	0.231661	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_floor	indirect_mean_f012	0.233085	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_floor	indirect_mean_f016	0.232062	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_floor	indirect_mean_f024	0.232057	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_floor	indirect_mean_f032	0.232739	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_floor	indirect_mean_f048	0.231864	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_floor	indirect_mean_f064	0.231244	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_floor	indirect_mean_f096	0.232282	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_floor	indirect_mean_f128	0.233334	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_floor	indirect_mean_f192	0.232536	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_floor	indirect_mean_f224	0.231813	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_floor	indirect_mean_f254	0.232097	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_floor	frames_to_within_5pct	2	0	0	0		-1 = never inside before the converged frames	report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_floor	frames_to_within_10pct	2	0	0	0		-1 = never inside before the converged frames	report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_back	indirect_mean_f002	0.273085	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_back	indirect_mean_f004	0.274703	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_back	indirect_mean_f006	0.272747	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_back	indirect_mean_f008	0.27332	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_back	indirect_mean_f012	0.273813	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_back	indirect_mean_f016	0.27484	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_back	indirect_mean_f024	0.272159	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_back	indirect_mean_f032	0.272284	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_back	indirect_mean_f048	0.271442	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_back	indirect_mean_f064	0.272622	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_back	indirect_mean_f096	0.274715	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_back	indirect_mean_f128	0.274193	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_back	indirect_mean_f192	0.274853	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_back	indirect_mean_f224	0.272405	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_back	indirect_mean_f254	0.273663	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_back	frames_to_within_5pct	2	0	0	0		-1 = never inside before the converged frames	report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_back	frames_to_within_10pct	2	0	0	0		-1 = never inside before the converged frames	report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_ceiling	indirect_mean_f002	0.241864	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_ceiling	indirect_mean_f004	0.242592	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_ceiling	indirect_mean_f006	0.24033	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_ceiling	indirect_mean_f008	0.241717	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_ceiling	indirect_mean_f012	0.241629	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_ceiling	indirect_mean_f016	0.239839	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_ceiling	indirect_mean_f024	0.240987	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_ceiling	indirect_mean_f032	0.241583	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_ceiling	indirect_mean_f048	0.240751	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_ceiling	indirect_mean_f064	0.240467	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_ceiling	indirect_mean_f096	0.242623	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_ceiling	indirect_mean_f128	0.240686	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_ceiling	indirect_mean_f192	0.241409	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_ceiling	indirect_mean_f224	0.240798	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_ceiling	indirect_mean_f254	0.240754	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_ceiling	frames_to_within_5pct	2	0	0	0		-1 = never inside before the converged frames	report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-CONV	control	box_ceiling	frames_to_within_10pct	2	0	0	0		-1 = never inside before the converged frames	report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07

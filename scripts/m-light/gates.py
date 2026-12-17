@@ -53,6 +53,9 @@ from pathlib import Path
 import numpy as np
 import mitsuba as mi
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import cache_lab  # noqa: E402
+
 REPO = Path(__file__).resolve().parents[2]
 LUMA = np.array([0.2126, 0.7152, 0.0722])
 
@@ -698,6 +701,10 @@ def gate_gi_deficit(engine: Engine, store: ReferenceStore, ctx: Context, spp: in
     cases = [(f"tier{t}", t, []) for t in (0, 1, 2, 3)]
     cases += [("tier3-no-gi-clamp", 3, ["--rt-test-no-gi-clamp"]),
               ("tier3-no-rt-lod", 3, ["--rt-test-lod-scale", "0.000001"])]
+    # RCG-CACHE-005: the same tiers with the radiance cache running. The cache
+    # update and resolve passes record only under the telemetry flag, so the
+    # tier cases above are the cache-off control at the same revision.
+    cases += [(f"tier{t}-cache", t, ["--rt-test-lod-telemetry"]) for t in (1, 2, 3)]
     for case, tier, extra in cases:
         caps = [load_exr(engine.capture(f"gi_{case}_indirect", "lambert-box", "indirect_only", seed, tier,
                                         extra=extra, export_dir=export if total is None else None))
@@ -932,6 +939,119 @@ def gate_flatness(engine: Engine, ctx: Context):
     rows.append((Row("RCG-FLAT", "recede-lab", "all", "cost_flatness", ratio, max(floors), 0.0,
                      passed=("yes" if ratio <= FLATNESS_BUDGET else "no") if judged else "report",
                      threshold=f"<={FLATNESS_BUDGET}" if judged else "", reference_spp=0), ""))
+    return rows
+
+
+# ── RCG cache measurements (RCG-LOD-002, RCG-VAL-003, RCG-UPD-002) ───────
+
+CACHE_LAB_TIER = 2  # tiers 2 and 3 differ only in the ray budget; 2 is the cheaper of the two that trace GI everywhere
+STEP_HEIGHT_M = 0.3  # camera over the receding plane; low, so every level boundary lies inside the frame
+STEP_FRAMES, STEP_CAPTURE_FRAMES = 84, 64
+# The last 64 frames of a camera parked for 255 (RCG-VAL-003), sampled every second frame: a single-frame
+# capture takes two frames to read back, so `--linear-capture-at` skips an immediately following frame.
+STAB_FRAMES = tuple(range(192, 256, 2))
+CONV_FRAMES = (2, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 224, 254)  # two apart at the least: see STAB_FRAMES
+CONV_CONVERGED_FROM = 192
+CACHE_SIDES = (("cache", ["--rt-test-lod-telemetry"]), ("control", []))
+
+
+def gate_level_step(engine: Engine, ctx: Context):
+    """RCG-LOD-002: the largest luminance step down the receding plane, cache on against the control.
+
+    The cache runs only under `--rt-test-lod-telemetry`, so the control side is the same pose without it:
+    whatever step the plane's own shading has is in both, and the excess is the cache's.
+    """
+    del ctx
+    rows = []
+    for side, extra in CACHE_SIDES:
+        values = []
+        for seed in (0, 1):
+            exr = engine.out / "engine" / f"rcg_step_{side}_s{seed}.exr"
+            log_path = exr.with_suffix(".log")
+            exr.parent.mkdir(parents=True, exist_ok=True)
+            args = [str(engine.binary), "--recede-lab",
+                    "--camera-pos", f"0,{STEP_HEIGHT_M * WORLD_UNITS_PER_METER_ENGINE:g},0",
+                    "--camera-forward", "0,-0.1,-1",
+                    "--rt-test-ray-quality-tier", str(CACHE_LAB_TIER), "--rt-test-seed-offset", str(seed),
+                    "--bench-frames", str(STEP_FRAMES), "--bench-mode", "renderer-static",
+                    "--linear-capture", str(exr), "--linear-capture-frames", str(STEP_CAPTURE_FRAMES)] + extra
+            env = dict(engine.env_base, BYROREDUX_RENDER_DEBUG="0", RUST_LOG="error")
+            with tempfile.TemporaryDirectory() as settings_dir, open(log_path, "w") as log_file:
+                env["BYROREDUX_SETTINGS_PATH"] = str(Path(settings_dir) / "settings.toml")
+                subprocess.run(args, cwd=REPO, env=env, stdout=log_file, stderr=subprocess.STDOUT, timeout=600)
+            if "linear-capture: wrote" not in log_path.read_text(errors="replace"):
+                raise SystemExit(f"m-light: level-step capture {side} s{seed} failed; see {log_path}")
+            lum = luminance(load_exr(exr))
+            columns = lum.shape[1]
+            profile = lum[:, columns // 4: 3 * columns // 4].mean(axis=1)
+            # The horizon is the one large sky-to-ground jump; the plane is the rows below it, clear of
+            # the horizon's own glow and of the frame's last rows.
+            horizon = int(np.argmax(np.abs(np.diff(profile))))
+            first, last = horizon + 8, profile.size - 4
+            ratio_, at = cache_lab.level_step(profile[first:last])
+            values.append((ratio_, first + at))
+        rows.append((Row("RCG-STEP", side, "ground", "level_step_ratio", values[0][0],
+                         abs(values[1][0] - values[0][0]), 0.0, passed="report", reference_spp=0), ""))
+        rows.append((Row("RCG-STEP", side, "ground", "level_step_row", float(values[0][1]), 0.0, 0.0,
+                         passed="report", reference_spp=0), ""))
+    return rows
+
+
+def gate_stability(engine: Engine, ctx: Context):
+    """RCG-VAL-003: frame-to-frame luminance variance on the box rung with the camera parked."""
+    export = engine.out / "scenes" / "lambert-box"
+    if not (export / "scene.xml").exists():
+        engine.capture("rcg_stab_export", "lambert-box", "final", 0, CACHE_LAB_TIER, export_dir=export)
+    masks = region_masks(export)
+    rows = []
+    for view in ("final", "indirect_only"):
+        for side, extra in CACHE_SIDES:
+            values = {region: [] for region in L4_REGIONS}
+            for seed in (0, 1):
+                seq = engine.sequence(f"rcg_stab_{view}_{side}", "lambert-box", CACHE_LAB_TIER, list(STAB_FRAMES),
+                                      max(STAB_FRAMES) + 4,
+                                      ["--upscaler", "taa", "--rt-test-no-jitter", "--bench-camera", "static"] + extra,
+                                      view_mode=view, seed=seed)
+                frames = [luminance(load_exr(seq[f][0])) for f in STAB_FRAMES]
+                for region in L4_REGIONS:
+                    values[region].append(cache_lab.relative_temporal_variance(frames, masks[region]))
+            for region in L4_REGIONS:
+                a, b = values[region]
+                rows.append((Row("RCG-STAB", f"{view}-{side}", region, "relative_temporal_variance", a,
+                                 abs(b - a), 0.0, passed="report", reference_spp=0), ""))
+    return rows
+
+
+def gate_convergence(engine: Engine, ctx: Context):
+    """RCG-UPD-002, cold-start form: frames until the box rung's indirect is within 5 % / 10 % of converged.
+
+    No harness steps the sun mid-run yet, so this measures the cache filling from empty, which the same
+    two knobs (history cap, stale limit) govern. It is not the sun-step figure the requirement names.
+    """
+    export = engine.out / "scenes" / "lambert-box"
+    if not (export / "scene.xml").exists():
+        engine.capture("rcg_conv_export", "lambert-box", "final", 0, CACHE_LAB_TIER, export_dir=export)
+    masks = region_masks(export)
+    rows = []
+    for side, extra in CACHE_SIDES:
+        seq = engine.sequence(f"rcg_conv_{side}", "lambert-box", CACHE_LAB_TIER, list(CONV_FRAMES),
+                              max(CONV_FRAMES) + 4,
+                              ["--upscaler", "taa", "--rt-test-no-jitter", "--bench-camera", "static"] + extra,
+                              view_mode="indirect_only", seed=0)
+        images = {f: load_exr(seq[f][0]) for f in CONV_FRAMES}
+        for region in L4_REGIONS:
+            series = [(f, region_mean(images[f], masks[region])) for f in CONV_FRAMES]
+            converged = float(np.mean([v for f, v in series if f >= CONV_CONVERGED_FROM]))
+            for f, v in series:
+                rows.append((Row("RCG-CONV", side, region, f"indirect_mean_f{f:03d}", v, 0.0, 0.0,
+                                 passed="report", reference_spp=0), ""))
+            for tol in (0.05, 0.10):
+                at = cache_lab.frames_to_within([(f, v) for f, v in series if f < CONV_CONVERGED_FROM],
+                                                converged, tol)
+                rows.append((Row("RCG-CONV", side, region, f"frames_to_within_{int(tol * 100)}pct",
+                                 float(at) if at is not None else -1.0, 0.0, 0.0, passed="report",
+                                 threshold="-1 = never inside before the converged frames",
+                                 reference_spp=0), ""))
     return rows
 
 
@@ -2111,6 +2231,12 @@ def main() -> int:
         rows += gate_flatness(engine, ctx)
     if "RCG-COV" in gates:
         rows += gate_coverage(engine, ctx, {s for s in args.coverage_scenes.split(",") if s} or None)
+    if "RCG-STEP" in gates:
+        rows += gate_level_step(engine, ctx)
+    if "RCG-STAB" in gates:
+        rows += gate_stability(engine, ctx)
+    if "RCG-CONV" in gates:
+        rows += gate_convergence(engine, ctx)
     if gates & {"A2", "A4"}:
         rows += gate_penumbra(engine, store, ctx, args.spp, gates)
     if "A5" in gates:

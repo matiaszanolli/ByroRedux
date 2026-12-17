@@ -74,6 +74,28 @@ pub fn radiance_cache_level(
     level as u32
 }
 
+// ── Level band (RCG-LOD-001) ──────────────────────────────────────────
+/// Edge of one voxel at `level`, world units: what `radianceCacheQuantize` divides by.
+pub fn radiance_cache_voxel_edge(level: u32) -> f32 {
+    RADIANCE_CACHE_SCENE_SCALE * RADIANCE_CACHE_LOGARITHM_BASE.powf(level as f32)
+}
+
+/// (smallest, largest) of voxel edge ÷ camera distance over `samples` log-spaced distances in
+/// `[near, far]`. At a fixed field of view and resolution a voxel's size on screen is proportional to
+/// this ratio, so RCG-LOD-001's "stays within the band across the whole range" is the spread of the
+/// two numbers; one level of a logarithmic series spans a factor of the level ratio at most.
+pub fn voxel_edge_per_distance_band(near: f32, far: f32, level_count: u32, samples: u32) -> (f32, f32) {
+    let mut band = (f32::INFINITY, 0.0f32);
+    for i in 0..=samples {
+        let t = i as f64 / samples as f64;
+        let distance = (near as f64 * (far as f64 / near as f64).powf(t)) as f32;
+        let level = radiance_cache_level([distance, 0.0, 0.0], [0.0; 3], level_count);
+        let ratio = radiance_cache_voxel_edge(level) / distance;
+        band = (band.0.min(ratio), band.1.max(ratio));
+    }
+    band
+}
+
 // ── Resolve ───────────────────────────────────────────────────────────
 // Mirrors the per-entry body of `radiance_cache_resolve.comp` (RCG-UPD-002).
 //
@@ -325,6 +347,24 @@ mod tests {
         let level = radiance_cache_level(p, p, LEVEL_COUNT);
         assert_eq!(level, 0, "co-located point must map to level 0, got {level}");
     }
+    // ── Level band (RCG-LOD-001) ──────────────────────────────────────
+
+    /// Measured 2026-12-17 over the engine's range, the 5 BU near plane to the 400,000 BU far plane with
+    /// the eight levels the buffer carries. The scheme does not hold a band: a voxel is 74 to 6,600 times
+    /// as wide as its distance from the camera, and at the top level the ratio falls again with
+    /// distance. This pins that measurement (docs/audits/RCG_phase1_cache_measurements_2026-12-17.md);
+    /// when the scheme changes to meet RCG-LOD-001 this test is replaced by an assertion of the band
+    /// the owner writes, using `voxel_edge_per_distance_band`.
+    #[test]
+    fn the_voxel_to_distance_band_today() {
+        let (low, high) = voxel_edge_per_distance_band(5.0, 400_000.0, LEVEL_COUNT, 200_000);
+        assert!((low - 2.62).abs() < 0.05, "smallest ratio {low}");
+        assert!((high - 6630.0).abs() < 70.0, "largest ratio {high}");
+        assert!(high / low > 1000.0, "spread {}", high / low);
+        // The level reaches the top by 160 BU, about 2.3 m.
+        assert_eq!(radiance_cache_level([160.0, 0.0, 0.0], [0.0; 3], LEVEL_COUNT), LEVEL_COUNT - 1);
+    }
+
     // ── Resolve (RCG-UPD-002) ─────────────────────────────────────────
 
     const KEY: u32 = 0xC0FF_EE01;

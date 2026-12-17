@@ -1,0 +1,15 @@
+gate	case	region	metric	value	floor_engine	floor_reference	floor_combined	frozen_floor	threshold	pass	tier	engine_frames	engine_seeds	reference_spp	reference_seeds	k_exp	reference_cache_key	revision	gpu
+RCG-FLAT	recede-lab	h2m	gi_cost_ms	1.13	1.29	0	1.29			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-FLAT	recede-lab	h2m	traced_fraction	1	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-FLAT	recede-lab	h8m	gi_cost_ms	1.144	1.64	0	1.64			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-FLAT	recede-lab	h8m	traced_fraction	1	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-FLAT	recede-lab	h32m	gi_cost_ms	0.993	0.234	0	0.234			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-FLAT	recede-lab	h32m	traced_fraction	1	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-FLAT	recede-lab	h128m	gi_cost_ms	0.341	0.871	0	0.871			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-FLAT	recede-lab	h128m	traced_fraction	1	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-FLAT	recede-lab	h512m	gi_cost_ms	0.487	0.242	0	0.242			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-FLAT	recede-lab	h512m	traced_fraction	1	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-FLAT	recede-lab	h2048m	gi_cost_ms	0.458	0.11	0	0.11			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-FLAT	recede-lab	h2048m	traced_fraction	1	0	0	0			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-FLAT	recede-lab	all	cost_spread_ms	0.803	1.64	0	1.64			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
+RCG-FLAT	recede-lab	all	cost_flatness	0.489123	1.64	0	1.64			report	3	64	0			point=pi		35ad5fa2de46-dirty	NVIDIA GeForce RTX 4070 Ti 580.196.07
