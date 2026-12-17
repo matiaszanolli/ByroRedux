@@ -120,7 +120,7 @@ These are measurements, not proposals; the include is the owner's.
 - The as-built update's bias is real and large on this scene (+37 % on the sample, +0.26 to +0.62 on the A7 mean) and is set by
   scheduling, so it need not be stable.
 - A random launch order removes the bias at the cost of a few shader lines and no atomics, and leaves the spread (0.09–0.15 against
-  0.002 summed). Summing removes both and costs atomics whose price was not measured.
+  0.002 summed). It is built since (`8f2fc9ac4`); [its sweep](RCG_phase1_launch_order_fix_2026-12-17.md) reproduces this arm's mean. Summing removes both and costs atomics whose price was not measured.
 - The first measurements document could not compare the cache's A7 rows against a budget because two seeds differed by up to
   0.65. With the sum the spread on this rung is 0.002, so such a comparison would be possible there; with the update as built it is not.
 

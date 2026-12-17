@@ -1,0 +1,10 @@
+arm	update	blocks_that_trace	launch_order	region	mean_energy_deficit	std_over_seeds	se_of_mean	relerr_mean	relerr_p95	seeds
+fix-built	overwrite	all rows	random per frame (built)	box_floor	+0.226	0.100	0.045	0.323	0.726	0.213 0.307 0.183 0.397 0.157 0.096
+fix-built	overwrite	all rows	random per frame (built)	box_back	+0.250	0.123	0.055	0.307	0.639	0.245 0.393 0.116 0.376 0.304 0.067
+fix-built	overwrite	all rows	random per frame (built)	box_ceiling	+0.135	0.098	0.044	0.235	0.645	0.096 0.223 0.079 0.299 0.114 -0.001
+fix-asbuilt-control	overwrite	all rows	as built (5598edc50 shader)	box_floor	-0.010	0.273	0.122	0.350	0.862	-0.565 0.008 0.129 -0.085 0.254 0.197
+fix-asbuilt-control	overwrite	all rows	as built (5598edc50 shader)	box_back	-0.247	0.222	0.099	0.348	0.758	-0.585 -0.098 -0.077 -0.534 -0.078 -0.112
+fix-asbuilt-control	overwrite	all rows	as built (5598edc50 shader)	box_ceiling	-0.180	0.257	0.115	0.279	0.657	-0.667 -0.121 0.001 -0.36 0.058 0.007
+fix-cache-off	none (cache off)	-	-	box_floor	+0.419	0.000	0.000	0.419	0.761	0.419 0.419 0.419 0.419 0.419 0.419
+fix-cache-off	none (cache off)	-	-	box_back	+0.424	0.000	0.000	0.424	0.679	0.424 0.424 0.425 0.424 0.424 0.424
+fix-cache-off	none (cache off)	-	-	box_ceiling	+0.328	0.000	0.000	0.330	0.635	0.328 0.328 0.328 0.328 0.327 0.328

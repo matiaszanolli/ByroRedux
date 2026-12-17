@@ -15,6 +15,10 @@ The cache runs only under `--rt-test-lod-telemetry`, so every "cache" row adds t
 case without it. The footprint gate and the distance fade are gone since `a6d9cd83f`, so the control is not the 2026-11-19
 control: it traces everywhere with no cache.
 
+Every cache row below was taken with the update threads launched in grid order. The random launch order built in `8f2fc9ac4` changes the
+A7 mean at tier 2 on the box rung by +0.24 to +0.50 ([launch-order fix](RCG_phase1_launch_order_fix_2026-12-17.md)); these rows were
+not re-measured, at tier 2 or at tiers 1 and 3.
+
 ## What is published and what is not
 
 | Owed | State |
