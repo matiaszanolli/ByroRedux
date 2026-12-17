@@ -693,8 +693,12 @@ def deficit_rows(case: str, ind_a, ind_b, ref_ind_a, ref_ind_b, albedo, masks) -
     return rows
 
 
-def gate_gi_deficit(engine: Engine, store: ReferenceStore, ctx: Context, spp: int):
-    """A7 (RLT-GI-002, RLT-GI-003 report-only, RLT-GI-006, RLT-GI-010)."""
+def gate_gi_deficit(engine: Engine, store: ReferenceStore, ctx: Context, spp: int,
+                    only: set[str] | None = None):
+    """A7 (RLT-GI-002, RLT-GI-003 report-only, RLT-GI-006, RLT-GI-010).
+
+    `only` restricts the run to the named cases (`--a7-cases`), for a sweep that re-measures just the
+    cache cases and leaves the control to its own run."""
     rows = []
     export = engine.out / "scenes" / "lambert-box"
     total = [store.render(export, "total", spp, s) for s in (0, 1)] if (export / "scene.xml").exists() else None
@@ -705,6 +709,11 @@ def gate_gi_deficit(engine: Engine, store: ReferenceStore, ctx: Context, spp: in
     # update and resolve passes record only under the telemetry flag, so the
     # tier cases above are the cache-off control at the same revision.
     cases += [(f"tier{t}-cache", t, ["--rt-test-lod-telemetry"]) for t in (1, 2, 3)]
+    if only:
+        unknown = only - {c[0] for c in cases}
+        if unknown:
+            raise SystemExit(f"m-light: --a7-cases names no such case: {sorted(unknown)}")
+        cases = [c for c in cases if c[0] in only]
     for case, tier, extra in cases:
         caps = [load_exr(engine.capture(f"gi_{case}_indirect", "lambert-box", "indirect_only", seed, tier,
                                         extra=extra, export_dir=export if total is None else None))
@@ -953,6 +962,7 @@ STAB_FRAMES = tuple(range(192, 256, 2))
 CONV_FRAMES = (2, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 224, 254)  # two apart at the least: see STAB_FRAMES
 CONV_CONVERGED_FROM = 192
 CACHE_SIDES = (("cache", ["--rt-test-lod-telemetry"]), ("control", []))
+CACHE_SIDES_SELECTED: set[str] = {"cache", "control"}  # set from `--cache-sides`
 
 
 def gate_level_step(engine: Engine, ctx: Context):
@@ -964,6 +974,8 @@ def gate_level_step(engine: Engine, ctx: Context):
     del ctx
     rows = []
     for side, extra in CACHE_SIDES:
+        if side not in CACHE_SIDES_SELECTED:
+            continue
         values = []
         for seed in (0, 1):
             exr = engine.out / "engine" / f"rcg_step_{side}_s{seed}.exr"
@@ -1006,6 +1018,8 @@ def gate_stability(engine: Engine, ctx: Context):
     rows = []
     for view in ("final", "indirect_only"):
         for side, extra in CACHE_SIDES:
+            if side not in CACHE_SIDES_SELECTED:
+                continue
             values = {region: [] for region in L4_REGIONS}
             for seed in (0, 1):
                 seq = engine.sequence(f"rcg_stab_{view}_{side}", "lambert-box", CACHE_LAB_TIER, list(STAB_FRAMES),
@@ -1034,6 +1048,8 @@ def gate_convergence(engine: Engine, ctx: Context):
     masks = region_masks(export)
     rows = []
     for side, extra in CACHE_SIDES:
+        if side not in CACHE_SIDES_SELECTED:
+            continue
         seq = engine.sequence(f"rcg_conv_{side}", "lambert-box", CACHE_LAB_TIER, list(CONV_FRAMES),
                               max(CONV_FRAMES) + 4,
                               ["--upscaler", "taa", "--rt-test-no-jitter", "--bench-camera", "static"] + extra,
@@ -2172,6 +2188,10 @@ def main() -> int:
     parser.add_argument("--gates", default="A15,A16")
     parser.add_argument("--coverage-scenes", default="",
                         help="RCG-COV: comma-separated manifest scenes (default: all)")
+    parser.add_argument("--a7-cases", default="",
+                        help="A7: comma-separated case names to run (default: all)")
+    parser.add_argument("--cache-sides", default="cache,control",
+                        help="RCG-STEP, RCG-STAB, RCG-CONV: which sides to run (default: both)")
     parser.add_argument("--tier", type=int, default=3)
     parser.add_argument("--spp", type=int, default=1024)
     parser.add_argument("--frames", type=int, default=64, help="engine frames averaged per capture")
@@ -2190,6 +2210,10 @@ def main() -> int:
     if not 0 <= temporal_mask <= 0xFFFFFFFF:
         parser.error("--temporal-debug-flags must fit an unsigned 32-bit mask")
 
+    global CACHE_SIDES_SELECTED
+    CACHE_SIDES_SELECTED = {c for c in args.cache_sides.split(",") if c}
+    if not CACHE_SIDES_SELECTED <= {"cache", "control"}:
+        parser.error("--cache-sides takes cache, control or both")
     t_start = time.monotonic()
     out: Path = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -2224,7 +2248,8 @@ def main() -> int:
     if "A16" in gates:
         rows += gate_closure(engine, store, ctx, args.spp)
     if "A7" in gates:
-        rows += gate_gi_deficit(engine, store, ctx, args.spp)
+        rows += gate_gi_deficit(engine, store, ctx, args.spp,
+                                {c for c in args.a7_cases.split(",") if c} or None)
     if "A8" in gates:
         rows += gate_traced_share_ao(engine, store, ctx, args.spp)
     if "RCG-FLAT" in gates:

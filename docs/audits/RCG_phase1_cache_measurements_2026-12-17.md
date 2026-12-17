@@ -139,8 +139,11 @@ cache-less indirect once settled, flickers at 1 to 2 % on the final image, and i
 measured, so hypotheses: (1) the voxel scale is why 12 entries cover the box, and why the settled values sit so far above the
 control; (2) `radianceCacheUpdateHit` is an overwrite, so of the thousands of update paths that land in one voxel in a frame
 only the last writer's sample reaches resolve, which would put the per-frame noise in each entry at one path's variance and
-share it across every pixel that reads the voxel. Either can be tested by changing the include or the constants, which are the
-owner's; this slice did not.
+share it across every pixel that reads the voxel. The first was tested afterwards, in a throwaway worktree
+([voxel-scale experiment](RCG_phase1_voxel_scale_experiment_2026-12-17.md)): at 25 cm voxels the cache-on seed spread falls about
+a hundredfold and the cache matches the control to within 0.02 of the reference, so the voxel scale accounts for the A7 spread
+and bias on the box rung; the second was not tested. That document also finds that the 26 % "miss" figure quoted here includes
+paths that reach no surface, so it is an upper bound on the lookup miss rate.
 
 Limits: one GPU, tier 2 for the lab gates (tiers 2 and 3 differ only in the ray budget), the box rung and the plane lab only
 (no game scene, so the A13 delta, RCG-PERF-005 and RCG-COV are untouched), single runs of the lab gates.
