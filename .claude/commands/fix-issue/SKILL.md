@@ -2,6 +2,7 @@
 description: "Fetch a GitHub issue, investigate, plan, implement, test, and commit the fix"
 argument-hint: "<issue-number>"
 model: sonnet
+effort: high
 ---
 
 # Fix Issue Pipeline
@@ -35,6 +36,9 @@ Classify the issue — the matched crate becomes the `-p` test target in Phase 6
 Read only the source files on the code path — don't pre-read a whole crate, and
 don't re-read files already in context. `rg` for the symbol first, then Read with
 `offset`/`limit` around it; never Read a whole large file. Trace the path inline.
+Batch independent searches and reads into one command (`rg` plus several `sed -n a,bp`
+ranges in one Bash call) instead of one call per file: each extra call costs a full turn
+of context.
 
 **Specialist agents are a last resort, not a default.** Each one is a fresh
 context window — only delegate when the issue genuinely spans 2+ domains *and*
