@@ -63,7 +63,7 @@ layout(std430, set = 2, binding = 0) coherent buffer RadianceCacheBuffer {
     uint cacheFrame;          // monotonically incremented each resolve pass
     uint cacheLevelCount;     // number of logarithmic levels
     uint cacheStaleFrames;    // RCG-UPD-002: eviction age limit
-    uint cacheOccupancy;      // entries written this frame (debug)
+    uint cacheOccupancy;      // live entries after this frame's resolve (debug)
     uint cacheEvictions;      // entries evicted this frame (debug)
     // Entries follow, stride = 64 B (two vec4 + key + age):
     //   vec4 radiance;        // accumulated outgoing radiance (RGB + padding)
@@ -73,6 +73,13 @@ layout(std430, set = 2, binding = 0) coherent buffer RadianceCacheBuffer {
     //   uint pad0, pad1;      // to 64 B stride
 } radianceCache;
 ```
+
+The declaration above is the include's. The resolve pass (§8) keeps its running average in
+`normalDir.xyz`, the sample count in `normalDir.w` and the key the average belongs to in `pad0`,
+because the update pass overwrites `radiance` with the raw sample and writes none of those three.
+No pass reads or writes a surface normal, so the include's "oct-encoded normal + confidence" comment
+on `normalDir` is not what the field holds today; the comment is in the owner's include and is
+left as is.
 
 - **Entry size**: 64 B (two `vec4` = 32 B + key/age/pad = 32 B). SHaRC's published figure is 40 B/entry;
   this engine's 64 B/entry is the clean-room choice (keeps std430 alignment trivial and leaves headroom
@@ -196,15 +203,33 @@ Each frame, the update pass traces paths from a **sparse subset** of visible sur
 ## 8. Resolve pass (RCG-UPD-002, -005)
 
 ```glsl
-// Per entry, each frame:
-//   if entry written this frame: accumulate into radiance (capped history),
-//     reset age = cacheFrame.
-//   else: age++.
-//   if cacheFrame - age > cacheStaleFrames: evict (key = 0).
+// Per entry (one invocation each), every frame, after the update pass:
+//   if entry is empty (key == 0): nothing.
+//   if written this frame (age == cacheFrame):
+//       if the sample is not finite: keep the average if the entry has one, else evict.
+//       else: n = min(samples folded + 1, RADIANCE_CACHE_HISTORY_CAP)   (1 if the average is
+//             another voxel's: pad0 != key)
+//             average += (sample - average) / n
+//             radiance = normalDir.xyz = average; normalDir.w = n; pad0 = key.
+//   else if cacheFrame - age > cacheStaleFrames: evict (key = 0, all fields cleared).
 ```
 
-- **Capped history**: accumulation capped at `cacheStaleFrames` frames (SHaRC's `staleFrameNumMax`).
-- **Eviction**: entry unused for more than `cacheStaleFrames` resolves is evicted (key = 0).
+- **Where the average lives**: `radiance` is what the main pass reads and what the update pass
+  overwrites with the raw sample, so the previous average is kept in `normalDir.xyz`, its sample
+  count in `normalDir.w` and its key in `pad0` (§3). A slot another voxel claimed since the last
+  resolve (`key != pad0`) starts a new average; two voxels sharing a slot never mix.
+- **Capped history**: `RADIANCE_CACHE_HISTORY_CAP` (`shader_constants_data.rs`, 16 as a starting
+  value, not a measured one). Below the cap the average is the arithmetic mean of the samples; at the
+  cap each new sample carries weight `1 / cap`.
+- **Eviction**: an entry no update path wrote for more than `RADIANCE_CACHE_STALE_FRAMES` frames
+  (4, the value the header carried before it was named) is evicted. The header word
+  `cacheStaleFrames` carries it to the shader.
+- **Counters**: `cacheOccupancy` counts the entries still live after the resolve (written this
+  frame or not yet stale); before, it counted only the ones written this frame. One workgroup sums
+  its 256 entries in shared memory and adds once to the header.
+- **CPU reference**: `radiance_cache::resolve_entry` mirrors the per-entry body; its tests pin the
+  mean below the cap, the step response at the cap, the key-change reset, the eviction boundary and
+  the non-finite guard.
 - **Reconvergence**: after a sun-direction step or blocker move, the cache reaches within the Q6
   budget of its converged value within the frame count Phase 1 publishes (RCG-UPD-002).
 - **Blocker staleness**: a moving blocker (actor, door) does not leave stale radiance on surfaces it

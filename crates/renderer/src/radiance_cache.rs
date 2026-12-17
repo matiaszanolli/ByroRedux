@@ -11,7 +11,8 @@
 //! the mirror and the shader cannot hold different values (#7926).
 
 pub use crate::shader_constants::{
-    RADIANCE_CACHE_LEVEL_BIAS, RADIANCE_CACHE_LOGARITHM_BASE, RADIANCE_CACHE_SCENE_SCALE,
+    RADIANCE_CACHE_HISTORY_CAP, RADIANCE_CACHE_LEVEL_BIAS, RADIANCE_CACHE_LOGARITHM_BASE,
+    RADIANCE_CACHE_SCENE_SCALE, RADIANCE_CACHE_STALE_FRAMES,
 };
 
 // ── Quantization ──────────────────────────────────────────────────────
@@ -71,6 +72,96 @@ pub fn radiance_cache_level(
     let mut level = level_f.floor() as i32;
     level = level.clamp(0, level_count.saturating_sub(1) as i32);
     level as u32
+}
+
+// ── Resolve ───────────────────────────────────────────────────────────
+// Mirrors the per-entry body of `radiance_cache_resolve.comp` (RCG-UPD-002).
+//
+// `radianceCacheUpdateHit` overwrites `radiance` with the raw sample and sets
+// `key` and `age = cacheFrame`; it writes nothing else. The resolved running
+// average therefore lives in the fields the update pass never touches:
+// `normal_dir[0..3]` is the average, `normal_dir[3]` the number of samples
+// folded into it (at most `RADIANCE_CACHE_HISTORY_CAP`), and `pad0` the key
+// the average belongs to.
+
+/// One cache entry as the shaders lay it out (`RadianceCacheEntry`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CacheEntry {
+    pub radiance: [f32; 4],
+    pub normal_dir: [f32; 4],
+    pub key: u32,
+    pub age: u32,
+    pub pad0: u32,
+    pub pad1: u32,
+}
+
+/// What a resolve left of an entry; the shader counts these into
+/// `cacheOccupancy` and `cacheEvictions`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResolveOutcome {
+    /// An empty slot: nothing to fold and nothing to evict.
+    Empty,
+    /// The entry survives (written this frame, or not stale yet).
+    Live,
+    /// The entry was cleared.
+    Evicted,
+}
+
+/// What `radianceCacheUpdateHit` does to a slot: the raw sample, the key and
+/// the frame, and nothing else.
+pub fn update_hit(entry: &mut CacheEntry, key: u32, radiance: [f32; 4], frame: u32) {
+    entry.radiance = radiance;
+    entry.key = key;
+    entry.age = frame;
+}
+
+fn is_finite_rgb(v: [f32; 4]) -> bool {
+    v[..3].iter().all(|c| c.is_finite())
+}
+
+/// Fold one entry for the frame `frame`, as `radiance_cache_resolve.comp` does
+/// per invocation. `stale_frames` is the header's `cacheStaleFrames`.
+pub fn resolve_entry(entry: &mut CacheEntry, frame: u32, stale_frames: u32) -> ResolveOutcome {
+    if entry.key == 0 {
+        return ResolveOutcome::Empty;
+    }
+    let own_history = entry.pad0 == entry.key && entry.normal_dir[3] >= 1.0;
+    let mut live = true;
+    if entry.age == frame {
+        let sample = entry.radiance;
+        if is_finite_rgb(sample) {
+            let mut count = 1u32;
+            let mut resolved = [sample[0], sample[1], sample[2]];
+            if own_history {
+                count = (entry.normal_dir[3] as u32 + 1).min(RADIANCE_CACHE_HISTORY_CAP);
+                for c in 0..3 {
+                    resolved[c] = entry.normal_dir[c]
+                        + (sample[c] - entry.normal_dir[c]) / count as f32;
+                }
+            }
+            entry.radiance = [resolved[0], resolved[1], resolved[2], 1.0];
+            entry.normal_dir = [resolved[0], resolved[1], resolved[2], count as f32];
+            entry.pad0 = entry.key;
+        } else if own_history {
+            // Keep what the voxel had; the bad sample is dropped.
+            entry.radiance = [
+                entry.normal_dir[0],
+                entry.normal_dir[1],
+                entry.normal_dir[2],
+                1.0,
+            ];
+        } else {
+            live = false;
+        }
+    } else if frame.wrapping_sub(entry.age) > stale_frames {
+        live = false;
+    }
+    if live {
+        ResolveOutcome::Live
+    } else {
+        *entry = CacheEntry::default();
+        ResolveOutcome::Evicted
+    }
 }
 
 #[cfg(test)]
@@ -233,5 +324,157 @@ mod tests {
         let p = [123.0, -456.0, 789.0];
         let level = radiance_cache_level(p, p, LEVEL_COUNT);
         assert_eq!(level, 0, "co-located point must map to level 0, got {level}");
+    }
+    // ── Resolve (RCG-UPD-002) ─────────────────────────────────────────
+
+    const KEY: u32 = 0xC0FF_EE01;
+    const STALE: u32 = RADIANCE_CACHE_STALE_FRAMES;
+
+    /// One frame as the passes run it: the update pass writes `sample` under
+    /// `key` (or nothing), then resolve folds the entry.
+    fn frame(
+        entry: &mut CacheEntry,
+        frame: u32,
+        written: Option<(u32, [f32; 3])>,
+    ) -> ResolveOutcome {
+        if let Some((key, rgb)) = written {
+            update_hit(entry, key, [rgb[0], rgb[1], rgb[2], 1.0], frame);
+        }
+        resolve_entry(entry, frame, STALE)
+    }
+
+    fn rgb(entry: &CacheEntry) -> [f32; 3] {
+        [entry.radiance[0], entry.radiance[1], entry.radiance[2]]
+    }
+
+    #[test]
+    fn the_first_sample_becomes_the_resolved_value() {
+        let mut e = CacheEntry::default();
+        assert_eq!(frame(&mut e, 1, Some((KEY, [0.2, 0.4, 0.8]))), ResolveOutcome::Live);
+        assert_eq!(rgb(&e), [0.2, 0.4, 0.8]);
+        assert_eq!(e.normal_dir[3], 1.0, "one sample folded");
+        assert_eq!(e.pad0, KEY, "the average records the key it belongs to");
+    }
+
+    #[test]
+    fn below_the_cap_the_average_is_the_arithmetic_mean() {
+        let mut e = CacheEntry::default();
+        let samples = [1.0f32, 3.0, 2.0, 6.0];
+        assert!(samples.len() as u32 <= RADIANCE_CACHE_HISTORY_CAP);
+        for (i, s) in samples.iter().enumerate() {
+            frame(&mut e, i as u32 + 1, Some((KEY, [*s, *s, *s])));
+        }
+        let mean = samples.iter().sum::<f32>() / samples.len() as f32;
+        assert!((e.radiance[0] - mean).abs() < 1e-5, "{} vs mean {mean}", e.radiance[0]);
+        assert_eq!(e.normal_dir[3], samples.len() as f32);
+    }
+
+    #[test]
+    fn the_history_is_capped_so_a_step_is_followed() {
+        // A voxel resolved to `a` for far longer than the cap, then lit to `b`:
+        // each frame closes 1/cap of the remaining gap, never less, and the
+        // value never overshoots.
+        let (a, b) = (1.0f32, 5.0f32);
+        let mut e = CacheEntry::default();
+        let mut f = 0;
+        for _ in 0..RADIANCE_CACHE_HISTORY_CAP * 4 {
+            f += 1;
+            frame(&mut e, f, Some((KEY, [a, a, a])));
+        }
+        assert_eq!(e.normal_dir[3], RADIANCE_CACHE_HISTORY_CAP as f32, "count stops at the cap");
+        let keep = 1.0 - 1.0 / RADIANCE_CACHE_HISTORY_CAP as f32;
+        let mut prev = e.radiance[0];
+        for k in 1..=40 {
+            f += 1;
+            frame(&mut e, f, Some((KEY, [b, b, b])));
+            let expect = b - (b - a) * keep.powi(k);
+            assert!((e.radiance[0] - expect).abs() < 1e-3, "frame {k}: {} vs {expect}", e.radiance[0]);
+            assert!(e.radiance[0] > prev && e.radiance[0] < b, "monotone, no overshoot");
+            prev = e.radiance[0];
+        }
+    }
+
+    #[test]
+    fn a_different_key_drops_the_old_average() {
+        // Two voxels share a slot: the update pass overwrites the key, so the
+        // average of the first must not leak into the second.
+        let mut e = CacheEntry::default();
+        for f in 1..=5 {
+            frame(&mut e, f, Some((KEY, [9.0, 9.0, 9.0])));
+        }
+        frame(&mut e, 6, Some((KEY ^ 0x10, [1.0, 1.0, 1.0])));
+        assert_eq!(rgb(&e), [1.0, 1.0, 1.0]);
+        assert_eq!(e.normal_dir[3], 1.0);
+        assert_eq!(e.pad0, KEY ^ 0x10);
+    }
+
+    #[test]
+    fn an_untouched_entry_keeps_its_resolved_value_until_it_is_stale() {
+        let mut e = CacheEntry::default();
+        frame(&mut e, 10, Some((KEY, [0.5, 0.5, 0.5])));
+        let resolved = e.radiance;
+        for f in 11..=10 + STALE {
+            assert_eq!(frame(&mut e, f, None), ResolveOutcome::Live, "frame {f}");
+            assert_eq!(e.radiance, resolved, "an unwritten entry is not disturbed");
+        }
+        assert_eq!(frame(&mut e, 10 + STALE + 1, None), ResolveOutcome::Evicted);
+        assert_eq!(e, CacheEntry::default(), "an evicted slot is empty again");
+    }
+
+    #[test]
+    fn a_rewrite_before_the_limit_keeps_the_entry_and_its_history() {
+        let mut e = CacheEntry::default();
+        frame(&mut e, 1, Some((KEY, [2.0, 2.0, 2.0])));
+        for f in 2..=STALE {
+            frame(&mut e, f, None);
+        }
+        frame(&mut e, STALE + 1, Some((KEY, [4.0, 4.0, 4.0])));
+        assert_eq!(e.normal_dir[3], 2.0, "the second sample joined the first");
+        assert!((e.radiance[0] - 3.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_non_finite_sample_never_enters_the_average() {
+        let mut e = CacheEntry::default();
+        frame(&mut e, 1, Some((KEY, [2.0, 2.0, 2.0])));
+        frame(&mut e, 2, Some((KEY, [f32::NAN, 1.0, 1.0])));
+        assert_eq!(rgb(&e), [2.0, 2.0, 2.0], "the average survives a NaN sample");
+        assert_eq!(e.normal_dir[3], 1.0, "and the bad sample is not counted");
+        frame(&mut e, 3, Some((KEY, [f32::INFINITY, 1.0, 1.0])));
+        assert_eq!(rgb(&e), [2.0, 2.0, 2.0]);
+
+        // With nothing to fall back on the claim is dropped, not kept as NaN.
+        let mut fresh = CacheEntry::default();
+        assert_eq!(
+            frame(&mut fresh, 1, Some((KEY, [f32::NAN, 0.0, 0.0]))),
+            ResolveOutcome::Evicted
+        );
+        assert_eq!(fresh, CacheEntry::default());
+    }
+
+    #[test]
+    fn an_empty_slot_is_left_alone() {
+        let mut e = CacheEntry::default();
+        assert_eq!(resolve_entry(&mut e, 99, STALE), ResolveOutcome::Empty);
+        assert_eq!(e, CacheEntry::default());
+    }
+
+    /// The knobs the shader reads are the Rust constants, not copies of them.
+    #[test]
+    fn the_resolve_shader_reads_the_named_constants() {
+        let shader = include_str!("../shaders/radiance_cache_resolve.comp");
+        assert!(shader.contains("RADIANCE_CACHE_HISTORY_CAP"));
+        assert!(
+            shader.contains("radianceCache.cacheStaleFrames"),
+            "the stale limit arrives through the header word"
+        );
+        let header = include_str!("../shaders/include/shader_constants.glsl");
+        assert!(header.contains(&format!(
+            "#define RADIANCE_CACHE_HISTORY_CAP {RADIANCE_CACHE_HISTORY_CAP}u"
+        )));
+        assert!(header.contains(&format!(
+            "#define RADIANCE_CACHE_STALE_FRAMES {RADIANCE_CACHE_STALE_FRAMES}u"
+        )));
+        assert!(RADIANCE_CACHE_HISTORY_CAP >= 2, "a cap of 1 keeps no history");
     }
 }

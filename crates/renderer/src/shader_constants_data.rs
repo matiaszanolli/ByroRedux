@@ -1611,6 +1611,19 @@ pub const RADIANCE_CACHE_SCENE_SCALE: f32 = 64.0;
 pub const RADIANCE_CACHE_LOGARITHM_BASE: f32 = 4.0;
 pub const RADIANCE_CACHE_LEVEL_BIAS: f32 = 8.0;
 
+// Radiance cache resolve (RCG-UPD-002): the two named knobs of the resolve pass.
+// `STALE_FRAMES` is the eviction age: an entry no update path wrote for more
+// than this many frames is evicted. It is written into the cache header word
+// `cacheStaleFrames` each frame. `HISTORY_CAP` bounds the sample count one
+// entry folds into its running average, so the blend weight of a new sample
+// never falls below `1 / HISTORY_CAP` and the cache keeps following the scene.
+// `STALE_FRAMES` keeps the value the header carried before it was named.
+// `HISTORY_CAP` is a starting value, not a measured one: the Phase 1 numbers
+// (the RCG-UPD-002 reconvergence frame count, the RCG-VAL-003 variance budget)
+// are what set it.
+pub const RADIANCE_CACHE_STALE_FRAMES: u32 = 4;
+pub const RADIANCE_CACHE_HISTORY_CAP: u32 = 16;
+
 // Caustic accumulation
 pub const CAUSTIC_FIXED_SCALE: f32 = 65536.0;
 
@@ -3538,6 +3551,8 @@ pub const SHADER_DEFINES: &[HeaderLine] = &[
     shader_define!(Float RADIANCE_CACHE_SCENE_SCALE),
     shader_define!(Float RADIANCE_CACHE_LOGARITHM_BASE),
     shader_define!(Float RADIANCE_CACHE_LEVEL_BIAS),
+    shader_define!(Uint RADIANCE_CACHE_STALE_FRAMES),
+    shader_define!(Uint RADIANCE_CACHE_HISTORY_CAP),
     HeaderLine::Blank,
     HeaderLine::Comment("Caustic accumulation"),
     shader_define!(Float CAUSTIC_FIXED_SCALE),

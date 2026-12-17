@@ -30,61 +30,111 @@ layout(std430, set = 0, binding = 12) coherent buffer RadianceCacheBuffer {
     RadianceCacheEntry entries[];
 } radianceCache;
 
-// Resolve pass: folds this frame's update writes into resolved entries,
-// caps history, evicts stale ones, and recomputes occupancy/evictions
-// (RCG-UPD-002, RCG-UPD-005). One workgroup processes 256 entries.
+// Resolve pass (RCG-UPD-002, RCG-UPD-005): folds this frame's update writes
+// into each entry's running average with a capped history, evicts entries no
+// update path wrote for `cacheStaleFrames`, and counts occupancy and evictions
+// for `gi.cache`. One invocation per entry.
 //
-// Per entry, each frame:
-//   if entry written this frame (age == cacheFrame):
-//       age = cacheFrame (kept, counted as occupied)
-//   else:
-//       age++
-//   if cacheFrame - age > cacheStaleFrames:
-//       evict (key = 0), count eviction
+// What the update pass leaves behind: `radianceCacheUpdateHit` overwrites
+// `radiance` with the raw sample, and sets `key` and `age = cacheFrame`. It
+// touches nothing else. So an entry with `age == cacheFrame` carries a fresh
+// sample in `radiance.rgb`, and the resolved value it replaces is gone from
+// `radiance`. The resolve pass therefore keeps the running average in the two
+// fields the update pass never writes (the include's `normalDir` is not read or
+// written by any pass, so its normal/confidence encoding is unused):
 //
-// The buffer is `coherent` so the main pass sees resolved entries
-// immediately after this dispatch (RCG-CACHE-001).
+//   normalDir.xyz  the resolved radiance, the running average
+//   normalDir.w    the number of samples folded into it, at most
+//                  RADIANCE_CACHE_HISTORY_CAP
+//   pad0           the key that average belongs to
+//
+// An entry whose `key` differs from `pad0` was (re)claimed by another voxel
+// since its last resolve, so the old average is not its own and is dropped.
+// After resolve `radiance.rgb == normalDir.xyz`, which is what the main pass's
+// `radianceCacheQuery` reads.
+//
+// The buffer is `coherent` so the main pass sees resolved entries immediately
+// after this dispatch (RCG-CACHE-001).
 layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 
+shared uint sOccupancy;
+shared uint sEvictions;
+
+// Every component finite: a NaN or infinite sample would stay in the average
+// until the entry went stale, and an entry that keeps being refreshed never does.
+bool isFiniteRgb(vec3 v) {
+    return !any(isnan(v)) && !any(isinf(v));
+}
+
+void evict(uint slot) {
+    radianceCache.entries[slot].key = 0u;
+    radianceCache.entries[slot].radiance = vec4(0.0);
+    radianceCache.entries[slot].normalDir = vec4(0.0);
+    radianceCache.entries[slot].pad0 = 0u;
+}
+
 void main() {
-    uint entryCount = radianceCache.cacheEntryCount;
-    uint base = gl_GlobalInvocationID.x * 256u;
+    if (gl_LocalInvocationIndex == 0u) {
+        sOccupancy = 0u;
+        sEvictions = 0u;
+    }
+    memoryBarrierShared();
+    barrier();
 
-    if (base >= entryCount) return;
+    uint slot = gl_GlobalInvocationID.x;
+    if (slot < radianceCache.cacheEntryCount) {
+        RadianceCacheEntry e = radianceCache.entries[slot];
 
-    // Local counters for this workgroup's slice.
-    uint localOccupancy = 0u;
-    uint localEvictions = 0u;
+        // key == 0 is an empty slot: nothing to fold, nothing to evict.
+        if (e.key != 0u) {
+            uint frame = radianceCache.cacheFrame;
+            // The history belongs to this entry's voxel only if it was last
+            // resolved under the same key.
+            bool ownHistory = (e.pad0 == e.key) && (e.normalDir.w >= 1.0);
+            bool live = true;
 
-    for (uint i = 0u; i < 256u && base + i < entryCount; ++i) {
-        RadianceCacheEntry e = radianceCache.entries[base + i];
+            if (e.age == frame) {
+                // Written this frame: fold the sample into the average.
+                vec3 sampleRgb = e.radiance.rgb;
+                if (isFiniteRgb(sampleRgb)) {
+                    uint count = 1u;
+                    vec3 resolved = sampleRgb;
+                    if (ownHistory) {
+                        count = min(uint(e.normalDir.w) + 1u, RADIANCE_CACHE_HISTORY_CAP);
+                        resolved = e.normalDir.xyz + (sampleRgb - e.normalDir.xyz) / float(count);
+                    }
+                    radianceCache.entries[slot].radiance = vec4(resolved, 1.0);
+                    radianceCache.entries[slot].normalDir = vec4(resolved, float(count));
+                    radianceCache.entries[slot].pad0 = e.key;
+                } else if (ownHistory) {
+                    // Keep what the voxel had; the bad sample is dropped.
+                    radianceCache.entries[slot].radiance = vec4(e.normalDir.xyz, 1.0);
+                } else {
+                    live = false;
+                }
+            } else if (frame - e.age > radianceCache.cacheStaleFrames) {
+                // Not written for longer than the stale limit.
+                live = false;
+            }
 
-        if (e.key == 0u) continue; // empty slot, nothing to do
-
-        bool freshThisFrame = (e.age == radianceCache.cacheFrame);
-
-        if (freshThisFrame) {
-            // Entry was written by this frame's update pass. Keep it and
-            // count as occupied.
-            radianceCache.entries[base + i].age = radianceCache.cacheFrame;
-            localOccupancy += 1u;
-        } else {
-            // Entry not written this frame. age is absolute frame of last write.
-            // Evict if it's been stale too long (RCG-UPD-002: staleFrameNumMax-style cap).
-            if (radianceCache.cacheFrame - e.age > radianceCache.cacheStaleFrames) {
-                radianceCache.entries[base + i].key = 0u;
-                radianceCache.entries[base + i].radiance = vec4(0.0);
-                radianceCache.entries[base + i].normalDir = vec4(0.0);
-                localEvictions += 1u;
+            if (live) {
+                atomicAdd(sOccupancy, 1u);
+            } else {
+                evict(slot);
+                atomicAdd(sEvictions, 1u);
             }
         }
     }
 
-    // Atomically commit this workgroup's counters to the header.
-    if (localOccupancy != 0u) {
-        atomicAdd(radianceCache.cacheOccupancy, localOccupancy);
-    }
-    if (localEvictions != 0u) {
-        atomicAdd(radianceCache.cacheEvictions, localEvictions);
+    // One global atomic per workgroup, not per entry.
+    memoryBarrierShared();
+    barrier();
+    if (gl_LocalInvocationIndex == 0u) {
+        if (sOccupancy != 0u) {
+            atomicAdd(radianceCache.cacheOccupancy, sOccupancy);
+        }
+        if (sEvictions != 0u) {
+            atomicAdd(radianceCache.cacheEvictions, sEvictions);
+        }
     }
 }

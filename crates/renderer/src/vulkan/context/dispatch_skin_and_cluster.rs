@@ -713,8 +713,9 @@ impl VulkanContext {
 
     /// Radiance cache update + resolve (RCG PRD), ahead of the main render
     /// pass's bounce-hit lookups. Recorded once this frame's TLAS and sky bake
-    /// are in. Behind `--rt-test-lod-telemetry` while the resolve pass does not
-    /// accumulate (RCG-UPD-002): a default frame looks the empty cache up,
+    /// are in. Behind `--rt-test-lod-telemetry` until the two passes' cost
+    /// (RCG-PERF-001, #7849) and A7 are measured with the resolve pass
+    /// accumulating (RCG-UPD-002): a default frame looks the empty cache up,
     /// misses and keeps its own path sample.
     pub(super) fn record_radiance_cache(&mut self, cmd: vk::CommandBuffer, frame: usize) {
         if !self.renderer_config.rt_test_lod_telemetry {

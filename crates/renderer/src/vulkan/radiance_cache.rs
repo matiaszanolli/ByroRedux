@@ -4,8 +4,10 @@
 //! [Radiance Cache and GI Coverage PRD](../prd/radiance-cache-gi-coverage.md).
 //! The update pass traces one path per `GpuRayBudget::cache_update_stride` pixel block with the
 //! walk the main pass runs (`include/path_walk.glsl`) and writes the light leaving the surface it
-//! reaches; the resolve pass evicts stale entries. It does not yet accumulate (RCG-UPD-002): an
-//! entry holds the latest sample written under its key.
+//! reaches; the resolve pass folds each frame's sample into the entry's running average with a
+//! capped history (`RADIANCE_CACHE_HISTORY_CAP`) and evicts entries no update path wrote for
+//! `RADIANCE_CACHE_STALE_FRAMES` (RCG-UPD-002). The average lives in the entry fields the update
+//! pass never writes; `crate::radiance_cache::resolve_entry` is its CPU reference.
 //!
 //! The cache buffer is a single device-local SSBO shared across frames
 //! (no double-buffering per frame in flight — RCG-MEM-001). It is zeroed and
@@ -52,6 +54,9 @@ const CACHE_BINDING: u32 = 12;
 
 /// `local_size_x` / `_y` of radiance_cache_update.comp: one invocation per update block.
 const UPDATE_WORKGROUP_SIZE: u32 = 8;
+
+/// `local_size_x` of radiance_cache_resolve.comp: one invocation per cache entry.
+const RESOLVE_WORKGROUP_SIZE: u32 = 256;
 
 /// Workgroups covering one update path per `stride × stride` block of `pixels`.
 fn update_group_count(pixels: u32, stride: u32) -> u32 {
@@ -526,7 +531,7 @@ impl RadianceCachePipeline {
                 &[self.resolve_sets[frame]],
                 &[],
             );
-            let resolve_groups = CACHE_ENTRY_COUNT.div_ceil(256);
+            let resolve_groups = CACHE_ENTRY_COUNT.div_ceil(RESOLVE_WORKGROUP_SIZE);
             device.cmd_dispatch(cmd, resolve_groups, 1, 1);
             if let Some(ref mut timers) = timers {
                 timers.cmd_end(super::gpu_timers::TimerPass::CacheResolve, device, cmd, frame);
@@ -554,12 +559,11 @@ impl RadianceCachePipeline {
     /// `cmd` must be recording outside a render pass, with the cache buffer
     /// created on `device`; the caller orders the write against other accesses.
     unsafe fn write_header(&self, device: &ash::Device, cmd: vk::CommandBuffer) {
-        let stale_frames: u32 = 4;
         let header: [u32; CACHE_HEADER_WORDS as usize] = [
             CACHE_ENTRY_COUNT,
             self.cache_frame,
             CACHE_LEVEL_COUNT,
-            stale_frames,
+            crate::shader_constants::RADIANCE_CACHE_STALE_FRAMES,
             0,
             0,
         ];
@@ -811,6 +815,35 @@ mod tests {
         assert!(shader.contains(&format!(
             "layout(local_size_x = {size}, local_size_y = {size}, local_size_z = 1) in;"
         )));
+    }
+
+    /// One invocation per entry: the dispatch has to cover every slot, and the
+    /// shader's workgroup width is the constant the dispatch divides by.
+    #[test]
+    fn resolve_dispatch_covers_every_entry() {
+        assert!(
+            u64::from(CACHE_ENTRY_COUNT.div_ceil(RESOLVE_WORKGROUP_SIZE))
+                * u64::from(RESOLVE_WORKGROUP_SIZE)
+                >= u64::from(CACHE_ENTRY_COUNT)
+        );
+        let shader = include_str!("../../shaders/radiance_cache_resolve.comp");
+        assert!(shader.contains(&format!(
+            "layout(local_size_x = {RESOLVE_WORKGROUP_SIZE}, local_size_y = 1, local_size_z = 1) in;"
+        )));
+        assert!(
+            shader.contains("uint slot = gl_GlobalInvocationID.x;"),
+            "the shader folds one entry per invocation"
+        );
+    }
+
+    /// The header's stale limit is the named constant, not a literal that can
+    /// drift from the one the PRD publishes.
+    #[test]
+    fn the_header_carries_the_named_stale_limit() {
+        let source = crate::source_scan::production_text(include_str!("radiance_cache.rs"));
+        let write = &source[source.find("unsafe fn write_header(").expect("write_header")..];
+        let write = &write[..write.find("cmd_update_buffer").expect("the buffer write")];
+        assert!(write.contains("RADIANCE_CACHE_STALE_FRAMES"));
     }
 
     #[test]
