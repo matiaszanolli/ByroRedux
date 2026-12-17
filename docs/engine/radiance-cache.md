@@ -99,25 +99,29 @@ The cache level for a surface point is a function of **distance from the camera 
 
 ```glsl
 // Three named constants (shader_constants.glsl), generated-header test pins them:
-//   RADIANCE_CACHE_SCENE_SCALE   — world units per level-0 voxel
-//   RADIANCE_CACHE_LOGARITHM_BASE — base of the logarithmic level series
-//   RADIANCE_CACHE_LEVEL_BIAS    — near-clamp bias in voxels
+//   RADIANCE_CACHE_SCENE_SCALE   — voxel edge at level 0, world units: the minimum voxel (17.5 BU, 25 cm)
+//   RADIANCE_CACHE_LOGARITHM_BASE — ratio of the voxel edges of consecutive levels (4)
+//   RADIANCE_CACHE_LEVEL_BIAS    — distance from which the levels climb, world units (350 BU)
 uint radianceCacheLevel(vec3 worldPos, vec3 cameraPos) {
     float dist = distance(worldPos, cameraPos);
-    float logDist = log(dist * RADIANCE_CACHE_LOGARITHM_BASE + 1.0) /
-                    log(RADIANCE_CACHE_LOGARITHM_BASE);
-    float levelF = (dist - RADIANCE_CACHE_LEVEL_BIAS) / RADIANCE_CACHE_SCENE_SCALE + logDist;
-    return clamp(uint(floor(levelF)), 0u, cacheLevelCount - 1);
+    float levelF = log(max(dist / RADIANCE_CACHE_LEVEL_BIAS, 1.0)) /
+                   log(RADIANCE_CACHE_LOGARITHM_BASE);
+    return min(uint(floor(levelF)), cacheLevelCount - 1);
 }
 ```
+
+A logarithmic series: the voxel edge of level k is `SCENE_SCALE × BASE^k`, and level k starts at `BIAS × BASE^k`. From `BIAS`
+outward the ratio of voxel edge to distance lies in `(SCENE_SCALE / (BIAS × BASE), SCENE_SCALE / BIAS]`, 0.0125 to 0.05 with the
+constants above, and the 400,000 BU far plane is in level 5 of 8.
 
 - **No screen derivative, no surface angle** as input (RCG-LOD-003): a grazing wall and a face-on
   surface at the same distance map to the same level — this is exactly what the old `rtLOD` gate got
   wrong.
 - **Independent of render resolution and FSR** (RCG-LOD-005): `worldPos` and `cameraPos` are world-space;
   nothing here reads `gl_FragCoord`, screen derivatives, or the upscaler's quality mode.
-- **Near clamp**: `RADIANCE_CACHE_LEVEL_BIAS` keeps contact-scale GI sharp at small distances
-  (RCG-LOD-004); the band (voxel screen size across near clamp to far plane) is published in Phase 1.
+- **Near clamp**: nearer than `RADIANCE_CACHE_LEVEL_BIAS` the minimum voxel, `RADIANCE_CACHE_SCENE_SCALE`, holds, so contact-scale
+  GI stays sharp (RCG-LOD-004) and the ratio of voxel edge to distance rises above the band, to 3.5 at the 5 BU near plane. The band
+  is published: 0.0125 to 0.05 from 350 BU outward ([level band](../audits/RCG_phase1_level_band_2026-12-17.md)).
 
 ---
 
