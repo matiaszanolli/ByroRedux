@@ -192,6 +192,14 @@ Each frame, the update pass traces paths from a **sparse subset** of visible sur
   `stride × stride` pixel block; `stride == 0` disables updates (tier 0 floor, cold start).
   SHaRC's published example is one pixel per 5×5 block (~4%); this engine's value is set in Phase 1
   against the A7 gate (PRD §5 RCG-UPD-001).
+- **Launch order**: the block a thread traces is a per-frame pseudo-random bijection of the dispatch's
+  thread grid (`updateBlockOfThread`), not the thread's own position. The include's update keeps
+  the last sample written to a voxel, and the GPU launches threads in grid order, so a fixed
+  mapping made the late rows of the screen the survivors; measured on the box rung, the survivor ran
+  1.37 times the voxel's mean as built and 0.92 with this order ([order
+  experiment](../audits/RCG_phase1_order_experiment_2026-12-17.md)). The order removes that bias,
+  not the seed-to-seed spread, which one sample per voxel per frame leaves. A CPU mirror in
+  `vulkan/radiance_cache.rs` pins that every block is still traced once.
 - **Same scene as the main pass**: the update shader includes the same hit and coverage code as
   `triangle.frag`'s path walk — same TLAS masks, same alpha-coverage test, same glass handling
   (RCG-UPD-004). A contract test pins this.

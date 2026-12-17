@@ -817,6 +817,100 @@ mod tests {
         )));
     }
 
+    /// The `a` of `updateBlockOfThread`'s `l -> (a * l + h) mod n`, picked by `frame & 3`.
+    const UPDATE_ORDER_MULTIPLIERS: [u64; 4] = [4294967291, 4294967279, 4294967231, 4294967197];
+
+    /// CPU mirror of `updateBlockOfThread` in radiance_cache_update.comp: the block the thread at
+    /// `thread` of a `grid`-thread dispatch traces on `frame`.
+    fn update_block_of_thread(thread: (u32, u32), grid: (u32, u32), frame: u32) -> (u32, u32) {
+        let n = u64::from(grid.0) * u64::from(grid.1);
+        let l = u64::from(thread.1) * u64::from(grid.0) + u64::from(thread.0);
+        let mut h = frame.wrapping_mul(2654435761);
+        h ^= h >> 15;
+        h = h.wrapping_mul(2246822519);
+        h ^= h >> 13;
+        let a = UPDATE_ORDER_MULTIPLIERS[(frame & 3) as usize];
+        let p = (a * l + u64::from(h)) % n;
+        ((p % u64::from(grid.0)) as u32, (p / u64::from(grid.0)) as u32)
+    }
+
+    /// The thread grid of a `width x height` render at `stride`, as the dispatch rounds it up.
+    fn update_thread_grid(width: u32, height: u32, stride: u32) -> (u32, u32) {
+        (
+            update_group_count(width, stride) * UPDATE_WORKGROUP_SIZE,
+            update_group_count(height, stride) * UPDATE_WORKGROUP_SIZE,
+        )
+    }
+
+    /// Reordering the threads must not drop or repeat a block: every block of the padded grid is
+    /// traced exactly once on every frame, for the grids the tiers launch (stride 4 to 8 at 720p,
+    /// 1080p and 4K), the multiplier each `frame & 3` picks, and a frame counter near the wrap.
+    #[test]
+    fn the_update_launch_order_traces_every_block_once() {
+        use super::super::scene_buffer::CACHE_UPDATE_STRIDE_BY_TIER;
+        let frames = [0, 1, 2, 3, 4, 77, 1_000_003, u32::MAX - 1, u32::MAX];
+        for (width, height) in [(1280, 720), (1920, 1080), (3840, 2160)] {
+            for stride in CACHE_UPDATE_STRIDE_BY_TIER {
+                let grid = update_thread_grid(width, height, stride);
+                let n = (grid.0 * grid.1) as usize;
+                // Every frame at 720p; the larger grids take the frames that exercise each multiplier.
+                let frames: &[u32] = if width == 1280 { &frames } else { &frames[..5] };
+                for &frame in frames {
+                    let mut seen = vec![false; n];
+                    for y in 0..grid.1 {
+                        for x in 0..grid.0 {
+                            let (bx, by) = update_block_of_thread((x, y), grid, frame);
+                            assert!(bx < grid.0 && by < grid.1, "{width}x{height}/{stride} frame {frame}");
+                            let slot = &mut seen[(by * grid.0 + bx) as usize];
+                            assert!(!*slot, "block ({bx}, {by}) traced twice: {width}x{height}/{stride} frame {frame}");
+                            *slot = true;
+                        }
+                    }
+                    assert!(seen.iter().all(|&s| s), "{width}x{height}/{stride} frame {frame}");
+                }
+            }
+        }
+    }
+
+    /// The bijection needs each multiplier coprime with the thread count: a prime above every
+    /// count a launch can reach is. The shader carries exactly these constants and has no thread
+    /// that keeps its own block.
+    #[test]
+    fn the_update_launch_order_multipliers_are_prime_and_in_the_shader() {
+        // 8K at stride 4, rounded to workgroups, is under 2^22 threads; the bound leaves room.
+        let largest_grid = 1u64 << 26;
+        for a in UPDATE_ORDER_MULTIPLIERS {
+            assert!(a > largest_grid && a < (1 << 32));
+            assert!((2..=65_536u64).all(|d| a % d != 0), "{a} has a factor below 2^16, so it is not prime");
+        }
+        let shader = include_str!("../../shaders/radiance_cache_update.comp");
+        for a in UPDATE_ORDER_MULTIPLIERS {
+            assert!(shader.contains(&format!("{a}ul")), "the shader lost the multiplier {a}");
+        }
+        assert!(shader.contains("uvec2 block = updateBlockOfThread(gl_GlobalInvocationID.xy, frame);"));
+        assert!(!shader.contains("uvec2 block = gl_GlobalInvocationID.xy;"));
+    }
+
+    /// What the order is for: the thread the GPU launches late must not always trace a late row.
+    /// Launch order is the index `l`; the last quarter of it, as built, traces the last quarter of
+    /// the rows (mean row 0.875 of the grid). Averaged over 64 frames the mean row of that quarter
+    /// has to sit near the middle of the grid instead.
+    #[test]
+    fn the_last_launched_threads_do_not_trace_the_last_rows() {
+        let grid = update_thread_grid(1280, 720, 5);
+        let n = grid.0 * grid.1;
+        let mut mean_row = 0.0;
+        for frame in 0..64 {
+            let mut sum = 0.0;
+            for l in n - n / 4..n {
+                let (_, row) = update_block_of_thread((l % grid.0, l / grid.0), grid, frame);
+                sum += f64::from(row) / f64::from(grid.1 - 1);
+            }
+            mean_row += sum / f64::from(n / 4) / 64.0;
+        }
+        assert!((0.45..0.55).contains(&mean_row), "the last quarter of the launch traces mean row {mean_row:.3}");
+    }
+
     /// One invocation per entry: the dispatch has to cover every slot, and the
     /// shader's workgroup width is the constant the dispatch divides by.
     #[test]

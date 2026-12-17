@@ -36,6 +36,36 @@ layout(push_constant) uniform RenderExtentPC {
 // Matches `UPDATE_WORKGROUP_SIZE` in vulkan/radiance_cache.rs.
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
+// The block a thread traces this frame: a per-frame pseudo-random bijection of the dispatch's
+// thread grid, so every block is still traced exactly once. The include's update keeps only the
+// last sample written to a voxel, and the GPU launches threads in grid order, so with a fixed
+// block per thread the survivor always came from the late rows of the screen: 1.37 +- 0.18 times
+// the mean of the voxel's samples on the box rung, against 0.92 +- 0.12 with this order
+// (docs/audits/RCG_phase1_order_experiment_2026-12-17.md). Why a late sample runs brighter is not
+// explained there, and this order removes the bias, not the spread.
+//
+// `l -> (a * l + h) mod n` is a bijection of [0, n) when `a` is coprime with `n`. Each `a` below
+// is prime and above every thread count this pass launches, so it is. The arithmetic is 64-bit:
+// a * l reaches 2^52. A CPU mirror in vulkan/radiance_cache.rs tests pins the constants and the
+// bijection.
+uvec2 updateBlockOfThread(uvec2 thread, uint frame) {
+    uint tw = gl_NumWorkGroups.x * gl_WorkGroupSize.x;
+    uint th = gl_NumWorkGroups.y * gl_WorkGroupSize.y;
+    uint n = tw * th;
+    uint l = thread.y * tw + thread.x;
+    uint h = frame * 2654435761u;
+    h ^= h >> 15;
+    h *= 2246822519u;
+    h ^= h >> 13;
+    uint64_t a = 4294967291ul;
+    uint pick = frame & 3u;
+    if (pick == 1u) a = 4294967279ul;
+    else if (pick == 2u) a = 4294967231ul;
+    else if (pick == 3u) a = 4294967197ul;
+    uint p = uint((a * uint64_t(l) + uint64_t(h)) % uint64_t(n));
+    return uvec2(p % tw, p / tw);
+}
+
 void main() {
     uint stride = rayBudget.cacheUpdateStride;
     uint dbgFlags = floatBitsToUint(jitter.z);
@@ -46,7 +76,7 @@ void main() {
     }
 
     uint frame = uint(cameraPos.w);
-    uvec2 block = gl_GlobalInvocationID.xy;
+    uvec2 block = updateBlockOfThread(gl_GlobalInvocationID.xy, frame);
     uvec2 pixel = block * stride
         + uvec2(hash2_pixel_frame(block, ~frame) * float(stride));
     if (any(greaterThanEqual(pixel, pc.renderExtent))) return;
