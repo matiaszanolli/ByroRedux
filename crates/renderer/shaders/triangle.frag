@@ -4921,6 +4921,11 @@ void main() {
     // lights, so conductors no longer turn into Lambertian color emitters.
     vec3 indirect = vec3(0.0);
     float tracedDiffuseWeight = 0.0;
+    // RCG-DBG-001 — what the cache lookup did on this pixel, for `render.debug radiance_cache`:
+    // 0 = no lookup (the pixel was not GI-traced, or its path found no surface), 1 = miss, 2 = hit;
+    // the level is the one the lookup keyed on, and is only filled while the view is selected.
+    uint cacheViewState = 0u;
+    uint cacheViewLevel = 0u;
     // Gate GI on the surface's actual EMISSION (luminance), not the bare
     // `emissiveMult`: `Material::default()` ships `emissive_mult = 1.0`
     // with a zero emissive colour, so a plain `emissiveMult < 0.01` test
@@ -5049,6 +5054,10 @@ void main() {
                 atomicAdd(rayBudget.rtCacheResolved, 1u);
             } else {
                 atomicAdd(rayBudget.rtCacheMisses, 1u);
+            }
+            if (viewRadianceCache && path.hasSurface) {
+                cacheViewState = cacheResolved ? 2u : 1u;
+                cacheViewLevel = radianceCacheLevel(path.surfacePos, cameraPos.xyz);
             }
             float boundedPathLum = pathLuminance(boundedPathSample);
             if (boundedPathLum > GI_SAMPLE_LUMINANCE_CLAMP && (renderDebug.z & 2u) == 0u) {
@@ -5334,10 +5343,23 @@ void main() {
         outRawIndirect = vec4(0.0);
         outAlbedo = vec4(1.0);
     } else if (viewRadianceCache) {
-        // RCG-DBG-001 — the radiance cache's level and hit per pixel. Magenta is "no sample": the cache's
-        // lookup does not exist yet, so every fragment reports none. The include's author gives this branch
-        // the level and hit encoding once the lookup runs; nothing else needs to change for the view.
-        outColor = vec4(1.0, 0.0, 1.0, 1.0);
+        // RCG-DBG-001 — the radiance cache's level and hit per pixel, one lookup per pixel per frame.
+        // Magenta is "no sample": the pixel was not GI-traced, or its path found no surface to look up.
+        // A miss is grey, black at level 0 to white at the top level. A hit is the same level as a hue,
+        // blue at level 0 to red at the top level, so a hit and a miss at one level differ in colour,
+        // not in brightness alone.
+        vec3 cacheViewColor = vec3(1.0, 0.0, 1.0);
+        if (cacheViewState != 0u) {
+            float levelT = float(cacheViewLevel) / float(max(radianceCache.cacheLevelCount, 2u) - 1u);
+            if (cacheViewState == 2u) {
+                float hue = (1.0 - clamp(levelT, 0.0, 1.0)) * (2.0 / 3.0);
+                cacheViewColor = clamp(abs(fract(hue + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0,
+                                       0.0, 1.0);
+            } else {
+                cacheViewColor = vec3(clamp(levelT, 0.0, 1.0));
+            }
+        }
+        outColor = vec4(cacheViewColor, 1.0);
         outRawIndirect = vec4(0.0);
         outAlbedo = vec4(1.0);
     } else if (viewGiEligible) {

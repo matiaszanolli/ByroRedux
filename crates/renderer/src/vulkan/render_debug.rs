@@ -400,6 +400,33 @@ mod tests {
         assert!(frag.contains("} else if (viewRadianceCache) {"), "the main pass must draw the view");
     }
 
+    /// RCG-DBG-001 — the radiance-cache view shows the lookup's level and whether it hit, not a constant. The lookup
+    /// site records the state (1 miss, 2 hit) and the level it keyed on, only while the view is selected so the
+    /// level function runs once per pixel otherwise; the view branch reads both, scales the level by the header's
+    /// `cacheLevelCount`, and keeps magenta for the pixels that did no lookup.
+    #[test]
+    fn the_radiance_cache_view_reports_the_lookups_level_and_hit() {
+        let frag = include_str!("../../shaders/triangle.frag");
+        let lookup = frag.find("radianceCacheQuery(path.surfacePos").expect("the lookup site");
+        let site = &frag[lookup..lookup + frag[lookup..].find("float boundedPathLum").expect("end of the site")];
+        assert!(site.contains("if (viewRadianceCache && path.hasSurface) {"));
+        assert!(site.contains("cacheViewState = cacheResolved ? 2u : 1u;"));
+        assert!(site.contains("cacheViewLevel = radianceCacheLevel(path.surfacePos, cameraPos.xyz);"));
+        let view = frag.find("} else if (viewRadianceCache) {").expect("the view branch");
+        let branch = &frag[view..view + frag[view..].find("} else if (viewGiEligible) {").expect("next view")];
+        for needle in ["cacheViewState != 0u", "cacheViewState == 2u", "cacheViewLevel", "radianceCache.cacheLevelCount"] {
+            assert!(branch.contains(needle), "the view branch must read `{needle}`");
+        }
+        assert!(
+            branch.contains("vec3 cacheViewColor = vec3(1.0, 0.0, 1.0);"),
+            "magenta stays the colour of a pixel that did no lookup"
+        );
+        assert!(
+            !branch.contains("outColor = vec4(1.0, 0.0, 1.0, 1.0);"),
+            "the view must not paint a constant"
+        );
+    }
+
     /// SMM-OBS-003 / -007 — both PBR views are named and selectable, and the main pass draws them unlit. On a map-less mirror they
     /// show what the traced-hit sampling read at the reflection hit: the same function the path loop calls.
     #[test]
