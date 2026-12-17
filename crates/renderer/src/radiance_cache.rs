@@ -54,7 +54,8 @@ pub fn radiance_cache_hash(level: u32, qpos: [i32; 3]) -> u32 {
 // Mirrors `radianceCacheLevel` in radiance_cache.glsl. Level selection uses
 // camera distance alone: no screen derivative, no surface angle (RCG-LOD-003),
 // resolution- and FSR-independent (RCG-LOD-005). `level_count` is the runtime
-// `cacheLevelCount` and bounds the result.
+// `cacheLevelCount` and bounds the result. A logarithmic series: level =
+// floor(log_BASE(dist / BIAS)), never below 0 (RCG-LOD-001, -004).
 pub fn radiance_cache_level(
     world_pos: [f32; 3],
     camera_pos: [f32; 3],
@@ -66,12 +67,8 @@ pub fn radiance_cache_level(
         world_pos[2] - camera_pos[2],
     ];
     let dist = (diff[0] * diff[0] + diff[1] * diff[1] + diff[2] * diff[2]).sqrt();
-    let base = RADIANCE_CACHE_LOGARITHM_BASE;
-    let log_dist = (dist * base + 1.0).ln() / base.ln();
-    let level_f = (dist - RADIANCE_CACHE_LEVEL_BIAS) / RADIANCE_CACHE_SCENE_SCALE + log_dist;
-    let mut level = level_f.floor() as i32;
-    level = level.clamp(0, level_count.saturating_sub(1) as i32);
-    level as u32
+    let level_f = (dist / RADIANCE_CACHE_LEVEL_BIAS).max(1.0).ln() / RADIANCE_CACHE_LOGARITHM_BASE.ln();
+    (level_f.floor() as u32).min(level_count.saturating_sub(1))
 }
 
 // ── Level band (RCG-LOD-001) ──────────────────────────────────────────
@@ -349,20 +346,41 @@ mod tests {
     }
     // ── Level band (RCG-LOD-001) ──────────────────────────────────────
 
-    /// Measured 2026-12-17 over the engine's range, the 5 BU near plane to the 400,000 BU far plane with
-    /// the eight levels the buffer carries. The scheme does not hold a band: a voxel is 74 to 6,600 times
-    /// as wide as its distance from the camera, and at the top level the ratio falls again with
-    /// distance. This pins that measurement (docs/audits/RCG_phase1_cache_measurements_2026-12-17.md);
-    /// when the scheme changes to meet RCG-LOD-001 this test is replaced by an assertion of the band
-    /// the owner writes, using `voxel_edge_per_distance_band`.
+    /// RCG-LOD-001, published 2026-12-17: from the bias (350 BU, 5 m) out to the 400,000 BU far plane a
+    /// voxel's edge is 0.0125 to 0.05 of its distance from the camera, a band one level ratio wide. The scheme it
+    /// replaced held 2.6 to 6,630 over 5 to 400,000 BU (docs/audits/RCG_phase1_cache_measurements_2026-12-17.md).
+    /// The far plane sits in level 5 of the eight, so the top-level clamp never decides the band.
     #[test]
-    fn the_voxel_to_distance_band_today() {
-        let (low, high) = voxel_edge_per_distance_band(5.0, 400_000.0, LEVEL_COUNT, 200_000);
-        assert!((low - 2.62).abs() < 0.05, "smallest ratio {low}");
-        assert!((high - 6630.0).abs() < 70.0, "largest ratio {high}");
-        assert!(high / low > 1000.0, "spread {}", high / low);
-        // The level reaches the top by 160 BU, about 2.3 m.
-        assert_eq!(radiance_cache_level([160.0, 0.0, 0.0], [0.0; 3], LEVEL_COUNT), LEVEL_COUNT - 1);
+    fn the_voxel_to_distance_band_holds_from_the_bias_to_the_far_plane() {
+        let (low, high) =
+            voxel_edge_per_distance_band(RADIANCE_CACHE_LEVEL_BIAS, 400_000.0, LEVEL_COUNT, 200_000);
+        assert!(low >= 0.0125 * 0.999, "smallest edge / distance {low} is under the band");
+        assert!(high <= 0.05 * 1.001, "largest edge / distance {high} is over the band");
+        assert!(low < 0.01255 && high > 0.04995, "the series uses the whole band: {low} to {high}");
+        assert_eq!(radiance_cache_level([400_000.0, 0.0, 0.0], [0.0; 3], LEVEL_COUNT), 5);
+    }
+
+    /// RCG-LOD-004: the minimum voxel is stated and bounded. Level 0, the 17.5 BU (25 cm) voxel, holds every point
+    /// out to the bias times the level ratio, 1,400 BU, so nearer than the bias the ratio rises above the band:
+    /// 3.5 at the 5 BU near plane.
+    #[test]
+    fn the_minimum_voxel_is_level_zero_inside_the_bias() {
+        assert_eq!(radiance_cache_voxel_edge(0), 17.5);
+        for d in [0.0, 5.0, 40.0, RADIANCE_CACHE_LEVEL_BIAS, 1390.0] {
+            assert_eq!(radiance_cache_level([d, 0.0, 0.0], [0.0; 3], LEVEL_COUNT), 0, "distance {d}");
+        }
+        assert_eq!(radiance_cache_level([1410.0, 0.0, 0.0], [0.0; 3], LEVEL_COUNT), 1);
+        let (_, high) = voxel_edge_per_distance_band(5.0, 5.0, LEVEL_COUNT, 1);
+        assert!((high - 3.5).abs() < 1e-4, "edge / distance at the near plane: {high}");
+    }
+
+    /// The three constants move together: the band's upper ratio is `scale / bias` and its width is `base`.
+    /// Changing one alone would change the published band, so this fails until the band is republished.
+    #[test]
+    fn the_level_constants_agree_with_the_published_band() {
+        assert!((RADIANCE_CACHE_SCENE_SCALE / RADIANCE_CACHE_LEVEL_BIAS - 0.05).abs() < 1e-6);
+        assert_eq!(RADIANCE_CACHE_LOGARITHM_BASE, 4.0);
+        assert!(LEVEL_COUNT >= 6, "the far plane needs level 5, so six levels");
     }
 
     // ── Resolve (RCG-UPD-002) ─────────────────────────────────────────

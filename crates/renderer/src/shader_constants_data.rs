@@ -1604,12 +1604,14 @@ pub const GI_SAMPLE_LUMINANCE_CLAMP: f32 = std::f32::consts::PI;
 // docs/prd/radiance-cache-gi-coverage.md; design docs/engine/radiance-cache.md).
 // Level selection uses camera distance alone on a logarithmic series
 // (RCG-LOD-001/-003/-004/-005); sceneScale, logarithmBase, and levelBias are
-// the three named constants. RCG-LOD-004 publishes the band near the camera.
-// Refit 2026-12-13: SCENE_SCALE=64, LOGARITHM_BASE=4, LEVEL_BIAS=8
-// spreads levels across 0..1000+ BU instead of saturating at 24 BU.
-pub const RADIANCE_CACHE_SCENE_SCALE: f32 = 64.0;
+// the three named constants. SCENE_SCALE is the minimum voxel edge (RCG-LOD-004):
+// 17.5 BU, 25 cm at 70 BU per metre. LEVEL_BIAS is the distance from which the
+// levels climb, SCENE_SCALE / 0.05, 350 BU (5 m). From there on a voxel's edge is
+// 0.0125 to 0.05 of its distance from the camera (the RCG-LOD-001 band, 2026-12-17);
+// the 2026-12-13 refit (64, 4, 8) held no band, 2.6 to 6,630 over 5 to 400,000 BU.
+pub const RADIANCE_CACHE_SCENE_SCALE: f32 = 17.5;
 pub const RADIANCE_CACHE_LOGARITHM_BASE: f32 = 4.0;
-pub const RADIANCE_CACHE_LEVEL_BIAS: f32 = 8.0;
+pub const RADIANCE_CACHE_LEVEL_BIAS: f32 = 350.0;
 
 // Radiance cache resolve (RCG-UPD-002): the two named knobs of the resolve pass.
 // `STALE_FRAMES` is the eviction age: an entry no update path wrote for more

@@ -24,9 +24,14 @@
 // crates/renderer/src/shader_constants_data.rs (added in the same commit as
 // this include; RCG-LOD-004 names them).
 //
-//   RADIANCE_CACHE_SCENE_SCALE    — world units per level-0 voxel
-//   RADIANCE_CACHE_LOGARITHM_BASE — base of the logarithmic level series
-//   RADIANCE_CACHE_LEVEL_BIAS     — near-clamp bias in voxels
+//   RADIANCE_CACHE_SCENE_SCALE    — voxel edge at level 0, world units: the
+//                                   minimum voxel (RCG-LOD-004)
+//   RADIANCE_CACHE_LOGARITHM_BASE — ratio of the voxel edges of consecutive
+//                                   levels
+//   RADIANCE_CACHE_LEVEL_BIAS     — camera distance, world units, from which the
+//                                   levels climb: level k starts at
+//                                   BIAS * BASE^k, and level 0 also holds
+//                                   everything nearer
 //
 // Level selection uses camera distance alone: no screen derivative, no
 // surface angle (RCG-LOD-003), resolution- and FSR-independent (RCG-LOD-005).
@@ -100,13 +105,18 @@ uint radianceCacheHash(uint level, ivec3 qpos) {
 // no angle, so a grazing wall and a face-on surface at the same distance map
 // to the same level (RCG-LOD-003). Independent of render resolution and FSR
 // (RCG-LOD-005).
+//
+// A logarithmic series (RCG-LOD-001): level = floor(log_BASE(dist / BIAS)),
+// never below 0. Level k's voxel edge is SCENE_SCALE * BASE^k, so from BIAS
+// outward the ratio of voxel edge to distance stays in
+// (SCENE_SCALE / (BIAS * BASE), SCENE_SCALE / BIAS], a band one BASE wide
+// (0.0125 to 0.05 with 17.5, 4 and 350). Nearer than BIAS the minimum voxel
+// holds and the ratio rises above the band (RCG-LOD-004).
 uint radianceCacheLevel(vec3 worldPos, vec3 cameraPos) {
     float dist = distance(worldPos, cameraPos);
-    float logDist = log(dist * float(RADIANCE_CACHE_LOGARITHM_BASE) + 1.0) /
-                    log(float(RADIANCE_CACHE_LOGARITHM_BASE));
-    float levelF = (dist - float(RADIANCE_CACHE_LEVEL_BIAS)) /
-                   float(RADIANCE_CACHE_SCENE_SCALE) + logDist;
-    return clamp(uint(floor(levelF)), 0u, radianceCache.cacheLevelCount - 1u);
+    float levelF = log(max(dist / float(RADIANCE_CACHE_LEVEL_BIAS), 1.0)) /
+                   log(float(RADIANCE_CACHE_LOGARITHM_BASE));
+    return min(uint(floor(levelF)), radianceCache.cacheLevelCount - 1u);
 }
 
 // ── Query ─────────────────────────────────────────────────────────────
