@@ -290,7 +290,7 @@ main pass's path walk passes (RCG-CACHE-002).
 
 | ID | Observable | Where |
 |----|-----------|-------|
-| RCG-DBG-001 | Render debug view mode 21 (`radiance_cache`): each pixel's cache level and hit/miss; magenta = no sample until the lookup exists | `triangle.frag` view branch (slot exists today) |
+| RCG-DBG-001 | Render debug view mode 21 (`radiance_cache`): each pixel's cache level and hit/miss; hit = hue by level (blue to red), miss = grey by level, magenta = no lookup (not GI-traced, or no surface) | `triangle.frag` view branch (built, `a06cc54c2`) |
 | RCG-DBG-002 | `rt-lod-telemetry:` line: `gi_traced`, `rtCacheResolved`, `rtCacheMisses`; `gi_lod_culled` reads 0 after Phase 2 | `scripts/rt-lod-sweep.sh`, `rt-lod-telemetry:` line |
 | RCG-DBG-003 | `gi.cache` console command: occupancy, evictions, per-level voxel edge, update fraction, miss fraction, coverage per visibility class | Command registry + [Debug CLI](debug-cli.md) |
 
