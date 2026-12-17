@@ -1,0 +1,22 @@
+arm	update	blocks_that_trace	launch_order	region	mean_energy_deficit	std_over_seeds	se_of_mean	relerr_mean	relerr_p95	seeds
+ord-asis	overwrite	all rows	as built	box_floor	-0.103	0.170	0.076	0.294	0.919	-0.352 0.15 -0.034 -0.131 -0.267 0.017
+ord-asis	overwrite	all rows	as built	box_back	-0.293	0.150	0.067	0.349	0.802	-0.529 -0.187 -0.257 -0.21 -0.46 -0.116
+ord-asis	overwrite	all rows	as built	box_ceiling	-0.254	0.145	0.065	0.290	0.676	-0.49 -0.074 -0.192 -0.241 -0.395 -0.132
+ord-perm	overwrite	all rows	permuted	box_floor	+0.243	0.151	0.067	0.337	0.735	0.06 0.274 0.472 0.23 0.058 0.365
+ord-perm	overwrite	all rows	permuted	box_back	+0.285	0.089	0.040	0.319	0.666	0.298 0.288 0.401 0.235 0.125 0.36
+ord-perm	overwrite	all rows	permuted	box_ceiling	+0.139	0.140	0.062	0.261	0.694	-0.001 0.191 0.328 0.088 -0.053 0.279
+ord-rev	overwrite	all rows	reversed	box_floor	+0.387	0.115	0.052	0.462	0.853	0.518 0.487 0.167 0.42 0.397 0.331
+ord-rev	overwrite	all rows	reversed	box_back	+0.220	0.188	0.084	0.351	0.677	0.437 0.36 -0.128 0.32 0.23 0.101
+ord-rev	overwrite	all rows	reversed	box_ceiling	+0.237	0.142	0.063	0.279	0.648	0.4 0.367 -0.03 0.271 0.247 0.169
+ow-lastq	overwrite	last quarter of rows	as built	box_floor	-0.094	0.190	0.085	0.302	0.921	-0.271 -0.156 -0.293 0.203 -0.171 0.122
+ow-lastq	overwrite	last quarter of rows	as built	box_back	-0.070	0.096	0.043	0.246	0.627	-0.15 -0.104 -0.024 0.082 -0.211 -0.016
+ow-lastq	overwrite	last quarter of rows	as built	box_ceiling	-0.188	0.161	0.072	0.280	0.722	-0.318 -0.266 -0.336 0.075 -0.279 -0.007
+ow-lastq-perm	overwrite	last quarter of rows	permuted	box_floor	+0.401	0.040	0.018	0.426	0.854	0.445 0.366 0.338 0.386 0.443 0.427
+ow-lastq-perm	overwrite	last quarter of rows	permuted	box_back	+0.296	0.080	0.036	0.352	0.728	0.322 0.389 0.279 0.139 0.36 0.286
+ow-lastq-perm	overwrite	last quarter of rows	permuted	box_ceiling	+0.258	0.034	0.015	0.302	0.750	0.286 0.231 0.241 0.206 0.305 0.279
+rows-last	accumulate	last quarter of rows	as built	box_floor	+0.234	0.004	0.002	0.304	0.663	0.231 0.24 0.233 0.233 0.229 0.236
+rows-last	accumulate	last quarter of rows	as built	box_back	+0.132	0.004	0.002	0.231	0.532	0.127 0.138 0.131 0.129 0.132 0.136
+rows-last	accumulate	last quarter of rows	as built	box_ceiling	+0.099	0.003	0.002	0.169	0.505	0.096 0.105 0.099 0.096 0.097 0.103
+rows-first	accumulate	first quarter of rows	as built	box_floor	+0.366	0.004	0.002	0.427	0.796	0.361 0.371 0.366 0.363 0.371 0.366
+rows-first	accumulate	first quarter of rows	as built	box_back	+0.253	0.004	0.002	0.319	0.643	0.247 0.259 0.253 0.248 0.256 0.255
+rows-first	accumulate	first quarter of rows	as built	box_ceiling	+0.231	0.005	0.002	0.244	0.621	0.223 0.237 0.23 0.228 0.234 0.232

@@ -62,11 +62,10 @@ brackets), averaged over the six seeds:
   For the overwrite arm that excess also carries the seed-to-seed variance, so the two are not a like-for-like pair.
 - **Entries.** 8, 111–112 and 2,195 of 1,048,576 slots as read by `gi.cache` at the end of a held run; the same in both arms at each
   size, except 111 against 112 at 1 m.
-- **Not tested: why a last-writer update would be biased.** The experiment shows that it is (the shift exceeds the seed noise) and
-  not why. Candidates, none checked: invocation order within a frame correlates with screen position, so the surviving sample is not
-  a uniform draw from the voxel's paths; the include's write is not atomic, so a torn write can pair one writer's radiance with
-  another's key or age; the accumulate arm claims the slot with a compare-and-swap and the include does not (a slot collision is
-  negligible with this many entries).
+- **Why a last-writer update is biased** is tested in [the order experiment](RCG_phase1_order_experiment_2026-12-17.md): the survivor
+  is picked by the order the GPU launches the update threads in. Randomising that order removes the bias; reversing it flips it.
+  Torn writes, the lookup order and the update reading the cache are not what produces it. Why the late-launched sample is the
+  brighter one is not established there.
 
 ## The patch (experiment only)
 

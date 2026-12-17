@@ -1,0 +1,11 @@
+arm	update_writes	order	blocks_that_trace	reads	survivor_mean	population_mean	ratio_survivor_over_population	ratio_se
+both-asis	last writer (include) + sum of all samples	asis	all rows	60	0.5004	0.3655	1.367	0.180
+both-perm	last writer (include) + sum of all samples	perm	all rows	60	0.3398	0.3688	0.924	0.115
+both-rev	last writer (include) + sum of all samples	rev	all rows	60	0.2992	0.3677	0.815	0.052
+both-lastq-asis	last writer (include) + sum of all samples	asis	last quarter of rows	60	0.5289	0.3840	1.389	0.233
+both-lastq-perm	last writer (include) + sum of all samples	perm	last quarter of rows	60	0.3921	0.3842	1.038	0.187
+band-0-25	last writer (include) + sum of all samples	asis	rows 0-25%	60	0.3917	0.3402	1.150	0.170
+band-25-50	last writer (include) + sum of all samples	asis	rows 25-50%	60	0.3854	0.4074	0.946	0.100
+band-50-75	last writer (include) + sum of all samples	asis	rows 50-75%	60	0.3974	0.3758	1.054	0.144
+band-75-90	last writer (include) + sum of all samples	asis	rows 75-90%	60	0.4307	0.3588	1.205	0.157
+band-90-100	last writer (include) + sum of all samples	asis	rows 90-100%	60	0.5582	0.3689	1.546	0.240
