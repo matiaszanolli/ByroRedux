@@ -104,7 +104,8 @@ old thread-to-block identity restored, same session, `--cornell-reference lamber
 - **The probe adds atomics to the update pass**, as it did in the order experiment, so it times and orders the threads a little
   differently from the shader as committed; the ratio is read from a probe build, not from `8f2fc9ac4` itself. The bench line's
   `gpu_cache_update` read 0.10 ms in two of the four runs and 0.48 to 0.49 ms in the other two, split evenly between the arms, and
-  the held run is CPU-bound, so it is no reading of the order's cost.
+  the held run is CPU-bound, so it is no reading of the order's cost. The cost is timed separately, per frame and in paired
+  halves of one run: [launch-order cost](RCG_phase1_launch_order_cost_2026-12-17.md).
 - **One scene, one held frame, two seeds per arm**, and the ratio pools the 8 entries; whether each entry is unbiased on its own
   was not read.
 - **Tier 2 only, one run, one GPU, driver and resolution.** The Phase 1 rows at tiers 1 and 3, the RCG-LOD-001 band, the

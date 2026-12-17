@@ -199,7 +199,8 @@ Each frame, the update pass traces paths from a **sparse subset** of visible sur
   1.37 times the voxel's mean as built and 0.92 with this order ([order
   experiment](../audits/RCG_phase1_order_experiment_2026-12-17.md)). The order removes that bias,
   not the seed-to-seed spread, which one sample per voxel per frame leaves ([A7 on the built
-  shader](../audits/RCG_phase1_launch_order_fix_2026-12-17.md)). A CPU mirror in
+  shader](../audits/RCG_phase1_launch_order_fix_2026-12-17.md)); it costs the update pass 0.005 to 0.029 ms on the box rung and an FNV
+  exterior ([cost](../audits/RCG_phase1_launch_order_cost_2026-12-17.md)). A CPU mirror in
   `vulkan/radiance_cache.rs` pins that every block is still traced once.
 - **Same scene as the main pass**: the update shader includes the same hit and coverage code as
   `triangle.frag`'s path walk — same TLAS masks, same alpha-coverage test, same glass handling
