@@ -112,6 +112,8 @@ pub struct CacheEntry {
     pub age: u32,
     pub pad0: u32,
     pub pad1: u32,
+    /// Spare, to the 64 B stride; nothing reads or writes it.
+    pub pad2: [u32; 4],
 }
 
 /// What a resolve left of an entry; the shader counts these into

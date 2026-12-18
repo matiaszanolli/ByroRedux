@@ -55,6 +55,7 @@ struct RadianceCacheEntry {
     uint  age;        // last-resolve frame; stale when frame - age > staleFrames
     uint  pad0;
     uint  pad1;
+    uvec4 pad2;       // spare, to the 64 B stride the buffer is sized for
 };
 
 // One fixed SSBO, allocated at renderer init and never resized with

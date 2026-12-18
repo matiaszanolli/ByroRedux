@@ -16,6 +16,7 @@ struct RadianceCacheEntry {
     uint  age;
     uint  pad0;
     uint  pad1;
+    uvec4 pad2;
 };
 
 // Radiance cache — set 0 binding 12. The resolve pipeline layout only needs

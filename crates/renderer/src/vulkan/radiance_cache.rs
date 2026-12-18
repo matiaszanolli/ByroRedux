@@ -40,8 +40,8 @@ pub(super) const RADIANCE_CACHE_RESOLVE_COMP_SPV: &[u8] =
 // (RCG-MEM-001, RCG-MEM-003, RCG-LOD-005). Tuned in Phase 1 against the
 // A7 gate and VRAM ceiling.
 const CACHE_ENTRY_COUNT: u32 = 1 << 20;
-// Bytes reserved per entry. The GLSL struct as declared (vec4 + vec4 + 4 × u32)
-// is 48 B under std430, so this over-allocates.
+// Bytes reserved per entry, the std430 size of `RadianceCacheEntry` (vec4 + vec4 + 4 × u32 + uvec4).
+// `radiance_cache_entry_glsl_is_the_host_stride` pins both shader copies of the struct to it.
 pub(crate) const CACHE_ENTRY_STRIDE: u64 = 64;
 const CACHE_HEADER_WORDS: u64 = 6; // entryCount, frame, levelCount, staleFrames, occupancy, evictions
 // Where `entries[]` starts: std430 rounds the 24 B header up to the entry's

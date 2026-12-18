@@ -2770,7 +2770,7 @@ fn every_shader_struct_is_classified() {
         // sizes the buffer from the byte stride `CACHE_ENTRY_STRIDE` (#7893).
         (
             "RadianceCacheEntry",
-            Guarded("radiance_cache_entry_glsl_fits_the_host_stride"),
+            Guarded("radiance_cache_entry_glsl_is_the_host_stride"),
         ),
         // #6270 — the push-constant blocks. The walk below reads
         // `layout(push_constant) uniform <Name>` as well as `struct`: they are
@@ -8744,28 +8744,38 @@ fn reservoir_glsl_is_scalars_at_the_host_stride() {
 
 /// #7893 — the radiance cache's `entries[]` is indexed by the shaders at the std430 size of
 /// `struct RadianceCacheEntry`, and the host sizes the buffer as `CACHE_ENTRIES_OFFSET + count ×
-/// CACHE_ENTRY_STRIDE`. A GLSL record wider than the host stride runs the last entries past the end
-/// of the buffer, and nothing else checks it: the set-2 layout is not reflected. Today the record
-/// is 48 B against a 64 B stride, so the buffer over-allocates by 16 B per entry; which of the two
-/// is the intended size is the include's owner's call, and this pins only the direction that
-/// cannot be wrong.
+/// CACHE_ENTRY_STRIDE`. Two shaders declare the struct: the include (the main pass and the update
+/// pass) and the resolve pass, which declares the buffer itself and keeps its own copy. A record
+/// wider than the stride runs the last entries past the end of the buffer, and one narrower leaves
+/// the passes striding the same buffer differently; nothing else checks either, since the set-2
+/// layout is not reflected. The record was 48 B against a 64 B stride (and the design's 64 B) until
+/// both copies gained a spare `uvec4`.
 #[test]
-fn radiance_cache_entry_glsl_fits_the_host_stride() {
-    let src = include_str!("../../../shaders/include/radiance_cache.glsl");
-    let fields = parse_glsl_struct_fields_typed(src, "struct RadianceCacheEntry");
-    assert!(
-        fields.len() >= 6,
-        "parsed only {} RadianceCacheEntry field(s) — parser likely broke",
-        fields.len()
-    );
-    let size = std430_struct_size(&fields) as u64;
-    assert_eq!(size % 16, 0, "the entry array stride must stay a multiple of its vec4 alignment");
-    assert!(
-        size <= crate::vulkan::radiance_cache::CACHE_ENTRY_STRIDE,
-        "`struct RadianceCacheEntry` is {size} B under std430 but the host reserves only {} B per \
-         entry: the shaders would index past the end of the cache buffer (#7893)",
-        crate::vulkan::radiance_cache::CACHE_ENTRY_STRIDE
-    );
+fn radiance_cache_entry_glsl_is_the_host_stride() {
+    let stride = crate::vulkan::radiance_cache::CACHE_ENTRY_STRIDE;
+    let copies = [
+        ("include/radiance_cache.glsl", include_str!("../../../shaders/include/radiance_cache.glsl")),
+        ("radiance_cache_resolve.comp", include_str!("../../../shaders/radiance_cache_resolve.comp")),
+    ];
+    let mut first: Option<Vec<(String, String)>> = None;
+    for (name, src) in copies {
+        let fields = parse_glsl_struct_fields_typed(src, "struct RadianceCacheEntry");
+        assert!(
+            fields.len() >= 6,
+            "parsed only {} RadianceCacheEntry field(s) in {name} — parser likely broke",
+            fields.len()
+        );
+        let size = std430_struct_size(&fields) as u64;
+        assert_eq!(
+            size, stride,
+            "`struct RadianceCacheEntry` in {name} is {size} B under std430 but the host strides the cache buffer at \
+             {stride} B per entry (#7893)"
+        );
+        match &first {
+            None => first = Some(fields),
+            Some(want) => assert_eq!(&fields, want, "{name} declares the entry differently from the include"),
+        }
+    }
 }
 
 /// M39 (A11) — a partly resident streamed texture's view starts at chain level
