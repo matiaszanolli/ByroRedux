@@ -2438,7 +2438,7 @@ duplicate.
 | Item | Rule |
 |---|---|
 | Size | Fixed at renderer init and independent of the framebuffer and of the exterior grid radius (RCG-MEM-003): the cache is world-space, so the 1..=12 radius clamp changes how much of it is occupied, not how much is allocated |
-| Byte math | `cache_buffer_size_bytes()`: a 32 B header (six `u32`s rounded up to the entry alignment) plus `CACHE_ENTRY_COUNT` = 2^20 entries × `CACHE_ENTRY_STRIDE` = 64 B, one copy: **64 MiB** (67.1 MB). The GLSL entry is 48 B under std430, so the stride over-allocates by a quarter (#7893). Plus an 8 B host-visible telemetry readback |
+| Byte math | `cache_buffer_size_bytes()`: a 32 B header (six `u32`s rounded up to the entry alignment) plus `CACHE_ENTRY_COUNT` = 2^20 entries × `CACHE_ENTRY_STRIDE` = 64 B, one copy: **64 MiB** (67.1 MB). Both shader copies of the entry are 64 B under std430 since `ea7aee07e` (#7893; they had been 48 B, a quarter of the buffer unused), and `radiance_cache_entry_glsl_is_the_host_stride` pins them to `CACHE_ENTRY_STRIDE`. Plus an 8 B host-visible telemetry readback |
 | Scale, not this engine's figure | NVIDIA's published description of a cache of this kind quotes 40 bytes per entry (8 + 16 + 16) and 2^22 entries, 160 MiB ([SHaRC Integration guide](https://github.com/NVIDIA-RTX/SHARC/blob/main/docs/Integration.md), "Memory Usage") |
 | Overflow | A full table degrades to cache misses for that frame and never to wrong radiance or a device fault (RCG-MEM-002). The pass reports occupancy, evictions and overflowed inserts through `gi.cache` (RCG-DBG-003) |
 | Ceiling | Together with every row below it, inside the 6 GB RT-minimum and 4 GB whole-renderer design targets; the estimated totals below include it |

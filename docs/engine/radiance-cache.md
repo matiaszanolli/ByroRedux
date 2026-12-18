@@ -70,7 +70,8 @@ layout(std430, set = 2, binding = 0) coherent buffer RadianceCacheBuffer {
     //   vec4 normalDir;       // surface normal direction (oct-encoded, xyz) + confidence (w)
     //   uint key;             // hashed (level, quantized position); 0 = empty
     //   uint age;             // last-resolve frame; stale when cacheFrame - age > staleFrames
-    //   uint pad0, pad1;      // to 64 B stride
+    //   uint pad0, pad1;      // pad0 holds the key the resolved average belongs to (§8)
+    //   uvec4 pad2;           // spare, to the 64 B stride
 } radianceCache;
 ```
 
@@ -81,7 +82,9 @@ No pass reads or writes a surface normal, so the include's "oct-encoded normal +
 on `normalDir` is not what the field holds today; the comment is in the owner's include and is
 left as is.
 
-- **Entry size**: 64 B (two `vec4` = 32 B + key/age/pad = 32 B). SHaRC's published figure is 40 B/entry;
+- **Entry size**: 64 B (two `vec4` = 32 B + key/age/pad = 32 B), in both shader copies of the struct (the include's and
+  the resolve pass's own) since `ea7aee07e`; they had declared 48 B, and `radiance_cache_entry_glsl_is_the_host_stride`
+  now fails if either copy leaves the host stride or the two differ. SHaRC's published figure is 40 B/entry;
   this engine's 64 B/entry is the clean-room choice (keeps std430 alignment trivial and leaves headroom
   for the normal/confidence the main pass's `pathHitRadiance` needs).
 - **Fixed at renderer init**: entry count and level count do not change with framebuffer size, render
