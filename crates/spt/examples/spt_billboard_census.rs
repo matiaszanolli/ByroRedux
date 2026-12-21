@@ -393,8 +393,7 @@ fn load_foliage(root: &str) -> (Vec<Foliage>, Vec<BTreeSet<String>>) {
         );
         let meshes = open_all(root, game.meshes);
         for (stem, (editor_ids, icon)) in named {
-            let name = format!("trees\\{stem}.spt");
-            let definition = extract_from(&meshes, &name);
+            let definition = corpus::definition(&meshes, &stem);
             let atlas = icon.as_ref().map(|icon| {
                 let path = format!("textures\\trees\\leaves\\{icon}");
                 let image = decode(&path, &extract_from(&textures, &path));

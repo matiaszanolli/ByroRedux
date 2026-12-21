@@ -72,10 +72,7 @@ fn walk_archive(path: &str, mut file: impl FnMut(&str, &[u8])) -> usize {
 /// Every variant of every `.spt` `TREE` record of one game's base master.
 fn game_variants(root: &str, game: &Game) -> Vec<Row> {
     let (meshes, textures) = (open_all(root, game.meshes), open_all(root, game.textures));
-    let exists = |path: &str| {
-        let path = format!("textures\\{}", path.to_ascii_lowercase());
-        textures.iter().any(|a| a.contains(&path))
-    };
+    let exists = |path: &str| corpus::texture_exists(&textures, path);
     let split = variants::approved_split();
 
     let mut records = speedtree_records(root, game);
