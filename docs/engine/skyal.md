@@ -1035,8 +1035,66 @@ sheet's contrast, and footprint, depth and edge come from the sheet branch
 (both rows' footprint at 0.06 is 21.7%). *Not checked:* the sections are at the
 harness origin, not the capture's location; the 20 m plan pixel floors the
 plan-view edge widths at 20 m, so those are left out above; the edge counts are
-3 to 8; no fix was tried; and the owner has not judged whether the slabs are
-wrong.
+3 to 8; and the owner had not judged whether the slabs were wrong when this was
+written. The fix below followed it.
+
+**The sheet's opening follows the weather map gently (2026-12-21, #7940).**
+`cloud_column_coverage` returns a `CloudColumn`: the coverage it always did, and
+the `excess`, how far the weather map stands above the host's threshold, which
+keeps changing where the coverage has saturated. A fair-weather sheet opens at
+`gap = CLOUD_SHEET_OPENING - CLOUD_SHEET_OPENING_SLOPE * excess` (0.5 and 3),
+blended toward the old `(1 - coverage) * CLOUD_SHEET_BREAK` by the stratiform
+share. Rain, snow and thunder (share 1) therefore open as before, and cumulus
+never reads the gap. The section harness, with the control that restores the old
+opening:
+
+| Sky | | Footprint at 0.06 / 0.18 | Depth 10% to 90%, m (edges) | Footprint kept to 0.18, clouds over / under 1 km |
+|---|---|---|---|---|
+| pleasant, type 0 | before | 21.7% / 19.3% | 85 (8) | 88% (6) / 31% (6) |
+| | after | 43.9% / 17.2% | 510 (3) | 35% (3) / 0% (34) |
+| pleasant, type 0.5 | before | 21.7% / 19.2% | 85 (8) | 88% (6) / 28% (6) |
+| | after | 43.5% / 16.4% | 490 (4) | 33% (3) / 0% (36) |
+| cloudy, type 0 | before | 55.6% / 12.9% | 970 (3) | none / 0% (72) |
+| | after | 61.0% / 21.8% | 1140 (3) | none / 0% (35) |
+| cloudy, type 0.352 | before | 55.0% / 12.3% | 945 (3) | none / 0% (68) |
+| | after | 60.7% / 21.1% | 1145 (3) | none / 0% (37) |
+
+Pleasant type 1 is identical before and after (the harness gates on it to 1e-3),
+and `cloud_deck_section` also gates the shipped deck: a pleasant sheet's edge at
+least 300 m, and its footprint at 0.06 within 0.1 of the coverage. Openings tried
+and not taken: 0.65 with slope 2 (footprint 19.3% at 0.06, edge 885 m), 0.65 with
+slope 4 (27.6%, 965 m) and 0.8 with slope 3 (11.0%, 595 m). 0.5 with slope 3 is
+the one whose footprint lands on the coverage (0.40) with an edge near 500 m; the
+values are engine choices.
+
+The deck metrics of §2.6.6 after the change (same four origins and views), the
+rows that moved:
+
+| Coverage | Type | Cloudy columns | Opaque columns | Direct sun | Cloud pixels | Soft share | Median edge px | Edges |
+|---|---|---|---|---|---|---|---|---|
+| 0.40 | 0 | 48.4% | 46.0% | 0.516 | 57.8% | 3.6% | 4 | 101558 |
+| 0.40 | 0.5 | 48.3% | 46.0% | 0.518 | 57.3% | 4.5% | 5 | 102251 |
+| 0.70 | 0 | 71.5% | 68.0% | 0.084 | 85.4% | 2.6% | 5 | 69175 |
+| 0.70 | 0.5 | 71.4% | 67.9% | 0.085 | 85.1% | 3.0% | 6 | 69727 |
+| cloudy (type 0.352) | | 71.4% | 67.9% | 0.085 | 85.1% | 2.9% | 5 | 69694 |
+
+The pleasant, unclassified, snow, rain and thunder rows, and every type 1 row,
+are as before to the digit. The median edge stays 4 to 6 px on the sheet types,
+so the borders are no softer. What changes is how much a sheet covers: a fair
+sky's sheet draws about twice the cloud it did (opaque columns 21.9% to 46.0%
+against coverage 0.40, direct sun 0.75 to 0.52), and the cloudy sky the engine
+draws moves from 63.3% to 67.9% opaque and from 0.095 to 0.085 direct sun, nearer
+its coverage of 0.70. Capture sheets before and after are in
+`~/Downloads/cloud-types-7940/` and its `fix/` folder: on `WastelandNV` at the
+pleasant weather the straight-walled slabs and the pillar under them are gone,
+types 0 and 0.5 now differ (a layer against billowing masses), and the cloud
+borders stay crisp. The bake and the view still agree (`cloud_deck_consistency`:
+0.002 to 0.003 at the zenith, as before). *Not checked:* the GPU cost of the
+sheet types (the sheet branch gains one mix, but a pleasant sheet now draws about
+twice the cloud, and the cloudy sky a little more; rain, snow and thunder, the
+worst view of CLD-PERF-001, open as before); the cloudy sky's look, which moved a
+little; and the owner's judgement of any of it. Rain and snow are still opaque in
+every column (CLD-WX-003, Phase 2).
 
 **GPU time.** The `d2a248a7f` shaders and noise against Phase 1, alternating in
 one command buffer, 1280×720, 32 field positions per view, median of five, RTX

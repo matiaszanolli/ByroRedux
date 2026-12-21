@@ -288,6 +288,15 @@ vec3 cloud_field_origin(SkyDome dome) {
     return vec3(dome.cloud_origin.x, 0.0, dome.cloud_origin.z);
 }
 
+// One column of the weather map: its local coverage, 0 to 1, and how far the
+// map stands above the host's threshold (negative below it). Coverage reaches
+// 1 a ramp above the threshold and says nothing past it; a fair-weather sheet
+// opens by the excess, which keeps changing across the whole map.
+struct CloudColumn {
+    float coverage;
+    float excess;
+};
+
 // Schneider & Vos 2015's weather map: how much cloud the COLUMN at
 // `position` may hold. Coverage used to be subtracted from the 3D base noise
 // at every height independently, and a 3.5 km column through 3D noise
@@ -301,8 +310,10 @@ vec3 cloud_field_origin(SkyDome dome) {
 // outside, rising to one `CLOUD_COLUMN_RAMP` above the threshold: rising only
 // to the map's own maximum left all but the peaks too thin to form cloud.
 // Sheet weather rises over the wider `CLOUD_SHEET_RAMP`, because a coverage
-// step 100 m wide stood the edges of its breaks up as walls.
-float cloud_column_coverage(
+// step 100 m wide stood the edges of its breaks up as walls. A fair-weather
+// sheet does not read the coverage at all for its edges (`cloud_base_shape`):
+// through the ramp they were as steep.
+CloudColumn cloud_column_coverage(
     vec3 position,
     float threshold,
     vec2 wind_offset,
@@ -320,18 +331,21 @@ float cloud_column_coverage(
         texture(base_noise, vec3(second_uv, CLOUD_WEATHER_SLICE_W)).r);
     // Stratiform weather fills the sky: the weather map stops gating columns.
     float ramp = mix(CLOUD_COLUMN_RAMP, CLOUD_SHEET_RAMP, morphology.w);
-    return mix(cloud_remap(weather, threshold, threshold + ramp, 0.0, 1.0), 1.0, morphology.w);
+    return CloudColumn(
+        mix(cloud_remap(weather, threshold, threshold + ramp, 0.0, 1.0), 1.0, morphology.w),
+        weather - threshold);
 }
 
 // Base cloud shape only: low-frequency noise, coverage and height gradient,
-// no erosion. `mass` is how thick a sheet cloud's rounded mass is here (0 to
-// 1), which also lights it. This is Schneider & Vos's "cheap sample" (slides 74-77): one
+// no erosion. `column` is the weather map's reading of this column
+// (`cloud_column_coverage`). `mass` is how thick a sheet cloud's rounded mass is
+// here (0 to 1), which also lights it. This is Schneider & Vos's "cheap sample" (slides 74-77): one
 // texture fetch, used to find the cloud iso-surface before paying for the
 // full sample.
 float cloud_base_shape(
     vec3 position,
     float height_fraction,
-    float coverage,
+    CloudColumn column,
     vec2 wind_offset,
     float evolution,
     vec4 morphology,
@@ -339,6 +353,7 @@ float cloud_base_shape(
     out float mass
 ) {
     mass = 0.5;
+    float coverage = column.coverage;
     float cloud_type = morphology.z;
     float cumulus = cloud_cumulus_share(morphology);
     // A cumulus column with no coverage, and a sample above a column's top,
@@ -376,7 +391,10 @@ float cloud_base_shape(
         mass = mix(level.r, dot(level.gba, vec3(0.625, 0.25, 0.125)), 0.6);
         // A column short of full coverage opens where the mass is small. The
         // sheet thins toward an opening, so its edge tapers.
-        float gap = (1.0 - coverage) * CLOUD_SHEET_BREAK;
+        float gap = mix(
+            CLOUD_SHEET_OPENING - CLOUD_SHEET_OPENING_SLOPE * column.excess,
+            (1.0 - coverage) * CLOUD_SHEET_BREAK,
+            morphology.w);
         float edge = cloud_remap(mass, gap, gap + 0.3, 0.0, 1.0);
         float sheet = cloud_remap(edge, 0.0, 0.2, 0.0, 1.0)
             * mix(CLOUD_SHEET_THIN_DENSITY, 1.0, mass);
@@ -397,7 +415,7 @@ float cloud_base_shape(
 float cloud_density(
     vec3 position,
     float height_fraction,
-    float coverage,
+    CloudColumn column,
     vec2 wind_offset,
     float evolution,
     vec4 morphology,
@@ -408,7 +426,7 @@ float cloud_density(
     sky_share = 1.0;
     float mass;
     float shaped = cloud_base_shape(
-        position, height_fraction, coverage, wind_offset, evolution, morphology, base_noise, mass
+        position, height_fraction, column, wind_offset, evolution, morphology, base_noise, mass
     );
     if (shaped <= 0.0) {
         return 0.0;
@@ -417,7 +435,7 @@ float cloud_density(
     vec2 field_xz = cloud_field_xz(position, wind_offset, morphology);
     float cloud_type = morphology.z;
     float cumulus = cloud_cumulus_share(morphology);
-    float local_height = height_fraction / cloud_top_fraction(cloud_type, coverage);
+    float local_height = height_fraction / cloud_top_fraction(cloud_type, column.coverage);
     float footprint = shaped / max(cloud_height_gradient(local_height, cloud_type), 1.0e-3);
 
     // Only the creases between Worley cells are cut (`CLOUD_LUMP_CREASE`), so
@@ -639,7 +657,7 @@ vec4 cloud_march(
         vec3 position = dir * t;
         float height_fraction = cloud_height_fraction(position);
         vec3 field_position = position + field_origin - cloud_lean(dome, height_fraction);
-        float column = cloud_column_coverage(
+        CloudColumn column = cloud_column_coverage(
             field_position, column_threshold, wind, morphology, base_noise);
 
         if (!full_mode) {

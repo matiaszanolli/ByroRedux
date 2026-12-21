@@ -2885,6 +2885,9 @@ fn every_shader_struct_is_classified() {
         // `traceClosestCoveredHit`'s result bundle (`include/raytrace.glsl`),
         // never stored or uploaded.
         ("CoveredHit", ShaderLocal),
+        // `cloud_column_coverage`'s result (`include/clouds.glsl`): a column's
+        // coverage and its weather-map excess, never stored or uploaded.
+        ("CloudColumn", ShaderLocal),
         // #7152 — `terrain_patch.comp`'s interpolated base-vertex bundle and
         // the displaced vertex it builds from it; neither is stored as such.
         ("BaseSample", ShaderLocal),

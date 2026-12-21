@@ -89,7 +89,7 @@ float cloud_shadow_column(SkyDome dome, vec2 base_xz) {
                 (position.y - CLOUD_LAYER_BOTTOM) / (CLOUD_LAYER_TOP - CLOUD_LAYER_BOTTOM),
                 0.0, 1.0);
             position -= cloud_lean(dome, height_fraction);
-            float column = cloud_column_coverage(
+            CloudColumn column = cloud_column_coverage(
                 position, threshold, wind, morphology, cloudBaseNoise);
             float sky_share;
             density_sum += cloud_density(

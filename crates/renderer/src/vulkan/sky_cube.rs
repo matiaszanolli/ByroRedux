@@ -1522,7 +1522,7 @@ mod tests {
         for term in [
             "texture(base_noise, vec3(weather_uv, CLOUD_WEATHER_SLICE_W)).r",
             "float column_threshold = dome.weather_aurora.w;",
-            "float column = cloud_column_coverage(",
+            "CloudColumn column = cloud_column_coverage(",
             "cloud_column_coverage(light_field, column_threshold, wind, morphology, base_noise)",
             "cloud_remap(base, 1.0 - coverage, 1.0, 0.0, 1.0) * coverage",
         ] {

@@ -325,7 +325,7 @@ mod tests {
         // Every lookup that carries the wind goes through the one coordinate,
         // so the weather map, the base shape and the erosion travel together.
         for function in [
-            "float cloud_column_coverage",
+            "CloudColumn cloud_column_coverage",
             "float cloud_base_shape",
             "float cloud_density",
         ] {
@@ -341,7 +341,7 @@ mod tests {
         }
         // Shape change rises through the deck and never slides across it, and
         // the weather map that places the clouds does not take it at all.
-        assert!(!body("float cloud_column_coverage").contains("evolution"));
+        assert!(!body("CloudColumn cloud_column_coverage").contains("evolution"));
         assert!(body("float cloud_base_shape").contains("(position.y - evolution)"));
         assert!(body("float cloud_density").contains("(position.y - 3.0 * evolution)"));
         assert!(

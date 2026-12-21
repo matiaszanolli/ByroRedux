@@ -142,37 +142,36 @@ struct Probe {
 }
 
 /// The probes, each a label and the patches that make its control: none for the deck as shipped.
-const PROBES: [(&str, &[Patch]); 6] = [
+const PROBES: [(&str, &[Patch]); 5] = [
     ("shipping", &[]),
-    // The column ramp twice and three times as wide for the sheet types, cumulus as it was.
+    // The opening a sheet had before #7940: the steep column coverage read through `CLOUD_SHEET_BREAK`.
     (
-        "ramp x2",
+        "before the fix",
         &[(
             "clouds.glsl",
-            "float ramp = mix(CLOUD_COLUMN_RAMP, CLOUD_SHEET_RAMP, morphology.w);",
-            "float ramp = mix(mix(CLOUD_COLUMN_RAMP * 2.0, CLOUD_COLUMN_RAMP, cloud_cumulus_share(morphology)), CLOUD_SHEET_RAMP, morphology.w);",
+            "        float gap = mix(\n            CLOUD_SHEET_OPENING - CLOUD_SHEET_OPENING_SLOPE * column.excess,\n            (1.0 - coverage) * CLOUD_SHEET_BREAK,\n            morphology.w);",
+            "        float gap = (1.0 - coverage) * CLOUD_SHEET_BREAK;",
         )],
+    ),
+    // Other openings tried: a higher opening and a gentler or a steeper slope.
+    (
+        "opening 0.65, slope 2",
+        &[
+            ("shader_constants.glsl", "#define CLOUD_SHEET_OPENING 0.5", "#define CLOUD_SHEET_OPENING 0.65"),
+            ("shader_constants.glsl", "#define CLOUD_SHEET_OPENING_SLOPE 3.0", "#define CLOUD_SHEET_OPENING_SLOPE 2.0"),
+        ],
     ),
     (
-        "ramp x3",
-        &[(
-            "clouds.glsl",
-            "float ramp = mix(CLOUD_COLUMN_RAMP, CLOUD_SHEET_RAMP, morphology.w);",
-            "float ramp = mix(mix(CLOUD_COLUMN_RAMP * 3.0, CLOUD_COLUMN_RAMP, cloud_cumulus_share(morphology)), CLOUD_SHEET_RAMP, morphology.w);",
-        )],
+        "opening 0.65, slope 4",
+        &[
+            ("shader_constants.glsl", "#define CLOUD_SHEET_OPENING 0.5", "#define CLOUD_SHEET_OPENING 0.65"),
+            ("shader_constants.glsl", "#define CLOUD_SHEET_OPENING_SLOPE 3.0", "#define CLOUD_SHEET_OPENING_SLOPE 4.0"),
+        ],
     ),
-    // The sheet ramp for every sheet type, not only for stratiform weather.
     (
-        "ramp 0.4",
-        &[(
-            "clouds.glsl",
-            "float ramp = mix(CLOUD_COLUMN_RAMP, CLOUD_SHEET_RAMP, morphology.w);",
-            "float ramp = mix(CLOUD_SHEET_RAMP, CLOUD_COLUMN_RAMP, cloud_cumulus_share(morphology));",
-        )],
+        "opening 0.8, slope 3",
+        &[("shader_constants.glsl", "#define CLOUD_SHEET_OPENING 0.5", "#define CLOUD_SHEET_OPENING 0.8")],
     ),
-    // A sheet's openings widen with the shortfall at half the rate.
-    ("break 0.85", &[("shader_constants.glsl", "#define CLOUD_SHEET_BREAK 1.7", "#define CLOUD_SHEET_BREAK 0.85")]),
-    ("break 0.4", &[("shader_constants.glsl", "#define CLOUD_SHEET_BREAK 1.7", "#define CLOUD_SHEET_BREAK 0.4")]),
 ];
 /// A plan view's pixels and metres a pixel, and a vertical section's: the same scale on both axes.
 const PLAN: [u32; 2] = [768, 768];
@@ -850,13 +849,16 @@ unsafe fn consistency_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
 }
 
 // ---------------------------------------------------------------------------
-// #7940: why a sheet type at a fair sky's coverage stands up in pillars.
+// #7940: why a sheet type at a fair sky's coverage stood up in pillars, and the
+// gates that keep the fix.
 //
 // The deck read straight from its own functions on planes (`section.comp`): the
 // footprint at a ladder of heights, how fast coverage and density rise across an
 // edge, and how fast a column's depth does on a vertical section. A deck of
 // vertical walls keeps its footprint from the base to the top and rises in a
 // pixel or two; a taper loses footprint with height and rises over many.
+// `PROBES` holds the deck as shipped, the control that restores the opening a
+// sheet had before the fix, and the other openings tried.
 // ---------------------------------------------------------------------------
 
 /// Skies read: a key for file names, a label, coverage and the type forced.
@@ -878,6 +880,10 @@ const SMALL_CLOUD_M: f32 = 1_000.0;
 /// Density from which a cloud is there at all, and from which it is thick.
 const PRESENT: f32 = 0.05;
 const THICK: f32 = 0.5;
+/// The gates on the shipped sheet types at a fair sky: an edge at least this wide, metres, and a
+/// footprint within this of the coverage.
+const SHEET_EDGE_MIN_M: f32 = 300.0;
+const SHEET_FOOTPRINT_SLACK: f32 = 0.1;
 
 /// What `section.comp` writes.
 #[derive(Clone, Copy)]
@@ -970,6 +976,10 @@ unsafe fn section_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
             PLAN_HEIGHTS[TOP_HEIGHT],
             PLAN_HEIGHTS[BASE_HEIGHT],
         );
+        // What the gates below read: each probe's sky, its footprint at the base and its median
+        // edge, and the pleasant cumulus planes of each probe.
+        let mut gates: Vec<(&str, &str, f32, f32, Option<f32>)> = Vec::new();
+        let mut cumulus: Vec<(&str, Vec<Vec<f32>>)> = Vec::new();
         for probe in &passes.probes {
             for (key, label, coverage, cloud_type) in SECTION_SKIES {
                 let sky = dome(coverage, 0.0, 0.0, 0.0, cloud_type, [0.0, 0.0], 90.0);
@@ -1051,6 +1061,10 @@ unsafe fn section_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
                     crossings(normal.iter().copied(), &mut walls);
                 }
                 walls.sort_unstable();
+                let base_footprint = planes[BASE_HEIGHT].iter().filter(|d| **d > PRESENT).count() as f32
+                    / planes[BASE_HEIGHT].len() as f32;
+                let wall = walls.get(walls.len() / 2).map(|w| *w as f32 * SECTION_M);
+                gates.push((probe.name, key, coverage, base_footprint, wall));
                 println!(
                     "| {} | {label} | {} | {:.1} / {:.1} | {} | {} | {} | {deepest:.0} | {} / {} |",
                     probe.name,
@@ -1063,7 +1077,37 @@ unsafe fn section_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
                     share(kept[0]),
                     share(kept[1]),
                 );
+                if key == "pl1" {
+                    cumulus.push((probe.name, planes));
+                }
             }
+        }
+        // The sheet types' edges and footprint, on the deck as shipped (#7940): an edge that rises
+        // over a few tens of metres is the wall this was written to remove, and a fair sky's sheet
+        // fills about the coverage it was given.
+        for (name, key, coverage, footprint, wall) in &gates {
+            if *name != "shipping" || !matches!(*key, "pl0" | "pl5") {
+                continue;
+            }
+            ensure!(
+                wall.is_some_and(|w| w >= SHEET_EDGE_MIN_M),
+                "{key}: the sheet's edge rises over {wall:?} m, under {SHEET_EDGE_MIN_M} m"
+            );
+            ensure!(
+                (footprint - coverage).abs() <= SHEET_FOOTPRINT_SLACK,
+                "{key}: the sheet's footprint {footprint:.3} is not within {SHEET_FOOTPRINT_SLACK} of coverage {coverage}"
+            );
+        }
+        // Cumulus does not read the sheet's opening, so the fix must leave it alone.
+        let planes_of = |name: &str| cumulus.iter().find(|(n, _)| *n == name).map(|(_, p)| p);
+        let (fixed, before) = (planes_of("shipping"), planes_of("before the fix"));
+        if let (Some(fixed), Some(before)) = (fixed, before) {
+            let worst = fixed
+                .iter()
+                .zip(before)
+                .flat_map(|(a, b)| a.iter().zip(b).map(|(x, y)| (x - y).abs()))
+                .fold(0.0f32, f32::max);
+            ensure!(worst < 1.0e-3, "the fix changed the cumulus deck by {worst}");
         }
     }
     Ok(())

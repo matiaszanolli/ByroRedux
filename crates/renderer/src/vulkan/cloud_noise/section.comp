@@ -44,9 +44,9 @@ void main() {
     vec2 wind = cloud_wind_offset(dome);
     float evolution = cloud_evolution(dome);
     vec4 morphology = cloud_morphology(dome);
-    float column = cloud_column_coverage(
+    CloudColumn column = cloud_column_coverage(
         position, dome.weather_aurora.w, wind, morphology, cloudBaseNoise);
-    float value = column;
+    float value = column.coverage;
     if (view.origin.w < 0.5) {
         float sky_share;
         value = cloud_density(
