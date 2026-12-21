@@ -44,9 +44,52 @@ pub fn fnv1a_64(bytes: &[u8]) -> u64 {
     fnv1a_64_extend(FNV1A_64_OFFSET, bytes.iter().copied())
 }
 
+/// A 64-bit FNV-1a [`Hasher`](std::hash::Hasher). Unlike `DefaultHasher`, whose
+/// algorithm `std` leaves unspecified, its output is fixed, so a caller can
+/// write a fingerprint to disk or compare one across builds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fnv1a64(u64);
+
+impl Fnv1a64 {
+    #[must_use]
+    pub fn new() -> Self {
+        Self(FNV1A_64_OFFSET)
+    }
+}
+
+impl Default for Fnv1a64 {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl std::hash::Hasher for Fnv1a64 {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        self.0 = fnv1a_64_extend(self.0, bytes.iter().copied());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The `Hasher` form agrees with the free functions, however the input is split.
+    #[test]
+    fn fnv1a_64_hasher_matches_the_free_function() {
+        use std::hash::Hasher;
+        let mut whole = Fnv1a64::new();
+        whole.write(b"foobar");
+        let mut split = Fnv1a64::default();
+        split.write(b"foo");
+        split.write(b"bar");
+        assert_eq!(whole.finish(), fnv1a_64(b"foobar"));
+        assert_eq!(split.finish(), whole.finish());
+        assert_eq!(Fnv1a64::new().finish(), FNV1A_64_OFFSET);
+    }
 
     /// The first two outputs of the SplitMix64 reference generator seeded 0.
     #[test]

@@ -519,7 +519,7 @@ impl SaveRegistry {
     pub fn schema_fingerprint(&self) -> u64 {
         // FNV-1a over column keys and opt-in replacement policies, tagged by
         // kind so a component/resource sharing a name remain distinct.
-        let mut h = FnvHasher::new();
+        let mut h = byroredux_core::hash::Fnv1a64::new();
         for e in &self.components {
             h.write(b"C");
             h.write(e.name.as_bytes());
@@ -602,26 +602,6 @@ impl SaveRegistry {
             .iter()
             .find(|e| e.is_form_id)
             .map(|e| e.name)
-    }
-}
-
-/// Minimal FNV-1a 64-bit hasher — deterministic across runs and builds
-/// (unlike `DefaultHasher`, whose `std` implementation is unspecified),
-/// which the on-disk schema fingerprint requires.
-struct FnvHasher(u64);
-
-impl FnvHasher {
-    fn new() -> Self {
-        Self(byroredux_core::hash::FNV1A_64_OFFSET)
-    }
-}
-
-impl Hasher for FnvHasher {
-    fn finish(&self) -> u64 {
-        self.0
-    }
-    fn write(&mut self, bytes: &[u8]) {
-        self.0 = byroredux_core::hash::fnv1a_64_extend(self.0, bytes.iter().copied());
     }
 }
 

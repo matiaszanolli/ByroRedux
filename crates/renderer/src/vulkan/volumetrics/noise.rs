@@ -580,11 +580,7 @@ mod tests {
     /// were, byte for byte. A change here changes every fogged scene.
     #[test]
     fn the_fog_volumes_are_byte_identical_to_the_pinned_ones() {
-        fn fnv1a(bytes: &[u8]) -> u64 {
-            bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| {
-                (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
-            })
-        }
+        use byroredux_core::hash::fnv1a_64 as fnv1a;
         assert_eq!(
             [fnv1a(cached_base_density_noise()), fnv1a(cached_detail_density_noise())],
             [12_355_220_952_106_529_090, 10_258_592_997_217_150_526],

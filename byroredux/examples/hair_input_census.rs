@@ -83,9 +83,7 @@ impl Card {
 
 /// Stable across toolchains, unlike `DefaultHasher`.
 fn fnv1a(text: &str) -> u64 {
-    text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-    })
+    byroredux_core::hash::fnv1a_64(text.as_bytes())
 }
 
 fn root(parent: &mut [usize], mut at: usize) -> usize {
