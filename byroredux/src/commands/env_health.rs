@@ -252,6 +252,7 @@ fn weather_sky_finite_fields(
 ) -> Vec<(&'static str, &[f32])> {
     vec![
         ("cloud_coverage", std::slice::from_ref(&state.cloud_coverage)),
+        ("cloud_type", std::slice::from_ref(&state.cloud_type)),
         ("cloud_tints[0]", &state.cloud_tints[0][..]),
         ("cloud_tints[1]", &state.cloud_tints[1][..]),
         ("cloud_tints[2]", &state.cloud_tints[2][..]),

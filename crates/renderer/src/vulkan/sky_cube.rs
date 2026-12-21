@@ -106,6 +106,10 @@ pub struct SkyCubeParams {
     pub depth_params: [f32; 4],
     pub sun_illuminance: [f32; 4],
     pub cloud_origin: [f32; 4],
+    /// The cloud state's lanes that no other `SkyDome` field carries: x = the
+    /// cloud type (`SkyWeatherParams::cloud_type`), yzw reserved for the
+    /// anvil, density and base of PRD cloud-styles §3.2.
+    pub cloud_state: [f32; 4],
 }
 
 // SAFETY: every field is `[f32; 4]` — homogeneous scalar arrays tile the
@@ -142,6 +146,7 @@ impl SkyCubeParams {
             depth_params: p.depth_params,
             sun_illuminance: p.sun_illuminance,
             cloud_origin: p.cloud_origin,
+            cloud_state: p.cloud_state,
         }
     }
 }
@@ -1018,6 +1023,10 @@ mod tests {
             "float precipitation = max(dome.weather_params.x, dome.weather_params.y);",
             "max(max(precipitation, dome.weather_params.z), stratiform)",
             "vec4 morphology = cloud_morphology(dome);",
+            // The cloud type is the host's choice, not a function of the
+            // storm amount (PRD cloud-styles §3.1, CLD-SHAPE-005).
+            "clamp(dome.cloud_state.x, 0.0, 1.0), stratiform);",
+            "float cloud_type = morphology.z;",
             // Overcast-class coverage is a stratiform regime, zero up to
             // CLOUD_STRATIFORM_START so scattered skies are unchanged.
             "CLOUD_STRATIFORM_START, CLOUD_STRATIFORM_FULL",

@@ -176,6 +176,10 @@ fn outdoor_sky_params(
         .unwrap_or_default();
     let weather = SkyWeatherParams {
         cloud_coverage: sky_res.weather.cloud_coverage,
+        cloud_type: clouds
+            .as_ref()
+            .and_then(|c| c.cloud_type_override)
+            .unwrap_or(sky_res.weather.cloud_type),
         cloud_tints: sky_res.weather.cloud_tints,
         precipitation: sky_res.weather.precipitation,
         thunder_frequency: sky_res.weather.thunder_frequency,

@@ -456,6 +456,58 @@ impl ConsoleCommand for FogHazeCommand {
     }
 }
 
+/// `sky.cloud_type` — inspect or override the cloud type (PRD cloud-styles §3.1).
+///
+/// The weather chooses the type (`env_translate::cloud_type_from_weather`). This command draws the deck
+/// at a type of the caller's choosing instead, so a capture can show stratus (0), stratocumulus (0.5)
+/// and cumulus (1) under the same coverage, wind and light: the capture sheet of Phase 1's exit.
+pub(crate) struct CloudTypeCommand;
+
+impl ConsoleCommand for CloudTypeCommand {
+    fn name(&self) -> &str {
+        "sky.cloud_type"
+    }
+
+    fn description(&self) -> &str {
+        "Cloud type override: sky.cloud_type | sky.cloud_type off | sky.cloud_type <0 stratus .. 0.5 stratocumulus .. 1 cumulus>"
+    }
+
+    fn execute(&self, world: &World, args: &str) -> CommandOutput {
+        use crate::components::{CloudSimState, SkyParamsRes};
+        const USAGE: &str = "usage: sky.cloud_type [off | <type 0..1>]";
+        if world.try_resource::<CloudSimState>().is_none() {
+            return CommandOutput::error(
+                "sky.cloud_type: CloudSimState resource not present (only in a live render session)",
+            );
+        }
+        let tokens: Vec<&str> = args.split_whitespace().collect();
+        let next = match tokens.as_slice() {
+            [] => None,
+            [one] if one.eq_ignore_ascii_case("off") => Some(None),
+            [value] => match value.parse::<f32>().ok().filter(|v| (0.0..=1.0).contains(v)) {
+                Some(value) => Some(Some(value)),
+                None => return CommandOutput::error(USAGE),
+            },
+            _ => return CommandOutput::error(USAGE),
+        };
+        if let Some(next) = next {
+            world_resource_set::<CloudSimState>(world, |sim| sim.cloud_type_override = next);
+        }
+        let chosen = world
+            .try_resource::<SkyParamsRes>()
+            .map(|sky| sky.weather.cloud_type);
+        let line = |chosen: Option<f32>| match (world.resource::<CloudSimState>().cloud_type_override, chosen) {
+            (Some(forced), Some(chosen)) => {
+                format!("sky.cloud_type: {forced:.3} forced (the weather chose {chosen:.3})")
+            }
+            (Some(forced), None) => format!("sky.cloud_type: {forced:.3} forced (no exterior weather loaded)"),
+            (None, Some(chosen)) => format!("sky.cloud_type: {chosen:.3} chosen by the weather (no override)"),
+            (None, None) => "sky.cloud_type: no override, and no exterior weather loaded".to_string(),
+        };
+        CommandOutput::lines(vec![line(chosen)])
+    }
+}
+
 /// `exposure [auto|fixed [<val>]|ev <stops>|speed <sec>]` — Stage 1
 /// (RENDERING-PLAN.md) live control of the color-pipeline exposure, for the
 /// controlled bench and A/B captures. With no args, prints the current
@@ -2329,6 +2381,36 @@ mod mat_set_tests {
                 .glass_refraction_scale,
             0.85
         );
+    }
+
+    /// Phase 1's capture sheet draws every type under the same weather: the override sets it, a bad
+    /// value is refused and changes nothing, and `off` hands the choice back to the weather.
+    #[test]
+    fn sky_cloud_type_overrides_the_weather_and_refuses_bad_values() {
+        use crate::components::CloudSimState;
+        let mut world = World::new();
+        assert!(CloudTypeCommand.execute(&world, "").lines.join("\n").contains("not present"));
+        world.insert_resource(CloudSimState::default());
+        let forced = |world: &World| world.resource::<CloudSimState>().cloud_type_override;
+
+        let shown = CloudTypeCommand.execute(&world, "").lines.join("\n");
+        assert!(shown.contains("no override") && shown.contains("no exterior weather"), "{shown}");
+        assert_eq!(forced(&world), None, "a bare query changes nothing");
+
+        CloudTypeCommand.execute(&world, "0.5");
+        assert_eq!(forced(&world), Some(0.5));
+        for bad in ["nan", "-0.1", "1.5", "x", "0 1"] {
+            let out = CloudTypeCommand.execute(&world, bad);
+            assert!(out.lines.join("\n").contains("usage"), "{bad}: {:?}", out.lines);
+            assert_eq!(forced(&world), Some(0.5), "{bad}");
+        }
+        let mut sky = crate::env_translate::procedural_fallback_sky([0.0, 1.0, 0.0]);
+        sky.weather.cloud_type = 0.25;
+        world.insert_resource(sky);
+        let shown = CloudTypeCommand.execute(&world, "").lines.join("\n");
+        assert!(shown.contains("0.500 forced") && shown.contains("chose 0.250"), "{shown}");
+        CloudTypeCommand.execute(&world, "off");
+        assert_eq!(forced(&world), None);
     }
 
     /// VLM-SH-011: the floor is retunable at run time; a bad value is refused and changes nothing.

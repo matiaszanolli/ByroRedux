@@ -351,7 +351,7 @@ commands were unreachable from `byro-dbg` because `tex.missing` parsed as
 
 The console commands are registered in `byroredux/src/commands/mod.rs`
 (`build_command_registry()`) plus the save/load implementations in
-`byroredux/src/save_io.rs`. Current registered commands (**217**) grouped by
+`byroredux/src/save_io.rs`. Current registered commands (**218**) grouped by
 purpose:
 
 **FormID arguments are hex**, bare or `0x`-prefixed: `quest.show 18B4B`, `quest.show
@@ -459,6 +459,9 @@ fog.haze                    → inspect or retune the exterior haze floor (VLM-S
                              `fog.haze` | `off` | `default` | `<base_per_m> [gain]`;
                              `env.health` shows the applied value (`BYRO_HAZE_FLOOR`
                              seeds it at boot, same forms)
+sky.cloud_type              → inspect or override the cloud type (PRD cloud-styles §3.1):
+                             `sky.cloud_type` | `off` | `<0 stratus .. 0.5 stratocumulus .. 1 cumulus>`;
+                             the weather chooses it otherwise; never saved
 
 # Gameplay, physics, water, and materials
 interaction.status          → report the current interaction target/state

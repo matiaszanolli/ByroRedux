@@ -15,7 +15,7 @@
 use super::CloudNoiseVolumes;
 use crate::shader_constants::{
     CLOUD_OVERCAST_ONSET, CLOUD_OVERCAST_OPTICAL_DEPTH, CLOUD_SHADOW_EDGE_FADE,
-    CLOUD_SHADOW_MAP_SIZE, WORKGROUP_X, WORKGROUP_Y,
+    CLOUD_SHADOW_MAP_SIZE, CLOUD_STRATIFORM_FULL, CLOUD_STRATIFORM_START, WORKGROUP_X, WORKGROUP_Y,
 };
 use crate::vulkan::allocator::SharedAllocator;
 use crate::vulkan::buffer::GpuBuffer;
@@ -56,11 +56,29 @@ const CASES: [(&str, f32, f32, f32, f32); 6] = [
     ("thunder", 0.86, 1.0, 0.0, 0.5),
 ];
 
+/// The type axis at two coverages, to measure the axis as its own input
+/// (CLD-SHAPE-005): coverage, then the types drawn. The pleasant and cloudy
+/// weathers' coverages, with no precipitation, so only the type differs.
+const TYPE_SWEEP: [(f32, [f32; 3]); 2] = [(0.40, [0.0, 0.5, 1.0]), (0.70, [0.0, 0.5, 1.0])];
+
+/// The cloud type `env_translate::cloud_type_from_weather` chooses for a sky:
+/// 1 minus the storm amount the deck used to derive in the shader. The harness
+/// measures the sky as the application packs it, and the renderer no longer
+/// derives the type itself.
+fn cloud_type(coverage: f32, rain: f32, snow: f32, thunder: f32) -> f32 {
+    let t = ((coverage.clamp(0.0, 1.0) - CLOUD_STRATIFORM_START)
+        / (CLOUD_STRATIFORM_FULL - CLOUD_STRATIFORM_START))
+        .clamp(0.0, 1.0);
+    let stratiform = t * t * (3.0 - 2.0 * t);
+    1.0 - rain.max(snow).max(thunder).max(stratiform).clamp(0.0, 1.0)
+}
+
 fn dome(
     coverage: f32,
     rain: f32,
     snow: f32,
     thunder: f32,
+    cloud_type: f32,
     origin: [f32; 2],
     sun_up: f32,
 ) -> SkyCubeParams {
@@ -77,6 +95,7 @@ fn dome(
         weather_aurora: [0.0, 0.0, coverage, cloud_column_threshold(coverage)],
         sun_illuminance: [1.0, 1.0, 1.0, 0.0],
         cloud_origin: [origin[0], 0.0, origin[1], 0.0],
+        cloud_state: [cloud_type, 0.0, 0.0, 0.0],
         ..Default::default()
     }
 }
@@ -523,7 +542,7 @@ unsafe fn measure(device: &ash::Device, allocator: &SharedAllocator, family: u32
         };
 
         // Control: no coverage means no cloud anywhere.
-        let empty = dome(0.0, 0.0, 0.0, 0.0, ORIGINS[0], 90.0);
+        let empty = dome(0.0, 0.0, 0.0, 0.0, 1.0, ORIGINS[0], 90.0);
         ensure!(
             rig.run(&shadow, empty, &[])?.iter().all(|t| *t == 1.0),
             "an empty sky cast a shadow"
@@ -536,9 +555,21 @@ unsafe fn measure(device: &ash::Device, allocator: &SharedAllocator, family: u32
         );
 
         println!(
-            "| Sky | Coverage | Cloudy columns | Opaque columns | Direct sun | Cloud pixels | Soft share | Median edge px | Edges |\n|---|---|---|---|---|---|---|---|---|"
+            "| Sky | Type | Coverage | Cloudy columns | Opaque columns | Direct sun | Cloud pixels | Soft share | Median edge px | Edges |\n|---|---|---|---|---|---|---|---|---|---|"
         );
-        for (name, coverage, rain, snow, thunder) in CASES {
+        let mut rows: Vec<(String, f32, f32, f32, f32, f32)> = CASES
+            .iter()
+            .map(|&(name, coverage, rain, snow, thunder)| {
+                let chosen = cloud_type(coverage, rain, snow, thunder);
+                (name.to_string(), coverage, rain, snow, thunder, chosen)
+            })
+            .collect();
+        for (coverage, types) in TYPE_SWEEP {
+            for forced in types {
+                rows.push((format!("{coverage:.2} forced"), coverage, 0.0, 0.0, 0.0, forced));
+            }
+        }
+        for (name, coverage, rain, snow, thunder, cloud_type) in rows {
             let overcast = (-CLOUD_OVERCAST_OPTICAL_DEPTH
                 * (coverage - CLOUD_OVERCAST_ONSET).max(0.0)
                 / (1.0 - CLOUD_OVERCAST_ONSET))
@@ -547,7 +578,7 @@ unsafe fn measure(device: &ash::Device, allocator: &SharedAllocator, family: u32
                 (0u64, 0u64, 0u64, 0.0f64, 0u64);
             let mut edges = Edges::default();
             for origin in ORIGINS {
-                let sky = |sun_up| dome(coverage, rain, snow, thunder, origin, sun_up);
+                let sky = |sun_up| dome(coverage, rain, snow, thunder, cloud_type, origin, sun_up);
                 for t in inner(&rig.run(&shadow, sky(90.0), &[])?) {
                     let deck = t / overcast;
                     columns += 1;
@@ -565,7 +596,7 @@ unsafe fn measure(device: &ash::Device, allocator: &SharedAllocator, family: u32
             edges.widths.sort_unstable();
             let percent = |n: u64, d: u64| 100.0 * n as f64 / d.max(1) as f64;
             println!(
-                "| {name} | {coverage:.2} | {:.1}% | {:.1}% | {:.3} | {:.1}% | {:.1}% | {} | {} |",
+                "| {name} | {cloud_type:.3} | {coverage:.2} | {:.1}% | {:.1}% | {:.3} | {:.1}% | {:.1}% | {} | {} |",
                 percent(cloudy, columns),
                 percent(opaque, columns),
                 sun / sun_count as f64,

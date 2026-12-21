@@ -345,6 +345,7 @@ fn lerp_weather_sky(a: WeatherSkyState, b: WeatherSkyState, t: f32) -> WeatherSk
     let length = (direction[0] * direction[0] + direction[1] * direction[1]).sqrt();
     WeatherSkyState {
         cloud_coverage: lerp_f32(a.cloud_coverage, b.cloud_coverage, t),
+        cloud_type: lerp_f32(a.cloud_type, b.cloud_type, t),
         cloud_tints,
         precipitation: [
             lerp_f32(a.precipitation[0], b.precipitation[0], t),
@@ -412,6 +413,23 @@ mod procedural_cloud_transition_tests {
         let halfway = lerp_weather_sky(source, target, 0.5);
 
         assert!((halfway.cloud_coverage - 0.5).abs() < f32::EPSILON);
+    }
+
+    /// CLD-WX-002 — the cloud type is part of the cloud state, so it fades with
+    /// the rest and lands on the target's value with no jump.
+    #[test]
+    fn cloud_type_crossfades_and_lands_on_the_target() {
+        let source = WeatherSkyState {
+            cloud_type: 1.0,
+            ..WeatherSkyState::default()
+        };
+        let target = WeatherSkyState {
+            cloud_type: 0.0,
+            ..WeatherSkyState::default()
+        };
+
+        assert!((lerp_weather_sky(source, target, 0.25).cloud_type - 0.75).abs() < f32::EPSILON);
+        assert_eq!(lerp_weather_sky(source, target, 1.0).cloud_type, 0.0);
     }
 
     /// #4839 — the exterior sun colour the interior portal sky reads is

@@ -160,7 +160,7 @@ float cloud_top_fraction(float cloud_type, float column) {
 // How much of this weather's cloud is cumulus: 0 for stratus and
 // stratocumulus, rising to 1 from there to a fully cumulus sky.
 float cloud_cumulus_share(vec4 morphology) {
-    return clamp((1.0 - morphology.z) * 2.0 - 1.0, 0.0, 1.0);
+    return clamp(morphology.z * 2.0 - 1.0, 0.0, 1.0);
 }
 
 // The highest height fraction any cloud of this sky reaches: the tallest
@@ -186,9 +186,12 @@ vec4 cloud_morphology(SkyDome dome) {
     float stratiform = smoothstep(
         CLOUD_STRATIFORM_START, CLOUD_STRATIFORM_FULL, clamp(dome.weather_aurora.z, 0.0, 1.0));
     float storm = clamp(max(max(precipitation, dome.weather_params.z), stratiform), 0.0, 1.0);
-    // x = horizontal scale, y = erosion threshold scale, z = storm amount
-    // (lower base, deeper deck), w = stratiform blend (continuous cover).
-    return vec4(mix(1.0, 0.58, storm), mix(1.0, 0.62, storm), storm, stratiform);
+    // x = horizontal scale, y = erosion threshold scale (both follow the storm
+    // amount: lower base, deeper deck), z = the cloud type the host chose
+    // (`cloud_state.x`, 0 stratus to 1 cumulus), w = stratiform blend
+    // (continuous cover).
+    return vec4(
+        mix(1.0, 0.58, storm), mix(1.0, 0.62, storm), clamp(dome.cloud_state.x, 0.0, 1.0), stratiform);
 }
 
 // The colour the weather's own cloud layers have: each layer's mean texture
@@ -336,7 +339,7 @@ float cloud_base_shape(
     out float mass
 ) {
     mass = 0.5;
-    float cloud_type = 1.0 - morphology.z;
+    float cloud_type = morphology.z;
     float cumulus = cloud_cumulus_share(morphology);
     // A cumulus column with no coverage, and a sample above a column's top,
     // hold nothing whatever the noise says: skip the lookup.
@@ -412,7 +415,7 @@ float cloud_density(
     }
 
     vec2 field_xz = cloud_field_xz(position, wind_offset, morphology);
-    float cloud_type = 1.0 - morphology.z;
+    float cloud_type = morphology.z;
     float cumulus = cloud_cumulus_share(morphology);
     float local_height = height_fraction / cloud_top_fraction(cloud_type, coverage);
     float footprint = shaped / max(cloud_height_gradient(local_height, cloud_type), 1.0e-3);

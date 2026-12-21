@@ -270,10 +270,10 @@ Still open:
   jitter 0.5, so its offset is zero. Row striation on the reference crop
   dropped from 0.182 to 0.136; edge high-frequency energy from 0.72 to 0.64.
 * **Cloud type** (stratus / cumulus / cumulonimbus). The height profile and
-  shape now follow a type value (§2.6.6), but it is only the existing storm
-  weight turned round. The type axis is Phase 1 of the
-  [Cloud Styles PRD](../prd/cloud-styles.md); choosing it from weather signals
-  is Phase 2 (#7940 / #7941).
+  shape follow a type state (`SkyWeatherParams::cloud_type`, §2.6.6), which
+  the translate step still fills with the old storm weight turned round
+  (`cloud_type_from_weather`). Choosing it from weather signals is Phase 2 of
+  the [Cloud Styles PRD](../prd/cloud-styles.md) (#7941).
 * ~~**Coverage mapping provenance.**~~ **Documented as an engine choice
   (W3.14 census, 2026-09-18).** Coverage is `SkyDome::weather_aurora.z`,
   derived in `env_translate::fog_coverage_from_weather` as a fixed
@@ -751,11 +751,43 @@ choice tuned on captures.
 | Sunlit rim | Toward the sun, radiance above `CLOUD_RIM_KNEE` rolls off to `CLOUD_RIM_LIMIT`; sheets take `CLOUD_SHEET_SUN` of the direct sun. Both depart from the sourced lighting of §2.3. The values (0.5, 0.6, 0.1) are the owner's pick of two captured strengths | A hard white outline round clouds, and a bright band round every opening of an overcast |
 | Marches | View, sun and shadow marches stop at `cloud_ceiling`; the shadow bake takes 10 samples | Cost |
 
-The type driving the profiles is 1 minus the existing storm weight. The type
-axis as an explicit state is Phase 1's own remaining work (PRD §9): it moved
-there from Phase 2 because both feed the same CLD-SHAPE-005 profile. The anvil
-(CLD-SHAPE-008), coverage as the drawn cloud amount (CLD-WX-003) and layer
-base and thickness in `SkyDome` are not built.
+**The type axis (2026-12-21, #7940).** The type is a state of its own, as PRD
+§9 puts it in Phase 1: `SkyWeatherParams::cloud_type`, 0 stratus, 0.5
+stratocumulus, 1 cumulus, packed into `SkyDome::cloud_state.x`
+(`CompositeParams::cloud_state`, appended last, so no earlier offset moved; yzw
+are reserved for the anvil, density and base). `cloud_morphology` no longer
+derives it from the storm amount: its `z` is the host's type, and the profile
+and shape code read it. `env_translate::cloud_type_from_weather` fills it with
+the value the shader used to derive (1 minus the largest of precipitation,
+thunder frequency and the stratiform blend), so every weather draws as before,
+and the weather cross-fade interpolates the type like the rest of the state
+(CLD-WX-002). The storm amount still sets the horizontal scale and the erosion
+scale (`morphology.xy`) and the coverage ramp's sheet blend (`morphology.w`):
+those are not the type. `sky.cloud_type [off | <0..1>]` draws the deck at a type
+of the caller's choosing (`CloudSimState::cloud_type_override`, never saved),
+for the capture sheet. The anvil (CLD-SHAPE-008), coverage as the drawn cloud
+amount (CLD-WX-003) and layer base and thickness in `SkyDome` are not built.
+
+The harness of §2.6.1 reproduces every row of the table below to the digit with
+the translated type, and sweeps the type at the pleasant and cloudy coverages
+(same shaders and noise, 1280×720, four origins, RTX 4070 Ti):
+
+| Coverage | Type | Cloudy columns | Opaque columns | Direct sun | Cloud pixels | Soft share | Median edge px | Edges |
+|---|---|---|---|---|---|---|---|---|
+| 0.40 | 0 | 22.1% | 21.9% | 0.749 | 34.5% | 3.6% | 4 | 75745 |
+| 0.40 | 0.5 | 22.1% | 21.9% | 0.751 | 34.1% | 5.1% | 5 | 75332 |
+| 0.40 | 1 | 18.9% | 15.5% | 0.818 | 23.0% | 18.4% | 10 | 59741 |
+| 0.70 | 0 | 68.1% | 63.4% | 0.095 | 81.3% | 3.8% | 5 | 97624 |
+| 0.70 | 0.5 | 68.1% | 63.3% | 0.095 | 80.9% | 4.4% | 6 | 98330 |
+| 0.70 | 1 | 47.6% | 25.4% | 0.176 | 48.5% | 34.8% | 17 | 88201 |
+
+The axis does render as its input: cumulus is the taller, rounder, sharper-edged
+end (median edge 10 and 17 px, soft share 18-35%), the sheet end is
+flatter, with narrower edges and little soft cloud. Types 0 and 0.5 differ by little in these metrics, because
+both draw the sheet shape and differ only in the height profile's breakpoints;
+whether the two read as different clouds is for the capture sheet. Read at the
+cloudy coverage, the type 1 row is not a weather the engine draws (cloudy
+translates to 0.352): it shows what the axis does under the same coverage.
 
 **Multiple scattering and powder, tried against the rim setting (2026-12-08).**
 The question was whether the pale line round cumulus is missing multiple

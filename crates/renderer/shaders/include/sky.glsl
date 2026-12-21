@@ -58,6 +58,11 @@ struct SkyDome {
     // it, so they parallax as the viewer moves and the shadows they cast
     // (`cloud_shadow.comp`) stay where they fall.
     vec4 cloud_origin;
+    // x = the cloud type, 0 stratus, 0.5 stratocumulus, 1 cumulus (PRD
+    // cloud-styles §3.1), the input of the deck's height profile and its
+    // sheet-versus-heap shape. yzw reserved for the anvil, density and base of
+    // the cloud state (§3.2).
+    vec4 cloud_state;
 };
 
 // The volumetric cloud body. Included here, after `SkyDome`, because every

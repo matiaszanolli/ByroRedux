@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 
 use byroredux_core::ecs::components::groundcover::GroundCoverDimmer;
+use byroredux_renderer::shader_constants::{CLOUD_STRATIFORM_FULL, CLOUD_STRATIFORM_START};
 use byroredux_plugin::esm::cell::WorldspaceRecord;
 use byroredux_plugin::esm::records::weather::SKY_TIME_SLOTS;
 use byroredux_plugin::esm::records::{ClimateRecord, WeatherRecord};
@@ -207,6 +208,28 @@ fn fog_coverage_from_weather(classification: u8) -> f32 {
     }
 }
 
+/// The cloud type (0 stratus, 0.5 stratocumulus, 1 cumulus, PRD cloud-styles
+/// §3.1) a weather's signals choose: one minus the storm amount, the largest
+/// of precipitation, thunder frequency and the stratiform blend the coverage
+/// reaches (`CLOUD_STRATIFORM_START..FULL`). This is the choice the deck made
+/// inside its shader before the type was a state; Phase 2 (#7941) replaces it
+/// with the §3.3 signals.
+pub(crate) fn cloud_type_from_weather(
+    coverage: f32,
+    precipitation: [f32; 2],
+    thunder_frequency: f32,
+) -> f32 {
+    let t = ((coverage.clamp(0.0, 1.0) - CLOUD_STRATIFORM_START)
+        / (CLOUD_STRATIFORM_FULL - CLOUD_STRATIFORM_START))
+        .clamp(0.0, 1.0);
+    let stratiform = t * t * (3.0 - 2.0 * t);
+    let storm = precipitation[0]
+        .max(precipitation[1])
+        .max(thunder_frequency)
+        .max(stratiform);
+    1.0 - storm.clamp(0.0, 1.0)
+}
+
 fn precipitation_from_weather(classification: u8) -> f32 {
     use byroredux_plugin::esm::records::weather::{WTHR_RAINY, WTHR_SNOW};
     if classification & WTHR_RAINY != 0 {
@@ -351,14 +374,19 @@ fn weather_sky_state(wthr: &WeatherRecord, tod_slot: usize) -> WeatherSkyState {
     // #7808 — the byte covers the whole circle, not degrees.
     let angle = f32::from(wthr.wind_direction) * (std::f32::consts::TAU / 256.0);
 
+    let cloud_coverage = fog_coverage_from_weather(wthr.classification);
+    let precipitation = precipitation_components(wthr.classification);
+    let thunder_frequency = lightning_frequency(wthr);
+
     WeatherSkyState {
         // The same WTHR classification that controls atmospheric occupancy
         // is the stable cross-game signal for broad cloud cover. Individual
         // PNAM/JNAM alpha tables still shape the authored detail layers.
-        cloud_coverage: fog_coverage_from_weather(wthr.classification),
+        cloud_coverage,
+        cloud_type: cloud_type_from_weather(cloud_coverage, precipitation, thunder_frequency),
         cloud_tints,
-        precipitation: precipitation_components(wthr.classification),
-        thunder_frequency: lightning_frequency(wthr),
+        precipitation,
+        thunder_frequency,
         lightning_color,
         stars_color: wthr.sky_colors[SKY_STARS][slot].to_rgb_f32(),
         sunlight_color: wthr.sky_colors[SKY_SUNLIGHT][slot].to_rgb_f32(),
@@ -1142,6 +1170,33 @@ mod tests {
     /// The lightning byte is inverted (255 low, 15 high) and only counts on a
     /// weather that authors a thunder sound. The vanilla values here are the
     /// ones that motivated the decode (`lightning_frequency`).
+    /// The type a classification translates to is what the deck derived in its
+    /// shader before the type was a state: cumulus for scattered skies, a
+    /// sheet from the stratiform ramp, stratus under precipitation or thunder.
+    #[test]
+    fn the_cloud_type_follows_the_signals_the_deck_used_to_read() {
+        use byroredux_plugin::esm::records::weather::{WTHR_CLOUDY, WTHR_PLEASANT, WTHR_RAINY, WTHR_SNOW};
+        let type_of = |classification| {
+            let weather = WeatherRecord {
+                classification,
+                ..WeatherRecord::default()
+            };
+            translate_weather(&weather, None, &ImageSpaceSources::empty())
+                .weather
+                .cloud_type
+        };
+        assert_eq!(type_of(WTHR_PLEASANT), 1.0);
+        assert_eq!(type_of(0), 1.0, "coverage 0.55 is the ramp's start");
+        // Coverage 0.70: smoothstep(0.55, 0.80) = 0.648.
+        assert!((type_of(WTHR_CLOUDY) - 0.352).abs() < 1.0e-6);
+        assert_eq!(type_of(WTHR_SNOW), 0.0);
+        assert_eq!(type_of(WTHR_RAINY), 0.0);
+        // Thunder frequency counts as storm even under a clear classification.
+        assert!((cloud_type_from_weather(0.4, [0.0; 2], 0.25) - 0.75).abs() < 1.0e-6);
+        // Out-of-range inputs stay on the axis.
+        assert_eq!(cloud_type_from_weather(2.0, [3.0, 0.0], 5.0), 0.0);
+    }
+
     #[test]
     fn lightning_frequency_decodes_the_inverted_byte_behind_a_thunder_sound() {
         let freq = |byte: u8, thunder_sound: bool| {

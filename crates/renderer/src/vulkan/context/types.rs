@@ -603,6 +603,11 @@ pub struct SkyWeatherParams {
     /// Broad procedural cloud occupancy in `[0, 1]`. Authored cloud DDS
     /// layers provide weather-specific detail on top of this continuous body.
     pub cloud_coverage: f32,
+    /// Cloud type in `[0, 1]`: 0 stratus, 0.5 stratocumulus, 1 cumulus (PRD
+    /// cloud-styles §3.1). It is the input of the deck's height profile and
+    /// of its sheet-versus-heap shape, chosen at the application EXAL
+    /// boundary. Packed into `CompositeParams::cloud_state.x`.
+    pub cloud_type: f32,
     /// `[r, g, b, alpha]` cloud tint for the four compatibility layers.
     pub cloud_tints: [[f32; 4]; 4],
     /// `[rain, snow]` precipitation intensity.
@@ -639,6 +644,7 @@ impl Default for SkyWeatherParams {
     fn default() -> Self {
         Self {
             cloud_coverage: 0.35,
+            cloud_type: 1.0,
             cloud_tints: [[1.0, 1.0, 1.0, 1.0]; 4],
             precipitation: [0.0; 2],
             thunder_frequency: 0.0,

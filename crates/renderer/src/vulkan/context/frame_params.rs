@@ -1051,6 +1051,7 @@ pub(super) fn build_composite_params(
         view_proj: view_proj.to_cols_array_2d(),
         // The same sky `pack_sky_dome` was handed, so the portal palette agrees.
         precipitation_motion: sky_params.weather.precipitation_motion,
+        cloud_state: dome.cloud_state,
     }
 }
 
@@ -1204,6 +1205,8 @@ fn pack_sky_dome(
             camera_pos[2] / super::super::volumetrics::WORLD_UNITS_PER_METER,
             sky.weather.cloud_drift[1],
         ],
+        // The cloud state's own lanes: x = the cloud type (0 stratus, 1 cumulus).
+        cloud_state: [sky.weather.cloud_type, 0.0, 0.0, 0.0],
     }
 }
 
@@ -1422,7 +1425,7 @@ mod composite_params_tests {
         use crate::vulkan::context::types::SkyWeatherParams;
         use crate::vulkan::sky_cube::SkyCubeParams;
 
-        fn lanes(p: &SkyCubeParams) -> [(&'static str, [f32; 4]); 20] {
+        fn lanes(p: &SkyCubeParams) -> [(&'static str, [f32; 4]); 22] {
             [
                 ("sky_zenith", p.sky_zenith),
                 ("sky_horizon", p.sky_horizon),
@@ -1444,6 +1447,8 @@ mod composite_params_tests {
                 ("weather_aurora", p.weather_aurora),
                 ("depth_params", p.depth_params),
                 ("sun_illuminance", p.sun_illuminance),
+                ("cloud_origin", p.cloud_origin),
+                ("cloud_state", p.cloud_state),
             ]
         }
 
@@ -1473,6 +1478,7 @@ mod composite_params_tests {
             weather_time_seconds: 5.5,
             weather: SkyWeatherParams {
                 cloud_coverage: 0.66,
+                cloud_type: 0.37,
                 cloud_tints: [
                     [6.1, 6.2, 6.3, 6.4],
                     [7.1, 7.2, 7.3, 7.4],
@@ -1566,6 +1572,10 @@ mod composite_params_tests {
             horizon_color: [0.4, 0.5, 0.6],
             is_exterior: true,
             sun_size: 0.9998,
+            weather: crate::vulkan::context::types::SkyWeatherParams {
+                cloud_type: 0.2,
+                ..Default::default()
+            },
             ..SkyParams::default()
         };
         let params = build_composite_params(CompositeParamsInputs {
@@ -1624,6 +1634,8 @@ mod composite_params_tests {
         assert_eq!(params.volume_params[0], 4096.0);
         assert_eq!(params.sky_zenith, [0.1, 0.2, 0.3, 0.9998]);
         assert_eq!(params.sky_horizon, [0.4, 0.5, 0.6, 64.0]);
+        // The cloud type is the state's own lane, x only; the rest is reserved.
+        assert_eq!(params.cloud_state, [0.2, 0.0, 0.0, 0.0]);
         // Camera position and height-fog reference must both be
         // render-origin-relative (#markarth-precision / #2225).
         assert_eq!(

@@ -824,6 +824,11 @@ pub(crate) struct WeatherSkyState {
     /// weather classification. Authored cloud textures remain detail masks;
     /// this value supplies the continuous cloud body between their sprites.
     pub(crate) cloud_coverage: f32,
+    /// Cloud type in `[0, 1]`: 0 stratus, 0.5 stratocumulus, 1 cumulus (PRD
+    /// cloud-styles §3.1). The input of the deck's height profile. Translated
+    /// from the same weather signals as the rest of the state
+    /// (`env_translate::cloud_type_from_weather`) and cross-faded with it.
+    pub(crate) cloud_type: f32,
     /// Current TOD-sampled cloud tint and alpha multiplier per rendered layer.
     /// `[r, g, b, alpha]`, in raw monitor-space authoring units.
     pub(crate) cloud_tints: [[f32; 4]; 4],
@@ -873,6 +878,8 @@ impl Default for WeatherSkyState {
             // classification-driven values (skyal.md §2 provenance note) —
             // those apply only once a WTHR is resolved.
             cloud_coverage: 0.35,
+            // Cumulus: what the weather-less default's signals translate to.
+            cloud_type: 1.0,
             cloud_tints: [[1.0, 1.0, 1.0, 1.0]; 4],
             precipitation: [0.0; 2],
             thunder_frequency: 0.0,
@@ -1003,6 +1010,11 @@ pub(crate) struct CloudSimState {
     /// #7566 — how far the screen-space precipitation overlay has moved
     /// (`systems::weather::advance_precipitation_motion`).
     pub(crate) precipitation: PrecipitationMotion,
+    /// The `sky.cloud_type` console override, `0..=1`: the deck is drawn at
+    /// this type whatever the weather chose. A debug input for the capture
+    /// sheet of the type axis (PRD cloud-styles §9, Phase 1); never saved, and
+    /// `None` after a restart.
+    pub(crate) cloud_type_override: Option<f32>,
 }
 impl Resource for CloudSimState {}
 

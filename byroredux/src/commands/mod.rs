@@ -306,6 +306,7 @@ pub(crate) fn build_command_registry() -> CommandRegistry {
     // Stage 1 (RENDERING-PLAN.md) — color-pipeline live controls.
     registry.register(ExposureCommand);
     registry.register(FogHazeCommand);
+    registry.register(CloudTypeCommand);
     registry.register(TonemapCommand);
     registry.register(ScriptActivateCommand);
     registry.register(ActorWhereCommand);

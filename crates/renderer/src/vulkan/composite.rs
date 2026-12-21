@@ -331,6 +331,10 @@ pub struct CompositeParams {
     /// offset in cells, z = snow sideways offset, w = lightning bursts
     /// elapsed. Appended last, so every earlier offset is unchanged.
     pub precipitation_motion: [f32; 4],
+    /// The cloud state's lanes with no other home (`SkyDome::cloud_state`):
+    /// x = the cloud type, 0 stratus to 1 cumulus (`SkyWeatherParams::cloud_type`),
+    /// yzw reserved. Appended last, so every earlier offset is unchanged.
+    pub cloud_state: [f32; 4],
 }
 
 // SAFETY: every field is a 16-byte lane. `sky_aperture_count` is `[u32; 4]`;
@@ -579,7 +583,7 @@ fn composite_stages<'a>(
 /// `sky_apertures`, so the unused tail of the 12 KB aperture array is not
 /// copied or flushed on ordinary frames: the first range carries everything up
 /// to and including the populated apertures. Everything after the array
-/// (`view_proj`, `precipitation_motion`) is the second range, from `view_proj`
+/// (`view_proj`, `precipitation_motion`, `cloud_state`) is the second range, from `view_proj`
 /// to the end of the struct, which is always written -- a prefix alone never
 /// reaches it, not even with all `MAX_SKY_APERTURES` populated (the prefix then
 /// ends exactly at `view_proj`'s offset).
@@ -2207,9 +2211,14 @@ mod composite_params_layout_tests {
             offset_of!(CompositeParams, precipitation_motion),
             528 + MAX_SKY_APERTURES * 48 + 64
         );
+        // `cloud_state` follows `precipitation_motion`.
+        assert_eq!(
+            offset_of!(CompositeParams, cloud_state),
+            528 + MAX_SKY_APERTURES * 48 + 80
+        );
         assert_eq!(
             size_of::<CompositeParams>(),
-            528 + MAX_SKY_APERTURES * 48 + 80,
+            528 + MAX_SKY_APERTURES * 48 + 96,
             "CompositeParams window-plane array + view_proj + precipitation motion must match the GLSL UBO"
         );
         assert!(size_of::<CompositeParams>() <= 16 * 1024);

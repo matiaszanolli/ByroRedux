@@ -483,6 +483,7 @@ fn weather_sky_walk_covers_every_float_field_of_the_structs() {
     // Exhaustive: the compiler enforces that this list is the whole struct.
     let WeatherSkyState {
         cloud_coverage: _,
+        cloud_type: _,
         cloud_tints: _,
         precipitation: _,
         thunder_frequency: _,
@@ -500,6 +501,7 @@ fn weather_sky_walk_covers_every_float_field_of_the_structs() {
     // The float fields; the two booleans have no non-finite space.
     let floats = [
         "cloud_coverage",
+        "cloud_type",
         "cloud_tints",
         "precipitation",
         "thunder_frequency",

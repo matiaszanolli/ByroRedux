@@ -105,6 +105,8 @@ layout(set = 0, binding = 3) uniform CompositeParams {
     // (#7566): xy = rain grid offset (cells), z = snow sideways offset,
     // w = lightning bursts elapsed.
     vec4 precipitation_motion;
+    // x = the cloud type, 0 stratus to 1 cumulus (`SkyDome::cloud_state`); yzw reserved.
+    vec4 cloud_state;
 } params;
 layout(set = 0, binding = 4) uniform sampler2D depthTex;     // depth buffer
 layout(set = 0, binding = 5) uniform usampler2DArray causticTex; // RGB in three R32_UINT layers (#321)
@@ -778,6 +780,7 @@ SkyDome build_sky_dome() {
     dome.depth_params = params.depth_params;
     dome.sun_illuminance = params.sun_illuminance;
     dome.cloud_origin = params.cloud_origin;
+    dome.cloud_state = params.cloud_state;
     return dome;
 }
 
