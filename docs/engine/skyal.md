@@ -860,7 +860,55 @@ drifts at the calm speed. Measured before the march change.
 | One minute, shape change only | 30.3% | 7.5% |
 | One minute, zero wind | 59.8% | 14.1% |
 
-CLD-MOT-001 passes. CLD-MOT-002 is not measured.
+CLD-MOT-001 passes. CLD-MOT-002 is measured below.
+
+**CLD-MOT-002, edge detail against cloud bodies (2026-12-21).** The PRD gives no
+measurement, so this one is defined here
+(`cloud_noise/metrics.rs`, `cloud_deck_motion`). Two views of one sky, drift
+stopped, the noise risen `gap` seconds apart at the host's 2 m/s (the erosion
+rises at three times that). Each view is split by a box blur into a body (the
+blur) and a detail band (the view minus the blur). A band's change is one minus
+the Pearson correlation of its two frames, over the pixels whose neighbourhood
+holds cloud: 0 is no change, 1 no resemblance. 1280×720, four origins by four
+headings at 35° up, sun 60°, RTX 4070 Ti, 4.0-13.1 million pixels a cell. Two
+identical renders match bit for bit.
+
+The detail band changes more than the body band in every cell measured, five
+skies, five gaps, blur radii 8 and 16 px: the smallest detail-to-body ratio is
+1.9 (cloudy, 60 s, radius 8), and at 15 s it runs from 4.7 (cloudy) to 28 (the
+sheet types) at radius 8.
+That alone does not show the design. Fine scales decorrelate sooner than coarse
+ones when a field moves at one rate, so the control pass compiles the same
+shader with the erosion rising at the body's rate (1×). Radius 8, body and
+detail change, 3× (built) against 1× (control):
+
+| Sky | Gap s | Body 3× | Body 1× | Detail 3× | Detail 1× |
+|---|---|---|---|---|---|
+| pleasant (type 1) | 5 | 0.005 | 0.002 | 0.099 | 0.052 |
+| pleasant | 15 | 0.034 | 0.017 | 0.379 | 0.247 |
+| pleasant | 60 | 0.141 | 0.121 | 0.717 | 0.678 |
+| unclassified (type 1) | 5 | 0.006 | 0.002 | 0.106 | 0.055 |
+| unclassified | 15 | 0.036 | 0.019 | 0.390 | 0.260 |
+| unclassified | 60 | 0.149 | 0.139 | 0.713 | 0.695 |
+| cloudy (type 0.352) | 5 | 0.021 | 0.021 | 0.176 | 0.176 |
+| cloudy | 15 | 0.115 | 0.116 | 0.542 | 0.541 |
+| cloudy | 60 | 0.479 | 0.479 | 0.931 | 0.930 |
+| 0.40 stratus (type 0) | 5 | 0.001 | 0.001 | 0.043 | 0.042 |
+| 0.40 stratus | 15 | 0.005 | 0.005 | 0.141 | 0.137 |
+| 0.40 stratus | 60 | 0.042 | 0.042 | 0.418 | 0.415 |
+| 0.40 stratocumulus (type 0.5) | 5 | 0.001 | 0.001 | 0.042 | 0.040 |
+| 0.40 stratocumulus | 15 | 0.005 | 0.004 | 0.142 | 0.132 |
+| 0.40 stratocumulus | 60 | 0.041 | 0.041 | 0.430 | 0.424 |
+
+So CLD-MOT-002 holds as defined, on every sky. The 3× is what does it only on
+cumulus: it raises the detail band's change by 1.5-1.9× at 5-15 s (0.099 against
+0.052 at 5 s), and the body's with it. On the cloudy weather and on the two sheet
+types it changes nothing measurable, so there the detail band's lead over the
+body comes from the scale effect, not from the 3×. Hypothesis, not tested: a
+sheet's opacity saturates, so the erosion has little alpha to move. Radius 16
+gives the same ordering throughout (the full grid prints from the harness
+command above). Not measured: precipitating skies, which are opaque in every
+column and have no structure to move, and drift together with rise.
 
 **GPU time.** The `d2a248a7f` shaders and noise against Phase 1, alternating in
 one command buffer, 1280×720, 32 field positions per view, median of five, RTX
