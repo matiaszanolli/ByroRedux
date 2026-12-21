@@ -21,11 +21,16 @@
 //!   to see how a type's clouds stand and how steeply their edges rise, with
 //!   controls compiled from patched includes. See [`section_table`].
 //!
+//! * **Cost** (#7940) — the march and the bake timed on the GPU with the opening
+//!   a sheet had before the fix and as shipped, alternating in one command
+//!   buffer, with a same-shader pair for the noise floor. See [`cost_table`].
+//!
 //! Run:
 //! `cargo test -p byroredux-renderer --lib cloud_deck_metrics -- --ignored --nocapture`
 //! `cargo test -p byroredux-renderer --lib cloud_deck_motion -- --ignored --nocapture`
 //! `cargo test -p byroredux-renderer --lib cloud_deck_consistency -- --ignored --nocapture`
 //! `CLOUD_SECTION_DIR=<folder> cargo test -p byroredux-renderer --lib cloud_deck_section -- --ignored --nocapture`
+//! `cargo test -p byroredux-renderer --lib cloud_deck_cost -- --ignored --nocapture`
 
 use super::CloudNoiseVolumes;
 use crate::shader_constants::{
@@ -131,6 +136,18 @@ struct Passes {
     shadow_fine: Pass,
     /// The deck read on a plane, once for each of [`PROBES`].
     probes: Vec<Probe>,
+    costs: Costs,
+}
+
+/// What [`cost_table`] times besides `Passes::shadow`: the march as the engine pays it, and the
+/// bake, each as shipped (`march`, `shadow`), as before the #7940 fix, and as shipped again, for the
+/// noise floor.
+struct Costs {
+    march: Pass,
+    march_before: Pass,
+    march_null: Pass,
+    bake_before: Pass,
+    bake_null: Pass,
 }
 
 /// The deck's density and its parts on a plan view and on a vertical section
@@ -141,18 +158,17 @@ struct Probe {
     section: Pass,
 }
 
+/// The opening a sheet had before #7940: the steep column coverage read through `CLOUD_SHEET_BREAK`.
+const BEFORE_THE_FIX: Patch = (
+    "clouds.glsl",
+    "        float gap = mix(\n            CLOUD_SHEET_OPENING - CLOUD_SHEET_OPENING_SLOPE * column.excess,\n            (1.0 - coverage) * CLOUD_SHEET_BREAK,\n            morphology.w);",
+    "        float gap = (1.0 - coverage) * CLOUD_SHEET_BREAK;",
+);
+
 /// The probes, each a label and the patches that make its control: none for the deck as shipped.
 const PROBES: [(&str, &[Patch]); 5] = [
     ("shipping", &[]),
-    // The opening a sheet had before #7940: the steep column coverage read through `CLOUD_SHEET_BREAK`.
-    (
-        "before the fix",
-        &[(
-            "clouds.glsl",
-            "        float gap = mix(\n            CLOUD_SHEET_OPENING - CLOUD_SHEET_OPENING_SLOPE * column.excess,\n            (1.0 - coverage) * CLOUD_SHEET_BREAK,\n            morphology.w);",
-            "        float gap = (1.0 - coverage) * CLOUD_SHEET_BREAK;",
-        )],
-    ),
+    ("before the fix", &[BEFORE_THE_FIX]),
     // Other openings tried: a higher opening and a gentler or a steeper slope.
     (
         "opening 0.65, slope 2",
@@ -198,6 +214,11 @@ struct Rig<'a> {
     texture_set: vk::DescriptorSet,
     params: GpuBuffer,
     readback: GpuBuffer,
+    /// Timestamp queries for [`Rig::time`], and what a tick is worth: milliseconds, and the bits
+    /// of a tick the queue writes.
+    queries: vk::QueryPool,
+    tick_ms: f64,
+    tick_mask: u64,
 }
 
 impl Rig<'_> {
@@ -302,6 +323,111 @@ impl Rig<'_> {
             .iter()
             .map(|b| half::f16::from_ne_bytes(*b).to_f32())
             .collect())
+    }
+}
+
+/// Timestamp queries in [`Rig::time`]'s pool: a pair a job.
+const TIMED_QUERIES: u32 = 64;
+
+impl Rig<'_> {
+    /// GPU milliseconds of each of `jobs` (a pass and its push constants), dispatched in order in
+    /// one command buffer for `dome`. Execution barriers stand either side of each timestamp and
+    /// each dispatch, so no job overlaps another.
+    unsafe fn time(&mut self, dome: SkyCubeParams, jobs: &[(&Pass, &[f32])]) -> Result<Vec<f64>> {
+        ensure!(jobs.len() * 2 <= TIMED_QUERIES as usize, "{} jobs do not fit the query pool", jobs.len());
+        let device = self.device;
+        self.params.write_mapped(device, &[dome])?;
+        let mut images: Vec<vk::Image> = jobs.iter().map(|(pass, _)| pass.image.image).collect();
+        images.sort_unstable_by_key(|image| ash::vk::Handle::as_raw(*image));
+        images.dedup();
+        let barriers: Vec<_> = images.into_iter().map(image_barrier_undef_to_general).collect();
+        // SAFETY: the one command buffer is idle (every call waits its fence), and all bound
+        // objects outlive the submission.
+        unsafe {
+            let order = |cmd| {
+                memory_barrier(
+                    device,
+                    cmd,
+                    vk::PipelineStageFlags::COMPUTE_SHADER,
+                    vk::AccessFlags::SHADER_WRITE,
+                    vk::PipelineStageFlags::COMPUTE_SHADER,
+                    vk::AccessFlags::SHADER_READ | vk::AccessFlags::SHADER_WRITE,
+                )
+            };
+            device.begin_command_buffer(self.cmd, &vk::CommandBufferBeginInfo::default())?;
+            device.cmd_reset_query_pool(self.cmd, self.queries, 0, 2 * jobs.len() as u32);
+            device.cmd_pipeline_barrier(
+                self.cmd,
+                vk::PipelineStageFlags::NONE,
+                vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::DependencyFlags::empty(),
+                &[],
+                &[],
+                &barriers,
+            );
+            for (i, (pass, push)) in jobs.iter().enumerate() {
+                order(self.cmd);
+                device.cmd_write_timestamp(
+                    self.cmd,
+                    vk::PipelineStageFlags::COMPUTE_SHADER,
+                    self.queries,
+                    2 * i as u32,
+                );
+                order(self.cmd);
+                device.cmd_bind_pipeline(self.cmd, vk::PipelineBindPoint::COMPUTE, pass.pipeline);
+                device.cmd_bind_descriptor_sets(
+                    self.cmd,
+                    vk::PipelineBindPoint::COMPUTE,
+                    self.layout,
+                    0,
+                    &[pass.set, self.texture_set],
+                    &[],
+                );
+                if !push.is_empty() {
+                    let bytes: Vec<u8> = push.iter().flat_map(|v| v.to_ne_bytes()).collect();
+                    device.cmd_push_constants(
+                        self.cmd,
+                        self.layout,
+                        vk::ShaderStageFlags::COMPUTE,
+                        0,
+                        &bytes,
+                    );
+                }
+                device.cmd_dispatch(
+                    self.cmd,
+                    pass.size[0].div_ceil(WORKGROUP_X),
+                    pass.size[1].div_ceil(WORKGROUP_Y),
+                    1,
+                );
+                order(self.cmd);
+                device.cmd_write_timestamp(
+                    self.cmd,
+                    vk::PipelineStageFlags::COMPUTE_SHADER,
+                    self.queries,
+                    2 * i as u32 + 1,
+                );
+            }
+            device.end_command_buffer(self.cmd)?;
+            device.reset_fences(&[self.fence])?;
+            let cmds = [self.cmd];
+            device.queue_submit(
+                self.queue,
+                &[vk::SubmitInfo::default().command_buffers(&cmds)],
+                self.fence,
+            )?;
+            device.wait_for_fences(&[self.fence], true, u64::MAX)?;
+            let mut ticks = vec![0u64; 2 * jobs.len()];
+            device.get_query_pool_results(
+                self.queries,
+                0,
+                &mut ticks,
+                vk::QueryResultFlags::TYPE_64 | vk::QueryResultFlags::WAIT,
+            )?;
+            Ok(ticks
+                .chunks_exact(2)
+                .map(|t| (t[1].wrapping_sub(t[0]) & self.tick_mask) as f64 * self.tick_ms)
+                .collect())
+        }
     }
 }
 
@@ -1113,6 +1239,128 @@ unsafe fn section_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
     Ok(())
 }
 
+// ---------------------------------------------------------------------------
+// #7940: what the sheet fix costs on the GPU.
+//
+// The march (`march_cost.comp`, which keeps the scattered light so the light march
+// stays) and the bake, each as shipped and with the opening a sheet had before the
+// fix, dispatched alternately in one command buffer with timestamps either side
+// of each dispatch. Engine brackets cannot do this: the headless clock swings
+// with the load (SKYAL §2.6.2). A third pass of the shipped shader runs in the
+// same rotation, so its ratio to the shipped one is the noise floor. Each cell
+// is the mean over `COST_POSITIONS` field positions, the median of
+// `COST_REPEATS` repeats.
+// ---------------------------------------------------------------------------
+
+/// Skies timed: name, coverage, rain, snow, thunder and the cloud type. The sheet types the
+/// weather does not choose at a fair sky stand beside the weathers the engine draws.
+const COST_SKIES: [(&str, f32, f32, f32, f32, f32); 7] = [
+    ("pleasant (type 1)", 0.40, 0.0, 0.0, 0.0, 1.0),
+    ("pleasant, type 0", 0.40, 0.0, 0.0, 0.0, 0.0),
+    ("pleasant, type 0.5", 0.40, 0.0, 0.0, 0.0, 0.5),
+    ("unclassified (type 1)", 0.55, 0.0, 0.0, 0.0, 1.0),
+    ("cloudy (type 0.352)", 0.70, 0.0, 0.0, 0.0, 0.352),
+    ("cloudy, type 0", 0.70, 0.0, 0.0, 0.0, 0.0),
+    ("rain (type 0)", 0.86, 1.0, 0.0, 0.0, 0.0),
+];
+const COST_PITCHES_DEG: [f32; 3] = [10.0, 35.0, 75.0];
+const COST_POSITIONS: usize = 32;
+const COST_REPEATS: usize = 5;
+const COST_SUN_UP_DEG: f32 = 60.0;
+/// How far the null pair's ratio may stray from 1 before a cell is marked noisy.
+const COST_NOISE: f64 = 0.05;
+
+/// The `i`th field position: spread over the deck's 50 km wrap, the same every run.
+fn cost_position(i: usize) -> [f32; 2] {
+    [(i * 6_113 % 50_000) as f32, (i * 9_091 % 50_000 + 17) as f32]
+}
+
+/// Mean GPU milliseconds of each of three passes, the median over repeats, alternating in one
+/// command buffer per field position with the order rotating, each twice.
+unsafe fn cost_of(
+    rig: &mut Rig<'_>,
+    passes: [&Pass; 3],
+    push: &[f32],
+    sky: &dyn Fn([f32; 2]) -> SkyCubeParams,
+) -> Result<[f64; 3]> {
+    // SAFETY: the whole body of the `unsafe fn`, under the caller's contract.
+    unsafe {
+        // Wake the clock before anything counts.
+        rig.time(sky(cost_position(0)), &[(passes[1], push); 12])?;
+        let mut means = [[0.0f64; COST_REPEATS]; 3];
+        for repeat in 0..COST_REPEATS {
+            let mut total = [0.0f64; 3];
+            for position in 0..COST_POSITIONS {
+                let rotation = (repeat + position) % 3;
+                let order: Vec<usize> = (0..6).map(|k| (k + rotation) % 3).collect();
+                let jobs: Vec<(&Pass, &[f32])> = order.iter().map(|o| (passes[*o], push)).collect();
+                let ms = rig.time(sky(cost_position(position)), &jobs)?;
+                for (o, t) in order.iter().zip(ms) {
+                    total[*o] += t;
+                }
+            }
+            for k in 0..3 {
+                means[k][repeat] = total[k] / (2 * COST_POSITIONS) as f64;
+            }
+        }
+        Ok(means.map(|mut m| {
+            m.sort_by(f64::total_cmp);
+            m[COST_REPEATS / 2]
+        }))
+    }
+}
+
+unsafe fn cost_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
+    // SAFETY: the whole body of the `unsafe fn`, under the caller's contract.
+    unsafe {
+        let costs = &passes.costs;
+        println!(
+            "Milliseconds, before the fix -> as shipped (shipped over before; the shipped shader again over it)\n"
+        );
+        println!("| Sky | {} | Shadow bake |\n|---|---|---|---|---|", COST_PITCHES_DEG.map(|p| format!("View {p}° up")).join(" | "));
+        // The dearest view before and after, over skies and pitches, and the same with the sky's bake added.
+        let mut worst_march = [0.0f64; 2];
+        let mut worst_both = [0.0f64; 2];
+        for (name, coverage, rain, snow, thunder, cloud_type) in COST_SKIES {
+            let sky = |origin| dome(coverage, rain, snow, thunder, cloud_type, origin, COST_SUN_UP_DEG);
+            let cell = |[before, after, again]: [f64; 3]| {
+                let noise = again / after;
+                format!(
+                    "{before:.3} -> {after:.3} ({:.2}x, null {noise:.2}x{})",
+                    after / before,
+                    if (noise - 1.0).abs() > COST_NOISE { ", noisy" } else { "" }
+                )
+            };
+            let bake = cost_of(rig, [&costs.bake_before, &passes.shadow, &costs.bake_null], &[], &sky)?;
+            let mut cells = Vec::new();
+            for pitch in COST_PITCHES_DEG {
+                let march = cost_of(
+                    rig,
+                    [&costs.march_before, &costs.march, &costs.march_null],
+                    &view_push_at(0.0, pitch),
+                    &sky,
+                )?;
+                for k in 0..2 {
+                    worst_march[k] = worst_march[k].max(march[k]);
+                    worst_both[k] = worst_both[k].max(march[k] + bake[k]);
+                }
+                cells.push(cell(march));
+            }
+            println!("| {name} | {} | {} |", cells.join(" | "), cell(bake));
+        }
+        println!(
+            "\nDearest view: march {:.3} -> {:.3} ms ({:.2}x); march plus the sky's bake {:.3} -> {:.3} ms ({:.2}x)",
+            worst_march[0],
+            worst_march[1],
+            worst_march[1] / worst_march[0],
+            worst_both[0],
+            worst_both[1],
+            worst_both[1] / worst_both[0],
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn a_box_blur_averages_its_window_and_shrinks_it_at_the_borders() {
     let image = [0.0, 0.0, 6.0, 0.0, 0.0, 0.0];
@@ -1177,6 +1425,12 @@ fn cloud_deck_section() -> Result<()> {
     run_on_device(section_table)
 }
 
+#[test]
+#[ignore = "requires a Vulkan device; run with --ignored --nocapture"]
+fn cloud_deck_cost() -> Result<()> {
+    run_on_device(cost_table)
+}
+
 fn run_on_device(table: Table) -> Result<()> {
     // SAFETY: this isolated function owns the instance and device; every
     // submission is waited before readback or destruction.
@@ -1229,7 +1483,10 @@ fn run_on_device(table: Table) -> Result<()> {
         )?;
         let allocator =
             crate::vulkan::allocator::create_allocator(&instance, &device, physical, false)?;
-        let result = measure(&device, &allocator, family, table);
+        let tick_ns = instance.get_physical_device_properties(physical).limits.timestamp_period;
+        let valid_bits = instance.get_physical_device_queue_family_properties(physical)[family as usize]
+            .timestamp_valid_bits;
+        let result = measure(&device, &allocator, family, (tick_ns, valid_bits), table);
         device.device_wait_idle()?;
         drop(allocator);
         device.destroy_device(None);
@@ -1242,6 +1499,7 @@ unsafe fn measure(
     device: &ash::Device,
     allocator: &SharedAllocator,
     family: u32,
+    (tick_ns, valid_bits): (f32, u32),
     table: Table,
 ) -> Result<()> {
     // SAFETY: the whole body of the `unsafe fn`, under the caller's contract.
@@ -1288,8 +1546,8 @@ unsafe fn measure(
                 .push_next(&mut binding_flags),
             None,
         )?;
-        // Five passes, two a probe, then the empty texture set.
-        let set_layouts: Vec<_> = std::iter::repeat_n(set_layout, 5 + 2 * PROBES.len())
+        // Five passes, two a probe, five of the cost table, then the empty texture set.
+        let set_layouts: Vec<_> = std::iter::repeat_n(set_layout, 5 + 2 * PROBES.len() + 5)
             .chain([texture_layout])
             .collect();
         let pipeline_sets = [set_layout, texture_layout];
@@ -1467,6 +1725,29 @@ unsafe fn measure(
                 section: make("section", sets[6 + 2 * i], &spv, SECTION)?,
             });
         }
+        // The cost table's passes: the march and the bake as shipped and as they were before the fix.
+        let march_source = manifest.join("src/vulkan/cloud_noise/march_cost.comp");
+        let march_spv = compile(&march_source, &manifest.join("shaders"))?;
+        let march_before_spv = compile_patched("march-before", &march_source, &[BEFORE_THE_FIX])?;
+        let bake_before_spv = compile_patched("bake-before", &shadow_source, &[BEFORE_THE_FIX])?;
+        let shipped_bake = include_bytes!("../../../shaders/cloud_shadow.comp.spv");
+        ensure!(
+            march_before_spv != march_spv && bake_before_spv != shipped_bake,
+            "a cost control compiled to the shipped shader"
+        );
+        let first = 5 + 2 * PROBES.len();
+        let costs = Costs {
+            march: make("march cost", sets[first], &march_spv, VIEW)?,
+            march_before: make("march cost, before the fix", sets[first + 1], &march_before_spv, VIEW)?,
+            march_null: make("march cost, again", sets[first + 2], &march_spv, VIEW)?,
+            bake_before: make(
+                "cloud shadow, before the fix",
+                sets[first + 3],
+                &bake_before_spv,
+                [CLOUD_SHADOW_MAP_SIZE; 2],
+            )?,
+            bake_null: make("cloud shadow, again", sets[first + 4], shipped_bake, [CLOUD_SHADOW_MAP_SIZE; 2])?,
+        };
         let mut passes = Passes {
             shadow,
             view,
@@ -1474,6 +1755,7 @@ unsafe fn measure(
             view_flat,
             shadow_fine,
             probes,
+            costs,
         };
 
         let cmd = device.allocate_command_buffers(
@@ -1490,10 +1772,20 @@ unsafe fn measure(
             texture_set: *sets.last().expect("the texture set"),
             params,
             readback,
+            queries: device.create_query_pool(
+                &vk::QueryPoolCreateInfo::default()
+                    .query_type(vk::QueryType::TIMESTAMP)
+                    .query_count(TIMED_QUERIES),
+                None,
+            )?,
+            tick_ms: f64::from(tick_ns) * 1.0e-6,
+            tick_mask: if valid_bits >= 64 { u64::MAX } else { (1u64 << valid_bits) - 1 },
         };
+        ensure!(valid_bits > 0, "the queue family writes no timestamps");
 
         table(&mut rig, &passes)?;
 
+        device.destroy_query_pool(rig.queries, None);
         device.destroy_fence(rig.fence, None);
         rig.params.destroy(device, allocator);
         rig.readback.destroy(device, allocator);
@@ -1508,6 +1800,11 @@ unsafe fn measure(
             &mut passes.view_even,
             &mut passes.view_flat,
             &mut passes.shadow_fine,
+            &mut passes.costs.march,
+            &mut passes.costs.march_before,
+            &mut passes.costs.march_null,
+            &mut passes.costs.bake_before,
+            &mut passes.costs.bake_null,
         ]
         .into_iter()
         .chain(probe_passes)

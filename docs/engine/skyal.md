@@ -1089,12 +1089,38 @@ its coverage of 0.70. Capture sheets before and after are in
 pleasant weather the straight-walled slabs and the pillar under them are gone,
 types 0 and 0.5 now differ (a layer against billowing masses), and the cloud
 borders stay crisp. The bake and the view still agree (`cloud_deck_consistency`:
-0.002 to 0.003 at the zenith, as before). *Not checked:* the GPU cost of the
-sheet types (the sheet branch gains one mix, but a pleasant sheet now draws about
-twice the cloud, and the cloudy sky a little more; rain, snow and thunder, the
-worst view of CLD-PERF-001, open as before); the cloudy sky's look, which moved a
-little; and the owner's judgement of any of it. Rain and snow are still opaque in
-every column (CLD-WX-003, Phase 2).
+0.002 to 0.003 at the zenith, as before). *Not checked:* the cloudy sky's look,
+which moved a little, and the owner's judgement of any of it. Rain and snow are
+still opaque in every column (CLD-WX-003, Phase 2).
+
+*GPU cost of the fix.* `cloud_deck_cost` times the march (`march_cost.comp`, which
+keeps the scattered light so the light march stays) and the bake, each as shipped
+and with the opening a sheet had before the fix, alternating in one command buffer
+with timestamps either side of each dispatch: 1280×720, sun 60°, 32 field
+positions, the mean of a dispatch, the median of five, RTX 4070 Ti. A third pass
+of the shipped shader rotates with them, and its ratio to the shipped pass is the
+noise floor: 1.00 in every cell, and two runs agree within 1%. Milliseconds,
+before → after (ratio):
+
+| Sky | View 10° up | 35° up | 75° up | Shadow bake |
+|---|---|---|---|---|
+| pleasant (type 1) | 0.547 → 0.550 (1.01×) | 0.477 → 0.481 (1.01×) | 0.307 → 0.309 (1.00×) | 0.070 → 0.071 (1.00×) |
+| pleasant, type 0 | 0.738 → 0.974 (1.32×) | 0.608 → 0.851 (1.40×) | 0.423 → 0.655 (1.55×) | 0.140 → 0.199 (1.42×) |
+| pleasant, type 0.5 | 0.699 → 0.813 (1.16×) | 0.568 → 0.702 (1.24×) | 0.395 → 0.543 (1.37×) | 0.129 → 0.156 (1.20×) |
+| unclassified (type 1) | 0.685 → 0.688 (1.00×) | 0.594 → 0.597 (1.01×) | 0.397 → 0.397 (1.00×) | 0.098 → 0.098 (1.00×) |
+| cloudy (type 0.352) | 0.981 → 0.950 (0.97×) | 0.988 → 0.976 (0.99×) | 0.817 → 0.826 (1.01×) | 0.168 → 0.173 (1.03×) |
+| cloudy, type 0 | 0.948 → 0.924 (0.97×) | 0.956 → 0.941 (0.98×) | 0.788 → 0.792 (1.01×) | 0.168 → 0.173 (1.03×) |
+| rain (type 0) | 0.736 → 0.736 (1.00×) | 0.855 → 0.856 (1.00×) | 0.863 → 0.863 (1.00×) | 0.176 → 0.177 (1.01×) |
+
+The dearest view, the cloudy sky at 35° up, goes from 0.988 to 0.976 ms (0.99×),
+and with that sky's bake added the dearest goes from 1.156 to 1.174 ms (1.02×).
+Only the forced pleasant sheet types cost more (march 1.16-1.55×, bake
+1.20-1.42×), because they now draw about twice the cloud; the weather does not
+choose them at a fair sky today. The cloudy sky the engine draws is within 3%,
+and cumulus, the unclassified sky and rain are unchanged. These are ratios within
+one run: the absolute figures were not taken with the table above and are not
+comparable with it. *Not timed:* the composite's own work around the march, the
+sky probe's march, snow and thunder.
 
 **GPU time.** The `d2a248a7f` shaders and noise against Phase 1, alternating in
 one command buffer, 1280×720, 32 field positions per view, median of five, RTX
