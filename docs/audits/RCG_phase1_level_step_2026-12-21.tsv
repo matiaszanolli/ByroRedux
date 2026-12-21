@@ -1,0 +1,47 @@
+view	boundary	metric	run_a	run_b	largest_null_a	largest_null_b	meaning
+final	L0|L1	jump_ratio	-0.00170835	-0.00166828	0.0142	0.0139	cache/control luminance ratio, nearer side minus farther side, mean of 2 seeds; largest_null = largest |jump| at rows with no boundary (jump_ratio only)
+final	L0|L1	jump_ratio_seed_spread	0.00368258	0.00330669			|jump seed 0 - jump seed 1|
+final	L0|L1	null_jump_sd	0.00288217	0.00277213			standard deviation of the jump at rows with no boundary, mean of 2 seeds
+final	L0|L1	boundary_row	737.789	737.789	45.6	45.6	predicted image row of the boundary; the largest_null columns hold the half-width of the smeared region in rows
+final	L0|L1	adjacent_step_cache	4.32993	4.332			PRD form: largest adjacent-row difference over the mean of the 3 either side, seed 0, slice boundary +/- smear + 4 rows
+final	L0|L1	adjacent_step_control	4.38942	4.38942			same on the control
+final	L1|L2	jump_ratio	-0.00483506	-0.00481547	0.00518	0.00508	cache/control luminance ratio, nearer side minus farther side, mean of 2 seeds; largest_null = largest |jump| at rows with no boundary (jump_ratio only)
+final	L1|L2	jump_ratio_seed_spread	0.000536369	0.000423459			|jump seed 0 - jump seed 1|
+final	L1|L2	null_jump_sd	0.0010232	0.00100304			standard deviation of the jump at rows with no boundary, mean of 2 seeds
+final	L1|L2	boundary_row	588.922	588.922	11	11	predicted image row of the boundary; the largest_null columns hold the half-width of the smeared region in rows
+final	L1|L2	adjacent_step_cache	1.21869	1.2187			PRD form: largest adjacent-row difference over the mean of the 3 either side, seed 0, slice boundary +/- smear + 4 rows
+final	L1|L2	adjacent_step_control	1.21663	1.21663			same on the control
+final	L2|L3	resolved	0	0			0 = the boundary's windows do not clear the horizon plus 6 rows, or leave the frame; not measured
+final	L3|L4	resolved	0	0			0 = the boundary's windows do not clear the horizon plus 6 rows, or leave the frame; not measured
+final	L4|L5	resolved	0	0			0 = the boundary's windows do not clear the horizon plus 6 rows, or leave the frame; not measured
+indirect_only	L0|L1	jump_ratio	-0.00109195	-0.00294459	0.0263	0.0241	cache/control luminance ratio, nearer side minus farther side, mean of 2 seeds; largest_null = largest |jump| at rows with no boundary (jump_ratio only)
+indirect_only	L0|L1	jump_ratio_seed_spread	0.00546622	0.00675436			|jump seed 0 - jump seed 1|
+indirect_only	L0|L1	null_jump_sd	0.00641729	0.00646785			standard deviation of the jump at rows with no boundary, mean of 2 seeds
+indirect_only	L0|L1	boundary_row	737.789	737.789	45.6	45.6	predicted image row of the boundary; the largest_null columns hold the half-width of the smeared region in rows
+indirect_only	L0|L1	adjacent_step_cache	3.07318	3.1008			PRD form: largest adjacent-row difference over the mean of the 3 either side, seed 0, slice boundary +/- smear + 4 rows
+indirect_only	L0|L1	adjacent_step_control	3.66771	3.66771			same on the control
+indirect_only	L1|L2	jump_ratio	-0.0139029	-0.0133448	0.00859	0.00785	cache/control luminance ratio, nearer side minus farther side, mean of 2 seeds; largest_null = largest |jump| at rows with no boundary (jump_ratio only)
+indirect_only	L1|L2	jump_ratio_seed_spread	0.00041569	0.000437438			|jump seed 0 - jump seed 1|
+indirect_only	L1|L2	null_jump_sd	0.00223193	0.00220742			standard deviation of the jump at rows with no boundary, mean of 2 seeds
+indirect_only	L1|L2	boundary_row	588.922	588.922	11	11	predicted image row of the boundary; the largest_null columns hold the half-width of the smeared region in rows
+indirect_only	L1|L2	adjacent_step_cache	3.84046	3.8855			PRD form: largest adjacent-row difference over the mean of the 3 either side, seed 0, slice boundary +/- smear + 4 rows
+indirect_only	L1|L2	adjacent_step_control	2.43605	2.43605			same on the control
+indirect_only	L2|L3	resolved	0	0			0 = the boundary's windows do not clear the horizon plus 6 rows, or leave the frame; not measured
+indirect_only	L3|L4	resolved	0	0			0 = the boundary's windows do not clear the horizon plus 6 rows, or leave the frame; not measured
+indirect_only	L4|L5	resolved	0	0			0 = the boundary's windows do not clear the horizon plus 6 rows, or leave the frame; not measured
+final	L0|L1	adjacent_step_cache_s0	4.330				PRD form, run A, seed 0; the largest falls at image row 778
+final	L0|L1	adjacent_step_cache_s1	4.356				PRD form, run A, seed 1; the largest falls at image row 778
+final	L0|L1	adjacent_step_control_s0	4.389				PRD form, run A, seed 0; the largest falls at image row 778
+final	L0|L1	adjacent_step_control_s1	4.442				PRD form, run A, seed 1; the largest falls at image row 778
+final	L1|L2	adjacent_step_cache_s0	1.219				PRD form, run A, seed 0; the largest falls at image row 591
+final	L1|L2	adjacent_step_cache_s1	1.220				PRD form, run A, seed 1; the largest falls at image row 588
+final	L1|L2	adjacent_step_control_s0	1.217				PRD form, run A, seed 0; the largest falls at image row 591
+final	L1|L2	adjacent_step_control_s1	1.228				PRD form, run A, seed 1; the largest falls at image row 588
+indirect_only	L0|L1	adjacent_step_cache_s0	3.073				PRD form, run A, seed 0; the largest falls at image row 761
+indirect_only	L0|L1	adjacent_step_cache_s1	3.687				PRD form, run A, seed 1; the largest falls at image row 695
+indirect_only	L0|L1	adjacent_step_control_s0	3.668				PRD form, run A, seed 0; the largest falls at image row 754
+indirect_only	L0|L1	adjacent_step_control_s1	3.597				PRD form, run A, seed 1; the largest falls at image row 778
+indirect_only	L1|L2	adjacent_step_cache_s0	3.840				PRD form, run A, seed 0; the largest falls at image row 582
+indirect_only	L1|L2	adjacent_step_cache_s1	5.510				PRD form, run A, seed 1; the largest falls at image row 582
+indirect_only	L1|L2	adjacent_step_control_s0	2.436				PRD form, run A, seed 0; the largest falls at image row 596
+indirect_only	L1|L2	adjacent_step_control_s1	2.926				PRD form, run A, seed 1; the largest falls at image row 597

@@ -14,7 +14,16 @@
 //! the plane fills the lower half of the frame and a pixel's world footprint grows from centimetres at
 //! the bottom edge to kilometres at the horizon. The sun stands to the side (`+X`), so every point of
 //! the plane is lit at the same angle and nothing casts a shadow onto it: a brightness change along
-//! the view is the sky and indirect term and the cache's level scheme, not the lab. No local light is
+//! the view is the sky and indirect term and the cache's level scheme, not the lab. (With the canopy
+//! below, the strips shade the plane in stripes that run along the view, so the shadow is still
+//! constant along it.)
+//!
+//! The plane alone never reaches the radiance cache: the main pass looks the cache up at the first
+//! surface a bounce path shades, and a bounce off a flat plane under open sky finds none (the cache
+//! resolves 657 of 459,520 fragments at 5 m eye height). `--recede-lab-canopy` therefore adds a canopy
+//! of thin strips above the plane for RCG-LOD-002, so about half of each plane pixel's bounce paths
+//! hit a surface at about the pixel's own camera distance (see [`CANOPY_HEIGHT_M`]). It is a variant:
+//! without it the lab is the plane alone, which RCG-PERF-004's flatness figure was measured on. No local light is
 //! installed and the weather system rewrites the exterior environment every frame, so the lab sets
 //! no medium of its own (the same choice as the shaft lab).
 use super::*;
@@ -30,6 +39,37 @@ const LOOK_AHEAD_M: f32 = 1000.0;
 /// Thickness of the plane's slab, metres. The plane's top face sits at `y = 0`.
 const PLANE_HALF_THICKNESS_M: f32 = 0.05;
 const GROUND_COLOR: [f32; 3] = [0.5, 0.5, 0.5];
+
+/// Underside height of the canopy strips over the plane, metres. Above the eye (1.7 m), so the view
+/// along the plane passes under them, and low enough that a bounce path's first hit lies within a few
+/// metres of the plane pixel's own camera distance, which is what sets the cache level of the lookup.
+pub(crate) const CANOPY_HEIGHT_M: f32 = 4.0;
+/// Strip width across the view, metres.
+pub(crate) const CANOPY_STRIP_WIDTH_M: f32 = 3.0;
+/// Centre-to-centre spacing of the strips across the view, metres: half the plane under a strip.
+pub(crate) const CANOPY_PITCH_M: f32 = 6.0;
+/// Strip thickness, metres.
+const CANOPY_STRIP_THICKNESS_M: f32 = 0.1;
+/// Strips are laid at `±CANOPY_STRIPS_EACH_SIDE` gaps either side of the centre line: 33 strips of
+/// 6 m reach 198 m across, wider than the central columns see at 320 m, the farthest boundary measured.
+const CANOPY_STRIPS_EACH_SIDE: i32 = 33;
+/// Strip length along the view, metres, starting 50 m behind the camera: 500 m, past the level-3
+/// boundary (22,400 world units, 320 m).
+const CANOPY_LENGTH_M: f32 = 500.0;
+const CANOPY_BEHIND_CAMERA_M: f32 = 50.0;
+
+/// `--recede-lab-canopy`. Exact match only, and only read together with `--recede-lab`.
+pub(crate) fn recede_lab_canopy_mode(args: &[String]) -> bool {
+    args.iter().any(|arg| arg == "--recede-lab-canopy")
+}
+
+/// Across-the-view centres of the canopy strips, metres: offset by half a pitch so the camera, on the
+/// centre line, stands under a gap and not under a strip.
+pub(crate) fn canopy_strip_centers_m() -> Vec<f32> {
+    (-CANOPY_STRIPS_EACH_SIDE..CANOPY_STRIPS_EACH_SIDE)
+        .map(|k| (k as f32 + 0.5) * CANOPY_PITCH_M)
+        .collect()
+}
 
 /// `--recede-lab`. Exact match only, so `--recede-lab-extra` selects nothing.
 pub(crate) fn recede_lab_mode(args: &[String]) -> bool {
@@ -49,7 +89,11 @@ pub(crate) fn recede_lab_half_extent() -> f32 {
     DEFAULT_RENDER_DISTANCE
 }
 
-pub(crate) fn setup_recede_lab_scene(world: &mut World, ctx: &mut VulkanContext) -> (Vec3, Vec3) {
+pub(crate) fn setup_recede_lab_scene(
+    world: &mut World,
+    ctx: &mut VulkanContext,
+    canopy: bool,
+) -> (Vec3, Vec3) {
     use crate::fog::WORLD_UNITS_PER_METER as UPM;
     install_cornell_lighting(world, true);
     let sun = recede_lab_sun_direction();
@@ -74,6 +118,30 @@ pub(crate) fn setup_recede_lab_scene(world: &mut World, ctx: &mut VulkanContext)
         matte(GROUND_COLOR),
         "recede_plane",
     );
+    if canopy {
+        // The strips run along the view (-Z) and the sun stands to the side (+X), so each strip's
+        // shadow on the plane is the same at every distance: nothing the plane shows along the view
+        // comes from the canopy's shadows, only from what the cache is asked about its underside.
+        let strip_half = [
+            CANOPY_STRIP_WIDTH_M * 0.5 * UPM,
+            CANOPY_STRIP_THICKNESS_M * 0.5 * UPM,
+            CANOPY_LENGTH_M * 0.5 * UPM,
+        ];
+        let y = (CANOPY_HEIGHT_M + CANOPY_STRIP_THICKNESS_M * 0.5) * UPM;
+        let z = (CANOPY_BEHIND_CAMERA_M - CANOPY_LENGTH_M * 0.5) * UPM;
+        for x_m in canopy_strip_centers_m() {
+            let strip = builder.box_mesh(strip_half);
+            spawn_object(
+                world,
+                strip,
+                neutral,
+                Vec3::new(x_m * UPM, y, z),
+                Quat::IDENTITY,
+                matte(GROUND_COLOR),
+                "recede_canopy_strip",
+            );
+        }
+    }
     builder.finish();
 
     (
@@ -97,6 +165,42 @@ mod tests {
         assert!(!recede_lab_mode(&args(&["--recede-lab-extra"])));
         assert!(!recede_lab_mode(&args(&["--shaft-lab"])));
         assert!(!recede_lab_mode(&args(&[])));
+    }
+
+    #[test]
+    fn the_canopy_flag_is_an_exact_match_and_not_the_lab_flag() {
+        assert!(recede_lab_canopy_mode(&args(&["--recede-lab", "--recede-lab-canopy"])));
+        assert!(!recede_lab_canopy_mode(&args(&["--recede-lab"])));
+        assert!(!recede_lab_canopy_mode(&args(&["--recede-lab-canopy-extra"])));
+        // The canopy flag does not select the lab: only `--recede-lab` does.
+        assert!(!recede_lab_mode(&args(&["--recede-lab-canopy"])));
+    }
+
+    #[test]
+    fn the_canopy_leaves_the_camera_a_gap_and_covers_half_the_plane() {
+        let centers = canopy_strip_centers_m();
+        assert_eq!(centers.len(), 2 * CANOPY_STRIPS_EACH_SIDE as usize);
+        // The camera stands on x = 0: no strip overhead, and the nearest strips are half a pitch away.
+        let nearest = centers.iter().map(|c| c.abs()).fold(f32::MAX, f32::min);
+        assert!((nearest - CANOPY_PITCH_M * 0.5).abs() < 1e-4);
+        assert!(nearest - CANOPY_STRIP_WIDTH_M * 0.5 > 0.0);
+        // Symmetric about the centre line, one pitch apart.
+        let (first, last) = (centers[0], *centers.last().unwrap());
+        assert!((first + last).abs() < 1e-4);
+        assert!(centers.windows(2).all(|w| (w[1] - w[0] - CANOPY_PITCH_M).abs() < 1e-4));
+        // Half the plane under strips.
+        assert!((CANOPY_STRIP_WIDTH_M / CANOPY_PITCH_M - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_canopy_is_above_the_eye_and_reaches_past_the_farthest_boundary() {
+        assert!(CANOPY_HEIGHT_M > RECEDE_LAB_EYE_HEIGHT_M);
+        // Level 3 starts 22,400 world units from the camera (350 * 4^3), 320 m at 70 units per metre.
+        let level_3_start_m = 22_400.0 / crate::fog::WORLD_UNITS_PER_METER;
+        assert!(CANOPY_LENGTH_M - CANOPY_BEHIND_CAMERA_M > level_3_start_m);
+        // Wider than the central half of the frame sees at that distance (about 0.32 per metre).
+        let across_m = CANOPY_STRIPS_EACH_SIDE as f32 * CANOPY_PITCH_M;
+        assert!(across_m > 0.32 * level_3_start_m);
     }
 
     #[test]

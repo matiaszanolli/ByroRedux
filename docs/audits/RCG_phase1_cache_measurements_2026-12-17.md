@@ -25,7 +25,7 @@ not re-measured, at tier 2 or at tiers 1 and 3.
 |---|---|
 | A7 at tiers 1–3 by region | Published below, with the control. The cache rows carry seed floors as large as the values. |
 | RCG-LOD-001 band | **Not publishable.** The scheme holds no band: voxel edge ÷ distance spans 2.6 to 6,630 (below). |
-| RCG-LOD-002 threshold | **Not publishable.** The lab shows no cache step above the seed noise, and the metric reads 5.4 on the control, so it cannot resolve a smaller step. |
+| RCG-LOD-002 threshold | **Not publishable.** The lab shows no cache step above the seed noise, and the metric reads 5.4 on the control, so it cannot resolve a smaller step. **Correction (2026-12-21):** the lab never reached the cache; steps measured with a canopy are in [the level-step note](RCG_phase1_level_step_2026-12-21.md). |
 | RCG-UPD-002 frame count | **Not publishable.** No sun-step harness exists, and the cold-start proxy never settles inside 5 % (the cache's own noise is 11–16 %). |
 | RCG-VAL-003 budget | The measurement is published (below); the budget is the owner's. |
 | RCG-PERF-004 figure | Published: spread 0.80 ms, flatness 0.49, noise floor 1.64 ms. |
@@ -102,6 +102,11 @@ The largest step is the same row on both sides and the excess is 0.15, under a t
 attributable to the cache. The metric reads 5.4 on the control, so it cannot resolve a step smaller than about that; a threshold published from
 it would be arbitrary. I did not check where on the plane the lookups resolve (the Cornell-box counters say a lookup is made at
 the bounce hit, and the lab's plane has one).
+
+**Correction (2026-12-21).** The check was needed: on the plain lab the cache resolves 657 of 459,520 fragments, because a
+bounce off a flat plane under open sky reaches no surface and the lookup is at the bounce hit, so "no step attributable to the
+cache" is true of a cache that was not read. The step is re-measured on a lab with a strip canopy in
+[RCG_phase1_level_step_2026-12-21.md](RCG_phase1_level_step_2026-12-21.md); this section's numbers are not used.
 
 ## RCG-VAL-003 — temporal stability, camera parked
 

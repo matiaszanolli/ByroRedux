@@ -954,8 +954,13 @@ def gate_flatness(engine: Engine, ctx: Context):
 # ── RCG cache measurements (RCG-LOD-002, RCG-VAL-003, RCG-UPD-002) ───────
 
 CACHE_LAB_TIER = 2  # tiers 2 and 3 differ only in the ray budget; 2 is the cheaper of the two that trace GI everywhere
-STEP_HEIGHT_M = 0.3  # camera over the receding plane; low, so every level boundary lies inside the frame
+STEP_EYE_BU = 210.0  # camera over the receding plane, 3 m: under the canopy (4 m), and high enough that the first three level boundaries clear the horizon
+STEP_WINDOW = "1920x1080"  # the linear capture is the render extent, so the window is native (`--upscaler taa`) and the display must hold it
+STEP_VIEWS = ("final", "indirect_only")
+STEP_FAR_PLANE = 400_000.0  # `DEFAULT_RENDER_DISTANCE`: no level boundary lies past it
 STEP_FRAMES, STEP_CAPTURE_FRAMES = 84, 64
+STEP_JUMP_WIDTH = 12  # rows either side of a smeared boundary that the jump is fitted to
+STEP_CLEARANCE = 6  # rows under the horizon where the horizon's glow has faded
 # The last 64 frames of a camera parked for 255 (RCG-VAL-003), sampled every second frame: a single-frame
 # capture takes two frames to read back, so `--linear-capture-at` skips an immediately following frame.
 STAB_FRAMES = tuple(range(192, 256, 2))
@@ -966,47 +971,86 @@ CACHE_SIDES_SELECTED: set[str] = {"cache", "control"}  # set from `--cache-sides
 
 
 def gate_level_step(engine: Engine, ctx: Context):
-    """RCG-LOD-002: the largest luminance step down the receding plane, cache on against the control.
+    """RCG-LOD-002: the luminance step the radiance cache leaves across each level boundary of a receding plane.
 
-    The cache runs only under `--rt-test-lod-telemetry`, so the control side is the same pose without it:
-    whatever step the plane's own shading has is in both, and the excess is the cache's.
+    The plane alone never reaches the cache (a bounce off it finds no surface), so the lab runs with its
+    canopy (`--recede-lab-canopy`): thin strips above the plane that the plane's bounce paths hit, so the
+    cache is looked up at about each pixel's own camera distance. The cache runs only under
+    `--rt-test-lod-telemetry`, so the control side is the same pose without it, and both sides are needed.
+
+    A boundary's row follows from the camera and the shader's level function (`cache_lab.plane_row`). The
+    first surface a bounce path shades is not at the pixel's own distance, so the boundary is smeared over
+    a few rows; the jump is the shift in the cache-over-control row profile across the smeared region
+    with the trend removed (`cache_lab.boundary_jump`), read against the same measure at every row with no
+    boundary (`cache_lab.null_jumps`). The adjacent-pixel form RCG-LOD-002 states is reported alongside.
+    The capture is the render extent: run on a display of at least `STEP_WINDOW`, for example
+    `xvfb-run -a -s "-screen 0 1920x1080x24"`.
     """
     del ctx
-    rows = []
-    for side, extra in CACHE_SIDES:
-        if side not in CACHE_SIDES_SELECTED:
-            continue
-        values = []
-        for seed in (0, 1):
-            exr = engine.out / "engine" / f"rcg_step_{side}_s{seed}.exr"
-            log_path = exr.with_suffix(".log")
-            exr.parent.mkdir(parents=True, exist_ok=True)
-            args = [str(engine.binary), "--recede-lab",
-                    "--camera-pos", f"0,{STEP_HEIGHT_M * WORLD_UNITS_PER_METER_ENGINE:g},0",
-                    "--camera-forward", "0,-0.1,-1",
-                    "--rt-test-ray-quality-tier", str(CACHE_LAB_TIER), "--rt-test-seed-offset", str(seed),
-                    "--bench-frames", str(STEP_FRAMES), "--bench-mode", "renderer-static",
-                    "--linear-capture", str(exr), "--linear-capture-frames", str(STEP_CAPTURE_FRAMES)] + extra
-            env = dict(engine.env_base, BYROREDUX_RENDER_DEBUG="0", RUST_LOG="error")
-            with tempfile.TemporaryDirectory() as settings_dir, open(log_path, "w") as log_file:
-                env["BYROREDUX_SETTINGS_PATH"] = str(Path(settings_dir) / "settings.toml")
-                subprocess.run(args, cwd=REPO, env=env, stdout=log_file, stderr=subprocess.STDOUT, timeout=600)
-            if "linear-capture: wrote" not in log_path.read_text(errors="replace"):
-                raise SystemExit(f"m-light: level-step capture {side} s{seed} failed; see {log_path}")
-            lum = luminance(load_exr(exr))
-            columns = lum.shape[1]
-            profile = lum[:, columns // 4: 3 * columns // 4].mean(axis=1)
-            # The horizon is the one large sky-to-ground jump; the plane is the rows below it, clear of
-            # the horizon's own glow and of the frame's last rows.
-            horizon = int(np.argmax(np.abs(np.diff(profile))))
-            first, last = horizon + 8, profile.size - 4
-            ratio_, at = cache_lab.level_step(profile[first:last])
-            values.append((ratio_, first + at))
-        rows.append((Row("RCG-STEP", side, "ground", "level_step_ratio", values[0][0],
-                         abs(values[1][0] - values[0][0]), 0.0, passed="report", reference_spp=0), ""))
-        rows.append((Row("RCG-STEP", side, "ground", "level_step_row", float(values[0][1]), 0.0, 0.0,
-                         passed="report", reference_spp=0), ""))
-    return rows
+    if CACHE_SIDES_SELECTED != {side for side, _ in CACHE_SIDES}:
+        raise SystemExit("m-light: RCG-STEP reads the cache over the control, so it needs both --cache-sides")
+    bias, base = cache_lab.level_constants((REPO / "crates/renderer/shaders/include/shader_constants.glsl").read_text())
+    boundaries = [(k, d) for k, d in cache_lab.level_boundaries(bias, base, 16) if d < STEP_FAR_PLANE]
+    rows_out = []
+    for view in STEP_VIEWS:
+        profiles = {}
+        for side, extra in CACHE_SIDES:
+            for seed in (0, 1):
+                exr = engine.out / "engine" / f"rcg_step_{view}_{side}_s{seed}.exr"
+                log_path = exr.with_suffix(".log")
+                exr.parent.mkdir(parents=True, exist_ok=True)
+                args = [str(engine.binary), "--recede-lab", "--recede-lab-canopy",
+                        "--camera-pos", f"0,{STEP_EYE_BU:g},0", "--camera-forward", "0,0,-1",
+                        "--window-size", STEP_WINDOW, "--upscaler", "taa", "--rt-test-no-jitter",
+                        "--render-debug-mode", view,
+                        "--rt-test-ray-quality-tier", str(CACHE_LAB_TIER), "--rt-test-seed-offset", str(seed),
+                        "--bench-frames", str(STEP_FRAMES), "--bench-mode", "renderer-static",
+                        "--linear-capture", str(exr), "--linear-capture-frames", str(STEP_CAPTURE_FRAMES)] + extra
+                env = dict(engine.env_base, BYROREDUX_RENDER_DEBUG="0", RUST_LOG="error")
+                with tempfile.TemporaryDirectory() as settings_dir, open(log_path, "w") as log_file:
+                    env["BYROREDUX_SETTINGS_PATH"] = str(Path(settings_dir) / "settings.toml")
+                    subprocess.run(args, cwd=REPO, env=env, stdout=log_file, stderr=subprocess.STDOUT, timeout=600)
+                if "linear-capture: wrote" not in log_path.read_text(errors="replace"):
+                    raise SystemExit(f"m-light: level-step capture {view} {side} s{seed} failed; see {log_path}")
+                lum = luminance(load_exr(exr))
+                if lum.shape[0] < 1000:
+                    raise SystemExit(f"m-light: level-step capture is {lum.shape[1]}x{lum.shape[0]}; "
+                                     f"the display is too small for a {STEP_WINDOW} window (see {log_path})")
+                columns = lum.shape[1]
+                profiles[(side, seed)] = lum[:, columns // 4: 3 * columns // 4].mean(axis=1)
+        rows = profiles[("cache", 0)].size
+        horizon = rows // 2  # the camera looks level
+        located = [(k, *cache_lab.boundary_window(d, STEP_EYE_BU, rows)) for k, d in boundaries]
+        avoid = [row for _, row, _ in located]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            ratio = {seed: profiles[("cache", seed)] / profiles[("control", seed)] for seed in (0, 1)}
+        for k, row, gap in located:
+            region = f"L{k - 1}|L{k}"
+            first = int(round(row - gap)) - STEP_JUMP_WIDTH
+            last = int(round(row + gap)) + 1 + STEP_JUMP_WIDTH
+            if first < horizon + STEP_CLEARANCE or last >= rows - 4:
+                # Too near the horizon (or off the frame) for a window either side: not measurable here.
+                rows_out.append((Row("RCG-STEP", view, region, "resolved", 0.0, 0.0, 0.0,
+                                     passed="report", reference_spp=0), ""))
+                continue
+            jumps = [cache_lab.boundary_jump(ratio[seed], row, gap, STEP_JUMP_WIDTH)[0] for seed in (0, 1)]
+            nulls = [cache_lab.null_jumps(ratio[seed], horizon + STEP_CLEARANCE + int(gap) + STEP_JUMP_WIDTH,
+                                          rows - 5, gap, STEP_JUMP_WIDTH, avoid) for seed in (0, 1)]
+            floor = max(float(np.abs(n).max()) for n in nulls)
+            rows_out.append((Row("RCG-STEP", view, region, "jump_ratio", float(np.mean(jumps)), floor, 0.0,
+                                 passed="report", reference_spp=0), ""))
+            rows_out.append((Row("RCG-STEP", view, region, "jump_ratio_seed_spread", abs(jumps[0] - jumps[1]),
+                                 0.0, 0.0, passed="report", reference_spp=0), ""))
+            rows_out.append((Row("RCG-STEP", view, region, "null_jump_sd", float(np.mean([n.std() for n in nulls])),
+                                 0.0, 0.0, passed="report", reference_spp=0), ""))
+            rows_out.append((Row("RCG-STEP", view, region, "boundary_row", row, gap, 0.0,
+                                 passed="report", reference_spp=0), ""))
+            for side in ("cache", "control"):
+                window = profiles[(side, 0)][int(round(row - gap)) - 4: int(round(row + gap)) + 5]
+                adjacent, _ = cache_lab.level_step(window)
+                rows_out.append((Row("RCG-STEP", view, region, f"adjacent_step_{side}", adjacent, 0.0, 0.0,
+                                     passed="report", reference_spp=0), ""))
+    return rows_out
 
 
 def gate_stability(engine: Engine, ctx: Context):
@@ -2191,7 +2235,7 @@ def main() -> int:
     parser.add_argument("--a7-cases", default="",
                         help="A7: comma-separated case names to run (default: all)")
     parser.add_argument("--cache-sides", default="cache,control",
-                        help="RCG-STEP, RCG-STAB, RCG-CONV: which sides to run (default: both)")
+                        help="RCG-STAB, RCG-CONV: which sides to run (default: both); RCG-STEP needs both")
     parser.add_argument("--tier", type=int, default=3)
     parser.add_argument("--spp", type=int, default=1024)
     parser.add_argument("--frames", type=int, default=64, help="engine frames averaged per capture")

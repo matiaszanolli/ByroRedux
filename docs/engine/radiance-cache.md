@@ -332,7 +332,7 @@ main pass's path walk passes (RCG-CACHE-002).
 | RCG-DBG-001 | §11: view mode 21 |
 | RCG-DBG-002 | §11: telemetry line; `gi_lod_culled = 0` post-Phase 2 |
 | RCG-DBG-003 | §11: `gi.cache` command + docs |
-| RCG-VAL-005 | Receding-plane lab (`--recede-lab`) uses the cache's resolve output |
+| RCG-VAL-005 | Receding-plane lab (`--recede-lab`, with `--recede-lab-canopy` for RCG-LOD-002) uses the cache's resolve output |
 
 ---
 

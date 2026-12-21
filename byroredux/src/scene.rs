@@ -407,7 +407,11 @@ fn load_scene_content(
         cam_center = target;
         has_nif_content = true;
     } else if recede_lab {
-        let (pos, target) = crate::cornell::setup_recede_lab_scene(world, ctx);
+        let (pos, target) = crate::cornell::setup_recede_lab_scene(
+            world,
+            ctx,
+            crate::cornell::recede_lab_canopy_mode(args),
+        );
         harness_cam = Some((pos, target));
         cam_center = target;
         has_nif_content = true;
