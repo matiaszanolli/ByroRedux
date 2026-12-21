@@ -197,8 +197,10 @@ Each frame, the update pass traces paths from a **sparse subset** of visible sur
 
 - **Subset fraction**: `cacheUpdateStride` from `GpuRayBudget` (word 7). One update path per
   `stride × stride` pixel block; `stride == 0` disables updates (tier 0 floor, cold start).
-  SHaRC's published example is one pixel per 5×5 block (~4%); this engine's value is set in Phase 1
-  against the A7 gate (PRD §5 RCG-UPD-001).
+  SHaRC's published example is one pixel per 5×5 block (~4%); this engine's tier table is
+  `CACHE_UPDATE_STRIDE_BY_TIER` = [7, 5, 4, 3] (it was [8, 6, 5, 4] until the miss-share measurement;
+  PRD §5 RCG-UPD-001). The pixel stride sets a path count that grows with the resolution, so the share
+  of lookups that miss falls as the window grows.
 - **Launch order**: the block a thread traces is a per-frame pseudo-random bijection of the dispatch's
   thread grid (`updateBlockOfThread`), not the thread's own position. The include's update keeps
   the last sample written to a voxel, and the GPU launches threads in grid order, so a fixed
@@ -239,7 +241,7 @@ Each frame, the update pass traces paths from a **sparse subset** of visible sur
   value, not a measured one). Below the cap the average is the arithmetic mean of the samples; at the
   cap each new sample carries weight `1 / cap`.
 - **Eviction**: an entry no update path wrote for more than `RADIANCE_CACHE_STALE_FRAMES` frames
-  (4, the value the header carried before it was named) is evicted. The header word
+  (8; it was 4, the value the header carried before it was named, until the miss-share measurement) is evicted. The header word
   `cacheStaleFrames` carries it to the shader.
 - **Counters**: `cacheOccupancy` counts the entries still live after the resolve (written this
   frame or not yet stale); before, it counted only the ones written this frame. One workgroup sums

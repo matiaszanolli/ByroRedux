@@ -1619,11 +1619,15 @@ pub const RADIANCE_CACHE_LEVEL_BIAS: f32 = 350.0;
 // `cacheStaleFrames` each frame. `HISTORY_CAP` bounds the sample count one
 // entry folds into its running average, so the blend weight of a new sample
 // never falls below `1 / HISTORY_CAP` and the cache keeps following the scene.
-// `STALE_FRAMES` keeps the value the header carried before it was named.
+// `STALE_FRAMES` is 8. It carried 4 until the occupancy measurement
+// (docs/audits/RCG_phase1_miss_share_2026-12-21.md): on an FNV radius-12 exterior at tier 2
+// a level-0 or level-1 voxel is landed on by few update paths in a frame, and at 4 frames
+// 12.0% of lookups missed; at 8 frames 7.3% did, with 23.4k of 2^20 slots occupied and no
+// measured cost. The reconvergence frame count RCG-UPD-002 publishes does not yet reflect it.
 // `HISTORY_CAP` is a starting value, not a measured one: the Phase 1 numbers
 // (the RCG-UPD-002 reconvergence frame count, the RCG-VAL-003 variance budget)
 // are what set it.
-pub const RADIANCE_CACHE_STALE_FRAMES: u32 = 4;
+pub const RADIANCE_CACHE_STALE_FRAMES: u32 = 8;
 pub const RADIANCE_CACHE_HISTORY_CAP: u32 = 16;
 
 // Caustic accumulation

@@ -25,9 +25,12 @@ pub fn penumbra_search_for_tier(quality_tier: u32) -> bool {
 /// RCG-UPD-001 / RCG-PERF-002: the radiance cache's update-path stride per ray quality tier. One update
 /// path is traced from one pixel of each `stride x stride` block of the frame, so the update fraction is
 /// `1 / stride^2`; the block position varies between frames. A lower tier reduces this rate and never
-/// removes the cache lookup (RCG-COV-004). Initial values, set against the A7 gate in Phase 1 of the
-/// Radiance Cache and GI Coverage PRD; nothing reads the word until the cache's update pass exists.
-pub const CACHE_UPDATE_STRIDE_BY_TIER: [u32; 4] = [8, 6, 5, 4];
+/// removes the cache lookup (RCG-COV-004). One step finer than the initial [8, 6, 5, 4] since the
+/// miss-share measurement (docs/audits/RCG_phase1_miss_share_2026-12-21.md): at 1280x720 on an FNV
+/// radius-12 exterior, tier 2 at stride 5 missed 12.0% of its lookups and at stride 4 missed 8.2%.
+/// The miss share falls with the paths per frame, which grow with the pixel count, so the same
+/// stride misses less at a higher resolution and costs more there.
+pub const CACHE_UPDATE_STRIDE_BY_TIER: [u32; 4] = [7, 5, 4, 3];
 
 /// Shader contract for scene set 1, binding 11.
 ///
@@ -635,7 +638,7 @@ mod tests {
         assert!(strides.windows(2).all(|w| w[0] >= w[1]), "a higher tier updates at least as often");
         let words = AdaptiveRayBudget::settings_for_tier(2).words();
         assert_eq!(words.len(), GpuRayBudget::WORDS);
-        assert_eq!(words[8], 5, "the stride sits after shadow_filter_iterations, before the telemetry words");
+        assert_eq!(words[8], 4, "the stride sits after shadow_filter_iterations, before the telemetry words");
     }
 
     /// The GLSL `RayBudgetBuffer` block is the other half of this struct's ABI (set 1, binding 11): it must

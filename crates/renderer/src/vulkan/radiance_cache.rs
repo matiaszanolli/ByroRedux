@@ -843,7 +843,7 @@ mod tests {
     }
 
     /// Reordering the threads must not drop or repeat a block: every block of the padded grid is
-    /// traced exactly once on every frame, for the grids the tiers launch (stride 4 to 8 at 720p,
+    /// traced exactly once on every frame, for the grids the tiers launch (stride 3 to 7 at 720p,
     /// 1080p and 4K), the multiplier each `frame & 3` picks, and a frame counter near the wrap.
     #[test]
     fn the_update_launch_order_traces_every_block_once() {
@@ -877,7 +877,7 @@ mod tests {
     /// that keeps its own block.
     #[test]
     fn the_update_launch_order_multipliers_are_prime_and_in_the_shader() {
-        // 8K at stride 4, rounded to workgroups, is under 2^22 threads; the bound leaves room.
+        // 8K at stride 3, rounded to workgroups, is under 2^22 threads; the bound leaves room.
         let largest_grid = 1u64 << 26;
         for a in UPDATE_ORDER_MULTIPLIERS {
             assert!(a > largest_grid && a < (1 << 32));
