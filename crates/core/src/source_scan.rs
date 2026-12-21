@@ -233,19 +233,22 @@ pub fn blank_comments_and_literals(src: &str) -> String {
                     && !prev_is_ident(&chars, i)
                     && raw_hash_count(&chars, i).is_some()
                 {
+                    // Consume `r`, the hashes and the opening quote together, so a
+                    // hashless `r"…"` does not close on its own opening quote.
                     let hashes = raw_hash_count(&chars, i).unwrap_or(0);
                     state = State::Raw(hashes);
-                    out.push(' ');
-                    i += 1;
+                    out.push_str(&" ".repeat(2 + hashes));
+                    i += 2 + hashes;
                 } else if c == 'b'
                     && chars.get(i + 1).is_some_and(|&(_, n)| n == 'r')
                     && raw_hash_count(&chars, i + 1).is_some()
                 {
                     // `br#"…"#` byte raw string — skip the prefix, let the
                     // Raw arm blank the contents.
-                    state = State::Raw(raw_hash_count(&chars, i + 1).unwrap_or(0));
-                    out.push_str("  ");
-                    i += 2;
+                    let hashes = raw_hash_count(&chars, i + 1).unwrap_or(0);
+                    state = State::Raw(hashes);
+                    out.push_str(&" ".repeat(3 + hashes));
+                    i += 3 + hashes;
                 } else {
                     out.push(c);
                     i += 1;
@@ -282,7 +285,14 @@ pub fn blank_comments_and_literals(src: &str) -> String {
             }
             State::Str => {
                 if c == '\\' {
-                    out.push_str("  ");
+                    // A `\` before a newline is a string continuation: keep the
+                    // newline so line numbers stay true.
+                    out.push(' ');
+                    out.push(if chars.get(i + 1).is_some_and(|&(_, n)| n == '\n') {
+                        '\n'
+                    } else {
+                        ' '
+                    });
                     i += 2;
                 } else if c == '"' {
                     state = State::Code;
@@ -317,7 +327,7 @@ pub fn blank_comments_and_literals(src: &str) -> String {
                         .is_some_and(|tail| tail.iter().all(|&(_, ch)| ch == '#'));
                     if closes {
                         state = State::Code;
-                        out.push(' ');
+                        out.push_str(&" ".repeat(1 + hashes));
                         i += 1 + hashes;
                     } else {
                         out.push(' ');
@@ -335,6 +345,74 @@ pub fn blank_comments_and_literals(src: &str) -> String {
         }
     }
     out
+}
+
+/// Length of the string/char literal or comment starting at `bytes[i]`,
+/// or `None` when `bytes[i]` opens none (so braces inside literals and
+/// comments never count toward item nesting). Lifetimes (`'a`) are not
+/// char literals and return `None`.
+pub fn skip_literal_or_comment(bytes: &[u8], i: usize) -> Option<usize> {
+    let at = |k: usize| bytes.get(i + k).copied();
+    match (bytes[i], at(1)) {
+        (b'/', Some(b'/')) => Some(
+            bytes[i..]
+                .iter()
+                .position(|b| *b == b'\n')
+                .unwrap_or(bytes.len() - i),
+        ),
+        (b'/', Some(b'*')) => {
+            let mut depth = 0usize;
+            let mut k = i;
+            while k + 1 < bytes.len() {
+                if bytes[k] == b'/' && bytes[k + 1] == b'*' {
+                    depth += 1;
+                    k += 2;
+                } else if bytes[k] == b'*' && bytes[k + 1] == b'/' {
+                    depth -= 1;
+                    k += 2;
+                    if depth == 0 {
+                        return Some(k - i);
+                    }
+                } else {
+                    k += 1;
+                }
+            }
+            Some(bytes.len() - i)
+        }
+        (b'r', Some(b'"' | b'#')) if i == 0 || !bytes[i - 1].is_ascii_alphanumeric() => {
+            let hashes = bytes[i + 1..].iter().take_while(|b| **b == b'#').count();
+            if bytes.get(i + 1 + hashes) != Some(&b'"') {
+                return None;
+            }
+            let body = i + 2 + hashes;
+            let close: Vec<u8> = std::iter::once(b'"')
+                .chain(std::iter::repeat_n(b'#', hashes))
+                .collect();
+            let end = bytes[body..]
+                .windows(close.len())
+                .position(|w| w == close.as_slice())
+                .map_or(bytes.len(), |p| body + p + close.len());
+            Some(end - i)
+        }
+        (b'"', _) => {
+            let mut k = i + 1;
+            while k < bytes.len() {
+                match bytes[k] {
+                    b'\\' => k += 2,
+                    b'"' => return Some(k + 1 - i),
+                    _ => k += 1,
+                }
+            }
+            Some(bytes.len() - i)
+        }
+        (b'\'', Some(b'\\')) => bytes[i + 2..]
+            .iter()
+            .skip(1)
+            .position(|b| *b == b'\'')
+            .map(|p| p + 4),
+        (b'\'', Some(_)) if at(2) == Some(b'\'') => Some(3),
+        _ => None,
+    }
 }
 
 /// A source file's production text with **every** `#[cfg(test)] mod` block
@@ -746,6 +824,29 @@ pub fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
 mod tests {
     use super::*;
 
+    /// A raw string with no hashes closes at its own closing quote, not its opening one.
+    #[test]
+    fn blank_comments_and_literals_blanks_a_hashless_raw_string() {
+        let src = "let p = r\"C:\\a // b\"; keep(1);\nlet q = br\"x\"; keep(2);\nlet r = r##\"y\"#z\"##; keep(3);";
+        let out = blank_comments_and_literals(src);
+        for gone in ["C:", "// b", "x\"", "y", "z"] {
+            assert!(!out.contains(gone), "{gone} survived in: {out}");
+        }
+        for kept in ["keep(1)", "keep(2)", "keep(3)"] {
+            assert!(out.contains(kept), "{kept} lost in: {out}");
+        }
+        assert_eq!(out.len(), src.len());
+    }
+
+    /// A string continued over a line with a trailing `\` keeps its newline.
+    #[test]
+    fn blank_comments_and_literals_keeps_the_newline_of_a_string_continuation() {
+        let src = "let s = \"a \\\n    b\";\nlet t = 1;";
+        let out = blank_comments_and_literals(src);
+        assert_eq!(out.lines().count(), src.lines().count());
+        assert!(out.ends_with("let t = 1;"));
+    }
+
     #[test]
     fn blank_comments_and_literals_keeps_code_and_lines_only() {
         let src = "let a = \"needle // not a comment\"; // needle\n/* outer /* needle */ still */ b('n', r#\"needle \"quoted\"\"#);\nfn f<'a>(x: &'a u8) {}";
@@ -754,6 +855,28 @@ mod tests {
         assert!(out.contains("let a =") && out.contains("b(") && out.contains("fn f<"));
         assert!(out.contains("a>(x: &"), "a lifetime does not swallow the code after it");
         assert_eq!(out.lines().count(), src.lines().count());
+    }
+
+    /// The skipper reports each literal or comment's whole length, and `None` where
+    /// nothing opens (a lifetime, plain code).
+    #[test]
+    fn skip_literal_or_comment_measures_literals_and_comments() {
+        let len = |src: &str, at: usize| skip_literal_or_comment(src.as_bytes(), at);
+        // A raw string holding `//` and a quote is one literal.
+        let raw = "r#\"a // \"b\"#; x";
+        assert_eq!(len(raw, 0), Some(raw.find(';').unwrap()));
+        // A nested block comment ends at its matching close, not the first `*/`.
+        let nested = "/* a /* b */ c */ x";
+        assert_eq!(len(nested, 0), Some(nested.find(" x").unwrap()));
+        // A line comment stops before its newline; an escaped quote stays inside a string.
+        assert_eq!(len("// c\nx", 0), Some(4));
+        assert_eq!(len("\"a\\\"b\" x", 0), Some(6));
+        // Char literals are measured; a lifetime and an identifier ending in `r` are not literals.
+        assert_eq!(len("'x' y", 0), Some(3));
+        assert_eq!(len("'\\n' y", 0), Some(4));
+        assert_eq!(len("'a, 'b>", 0), None);
+        assert_eq!(len("bar\"x\"", 2), None);
+        assert_eq!(len("let", 0), None);
     }
 
     /// #7178 — comments go, literals that look like comments or hold a quote stay whole.

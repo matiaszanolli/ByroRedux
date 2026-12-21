@@ -59,12 +59,11 @@
 //! Every assertion reads `Material` (canonical), never `ImportedMaterial`
 //! fill rates — the #2214 complaint about the raw-tier harness.
 
-use super::tests::{
-    pins_field, strip_comments_and_literals, test_fn_bodies,
-};
+use super::tests::{pins_field, test_fn_bodies};
 use super::*;
 use crate::components::MaterialTextureHandles;
 use byroredux_core::ecs::World;
+use byroredux_core::source_scan::blank_comments_and_literals;
 use byroredux_core::ecs::components::material::{EmissiveSource, Material};
 use byroredux_nif::import::{
     BsEffectShaderData, ImportedMaterial, MaterialTextureSet, NoLightingFalloff,
@@ -536,7 +535,7 @@ fn every_source_derived_material_field_is_pinned_by_a_test() {
     // `#[test]`-registered fn bodies feed the scan (#4411 closing
     // facet): a pin inside an uncalled helper is the dead-`assert!`
     // class #4579 exposed, in helper form.
-    let tests_code = strip_comments_and_literals(&test_fn_bodies(bodies));
+    let tests_code = blank_comments_and_literals(&test_fn_bodies(bodies));
     assert!(
         tests_code.contains("assert"),
         "the #[test] body extraction found no assertions — the scan's \
@@ -646,7 +645,7 @@ fn every_source_derived_material_field_is_pinned_by_a_test() {
 /// real assertions and the guard still passed.
 #[test]
 fn pin_scan_requires_code_not_prose() {
-    let real = strip_comments_and_literals(
+    let real = blank_comments_and_literals(
         "assert_eq!(material.alpha, 0.65, \"msg\");\nassert_eq!(material.alpha_threshold, 0.72);",
     );
     assert!(pins_field(&real, "alpha"));
@@ -654,7 +653,7 @@ fn pin_scan_requires_code_not_prose() {
 
     // The pre-#4411 rationale comment, verbatim in shape, plus a string
     // message carrying the needle: neither prose vector may pin.
-    let prose = strip_comments_and_literals(concat!(
+    let prose = blank_comments_and_literals(concat!(
         "// Word boundary, so `material.alpha` is not satisfied by an assertion\n",
         "// on `material.alpha_threshold`.\n",
         "assert_eq!(material.roughness, 0.58, \"material.alpha pinned elsewhere\");\n",

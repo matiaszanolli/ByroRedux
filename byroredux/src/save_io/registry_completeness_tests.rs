@@ -195,74 +195,6 @@ fn test_gate_attribute_end(src: &str, at: usize) -> Option<usize> {
     None
 }
 
-/// Length of the string/char literal or comment starting at `bytes[i]`,
-/// or `None` when `bytes[i]` opens none (so braces inside literals and
-/// comments never count toward item nesting). Lifetimes (`'a`) are not
-/// char literals and return `None`.
-fn skip_literal_or_comment(bytes: &[u8], i: usize) -> Option<usize> {
-    let at = |k: usize| bytes.get(i + k).copied();
-    match (bytes[i], at(1)) {
-        (b'/', Some(b'/')) => Some(
-            bytes[i..]
-                .iter()
-                .position(|b| *b == b'\n')
-                .unwrap_or(bytes.len() - i),
-        ),
-        (b'/', Some(b'*')) => {
-            let mut depth = 0usize;
-            let mut k = i;
-            while k + 1 < bytes.len() {
-                if bytes[k] == b'/' && bytes[k + 1] == b'*' {
-                    depth += 1;
-                    k += 2;
-                } else if bytes[k] == b'*' && bytes[k + 1] == b'/' {
-                    depth -= 1;
-                    k += 2;
-                    if depth == 0 {
-                        return Some(k - i);
-                    }
-                } else {
-                    k += 1;
-                }
-            }
-            Some(bytes.len() - i)
-        }
-        (b'r', Some(b'"' | b'#')) if i == 0 || !bytes[i - 1].is_ascii_alphanumeric() => {
-            let hashes = bytes[i + 1..].iter().take_while(|b| **b == b'#').count();
-            if bytes.get(i + 1 + hashes) != Some(&b'"') {
-                return None;
-            }
-            let body = i + 2 + hashes;
-            let close: Vec<u8> = std::iter::once(b'"')
-                .chain(std::iter::repeat_n(b'#', hashes))
-                .collect();
-            let end = bytes[body..]
-                .windows(close.len())
-                .position(|w| w == close.as_slice())
-                .map_or(bytes.len(), |p| body + p + close.len());
-            Some(end - i)
-        }
-        (b'"', _) => {
-            let mut k = i + 1;
-            while k < bytes.len() {
-                match bytes[k] {
-                    b'\\' => k += 2,
-                    b'"' => return Some(k + 1 - i),
-                    _ => k += 1,
-                }
-            }
-            Some(bytes.len() - i)
-        }
-        (b'\'', Some(b'\\')) => bytes[i + 2..]
-            .iter()
-            .skip(1)
-            .position(|b| *b == b'\'')
-            .map(|p| p + 4),
-        (b'\'', Some(_)) if at(2) == Some(b'\'') => Some(3),
-        _ => None,
-    }
-}
-
 /// #4705 — `src` with every test-gated item removed: each
 /// `#[cfg(test)]` / `#[cfg(all(test, …))]` attribute through the end of
 /// the item it gates — a braced item to its matching `}`, anything else
@@ -280,7 +212,7 @@ fn strip_test_gated_items(src: &str) -> String {
     let mut copied = 0;
     let mut i = 0;
     while i < bytes.len() {
-        if let Some(len) = skip_literal_or_comment(bytes, i) {
+        if let Some(len) = byroredux_core::source_scan::skip_literal_or_comment(bytes, i) {
             i += len.max(1);
             continue;
         }
@@ -298,7 +230,7 @@ fn strip_test_gated_items(src: &str) -> String {
             if k >= bytes.len() {
                 break bytes.len();
             }
-            if let Some(len) = skip_literal_or_comment(bytes, k) {
+            if let Some(len) = byroredux_core::source_scan::skip_literal_or_comment(bytes, k) {
                 k += len.max(1);
                 continue;
             }
