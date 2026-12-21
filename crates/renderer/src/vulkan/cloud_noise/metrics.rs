@@ -13,14 +13,19 @@
 //!   rise apart, drift stopped: how far fine detail and coarse bodies each
 //!   decorrelate. See [`motion_table`].
 //!
+//! * **Consistency** (CLD-PERF-003) — the view march straight up against the
+//!   shadow bake over the same columns, with one cloud-state lane changed in the
+//!   bake only as a control. See [`consistency_table`].
+//!
 //! Run:
 //! `cargo test -p byroredux-renderer --lib cloud_deck_metrics -- --ignored --nocapture`
 //! `cargo test -p byroredux-renderer --lib cloud_deck_motion -- --ignored --nocapture`
+//! `cargo test -p byroredux-renderer --lib cloud_deck_consistency -- --ignored --nocapture`
 
 use super::CloudNoiseVolumes;
 use crate::shader_constants::{
     CLOUD_OVERCAST_ONSET, CLOUD_OVERCAST_OPTICAL_DEPTH, CLOUD_SHADOW_EDGE_FADE,
-    CLOUD_SHADOW_MAP_SIZE, CLOUD_STRATIFORM_FULL, CLOUD_STRATIFORM_START, WORKGROUP_X, WORKGROUP_Y,
+    CLOUD_SHADOW_MAP_EXTENT, CLOUD_SHADOW_MAP_SIZE, CLOUD_STRATIFORM_FULL, CLOUD_STRATIFORM_START, WORKGROUP_X, WORKGROUP_Y,
 };
 use crate::vulkan::allocator::SharedAllocator;
 use crate::vulkan::buffer::GpuBuffer;
@@ -112,6 +117,13 @@ struct Passes {
     shadow: Pass,
     view: Pass,
     view_even: Pass,
+    /// `view` with the height fraction measured up from the flat plane, as the shadow bake does,
+    /// instead of by radial altitude: the control that says how much of the bake's gap at a low
+    /// sun is that convention.
+    view_flat: Pass,
+    /// `shadow` compiled with eighty samples a column instead of `CLOUD_SHADOW_STEPS`: the control
+    /// that says how much of the bake's gap at a low sun is its sampling.
+    shadow_fine: Pass,
 }
 
 /// One report over the rig, printed as a Markdown table.
@@ -292,7 +304,11 @@ impl Edges {
 }
 
 fn view_push(azimuth: f32) -> [f32; 12] {
-    let (a, p) = (azimuth.to_radians(), PITCH_DEG.to_radians());
+    view_push_at(azimuth, PITCH_DEG)
+}
+
+fn view_push_at(azimuth: f32, pitch: f32) -> [f32; 12] {
+    let (a, p) = (azimuth.to_radians(), pitch.to_radians());
     let tan_x = (HORIZONTAL_FOV_DEG.to_radians() / 2.0).tan();
     let tan_y = tan_x * VIEW[1] as f32 / VIEW[0] as f32;
     let forward = [a.cos() * p.cos(), p.sin(), a.sin() * p.cos()];
@@ -421,9 +437,15 @@ const MOTION_SKIES: [(&str, f32, f32); 5] = [
     ("0.40 stratocumulus", 0.40, 0.5),
 ];
 
-/// `include/` copied to `to`, with the erosion's three-times rise made the
-/// body's own, for the control pass.
-fn write_even_rate_includes(from: &std::path::Path, to: &std::path::Path) -> Result<()> {
+/// `include/` copied to `to`, with the one occurrence of `old` in its `file`
+/// replaced by `new`, for a control pass.
+fn write_patched_includes(
+    from: &std::path::Path,
+    to: &std::path::Path,
+    file: &str,
+    old: &str,
+    new: &str,
+) -> Result<()> {
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
@@ -431,16 +453,13 @@ fn write_even_rate_includes(from: &std::path::Path, to: &std::path::Path) -> Res
             std::fs::copy(entry.path(), to.join(entry.file_name()))?;
         }
     }
-    let clouds = to.join("clouds.glsl");
-    let source = std::fs::read_to_string(&clouds)?;
+    let patched = to.join(file);
+    let source = std::fs::read_to_string(&patched)?;
     ensure!(
-        source.matches("(position.y - 3.0 * evolution)").count() == 1,
-        "clouds.glsl no longer raises the erosion at three times the body's rate in one place"
+        source.matches(old).count() == 1,
+        "{file} no longer has `{old}` exactly once"
     );
-    std::fs::write(
-        clouds,
-        source.replace("(position.y - 3.0 * evolution)", "(position.y - evolution)"),
-    )?;
+    std::fs::write(patched, source.replace(old, new))?;
     Ok(())
 }
 
@@ -567,6 +586,207 @@ unsafe fn motion_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
     Ok(())
 }
 
+// ---------------------------------------------------------------------------
+// CLD-PERF-003: the visible deck, the sky probe and the shadow bake use one
+// density function and one cloud state.
+//
+// The density function is one declaration in `clouds.glsl`; the audit of its
+// callers is in SKYAL §2.6.6. This is the numeric half: the view march
+// (`cloud_march`, which the composite pass and the sky probe both call) straight
+// up from a column, against the shadow bake's texel for the same column. Both
+// are the deck's opacity there, 1 - exp(-optical depth), so they agree where they
+// read the same density and the same state. Each control changes one cloud-state
+// lane in the bake only: if the measure sees that, it would see a lane the two
+// had stopped sharing.
+// ---------------------------------------------------------------------------
+
+/// Columns per axis, every `CONSISTENCY_STRIDE` shadow texels either side of the map's centre.
+const CONSISTENCY_COLUMNS: usize = 32;
+const CONSISTENCY_STRIDE: usize = 8;
+/// The state both passes share: wind lean, drift, and the noise's rise, none of which is zero.
+const CONSISTENCY_WIND_SPEED: f32 = 0.5;
+const CONSISTENCY_DRIFT_M: [f32; 2] = [3_000.0, 1_700.0];
+const CONSISTENCY_EVOLUTION_M: f32 = 777.0;
+const CONSISTENCY_SKIES: [(&str, f32, f32); 3] = [
+    ("pleasant", 0.40, 1.0),
+    ("unclassified", 0.55, 1.0),
+    ("cloudy", 0.70, 0.352),
+];
+
+/// What the bake is given that the view is not.
+#[derive(Clone, Copy)]
+enum Change {
+    None,
+    Evolution,
+    Type,
+    Drift,
+    Lean,
+    Coverage,
+}
+
+impl Change {
+    const ALL: [(&'static str, Change); 6] = [
+        ("none", Change::None),
+        ("noise risen 120 m more", Change::Evolution),
+        ("type flipped", Change::Type),
+        ("drift 250 m more", Change::Drift),
+        ("lean removed", Change::Lean),
+        ("coverage +0.1", Change::Coverage),
+    ];
+}
+
+/// The shared state at `origin`, drift and rise included, with `change` applied.
+fn consistency_dome(
+    coverage: f32,
+    cloud_type: f32,
+    origin: [f32; 2],
+    sun_up: f32,
+    change: Change,
+) -> SkyCubeParams {
+    let (mut coverage, mut cloud_type) = (coverage, cloud_type);
+    let (mut speed, mut drift, mut evolution) =
+        (CONSISTENCY_WIND_SPEED, CONSISTENCY_DRIFT_M, CONSISTENCY_EVOLUTION_M);
+    match change {
+        Change::None => {}
+        Change::Evolution => evolution += 120.0,
+        Change::Type => cloud_type = if cloud_type > 0.5 { 0.0 } else { 1.0 },
+        Change::Drift => drift[0] += 250.0,
+        Change::Lean => speed = 0.0,
+        Change::Coverage => coverage += 0.1,
+    }
+    let mut sky = dome(coverage, 0.0, 0.0, 0.0, cloud_type, origin, sun_up);
+    sky.weather_wind = [1.0, speed, 0.0, drift[0]];
+    sky.cloud_origin[3] = drift[1];
+    sky.sun_illuminance[3] = evolution;
+    sky
+}
+
+/// Sun elevations measured, degrees. The bake's texel is the shadow of a receiver at the viewer's
+/// altitude, so the view march toward the sun runs the same ray: through the deck's base at the texel.
+const CONSISTENCY_SUN_UP_DEG: [f32; 4] = [90.0, 30.0, 10.0, 5.0];
+
+/// What `cloud_march` does to the deck's opacity after the march, which the bake's does not: the
+/// horizon fade (`smoothstep(0.015, 0.16, dir.y)`) and the 0.96 cap. Applied to the bake's opacity so
+/// the comparison is of density and state alone.
+fn as_marched(opacity: f32, sun_up_deg: f32) -> f32 {
+    let t = ((sun_up_deg.to_radians().sin() - 0.015) / (0.16 - 0.015)).clamp(0.0, 1.0);
+    (opacity * t * t * (3.0 - 2.0 * t)).min(0.96)
+}
+
+/// CLD-PERF-003: one row per sky, sun elevation and bake change.
+unsafe fn consistency_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
+    // SAFETY: the whole body of the `unsafe fn`, under the caller's contract.
+    unsafe {
+        let size = CLOUD_SHADOW_MAP_SIZE as usize;
+        let texel = CLOUD_SHADOW_MAP_EXTENT / CLOUD_SHADOW_MAP_SIZE as f32;
+        // The bake's map is centred on the origin 0, so texel i is at (i - 255.5) texels.
+        let at = |n: usize| {
+            let half = (CONSISTENCY_COLUMNS / 2) as isize;
+            (size as isize / 2 + (n as isize - half) * CONSISTENCY_STRIDE as isize) as usize
+        };
+        let columns: Vec<(usize, usize)> = (0..CONSISTENCY_COLUMNS)
+            .flat_map(|j| (0..CONSISTENCY_COLUMNS).map(move |i| (i, j)))
+            .map(|(i, j)| (at(i), at(j)))
+            .collect();
+        let centre = |x: usize| (x as f32 - (size as f32 / 2.0 - 0.5)) * texel;
+        println!(
+            "| Sky | Sun up | Bake differs by | Columns | Mean opacity | Mean abs diff | Columns off by > 0.25 | Correlation |\n|---|---|---|---|---|---|---|---|"
+        );
+        for (name, coverage, cloud_type) in CONSISTENCY_SKIES {
+          for sun_up in CONSISTENCY_SUN_UP_DEG {
+            // Slanted, the camera stands back along the sun's ground track from the texel.
+            let stand_back = 1500.0 / sun_up.to_radians().tan();
+            let overcast = (-CLOUD_OVERCAST_OPTICAL_DEPTH
+                * (coverage - CLOUD_OVERCAST_ONSET).max(0.0)
+                / (1.0 - CLOUD_OVERCAST_ONSET))
+                .exp();
+            // The view march toward the sun from each column: its centre pixel.
+            let mut seen = Vec::with_capacity(columns.len());
+            for &(x, y) in &columns {
+                let origin = [centre(x) - stand_back, centre(y)];
+                let alpha = rig.run(
+                    &passes.view,
+                    consistency_dome(coverage, cloud_type, origin, sun_up, Change::None),
+                    &view_push_at(0.0, sun_up),
+                )?;
+                seen.push(alpha[(VIEW[1] as usize / 2) * VIEW[0] as usize + VIEW[0] as usize / 2]);
+            }
+            // The same march with the bake's flat height fraction, at the slanted suns only.
+            let mut flat = Vec::with_capacity(columns.len());
+            if sun_up < 90.0 {
+                for &(x, y) in &columns {
+                    let origin = [centre(x) - stand_back, centre(y)];
+                    let alpha = rig.run(
+                        &passes.view_flat,
+                        consistency_dome(coverage, cloud_type, origin, sun_up, Change::None),
+                        &view_push_at(0.0, sun_up),
+                    )?;
+                    flat.push(alpha[(VIEW[1] as usize / 2) * VIEW[0] as usize + VIEW[0] as usize / 2]);
+                }
+            }
+            let slanted = [
+                ("none, view height flat", Change::None),
+                ("none, bake 80 samples", Change::None),
+            ];
+            for (label, change) in Change::ALL
+                .into_iter()
+                .chain(slanted.into_iter().filter(|_| sun_up < 90.0))
+            {
+                if sun_up < 90.0 && !matches!(change, Change::None) {
+                    continue;
+                }
+                let seen = if label.ends_with("flat") { &flat } else { &seen };
+                let shadow = if label.ends_with("samples") { &passes.shadow_fine } else { &passes.shadow };
+                let bake = rig.run(
+                    shadow,
+                    consistency_dome(coverage, cloud_type, [0.0, 0.0], sun_up, change),
+                    &[],
+                )?;
+                // The bake's coverage also moves its overcast term; divide out the one it used.
+                let overcast = match change {
+                    Change::Coverage => {
+                        (-CLOUD_OVERCAST_OPTICAL_DEPTH
+                            * (coverage + 0.1 - CLOUD_OVERCAST_ONSET).max(0.0)
+                            / (1.0 - CLOUD_OVERCAST_ONSET))
+                            .exp()
+                    }
+                    _ => overcast,
+                };
+                let (mut moments, mut abs_diff, mut off) = (Moments::default(), 0.0f64, 0usize);
+                for (&(x, y), view) in columns.iter().zip(seen.iter()) {
+                    let baked = as_marched(1.0 - (bake[y * size + x] / overcast).min(1.0), sun_up);
+                    moments.add(*view, baked);
+                    abs_diff += f64::from((view - baked).abs());
+                    off += usize::from((view - baked).abs() > 0.25);
+                }
+                let n = columns.len() as f64;
+                // The gate when this is run: at the zenith, the same state agrees to a few thousandths
+                // (measured 0.002-0.003) and each lane that is changed in the bake only is seen
+                // (measured 0.018 and up). Lean is too weak a lane at the zenith to gate.
+                if sun_up == 90.0 && std::ptr::eq(shadow, &passes.shadow) {
+                    let mean = abs_diff / n;
+                    match change {
+                        Change::None => ensure!(mean < 0.005 && off == 0, "{name}: the bake and the march disagree on one state ({mean:.4}, {off} columns)"),
+                        Change::Lean => {}
+                        _ => ensure!(mean > 0.010, "{name}, {label}: the measure no longer sees the change ({mean:.4})"),
+                    }
+                }
+                println!(
+                    "| {name} | {sun_up} | {label} | {} | {:.3} | {:.3} | {off} | {} |",
+                    columns.len(),
+                    moments.x / n,
+                    abs_diff / n,
+                    moments
+                        .decorrelation()
+                        .map_or("-".into(), |d| format!("{:.3}", 1.0 - d)),
+                );
+            }
+          }
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn a_box_blur_averages_its_window_and_shrinks_it_at_the_borders() {
     let image = [0.0, 0.0, 6.0, 0.0, 0.0, 0.0];
@@ -617,6 +837,12 @@ fn cloud_deck_metrics() -> Result<()> {
 #[ignore = "requires a Vulkan device; run with --ignored --nocapture"]
 fn cloud_deck_motion() -> Result<()> {
     run_on_device(motion_table)
+}
+
+#[test]
+#[ignore = "requires a Vulkan device; run with --ignored --nocapture"]
+fn cloud_deck_consistency() -> Result<()> {
+    run_on_device(consistency_table)
 }
 
 fn run_on_device(table: Table) -> Result<()> {
@@ -730,7 +956,7 @@ unsafe fn measure(
                 .push_next(&mut binding_flags),
             None,
         )?;
-        let set_layouts = [set_layout, set_layout, set_layout, texture_layout];
+        let set_layouts = [set_layout, set_layout, set_layout, set_layout, set_layout, texture_layout];
         let pipeline_sets = [set_layout, texture_layout];
         let layout = device.create_pipeline_layout(
             &vk::PipelineLayoutCreateInfo::default()
@@ -745,12 +971,12 @@ unsafe fn measure(
             // One spare of each covers the empty texture set's sampler.
             .map(|kind| vk::DescriptorPoolSize {
                 ty: *kind,
-                descriptor_count: 4,
+                descriptor_count: 6,
             })
             .collect();
         let descriptors = device.create_descriptor_pool(
             &vk::DescriptorPoolCreateInfo::default()
-                .max_sets(4)
+                .max_sets(6)
                 .pool_sizes(&sizes),
             None,
         )?;
@@ -824,26 +1050,60 @@ unsafe fn measure(
 
         // The view shader is compiled here, from the tree's own includes.
         let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let compile_view = |include_root: &std::path::Path| -> Result<Vec<u8>> {
+        let view_source = manifest.join("src/vulkan/cloud_noise/view_alpha.comp");
+        let shadow_source = manifest.join("shaders/cloud_shadow.comp");
+        let compile = |source: &std::path::Path, include_root: &std::path::Path| -> Result<Vec<u8>> {
             let spv_path =
-                std::env::temp_dir().join(format!("byro-view-alpha-{}.spv", std::process::id()));
+                std::env::temp_dir().join(format!("byro-cloud-metrics-{}.spv", std::process::id()));
             let status = std::process::Command::new("glslangValidator")
                 .arg("-V")
                 .arg(format!("-I{}", include_root.display()))
-                .arg(manifest.join("src/vulkan/cloud_noise/view_alpha.comp"))
+                .arg(source)
                 .arg("-o")
                 .arg(&spv_path)
                 .status()?;
-            ensure!(status.success(), "view_alpha.comp did not compile");
+            ensure!(status.success(), "{} did not compile", source.display());
             let spv = std::fs::read(&spv_path)?;
             std::fs::remove_file(&spv_path)?;
             Ok(spv)
         };
-        let view_spv = compile_view(&manifest.join("shaders"))?;
-        let even_root = std::env::temp_dir().join(format!("byro-even-rate-{}", std::process::id()));
-        write_even_rate_includes(&manifest.join("shaders/include"), &even_root.join("include"))?;
-        let even_spv = compile_view(&even_root)?;
-        std::fs::remove_dir_all(&even_root)?;
+        let view_spv = compile(&view_source, &manifest.join("shaders"))?;
+        // A control: `source` against a copy of the includes with `old` replaced by `new` in `file`.
+        let compile_patched =
+            |tag: &str, source: &std::path::Path, file: &str, old: &str, new: &str| -> Result<Vec<u8>> {
+                let root = std::env::temp_dir().join(format!("byro-{tag}-{}", std::process::id()));
+                write_patched_includes(&manifest.join("shaders/include"), &root.join("include"), file, old, new)?;
+                // glslang resolves `#include "include/..."` beside the including file before it
+                // looks in `-I`, so a shader that sits next to the real includes would never see
+                // the copy. Compile it from the copy's root.
+                let beside = root.join(source.file_name().expect("a shader file"));
+                std::fs::copy(source, &beside)?;
+                let spv = compile(&beside, &root)?;
+                std::fs::remove_dir_all(&root)?;
+                Ok(spv)
+            };
+        // The erosion's three-times rise made the body's own.
+        let even_spv = compile_patched(
+            "even-rate",
+            &view_source,
+            "clouds.glsl",
+            "(position.y - 3.0 * evolution)",
+            "(position.y - evolution)",
+        )?;
+        let flat_spv = compile_patched(
+            "flat-height",
+            &view_source,
+            "clouds.glsl",
+            "(cloud_altitude(position) - CLOUD_LAYER_BOTTOM)",
+            "(position.y - CLOUD_LAYER_BOTTOM)",
+        )?;
+        let fine_spv = compile_patched(
+            "fine-bake",
+            &shadow_source,
+            "shader_constants.glsl",
+            "#define CLOUD_SHADOW_STEPS 10",
+            "#define CLOUD_SHADOW_STEPS 80",
+        )?;
 
         let shadow = make(
             "cloud shadow",
@@ -853,10 +1113,19 @@ unsafe fn measure(
         )?;
         let view = make("view alpha", sets[1], &view_spv, VIEW)?;
         let view_even = make("view alpha, even rate", sets[2], &even_spv, VIEW)?;
+        let view_flat = make("view alpha, flat height", sets[3], &flat_spv, VIEW)?;
+        let shadow_fine = make("cloud shadow, fine", sets[4], &fine_spv, [CLOUD_SHADOW_MAP_SIZE; 2])?;
+        ensure!(
+            fine_spv != include_bytes!("../../../shaders/cloud_shadow.comp.spv"),
+            "the 80-sample control compiled to the shipping bake"
+        );
+        ensure!(even_spv != view_spv && flat_spv != view_spv, "a view control compiled to the plain view");
         let mut passes = Passes {
             shadow,
             view,
             view_even,
+            view_flat,
+            shadow_fine,
         };
 
         let cmd = device.allocate_command_buffers(
@@ -870,7 +1139,7 @@ unsafe fn measure(
             cmd,
             fence: device.create_fence(&vk::FenceCreateInfo::default(), None)?,
             layout,
-            texture_set: sets[3],
+            texture_set: sets[5],
             params,
             readback,
         };
@@ -881,7 +1150,13 @@ unsafe fn measure(
         rig.params.destroy(device, allocator);
         rig.readback.destroy(device, allocator);
         camera_column.destroy(device, allocator);
-        for pass in [&mut passes.shadow, &mut passes.view, &mut passes.view_even] {
+        for pass in [
+            &mut passes.shadow,
+            &mut passes.view,
+            &mut passes.view_even,
+            &mut passes.view_flat,
+            &mut passes.shadow_fine,
+        ] {
             device.destroy_pipeline(pass.pipeline, None);
             pass.image.destroy(device, allocator);
         }

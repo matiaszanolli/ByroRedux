@@ -910,6 +910,67 @@ gives the same ordering throughout (the full grid prints from the harness
 command above). Not measured: precipitating skies, which are opaque in every
 column and have no structure to move, and drift together with rise.
 
+**CLD-PERF-003, one density function and one cloud state (2026-12-21).**
+*Density function.* `cloud_density`, `cloud_base_shape`, `cloud_column_coverage`,
+`cloud_morphology`, `cloud_wind_offset`, `cloud_evolution`, `cloud_lean` and
+`cloud_ceiling` are each declared once, in `include/clouds.glsl`. They are called
+from the march (`cloud_march`, reached through `sky_radiance` by the composite
+pass at `composite.frag` and by the sky probe at `sky_cube.comp`) and from
+`cloud_shadow.comp`, and nowhere else: no shader, Rust file or example holds a
+second copy. Existing guards pin this (`composite_does_not_carry_its_own_copy_of_the_sky`,
+the shadow-bake term list in `sky_cube.rs`).
+*Cloud state.* Every lane the functions read lives in `SkyDome`, packed once by
+`pack_sky_dome`. In an exterior the composite UBO and the probe's `SkyCubeParams`
+are built in the same call (`SkyCubeParams::from_composite`), the shadow bake
+binds the probe's per-frame UBO (`sky_cube/cloud_shadow.rs` is handed the same
+buffers), and all three read one `CloudNoiseVolumes`. A frame's bakes and its
+composite use the same frame's parameters. `interior_sky_cube_packs_the_outdoor_palette_like_an_exterior_composite`
+now compares `cloud_origin` and `cloud_state` too. An interior composites its own
+parameters and bakes the outdoor palette for window rays, by design (#4925).
+*What differs, none of it density or state:* the bake adds the uniform overcast
+term (CLD-WX-004, Phase 2), marches a flat layer with `CLOUD_SHADOW_STEPS` midpoint
+samples, and omits what `cloud_march` applies after the march (the horizon fade
+`smoothstep(0.015, 0.16, dir.y)`, the 0.96 opacity cap, the authored tint).
+*Numeric check* (`cloud_noise/metrics.rs`, `cloud_deck_consistency`): the view
+march toward the sun from 1024 columns, against the bake's texel for the same
+column (a ground receiver's shadow is the view ray from it), with wind lean,
+drift and noise rise all non-zero and the horizon fade and cap applied to the
+bake's side. At the zenith, the same state agrees to 0.002-0.003 mean absolute
+opacity, correlation 0.999-1.000, no column off by more than 0.25. Each control
+changes one lane in the bake only; the measure sees it:
+
+| Bake differs by | pleasant | unclassified | cloudy (type 0.352) |
+|---|---|---|---|
+| nothing | 0.002 / 0.999 | 0.003 / 0.999 | 0.003 / 1.000 |
+| noise risen 120 m more | 0.018 / 0.970 | 0.023 / 0.973 | 0.103 / 0.804 |
+| type flipped | 0.031 / 0.921 | 0.064 / 0.876 | 0.381 / 0.250 |
+| drift 250 m more | 0.069 / 0.794 | 0.095 / 0.799 | 0.220 / 0.543 |
+| coverage +0.1 | 0.047 / 0.884 | 0.307 / 0.140 | 0.376 / - |
+| lean removed | 0.004 / 0.997 | 0.010 / 0.993 | 0.008 / 0.996 |
+
+(Mean absolute opacity difference / correlation. Lean is the weakest lane at the
+zenith, and both passes call the same `cloud_lean`.) With the sun lower, the same
+state agrees less, and the cause is the bake's sampling, not the state:
+
+| Sun up | pleasant, bake 10 / 80 samples | unclassified, 10 / 80 | cloudy, 10 / 80 |
+|---|---|---|---|
+| 30° | 0.008 / 0.002 | 0.008 / 0.002 | 0.022 / 0.004 |
+| 10° | 0.034 / 0.009 | 0.043 / 0.011 | 0.056 / 0.005 |
+| 5° | 0.042 / 0.021 | 0.051 / 0.023 | 0.048 / 0.016 |
+
+(Mean absolute opacity difference. The 80-sample bake is the same shader built
+with `CLOUD_SHADOW_STEPS` 80; at 5° its step is about 600-900 m with the shipped
+10.) The bake measures the height fraction from a flat plane where the march uses
+the radial altitude (`the_cloud_density_profile_uses_radial_altitude` covers
+`clouds.glsl` only); a view march given the flat convention agrees no better
+(0.047 against 0.042 at 5°, pleasant), so that convention is not what separates
+them. What remains at 5° with 80 samples (0.016-0.023, correlation 0.90-0.96) is
+not isolated; the deck's base crosses the sun ray about 270 m sooner on the
+sphere than on the plane at that elevation, which is a hypothesis, untested.
+*Not checked:* the sky probe's cubemap pixels against the composite's, which share
+the call `sky_radiance` and differ in jitter and resolution; the check is of the
+call, not of images. The numeric check is an ignored GPU test, not a CI gate.
+
 **GPU time.** The `d2a248a7f` shaders and noise against Phase 1, alternating in
 one command buffer, 1280×720, 32 field positions per view, median of five, RTX
 4070 Ti, milliseconds as baseline → Phase 1. The march runs in the harness's
