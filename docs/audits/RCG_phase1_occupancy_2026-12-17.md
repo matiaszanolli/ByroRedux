@@ -58,7 +58,7 @@ FO4 ran at its default spawn, (2048, 865.62, −1848); its orientation was not r
 - **The tier moves it little.** Tier 3 updates one path per 4×4 block, tier 2 one per 5×5 (1.56 times as many paths); occupancy
   rose 1.19 times on FNV and 1.23 times on FO4.
 - **Evictions are 3 to 9 % of occupancy per frame** on the new band (3.0 to 3.2 % at 4K tier 3, 6.4 to 8.6 % elsewhere) and zero on the pre-band build, whose five entries never go stale.
-- **Pre-band was one voxel.** On the horizon pose 33.2 % of pixels looked up level 7 (a 1,048,576 BU voxel), 0.04 % level 6.
+- **Pre-band put nearly every lookup on level 7.** On the horizon pose 33.2 % of pixels looked up level 7 (voxels 1,048,576 BU across) and 0.04 % level 6; the lookups were 33.2 % of pixels in all, with 4 to 5 entries in the table.
 
 ## Where the lookups land, and the ones that miss
 
