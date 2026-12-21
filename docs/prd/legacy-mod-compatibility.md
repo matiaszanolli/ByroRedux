@@ -1,6 +1,7 @@
 # Legacy Mod Compatibility — Product Requirements
 
-**Status**: ACTIVE (2026-12-16). Revision 76 merges a quest by member under the default policy (LMC-REC-003, #6670).
+**Status**: ACTIVE (2026-12-21). Revision 77 records the owner's decision on LMC-SAV-002 (#7953): a load is never refused for an absent plugin.
+Revision 76 merges a quest by member under the default policy (LMC-REC-003, #6670).
 Revision 75 merges a location's keywords under the default policy (LMC-REC-003, #6670).
 Revision 74 makes a cell whose precombine a plugin made stale render from its placed references, and records T4.necessity as D2 (#7615).
 Revision 73 marks every D1 the corpus has not measured as unmeasured (#7632).
@@ -1218,6 +1219,14 @@ adds the user-facing contract:
   ([STATE-008](../engine/sandboxed-linked-mods.md#13-persistent-state-and-saves)).
   The load report lists every consequence. The engine MUST NOT refuse a load
   solely for an absent plugin, and MUST NOT silently carry dangling forms.
+  This holds without exception (owner's decision, 2026-12-21, #7953): no
+  field or enclosing state makes an absent plugin a reason to refuse. Every
+  value that names an absent plugin's form is dropped; state that depended on
+  it is repaired where the load knows how (an inventory stack whose base form
+  is absent is emptied, and its equipped slot cleared) and reported where it
+  does not, each saved reference named with its column and entity (#7952).
+  The Portable Save References PRD's refusal before teardown (PSR-LOAD-005) is
+  not built.
 - **LMC-SAV-003 — Adding a mod.** New records resolve on load; overrides the
   new mod makes apply to the reloaded cell because load reloads cells from
   current data and overlays saved deltas (the M45.1 change-form overlay).
@@ -1876,3 +1885,4 @@ the verdict vocabulary of the [PRD standard](README.md#8-manual-review):
 | 74 | 2026-12-05 | #7615 (LMC-REC-012, T4.necessity, §1 row 9): the fold marks a cell's precombine stale when an override changes or deletes a reference its `XCRI` absorbed and does not re-bake; the loaders then draw the placed references. A re-bake or a dropped `XCRI` ends staleness. T4.necessity moves from D5 with target D2 to D2 (catalog row version 3). On Fallout4.esm plus its seven DLC masters, 527 cells override a baked cell: 72 re-bake, 452 copy the bake and leave it valid, 3 are stale (FormIDs 0000DEF8, 0000DF18, 0000DF5E). | — |
 | 75 | 2026-12-16 | LMC-REC-003 extended to locations (#6670): `LCTN` keywords merge per form, the reference tables are one last-changer-wins field (#7276 has no rule for combining them), and a partial `LCTN` (record flag `0x4000`) is laid over the record it overrides before the merge compares it, `legacy` over the record it kept; quests stay `legacy`. The catalog's R2 and T2.necessity rows at version 7 (catalog version 9) | — |
 | 76 | 2026-12-16 | LMC-REC-003 extended to quests (#6670): a `QUST` merges by member, the unit xEdit's `wbRecord(QUST)` and the game's own partial forms inherit by (scripts, name, general data, stages, objectives, aliases, conditions and the rest), each won whole by the last independent override that changed it; stage lists are not combined, a partial `QUST` is laid over the record it overrides before the merge compares it. The catalog's R2 and T2.necessity rows at version 8 (catalog version 10) | — |
+| 77 | 2026-12-21 | LMC-SAV-002 decided (#7953, owner): the load is never refused for an absent plugin, and no field is an exception. Every value naming an absent plugin's form is dropped; its dependents are repaired where the load knows how and reported otherwise. The Portable Save References PRD's Q2 refusal (PSR-LOAD-005) is not built; the field inventory's refusal wording is removed. No engine change: the built load already behaves this way. The wording is unapproved | claude: revise |

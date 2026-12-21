@@ -146,7 +146,7 @@ Publish the changed-order result as a "Changed-order load" entry in each in-scop
 **Superseded (2026-12-09, Q3).** The owner chose to supersede this PRD by LMC-SAV-002 to -004, which promise its identity contract and built most of it (§3). The phases below were not built under this PRD, and their issues are closed. What LMC lacked is filed under LMC Phase 7 (#6676):
 - #7951: the field-by-field catalog (PSR-ID-001, PSR-ID-004) and the save design's `stable_form_id` section;
 - #7952: the per-reference diagnostic (PSR-LOAD-004);
-- #7953: Q2's refusal before teardown (PSR-LOAD-005) against LMC-SAV-002, which is the owner's to decide.
+- #7953: Q2's refusal before teardown (PSR-LOAD-005) against LMC-SAV-002. Decided (2026-12-21): LMC-SAV-002 stands, and a load is never refused for an absent plugin (LMC revision 77).
 
 **Phase 0 — Catalog and design (no engine code).** Inventory all registry-reachable fields into the [portable save reference inventory](../engine/portable-save-reference-inventory.md), classify each by §3, classify missing-reference outcomes and pre-reload dependencies, and extend the save design with the conversion path's section, a guard and an implementation sequence. Exit: every registered field has a class and a disposition, and each unresolved policy is decided or explicitly tracked.
 

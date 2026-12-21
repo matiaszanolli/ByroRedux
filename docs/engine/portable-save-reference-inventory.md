@@ -6,7 +6,7 @@ The authoritative registration entry point is `byroredux/src/save_io/registry.rs
 
 ## Pre-reload resources
 
-`byroredux/src/save_io/live_load.rs::PRE_RELOAD_RESOURCES` is the authoritative list of state installed before cell construction. These rows must resolve against the destination identity before their first spawn-time reader; a later entity overlay cannot repair them. The candidate disposition is to preserve a resolved identity, diagnose a missing one, and refuse before teardown unless the complete row and all its dependents have a proven safe drop. No candidate below has yet been approved as safe to drop.
+`byroredux/src/save_io/live_load.rs::PRE_RELOAD_RESOURCES` is the authoritative list of state installed before cell construction. These rows must resolve against the destination identity before their first spawn-time reader; a later entity overlay cannot repair them. The disposition (decided 2026-12-21, #7953) is to preserve a resolved identity and diagnose a missing one: the load drops a value that names an absent plugin's form and never refuses over it (LMC-SAV-002). What a drop leaves dependent is repaired where the load knows how and named in the load report.
 
 | Registered type and field | Meaning at HEAD | Work needed |
 |---|---|---|
@@ -28,7 +28,7 @@ The loader captures live versions of these seven resources in `LiveReloadLedgers
 |---|---|---|
 | `Inventory.items[].base_form_id` | Plugin-record key in `crates/core/src/ecs/components/inventory.rs` | Convert by durable identity. A missing stack cannot simply be removed or reordered without addressing its indexed dependents. |
 | `ItemStack.instance` | `ItemInstanceId`, an index into `ItemInstancePool` | Preserve pool-index semantics; do not resolve as a plugin record. |
-| `EquipmentSlots.occupants[]` / `weapon` | `InventoryIndex` into the inventory vector | Preserve slot-to-stack relationships when a stack is unavailable; prove a safe drop or refuse. |
+| `EquipmentSlots.occupants[]` / `weapon` | `InventoryIndex` into the inventory vector | Preserve slot-to-stack relationships when a stack is unavailable; the load clears the slot of a stack it empties (`sweep_absent_inventory_stacks`). |
 | `PersistentReferenceStates.rows` / `scripts` keys | Already durable `FormIdPair` map keys (`byroredux/src/cell_loader/reference_state.rs`) | Audit every nested `ReferenceState` and `ScriptState` field as well as resident and nonresident restore paths. |
 | `ActorValues`, `ActorVitals`, `TimedRestorations`, `ActiveMagicEffects`, `SkillProgress` actor-value fields | Existing actor-value codecs use durable pairs (`crates/scripting/src/actor_value_save.rs`) | Preserve these codecs and inspect the other fields, including source, effect, caster and script references. |
 | `build_form_id_remap` output | Saved entity id to live entity id (`crates/save/src/driver.rs`) | Keep separate from record-reference conversion; it does not remap arbitrary nested FormIDs. |
