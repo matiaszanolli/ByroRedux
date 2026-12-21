@@ -971,6 +971,73 @@ sphere than on the plane at that elevation, which is a hypothesis, untested.
 the call `sky_radiance` and differ in jitter and resolution; the check is of the
 call, not of images. The numeric check is an ignored GPU test, not a CI gate.
 
+**Sheet types stand up as walls at a fair sky's coverage (2026-12-21, #7940).**
+The capture sheet of the three types (FNV `WastelandNV`, weather `001237D7`,
+coverage 0.40) shows type 1 as cumulus, and types 0 and 0.5 as flat-topped slabs
+with near-vertical sides, hardly different from each other. `cloud_deck_section`
+(`section.comp`, run with `CLOUD_SECTION_DIR` set to also write the images) reads
+the deck's own density on plan views and on vertical sections, the way the bake
+reads it, at the harness origin with no wind:
+
+| Sky | Footprint at 0.06 / 0.18 of the layer | Depth 10% to 90%, m (edges) | Deepest column, m | Footprint kept to 0.18, clouds over / under 1 km |
+|---|---|---|---|---|
+| pleasant, type 0 | 21.7% / 19.3% | 85 (8) | 610 | 88% (6) / 31% (6) |
+| pleasant, type 0.5 | 21.7% / 19.2% | 85 (8) | 595 | 88% (6) / 28% (6) |
+| pleasant, type 1 | 15.2% / 0.0% | 290 (8) | 420 | 0% (4) / 0% (90) |
+| cloudy, type 0 | 55.6% / 12.9% | 970 (3) | 615 | none over 1 km / 0% (72) |
+| cloudy, type 0.352 | 55.0% / 12.3% | 945 (3) | 605 | none over 1 km / 0% (68) |
+
+(Footprint is the share of the 15.4 km plan view with density above 0.05.
+Depth is the horizontal run over which a column's depth rises from a tenth to
+nine tenths of the deepest, in 5 m pixels. Pleasant type 1's footprint is 15.4 /
+15.2 / 5.4 / 0 at 0.02 / 0.06 / 0.10 / 0.14.) The pleasant sheet types keep their
+footprint from the base to the top and rise to a 600 m depth over 85 m: walls at
+about 80°. Cloudy sheets lose three quarters of their footprint over the same
+heights and rise over about 950 m.
+
+Two things in `cloud_base_shape` make that, and both are in the code. A sheet's
+top is `CLOUD_SHEET_TOP`, 0.18 of the layer, whatever the footprint: every sheet
+row's deepest column is 595-615 m, where a cumulus's top follows its column
+(`cloud_top_fraction`, whose comment records that filling the layer over every
+footprint "stood them up as pillars"). And a sheet's depth is
+`mix(0.1, 1, edge)`, with `edge` rising over 0.3 of sheet mass above
+`gap = (1 - coverage) * CLOUD_SHEET_BREAK`. At the pleasant sky the column
+coverage rises from 0.1 to 0.9 over 360 m (`CLOUD_COLUMN_RAMP` 0.07), so a
+`CLOUD_SHEET_BREAK` of 1.7 moves the gap through that 0.3 window within a small
+part of the ramp. The cloudy sky takes the sheet ramp of 0.4 and its coverage is
+blended toward 1, which should leave the gap moving little; that was not
+measured apart from the rest.
+
+Controls, each the shipping shader compiled with one include patched; they are
+diagnostics, not candidate fixes:
+
+| Control | Coverage ramp 0.1 to 0.9, m | Depth 10% to 90%, m (edges) | Footprint at 0.06, type 0 |
+|---|---|---|---|
+| shipping | 360 | 85 (8) | 21.7% |
+| column ramp x2 for sheet types | 740 | 140 (5) | 9.9% |
+| column ramp x3 for sheet types | 1160 | 135 (5) | 2.3% |
+| `CLOUD_SHEET_BREAK` 0.85 | 360 | 130 (7) | 28.6% |
+| `CLOUD_SHEET_BREAK` 0.4 | 360 | 410 (4) | 96.7% |
+| sheet ramp 0.4 for sheet types | - | - | 0.0% |
+
+The wall widens with the ramp from 1x to 2x and not from 2x to 3x, whose five
+edges stand on a 2% footprint. It widens with a smaller break, but a break under
+1 opens cloud where the column's coverage is zero: at 0.4 the sky is 97% cloud
+whatever the weather map holds. At 1.7 no mass opens until the coverage passes
+about 0.41 (one minus 1/1.7), and with the 0.4 ramp the pleasant sky is empty. So
+the wall cannot be softened by moving either number alone without changing how
+much of the sky a coverage fills.
+
+The two clouds-by-size rows say small clouds keep 28-31% of their footprint to
+0.18 and large ones 88%, from six clouds each; that is a rough figure. Types 0
+and 0.5 look alike because the type changes only the height profile and the
+sheet's contrast, and footprint, depth and edge come from the sheet branch
+(both rows' footprint at 0.06 is 21.7%). *Not checked:* the sections are at the
+harness origin, not the capture's location; the 20 m plan pixel floors the
+plan-view edge widths at 20 m, so those are left out above; the edge counts are
+3 to 8; no fix was tried; and the owner has not judged whether the slabs are
+wrong.
+
 **GPU time.** The `d2a248a7f` shaders and noise against Phase 1, alternating in
 one command buffer, 1280×720, 32 field positions per view, median of five, RTX
 4070 Ti, milliseconds as baseline → Phase 1. The march runs in the harness's

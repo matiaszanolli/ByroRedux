@@ -17,14 +17,19 @@
 //!   shadow bake over the same columns, with one cloud-state lane changed in the
 //!   bake only as a control. See [`consistency_table`].
 //!
+//! * **Section** (#7940) — the deck's density on plan views and vertical sections,
+//!   to see how a type's clouds stand and how steeply their edges rise, with
+//!   controls compiled from patched includes. See [`section_table`].
+//!
 //! Run:
 //! `cargo test -p byroredux-renderer --lib cloud_deck_metrics -- --ignored --nocapture`
 //! `cargo test -p byroredux-renderer --lib cloud_deck_motion -- --ignored --nocapture`
 //! `cargo test -p byroredux-renderer --lib cloud_deck_consistency -- --ignored --nocapture`
+//! `CLOUD_SECTION_DIR=<folder> cargo test -p byroredux-renderer --lib cloud_deck_section -- --ignored --nocapture`
 
 use super::CloudNoiseVolumes;
 use crate::shader_constants::{
-    CLOUD_OVERCAST_ONSET, CLOUD_OVERCAST_OPTICAL_DEPTH, CLOUD_SHADOW_EDGE_FADE,
+    CLOUD_LAYER_BOTTOM, CLOUD_LAYER_TOP, CLOUD_OVERCAST_ONSET, CLOUD_OVERCAST_OPTICAL_DEPTH, CLOUD_SHADOW_EDGE_FADE,
     CLOUD_SHADOW_MAP_EXTENT, CLOUD_SHADOW_MAP_SIZE, CLOUD_STRATIFORM_FULL, CLOUD_STRATIFORM_START, WORKGROUP_X, WORKGROUP_Y,
 };
 use crate::vulkan::allocator::SharedAllocator;
@@ -124,7 +129,56 @@ struct Passes {
     /// `shadow` compiled with eighty samples a column instead of `CLOUD_SHADOW_STEPS`: the control
     /// that says how much of the bake's gap at a low sun is its sampling.
     shadow_fine: Pass,
+    /// The deck read on a plane, once for each of [`PROBES`].
+    probes: Vec<Probe>,
 }
+
+/// The deck's density and its parts on a plan view and on a vertical section
+/// (`section.comp`), built from the shipping includes or from a control's patches.
+struct Probe {
+    name: &'static str,
+    plan: Pass,
+    section: Pass,
+}
+
+/// The probes, each a label and the patches that make its control: none for the deck as shipped.
+const PROBES: [(&str, &[Patch]); 6] = [
+    ("shipping", &[]),
+    // The column ramp twice and three times as wide for the sheet types, cumulus as it was.
+    (
+        "ramp x2",
+        &[(
+            "clouds.glsl",
+            "float ramp = mix(CLOUD_COLUMN_RAMP, CLOUD_SHEET_RAMP, morphology.w);",
+            "float ramp = mix(mix(CLOUD_COLUMN_RAMP * 2.0, CLOUD_COLUMN_RAMP, cloud_cumulus_share(morphology)), CLOUD_SHEET_RAMP, morphology.w);",
+        )],
+    ),
+    (
+        "ramp x3",
+        &[(
+            "clouds.glsl",
+            "float ramp = mix(CLOUD_COLUMN_RAMP, CLOUD_SHEET_RAMP, morphology.w);",
+            "float ramp = mix(mix(CLOUD_COLUMN_RAMP * 3.0, CLOUD_COLUMN_RAMP, cloud_cumulus_share(morphology)), CLOUD_SHEET_RAMP, morphology.w);",
+        )],
+    ),
+    // The sheet ramp for every sheet type, not only for stratiform weather.
+    (
+        "ramp 0.4",
+        &[(
+            "clouds.glsl",
+            "float ramp = mix(CLOUD_COLUMN_RAMP, CLOUD_SHEET_RAMP, morphology.w);",
+            "float ramp = mix(CLOUD_SHEET_RAMP, CLOUD_COLUMN_RAMP, cloud_cumulus_share(morphology));",
+        )],
+    ),
+    // A sheet's openings widen with the shortfall at half the rate.
+    ("break 0.85", &[("shader_constants.glsl", "#define CLOUD_SHEET_BREAK 1.7", "#define CLOUD_SHEET_BREAK 0.85")]),
+    ("break 0.4", &[("shader_constants.glsl", "#define CLOUD_SHEET_BREAK 1.7", "#define CLOUD_SHEET_BREAK 0.4")]),
+];
+/// A plan view's pixels and metres a pixel, and a vertical section's: the same scale on both axes.
+const PLAN: [u32; 2] = [768, 768];
+const PLAN_M: f32 = 20.0;
+const SECTION: [u32; 2] = [1024, 192];
+const SECTION_M: f32 = 5.0;
 
 /// One report over the rig, printed as a Markdown table.
 type Table = unsafe fn(&mut Rig<'_>, &Passes) -> Result<()>;
@@ -265,11 +319,16 @@ fn inner(map: &[f32]) -> impl Iterator<Item = f32> + '_ {
 
 /// Widths of every clear↔opaque crossing along one scan line.
 fn crossings(line: impl Iterator<Item = f32>, widths: &mut Vec<u32>) {
+    crossings_between(line, CLEAR, OPAQUE, widths);
+}
+
+/// [`crossings`] with the levels that count as clear and as opaque given.
+fn crossings_between(line: impl Iterator<Item = f32>, clear: f32, opaque_at: f32, widths: &mut Vec<u32>) {
     // The last pixel that was decidedly clear or decidedly opaque.
     let mut last: Option<(usize, bool)> = None;
     for (i, alpha) in line.enumerate() {
-        let opaque = alpha >= OPAQUE;
-        if opaque || alpha <= CLEAR {
+        let opaque = alpha >= opaque_at;
+        if opaque || alpha <= clear {
             if let Some((from, was_opaque)) = last
                 && was_opaque != opaque
             {
@@ -437,14 +496,12 @@ const MOTION_SKIES: [(&str, f32, f32); 5] = [
     ("0.40 stratocumulus", 0.40, 0.5),
 ];
 
-/// `include/` copied to `to`, with the one occurrence of `old` in its `file`
-/// replaced by `new`, for a control pass.
+/// `include/` copied to `to`, with the one occurrence of each patch's `old` in
+/// its `file` replaced by its `new`, for a control pass.
 fn write_patched_includes(
     from: &std::path::Path,
     to: &std::path::Path,
-    file: &str,
-    old: &str,
-    new: &str,
+    patches: &[Patch],
 ) -> Result<()> {
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)? {
@@ -453,15 +510,20 @@ fn write_patched_includes(
             std::fs::copy(entry.path(), to.join(entry.file_name()))?;
         }
     }
-    let patched = to.join(file);
-    let source = std::fs::read_to_string(&patched)?;
-    ensure!(
-        source.matches(old).count() == 1,
-        "{file} no longer has `{old}` exactly once"
-    );
-    std::fs::write(patched, source.replace(old, new))?;
+    for (file, old, new) in patches {
+        let patched = to.join(file);
+        let source = std::fs::read_to_string(&patched)?;
+        ensure!(
+            source.matches(old).count() == 1,
+            "{file} no longer has `{old}` exactly once"
+        );
+        std::fs::write(patched, source.replace(old, new))?;
+    }
     Ok(())
 }
+
+/// One replacement in an include for a control pass: file, the text, what it becomes.
+type Patch = (&'static str, &'static str, &'static str);
 
 /// A `w` by `h` image averaged over a square window of `radius` either side of
 /// each pixel, the window shrinking at the borders.
@@ -787,6 +849,226 @@ unsafe fn consistency_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
     Ok(())
 }
 
+// ---------------------------------------------------------------------------
+// #7940: why a sheet type at a fair sky's coverage stands up in pillars.
+//
+// The deck read straight from its own functions on planes (`section.comp`): the
+// footprint at a ladder of heights, how fast coverage and density rise across an
+// edge, and how fast a column's depth does on a vertical section. A deck of
+// vertical walls keeps its footprint from the base to the top and rises in a
+// pixel or two; a taper loses footprint with height and rises over many.
+// ---------------------------------------------------------------------------
+
+/// Skies read: a key for file names, a label, coverage and the type forced.
+const SECTION_SKIES: [(&str, &str, f32, f32); 5] = [
+    ("pl0", "pleasant, type 0", 0.40, 0.0),
+    ("pl5", "pleasant, type 0.5", 0.40, 0.5),
+    ("pl1", "pleasant, type 1", 0.40, 1.0),
+    ("cl0", "cloudy, type 0", 0.70, 0.0),
+    ("cl3", "cloudy, type 0.352", 0.70, 0.352),
+];
+/// Heights of the plan views, as a share of the cloud layer.
+const PLAN_HEIGHTS: [f32; 6] = [0.02, 0.06, 0.10, 0.14, 0.18, 0.22];
+/// The plan height edges are read at: the middle of a sheet's depth.
+const EDGE_HEIGHT: usize = 2;
+/// The plan heights a cloud's footprint is followed between, and what counts as a small cloud, metres.
+const BASE_HEIGHT: usize = 1;
+const TOP_HEIGHT: usize = 4;
+const SMALL_CLOUD_M: f32 = 1_000.0;
+/// Density from which a cloud is there at all, and from which it is thick.
+const PRESENT: f32 = 0.05;
+const THICK: f32 = 0.5;
+
+/// What `section.comp` writes.
+#[derive(Clone, Copy)]
+enum Reads {
+    Density = 0,
+    Column = 1,
+}
+
+/// The push constants of a plane: its corner, then the metres a pixel steps along each image axis.
+fn plane_push(reads: Reads, corner: [f32; 3], across: [f32; 3], down: [f32; 3]) -> [f32; 12] {
+    [
+        corner[0], corner[1], corner[2], reads as u32 as f32, across[0], across[1], across[2], 0.0,
+        down[0], down[1], down[2], 0.0,
+    ]
+}
+
+fn altitude(fraction: f32) -> f32 {
+    CLOUD_LAYER_BOTTOM + fraction * (CLOUD_LAYER_TOP - CLOUD_LAYER_BOTTOM)
+}
+
+/// An image as 8-bit greyscale, where `CLOUD_SECTION_DIR` names a folder to put it in.
+fn dump_grey(name: &str, size: [u32; 2], image: &[f32]) -> Result<()> {
+    let Some(dir) = std::env::var_os("CLOUD_SECTION_DIR") else {
+        return Ok(());
+    };
+    let dir = std::path::Path::new(&dir);
+    std::fs::create_dir_all(dir)?;
+    let mut bytes = format!("P5\n{} {}\n255\n", size[0], size[1]).into_bytes();
+    bytes.extend(image.iter().map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8));
+    std::fs::write(dir.join(format!("{name}.pgm")), bytes)?;
+    Ok(())
+}
+
+/// Widths of every `clear` to `thick` crossing along each row and each column of a `w` by `h` image.
+fn plane_crossings(image: &[f32], [w, h]: [usize; 2], clear: f32, thick: f32) -> Vec<u32> {
+    let mut widths = Vec::new();
+    for row in image.chunks_exact(w) {
+        crossings_between(row.iter().copied(), clear, thick, &mut widths);
+    }
+    for x in 0..w {
+        crossings_between((0..h).map(|y| image[y * w + x]), clear, thick, &mut widths);
+    }
+    widths.sort_unstable();
+    widths
+}
+
+/// Each connected cloud (four neighbours) of a plan view's present pixels, as its pixel indices,
+/// leaving out any that touches the border: those are cut, and their size is not theirs.
+fn clouds_in(plan: &[f32], [w, h]: [usize; 2]) -> Vec<Vec<usize>> {
+    let mut seen = vec![false; plan.len()];
+    let mut clouds = Vec::new();
+    for first in 0..plan.len() {
+        if seen[first] || plan[first] <= PRESENT {
+            continue;
+        }
+        let (mut cloud, mut stack, mut cut) = (Vec::new(), vec![first], false);
+        seen[first] = true;
+        while let Some(i) = stack.pop() {
+            cloud.push(i);
+            let (x, y) = (i % w, i / w);
+            cut |= x == 0 || y == 0 || x == w - 1 || y == h - 1;
+            for (nx, ny) in [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)] {
+                if nx < w && ny < h && !seen[ny * w + nx] && plan[ny * w + nx] > PRESENT {
+                    seen[ny * w + nx] = true;
+                    stack.push(ny * w + nx);
+                }
+            }
+        }
+        if !cut {
+            clouds.push(cloud);
+        }
+    }
+    clouds
+}
+
+/// The median of sorted widths in metres, and how many there are.
+fn median_m(widths: &[u32], metres: f32) -> String {
+    widths.get(widths.len() / 2).map_or("-".into(), |w| format!("{:.0} ({})", *w as f32 * metres, widths.len()))
+}
+
+unsafe fn section_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
+    // SAFETY: the whole body of the `unsafe fn`, under the caller's contract.
+    unsafe {
+        let [pw, ph] = PLAN.map(|v| v as usize);
+        let [sw, sh] = SECTION.map(|v| v as usize);
+        let corner = -(pw as f32) * PLAN_M / 2.0;
+        println!(
+            "| Probe | Sky | Footprint % at {} of the layer | Columns with any / full coverage % | Coverage 0.1 to 0.9, m (n) | Density {PRESENT} to {THICK}, m (n) | Section: depth 10% to 90%, m (n) | Deepest column, m | Clouds under / over {SMALL_CLOUD_M} m wide (n), share of footprint kept at {} against {} |\n|---|---|---|---|---|---|---|---|---|",
+            PLAN_HEIGHTS.map(|h| format!("{h}")).join(" / "),
+            PLAN_HEIGHTS[TOP_HEIGHT],
+            PLAN_HEIGHTS[BASE_HEIGHT],
+        );
+        for probe in &passes.probes {
+            for (key, label, coverage, cloud_type) in SECTION_SKIES {
+                let sky = dome(coverage, 0.0, 0.0, 0.0, cloud_type, [0.0, 0.0], 90.0);
+                let plan = |reads, height: f32| -> [f32; 12] {
+                    plane_push(
+                        reads,
+                        [corner, altitude(height), corner],
+                        [PLAN_M, 0.0, 0.0],
+                        [0.0, 0.0, PLAN_M],
+                    )
+                };
+                let mut footprints = Vec::new();
+                let mut edge_plan = Vec::new();
+                let mut planes: Vec<Vec<f32>> = Vec::new();
+                for (i, height) in PLAN_HEIGHTS.into_iter().enumerate() {
+                    let density = rig.run(&probe.plan, sky, &plan(Reads::Density, height))?;
+                    let present = density.iter().filter(|d| **d > PRESENT).count();
+                    footprints.push(format!("{:.1}", 100.0 * present as f64 / density.len() as f64));
+                    dump_grey(&format!("{}_{key}_plan{height}", probe.name), PLAN, &density)?;
+                    if i == EDGE_HEIGHT {
+                        edge_plan = density.clone();
+                    }
+                    planes.push(density);
+                }
+                // Does a cloud's footprint hold from the base to the top as it gets smaller?
+                let mut kept = [(0usize, 0usize, 0usize); 2];
+                for cloud in clouds_in(&planes[BASE_HEIGHT], [pw, ph]) {
+                    let diameter = 2.0 * (cloud.len() as f32 / std::f32::consts::PI).sqrt() * PLAN_M;
+                    let small = usize::from(diameter >= SMALL_CLOUD_M);
+                    let top = cloud.iter().filter(|i| planes[TOP_HEIGHT][**i] > PRESENT).count();
+                    kept[small].0 += 1;
+                    kept[small].1 += cloud.len();
+                    kept[small].2 += top;
+                }
+                let share = |(n, base, top): (usize, usize, usize)| {
+                    format!("{n}, {}", if base == 0 { "-".into() } else { format!("{:.0}%", 100.0 * top as f64 / base as f64) })
+                };
+                let column = rig.run(&probe.plan, sky, &plan(Reads::Column, 0.0))?;
+                dump_grey(&format!("{}_{key}_column", probe.name), PLAN, &column)?;
+                let any = column.iter().filter(|c| **c > 0.0).count();
+                let full = column.iter().filter(|c| **c >= 1.0).count();
+                let ramp = plane_crossings(&column, [pw, ph], CLEAR, OPAQUE);
+                let edges = plane_crossings(&edge_plan, [pw, ph], PRESENT, THICK);
+
+                // Three rows of the middle plan view, each at the 5 km where cloud and clear are
+                // nearest an even split, so that every section holds an edge.
+                let window = (sw as f32 * SECTION_M / PLAN_M) as usize;
+                let top = altitude(sh as f32 * SECTION_M / (CLOUD_LAYER_TOP - CLOUD_LAYER_BOTTOM));
+                let mut walls = Vec::new();
+                let mut deepest = 0.0f32;
+                for (n, row) in [ph / 4, ph / 2, ph * 3 / 4].into_iter().enumerate() {
+                    let (start, _) = (0..=pw - window)
+                        .step_by(8)
+                        .map(|x| {
+                            let cloud = (x..x + window).filter(|i| edge_plan[row * pw + i] > PRESENT).count();
+                            (x, cloud.min(window - cloud))
+                        })
+                        .max_by_key(|(_, balance)| *balance)
+                        .expect("a plan view");
+                    let section = rig.run(
+                        &probe.section,
+                        sky,
+                        &plane_push(
+                            Reads::Density,
+                            [corner + start as f32 * PLAN_M, top, corner + (row as f32 + 0.5) * PLAN_M],
+                            [SECTION_M, 0.0, 0.0],
+                            [0.0, -SECTION_M, 0.0],
+                        ),
+                    )?;
+                    if n == 0 {
+                        dump_grey(&format!("{}_{key}_section", probe.name), SECTION, &section)?;
+                    }
+                    let depth: Vec<f32> = (0..sw)
+                        .map(|x| (0..sh).filter(|y| section[y * sw + x] > PRESENT).count() as f32 * SECTION_M)
+                        .collect();
+                    let tallest = depth.iter().copied().fold(0.0, f32::max);
+                    deepest = deepest.max(tallest);
+                    let normal: Vec<f32> = depth.iter().map(|d| d / tallest.max(1.0)).collect();
+                    crossings(normal.iter().copied(), &mut walls);
+                }
+                walls.sort_unstable();
+                println!(
+                    "| {} | {label} | {} | {:.1} / {:.1} | {} | {} | {} | {deepest:.0} | {} / {} |",
+                    probe.name,
+                    footprints.join(" / "),
+                    100.0 * any as f64 / column.len() as f64,
+                    100.0 * full as f64 / column.len() as f64,
+                    median_m(&ramp, PLAN_M),
+                    median_m(&edges, PLAN_M),
+                    median_m(&walls, SECTION_M),
+                    share(kept[0]),
+                    share(kept[1]),
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn a_box_blur_averages_its_window_and_shrinks_it_at_the_borders() {
     let image = [0.0, 0.0, 6.0, 0.0, 0.0, 0.0];
@@ -843,6 +1125,12 @@ fn cloud_deck_motion() -> Result<()> {
 #[ignore = "requires a Vulkan device; run with --ignored --nocapture"]
 fn cloud_deck_consistency() -> Result<()> {
     run_on_device(consistency_table)
+}
+
+#[test]
+#[ignore = "requires a Vulkan device; run with --ignored --nocapture"]
+fn cloud_deck_section() -> Result<()> {
+    run_on_device(section_table)
 }
 
 fn run_on_device(table: Table) -> Result<()> {
@@ -956,7 +1244,10 @@ unsafe fn measure(
                 .push_next(&mut binding_flags),
             None,
         )?;
-        let set_layouts = [set_layout, set_layout, set_layout, set_layout, set_layout, texture_layout];
+        // Five passes, two a probe, then the empty texture set.
+        let set_layouts: Vec<_> = std::iter::repeat_n(set_layout, 5 + 2 * PROBES.len())
+            .chain([texture_layout])
+            .collect();
         let pipeline_sets = [set_layout, texture_layout];
         let layout = device.create_pipeline_layout(
             &vk::PipelineLayoutCreateInfo::default()
@@ -971,12 +1262,12 @@ unsafe fn measure(
             // One spare of each covers the empty texture set's sampler.
             .map(|kind| vk::DescriptorPoolSize {
                 ty: *kind,
-                descriptor_count: 6,
+                descriptor_count: set_layouts.len() as u32,
             })
             .collect();
         let descriptors = device.create_descriptor_pool(
             &vk::DescriptorPoolCreateInfo::default()
-                .max_sets(6)
+                .max_sets(set_layouts.len() as u32)
                 .pool_sizes(&sizes),
             None,
         )?;
@@ -1070,9 +1361,9 @@ unsafe fn measure(
         let view_spv = compile(&view_source, &manifest.join("shaders"))?;
         // A control: `source` against a copy of the includes with `old` replaced by `new` in `file`.
         let compile_patched =
-            |tag: &str, source: &std::path::Path, file: &str, old: &str, new: &str| -> Result<Vec<u8>> {
+            |tag: &str, source: &std::path::Path, patches: &[Patch]| -> Result<Vec<u8>> {
                 let root = std::env::temp_dir().join(format!("byro-{tag}-{}", std::process::id()));
-                write_patched_includes(&manifest.join("shaders/include"), &root.join("include"), file, old, new)?;
+                write_patched_includes(&manifest.join("shaders/include"), &root.join("include"), patches)?;
                 // glslang resolves `#include "include/..."` beside the including file before it
                 // looks in `-I`, so a shader that sits next to the real includes would never see
                 // the copy. Compile it from the copy's root.
@@ -1086,23 +1377,21 @@ unsafe fn measure(
         let even_spv = compile_patched(
             "even-rate",
             &view_source,
-            "clouds.glsl",
-            "(position.y - 3.0 * evolution)",
-            "(position.y - evolution)",
+            &[("clouds.glsl", "(position.y - 3.0 * evolution)", "(position.y - evolution)")],
         )?;
         let flat_spv = compile_patched(
             "flat-height",
             &view_source,
-            "clouds.glsl",
-            "(cloud_altitude(position) - CLOUD_LAYER_BOTTOM)",
-            "(position.y - CLOUD_LAYER_BOTTOM)",
+            &[(
+                "clouds.glsl",
+                "(cloud_altitude(position) - CLOUD_LAYER_BOTTOM)",
+                "(position.y - CLOUD_LAYER_BOTTOM)",
+            )],
         )?;
         let fine_spv = compile_patched(
             "fine-bake",
             &shadow_source,
-            "shader_constants.glsl",
-            "#define CLOUD_SHADOW_STEPS 10",
-            "#define CLOUD_SHADOW_STEPS 80",
+            &[("shader_constants.glsl", "#define CLOUD_SHADOW_STEPS 10", "#define CLOUD_SHADOW_STEPS 80")],
         )?;
 
         let shadow = make(
@@ -1120,12 +1409,27 @@ unsafe fn measure(
             "the 80-sample control compiled to the shipping bake"
         );
         ensure!(even_spv != view_spv && flat_spv != view_spv, "a view control compiled to the plain view");
+        let section_source = manifest.join("src/vulkan/cloud_noise/section.comp");
+        let mut probes = Vec::new();
+        for (i, (name, patches)) in PROBES.iter().enumerate() {
+            let spv = if patches.is_empty() {
+                compile(&section_source, &manifest.join("shaders"))?
+            } else {
+                compile_patched(name, &section_source, patches)?
+            };
+            probes.push(Probe {
+                name,
+                plan: make("plan", sets[5 + 2 * i], &spv, PLAN)?,
+                section: make("section", sets[6 + 2 * i], &spv, SECTION)?,
+            });
+        }
         let mut passes = Passes {
             shadow,
             view,
             view_even,
             view_flat,
             shadow_fine,
+            probes,
         };
 
         let cmd = device.allocate_command_buffers(
@@ -1139,7 +1443,7 @@ unsafe fn measure(
             cmd,
             fence: device.create_fence(&vk::FenceCreateInfo::default(), None)?,
             layout,
-            texture_set: sets[5],
+            texture_set: *sets.last().expect("the texture set"),
             params,
             readback,
         };
@@ -1150,13 +1454,20 @@ unsafe fn measure(
         rig.params.destroy(device, allocator);
         rig.readback.destroy(device, allocator);
         camera_column.destroy(device, allocator);
+        let probe_passes = passes
+            .probes
+            .iter_mut()
+            .flat_map(|probe| [&mut probe.plan, &mut probe.section]);
         for pass in [
             &mut passes.shadow,
             &mut passes.view,
             &mut passes.view_even,
             &mut passes.view_flat,
             &mut passes.shadow_fine,
-        ] {
+        ]
+        .into_iter()
+        .chain(probe_passes)
+        {
             device.destroy_pipeline(pass.pipeline, None);
             pass.image.destroy(device, allocator);
         }

@@ -1,0 +1,57 @@
+// Cloud Styles #7940: one plane through the cloud shell, read straight from the
+// deck's own functions, as the shadow bake reads them (flat height fraction, the
+// lean taken off, the host's column threshold). The plane is whatever the push
+// constants span: a plan view at one altitude, or a vertical section. Compiled
+// by `metrics.rs` when it runs; never shipped.
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_nonuniform_qualifier : require
+
+#include "include/shader_constants.glsl"
+#include "include/sky.glsl"
+
+layout(local_size_x = WORKGROUP_X, local_size_y = WORKGROUP_Y, local_size_z = 1) in;
+
+layout(set = 0, binding = 0, r16f) uniform writeonly image2D plane;
+layout(set = 0, binding = 1) uniform SkyCubeParams {
+    SkyDome dome;
+} params;
+layout(set = 0, binding = 2) uniform sampler3D cloudBaseNoise;
+layout(set = 0, binding = 3) uniform sampler3D cloudDetailNoise;
+
+// `origin.xyz` is the world position of the image's corner, `across` and `down`
+// the metres one pixel steps along each image axis. `origin.w` says what to
+// write: 0 the density, 1 the column's local coverage.
+layout(push_constant) uniform Plane {
+    vec4 origin;
+    vec4 across;
+    vec4 down;
+} view;
+
+void main() {
+    ivec2 coord = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(plane);
+    if (coord.x >= size.x || coord.y >= size.y) {
+        return;
+    }
+    SkyDome dome = params.dome;
+    vec3 position = view.origin.xyz
+        + view.across.xyz * (float(coord.x) + 0.5)
+        + view.down.xyz * (float(coord.y) + 0.5);
+    float height_fraction = clamp(
+        (position.y - CLOUD_LAYER_BOTTOM) / (CLOUD_LAYER_TOP - CLOUD_LAYER_BOTTOM), 0.0, 1.0);
+    position -= cloud_lean(dome, height_fraction);
+    vec2 wind = cloud_wind_offset(dome);
+    float evolution = cloud_evolution(dome);
+    vec4 morphology = cloud_morphology(dome);
+    float column = cloud_column_coverage(
+        position, dome.weather_aurora.w, wind, morphology, cloudBaseNoise);
+    float value = column;
+    if (view.origin.w < 0.5) {
+        float sky_share;
+        value = cloud_density(
+            position, height_fraction, column, wind, evolution, morphology,
+            cloudBaseNoise, cloudDetailNoise, sky_share);
+    }
+    imageStore(plane, coord, vec4(value, 0.0, 0.0, 0.0));
+}
