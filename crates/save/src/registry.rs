@@ -13,6 +13,7 @@
 use byroredux_core::ecs::resource::Resource;
 use byroredux_core::ecs::storage::Component;
 use byroredux_core::ecs::world::World;
+use byroredux_core::stable_form_id::with_source;
 // `SaveRegistry` is itself stored as a World resource so the read-only
 // `save` console command can reach it through `&World`.
 impl Resource for SaveRegistry {}
@@ -64,6 +65,23 @@ struct Entry {
     /// Complete-state columns must emit [] when empty so absence can be
     /// distinguished from an entirely missing/older snapshot column.
     replace_missing: bool,
+}
+
+/// One column's rows, `(saved entity id, row)`, each row decoded as coming from its column and entity, so a saved
+/// reference that reads as absent (`stable_form_id`, LMC Phase 7) is reported with where the save held it.
+fn decode_rows<T: DeserializeOwned>(
+    name: &'static str,
+    value: serde_json::Value,
+) -> Result<Vec<(u32, T)>, SaveError> {
+    let serde_error = |source| SaveError::Serde { column: name.to_string(), source };
+    let rows: Vec<(u32, serde_json::Value)> = serde_json::from_value(value).map_err(serde_error)?;
+    rows.into_iter()
+        .map(|(entity, row)| {
+            with_source(name, Some(entity), || serde_json::from_value(row))
+                .map(|row| (entity, row))
+                .map_err(serde_error)
+        })
+        .collect()
 }
 
 /// Registry of every component/resource type that participates in a save.
@@ -159,11 +177,7 @@ impl SaveRegistry {
                 })
             }),
             load: Box::new(move |world: &mut World, value: serde_json::Value| {
-                let rows: Vec<(u32, T)> =
-                    serde_json::from_value(value).map_err(|source| SaveError::Serde {
-                        column: name.to_string(),
-                        source,
-                    })?;
+                let rows: Vec<(u32, T)> = decode_rows(name, value)?;
                 let n = rows.len();
                 // `set_next_entity` was already called by the driver, so
                 // every original (possibly sparse) entity id passes the
@@ -172,20 +186,11 @@ impl SaveRegistry {
                 Ok(n)
             }),
             validate: Box::new(move |value: serde_json::Value| {
-                serde_json::from_value::<Vec<(u32, T)>>(value)
-                    .map(|_| ())
-                    .map_err(|source| SaveError::Serde {
-                        column: name.to_string(),
-                        source,
-                    })
+                decode_rows::<T>(name, value).map(|_| ())
             }),
             apply: Some(Box::new(
                 move |world: &mut World, value: serde_json::Value, remap: &HashMap<u32, u32>| {
-                    let rows: Vec<(u32, T)> =
-                        serde_json::from_value(value).map_err(|source| SaveError::Serde {
-                            column: name.to_string(),
-                            source,
-                        })?;
+                    let rows: Vec<(u32, T)> = decode_rows(name, value)?;
                     // Remap saved id → live id; drop rows whose entity
                     // isn't present in the reloaded world.
                     let mut remapped: Vec<(u32, T)> = rows
@@ -263,14 +268,10 @@ impl SaveRegistry {
                 })
             }),
             load: Box::new(move |world, value| {
-                let rows: Vec<(u32, S)> =
-                    serde_json::from_value(value).map_err(|source| SaveError::Serde {
-                        column: name.into(),
-                        source,
-                    })?;
+                let rows: Vec<(u32, S)> = decode_rows(name, value)?;
                 let mut decoded = Vec::with_capacity(rows.len());
                 for (entity, value) in rows {
-                    if let Some(value) = decode(world, entity, value)? {
+                    if let Some(value) = with_source(name, Some(entity), || decode(world, entity, value))? {
                         decoded.push((entity, value));
                     }
                 }
@@ -278,24 +279,13 @@ impl SaveRegistry {
                 world.insert_batch::<T, _>(decoded);
                 Ok(count)
             }),
-            validate: Box::new(move |value| {
-                serde_json::from_value::<Vec<(u32, S)>>(value)
-                    .map(|_| ())
-                    .map_err(|source| SaveError::Serde {
-                        column: name.into(),
-                        source,
-                    })
-            }),
+            validate: Box::new(move |value| decode_rows::<S>(name, value).map(|_| ())),
             apply: Some(Box::new(move |world, value, remap| {
-                let rows: Vec<(u32, S)> =
-                    serde_json::from_value(value).map_err(|source| SaveError::Serde {
-                        column: name.into(),
-                        source,
-                    })?;
+                let rows: Vec<(u32, S)> = decode_rows(name, value)?;
                 let mut decoded = Vec::with_capacity(rows.len());
                 for (old, value) in rows {
                     if let Some(&entity) = remap.get(&old)
-                        && let Some(value) = decode(world, entity, value)? {
+                        && let Some(value) = with_source(name, Some(old), || decode(world, entity, value))? {
                             decoded.push((entity, value));
                         }
                 }
@@ -343,7 +333,7 @@ impl SaveRegistry {
                 })
             }),
             load: Box::new(move |world: &mut World, value: serde_json::Value| {
-                let res: R = serde_json::from_value(value).map_err(|source| SaveError::Serde {
+                let res: R = with_source(name, None, || serde_json::from_value(value)).map_err(|source| SaveError::Serde {
                     column: name.to_string(),
                     source,
                 })?;
@@ -351,7 +341,7 @@ impl SaveRegistry {
                 Ok(1)
             }),
             validate: Box::new(move |value: serde_json::Value| {
-                serde_json::from_value::<R>(value)
+                with_source(name, None, || serde_json::from_value::<R>(value))
                     .map(|_| ())
                     .map_err(|source| SaveError::Serde {
                         column: name.to_string(),
@@ -391,16 +381,16 @@ impl SaveRegistry {
             }),
             load: Box::new(move |world, value| {
                 let saved: S =
-                    serde_json::from_value(value).map_err(|source| SaveError::Serde {
+                    with_source(name, None, || serde_json::from_value(value)).map_err(|source| SaveError::Serde {
                         column: name.into(),
                         source,
                     })?;
-                let restored = decode(world, saved)?;
+                let restored = with_source(name, None, || decode(world, saved))?;
                 world.insert_resource(restored);
                 Ok(1)
             }),
             validate: Box::new(move |value| {
-                serde_json::from_value::<S>(value)
+                with_source(name, None, || serde_json::from_value::<S>(value))
                     .map(|_| ())
                     .map_err(|source| SaveError::Serde {
                         column: name.into(),

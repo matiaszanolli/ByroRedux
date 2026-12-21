@@ -13,6 +13,10 @@
 //! number itself, and a number reads back unchanged, so a save without a translator (a unit test's round trip) is the
 //! plain integer form it always was. A pair read with no translator installed (a typed preflight of the columns before
 //! the reload) reads as the null form and counts nothing.
+//!
+//! Each reference that reads as absent is also recorded with where the save held it ([`with_source`]: the column and,
+//! for a component row, the entity), up to [`ABSENT_REFERENCES_LISTED`] of them; the field inside the row is not
+//! known to a serde adapter, so the column is the finest name there is.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -38,14 +42,60 @@ pub struct TranslationReport {
     /// Per plugin the current load order lacks, how many distinct saved forms of it read as absent (a form read by
     /// two decode passes, a typed check and the restore, counts once).
     pub absent: BTreeMap<PluginId, usize>,
-    /// Maps (plugin, local_form_id) -> field/entity name that held the saved form
-    pub absent_fields: BTreeMap<(PluginId, LocalFormId), String>,
+    /// The saved references read as absent, each with where it was held, in the order they were read: the first
+    /// [`ABSENT_REFERENCES_LISTED`] distinct (form, column, entity) triples. A form held in two columns, or by two
+    /// entities, is two entries; one read twice by two decode passes is one.
+    pub absent_references: Vec<AbsentReference>,
+    /// How many further distinct references read as absent past the bound on [`Self::absent_references`].
+    pub absent_references_unlisted: usize,
 }
+
+impl TranslationReport {
+    /// Add `other`, another decode pass of the same load, to this report: counts are summed (as they always were),
+    /// and the references stay distinct and within [`ABSENT_REFERENCES_LISTED`], the overflow counted.
+    pub fn merge(&mut self, other: TranslationReport) {
+        self.translated += other.translated;
+        for (plugin, count) in other.absent {
+            *self.absent.entry(plugin).or_default() += count;
+        }
+        for reference in other.absent_references {
+            if self.absent_references.contains(&reference) {
+                continue;
+            }
+            if self.absent_references.len() < ABSENT_REFERENCES_LISTED {
+                self.absent_references.push(reference);
+            } else {
+                self.absent_references_unlisted += 1;
+            }
+        }
+        self.absent_references_unlisted += other.absent_references_unlisted;
+    }
+}
+
+/// The most references [`TranslationReport::absent_references`] names, so a large removed mod cannot grow the report
+/// (or the log written from it) without bound. The per-plugin counts in [`TranslationReport::absent`] stay exact.
+pub const ABSENT_REFERENCES_LISTED: usize = 50;
+
+/// One saved reference that read as absent: its durable identity, and where the save held it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AbsentReference {
+    pub plugin: PluginId,
+    pub local: LocalFormId,
+    /// The save column (component or resource) that held it; `None` for a read outside any column.
+    pub column: Option<&'static str>,
+    /// The saved entity id of the row that held it; `None` for a resource, or a read outside any row.
+    pub entity: Option<u32>,
+}
+
+/// Where the value being read sits in the save: a column, and a row's entity for a component.
+type Source = (&'static str, Option<u32>);
 
 struct Scope {
     translator: Rc<dyn FormIdTranslator>,
     report: TranslationReport,
     absent_seen: std::collections::HashSet<FormIdPair>,
+    source: Option<Source>,
+    listed_seen: std::collections::HashSet<(FormIdPair, Option<Source>)>,
 }
 
 thread_local! {
@@ -56,11 +106,32 @@ thread_local! {
 /// its result with what the conversion did. Scopes nest: an inner one is restored to the outer on return.
 pub fn with_translator<R>(translator: Rc<dyn FormIdTranslator>, f: impl FnOnce() -> R) -> (R, TranslationReport) {
     let outer = SCOPE.with(|scope| {
-        scope.replace(Some(Scope { translator, report: TranslationReport::default(), absent_seen: Default::default() }))
+        scope.replace(Some(Scope {
+            translator,
+            report: TranslationReport::default(),
+            absent_seen: Default::default(),
+            source: None,
+            listed_seen: Default::default(),
+        }))
     });
     let result = f();
     let report = SCOPE.with(|scope| scope.replace(outer)).map(|scope| scope.report).unwrap_or_default();
     (result, report)
+}
+
+/// Run `f` with every absent reference it reads attributed to `column` and, for a component row, `entity`. The save
+/// registry wraps each column's (and each row's) decode in it; outside a translation scope it only runs `f`.
+pub fn with_source<R>(column: &'static str, entity: Option<u32>, f: impl FnOnce() -> R) -> R {
+    let outer = SCOPE.with(|scope| scope.borrow_mut().as_mut().map(|scope| scope.source.replace((column, entity))));
+    let result = f();
+    if let Some(outer) = outer {
+        SCOPE.with(|scope| {
+            if let Some(scope) = scope.borrow_mut().as_mut() {
+                scope.source = outer;
+            }
+        });
+    }
+    result
 }
 
 /// One saved FormID: a stable identity, or the number itself when it has none.
@@ -105,11 +176,18 @@ fn from_repr(repr: Repr) -> Option<u32> {
                 None => {
                     if scope.absent_seen.insert(pair) {
                         *scope.report.absent.entry(pair.plugin).or_default() += 1;
-                        // Record the field/entity name that held this saved form
-                        // For now, store empty string as placeholder;
-                        // full field/entity tracking requires additional changes in the save/load pipeline
-                        let (plugin, local) = (pair.plugin, pair.local);
-                        scope.report.absent_fields.entry((plugin, local)).or_default();
+                    }
+                    if scope.listed_seen.insert((pair, scope.source)) {
+                        if scope.report.absent_references.len() < ABSENT_REFERENCES_LISTED {
+                            scope.report.absent_references.push(AbsentReference {
+                                plugin: pair.plugin,
+                                local: pair.local,
+                                column: scope.source.map(|(column, _)| column),
+                                entity: scope.source.and_then(|(_, entity)| entity),
+                            });
+                        } else {
+                            scope.report.absent_references_unlisted += 1;
+                        }
                     }
                     None
                 }

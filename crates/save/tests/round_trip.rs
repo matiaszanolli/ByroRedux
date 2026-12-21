@@ -923,3 +923,38 @@ fn delta_apply_skips_unresolvable_form_id_without_disturbing_others() {
     assert_eq!(e, l_kept);
     assert_eq!(t.translation, Vec3::new(7.0, 0.0, 0.0));
 }
+
+/// LMC Phase 7 (#7952): a plugin removed between save and load names, for each saved reference it takes, the column
+/// and the saved entity that held it; the removed plugin's forms read as absent and everything else is unchanged.
+#[test]
+fn a_removed_plugin_names_the_column_and_entity_of_each_reference_it_took() {
+    use byroredux_core::stable_form_id::test_support::{game, removed, shifted, Order};
+    use byroredux_core::stable_form_id::{with_translator, AbsentReference};
+    use std::rc::Rc;
+
+    let mut src = World::new();
+    src.insert_resource(StringPool::new());
+    src.insert_resource(FormIdPool::new());
+    let (first, second) = (src.spawn(), src.spawn());
+    for (entity, base_form_id) in [(first, 0x0100_0801), (second, 0x0200_0802)] {
+        let mut inv = Inventory::new();
+        inv.push(ItemStack::new(base_form_id, 3));
+        src.insert(entity, inv);
+    }
+    let reg = registry();
+    let (snapshot, _) = with_translator(Rc::new(Order(vec![game(), removed(), shifted()])), || save_world(&src, &reg));
+    let snapshot = snapshot.expect("save");
+
+    let mut dst = World::new();
+    let (restored, report) =
+        with_translator(Rc::new(Order(vec![game(), shifted()])), || restore_world(&mut dst, &reg, &snapshot));
+    restored.expect("restore");
+
+    assert_eq!(
+        report.absent_references,
+        [AbsentReference { plugin: removed(), local: LocalFormId(0x801), column: Some("Inventory"), entity: Some(first) }]
+    );
+    assert_eq!(report.absent_references_unlisted, 0);
+    let inventory = dst.get::<Inventory>(second).expect("the other entity's inventory");
+    assert_eq!(inventory.items[0].base_form_id, 0x0100_0802, "ModB's form follows it to slot 1");
+}
