@@ -29,6 +29,9 @@
 //!   it holds at three scales, and the same with one part of the shading taken away or the
 //!   shading fix taken out, which its gates hold to. See [`shade_table`].
 //!
+//! * **Repeat** (CLD-SHAPE-009, #7940) — how far apart the deck's density at one altitude
+//!   correlates with itself, for the sheet types and a cumulus. See [`repeat_table`].
+//!
 //! Run:
 //! `cargo test -p byroredux-renderer --lib cloud_deck_metrics -- --ignored --nocapture`
 //! `cargo test -p byroredux-renderer --lib cloud_deck_motion -- --ignored --nocapture`
@@ -36,6 +39,7 @@
 //! `CLOUD_SECTION_DIR=<folder> cargo test -p byroredux-renderer --lib cloud_deck_section -- --ignored --nocapture`
 //! `cargo test -p byroredux-renderer --lib cloud_deck_cost -- --ignored --nocapture`
 //! `CLOUD_SECTION_DIR=<folder> cargo test -p byroredux-renderer --lib cloud_deck_shade -- --ignored --nocapture`
+//! `cargo test -p byroredux-renderer --lib cloud_deck_repeat -- --ignored --nocapture`
 
 use super::CloudNoiseVolumes;
 use crate::shader_constants::{
@@ -84,7 +88,17 @@ const CASES: [(&str, f32, f32, f32, f32); 6] = [
 /// The type axis at two coverages, to measure the axis as its own input
 /// (CLD-SHAPE-005): coverage, then the types drawn. The pleasant and cloudy
 /// weathers' coverages, with no precipitation, so only the type differs.
-const TYPE_SWEEP: [(f32, [f32; 3]); 2] = [(0.40, [0.0, 0.5, 1.0]), (0.70, [0.0, 0.5, 1.0])];
+/// The coverages run past the two weathers' own, to read the opaque fraction of a sheet across
+/// coverage (CLD-WX-003).
+const TYPE_SWEEP: [(f32, [f32; 3]); 7] = [
+    (0.20, [0.0, 0.5, 1.0]),
+    (0.40, [0.0, 0.5, 1.0]),
+    (0.55, [0.0, 0.5, 1.0]),
+    (0.70, [0.0, 0.5, 1.0]),
+    (0.75, [0.0, 0.5, 1.0]),
+    (0.80, [0.0, 0.5, 1.0]),
+    (0.86, [0.0, 0.5, 1.0]),
+];
 
 /// The cloud type `env_translate::cloud_type_from_weather` chooses for a sky:
 /// 1 minus the storm amount the deck used to derive in the shader. The harness
@@ -1437,6 +1451,86 @@ unsafe fn cost_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
 }
 
 // ---------------------------------------------------------------------------
+// CLD-SHAPE-009: does the deck repeat?
+//
+// The deck's density on a plan view at one altitude, against the same view with its corner moved
+// along the field by a shift. Where the field repeats at the shift the two are the same, and the
+// correlation is 1; at a shift that is no period of anything (the controls) it is not. Over the
+// pixels both views hold cloud in, with the share of the view they are in brackets. The sheet's
+// masses are read at `CLOUD_SHEET_FREQUENCY`, a period of 5 km, stretched by the storm scale
+// (`cloud_morphology`'s `x`, 1 to 0.58); the base volume's is 12.5 km and the weather map's 50 km.
+// ---------------------------------------------------------------------------
+
+/// Skies read: name, coverage, rain, cloud type.
+const REPEAT_SKIES: [(&str, f32, f32, f32); 6] = [
+    ("pleasant, type 0", 0.40, 0.0, 0.0),
+    ("pleasant, type 0.5", 0.40, 0.0, 0.5),
+    ("pleasant, type 1", 0.40, 0.0, 1.0),
+    ("cloudy, as chosen (0.352)", 0.70, 0.0, 0.352),
+    ("cloudy, type 1", 0.70, 0.0, 1.0),
+    ("rain, type 0", 0.86, 1.0, 0.0),
+];
+/// Shifts along the field, metres: two that are periods of nothing, the sheet's 5 km and its
+/// multiple, the storm scale's 8.6 km (5 km over 0.58), the cloudy sky's 6.9 km (5 km over the
+/// 0.728 its coverage of 0.70 gives the scale) and its double, the base volume's 12.5 km, the
+/// second weather lookup's 16.7 km and the 25 km both tile at.
+const REPEAT_SHIFTS_M: [f32; 10] =
+    [3_700.0, 5_000.0, 6_300.0, 6_870.0, 8_621.0, 10_000.0, 12_500.0, 13_740.0, 16_667.0, 25_000.0];
+
+/// The correlation of two planes over the pixels both hold cloud in (over those either holds cloud in,
+/// every pixel one has and the other has not pulls it below zero, whatever the shape), and the share
+/// of the pixels that is; `None` when fewer than two pixels are.
+fn plan_correlation(a: &[f32], b: &[f32]) -> Option<(f64, f64)> {
+    let mut moments = Moments::default();
+    for (x, y) in a.iter().zip(b) {
+        if *x > PRESENT && *y > PRESENT {
+            moments.add(*x, *y);
+        }
+    }
+    moments.decorrelation().map(|d| (1.0 - d, moments.n / a.len() as f64))
+}
+
+unsafe fn repeat_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
+    // SAFETY: the whole body of the `unsafe fn`, under the caller's contract.
+    unsafe {
+        let probe = &passes.probes[0];
+        ensure!(probe.name == "shipping", "the first probe is not the shipping deck");
+        let corner = -(PLAN[0] as f32) * PLAN_M / 2.0;
+        println!(
+            "Correlation of the density at {} of the layer with itself, the plan moved along x by:\n",
+            PLAN_HEIGHTS[BASE_HEIGHT]
+        );
+        println!(
+            "| Sky | {} |\n|---|{}",
+            REPEAT_SHIFTS_M.map(|m| format!("{m:.0} m")).join(" | "),
+            "---|".repeat(REPEAT_SHIFTS_M.len())
+        );
+        for (name, coverage, rain, cloud_type) in REPEAT_SKIES {
+            let sky = dome(coverage, rain, 0.0, 0.0, cloud_type, [0.0, 0.0], 90.0);
+            let plan = |shift: f32| {
+                plane_push(
+                    Reads::Density,
+                    [corner + shift, altitude(PLAN_HEIGHTS[BASE_HEIGHT]), corner],
+                    [PLAN_M, 0.0, 0.0],
+                    [0.0, 0.0, PLAN_M],
+                )
+            };
+            let home = rig.run(&probe.plan, sky, &plan(0.0))?;
+            let mut cells = Vec::new();
+            for shift in REPEAT_SHIFTS_M {
+                let moved = rig.run(&probe.plan, sky, &plan(shift))?;
+                cells.push(
+                    plan_correlation(&home, &moved)
+                        .map_or("-".into(), |(r, share)| format!("{r:.3} ({:.0}%)", 100.0 * share)),
+                );
+            }
+            println!("| {name} | {} |", cells.join(" | "));
+        }
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
 // #7940: why the cloudy sheet types look flat
 //
 // The march's colour for a view 14° up, as `shade.comp` writes it, for the sky the
@@ -1780,6 +1874,12 @@ fn cloud_deck_section() -> Result<()> {
 #[ignore = "requires a Vulkan device; run with --ignored --nocapture"]
 fn cloud_deck_cost() -> Result<()> {
     run_on_device(cost_table)
+}
+
+#[test]
+#[ignore = "requires a Vulkan device; run with --ignored --nocapture"]
+fn cloud_deck_repeat() -> Result<()> {
+    run_on_device(repeat_table)
 }
 
 #[test]

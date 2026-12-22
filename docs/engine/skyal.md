@@ -1242,6 +1242,106 @@ capture of their own was taken.
 sun other than 35° up, the colour after the composite's haze beyond the captures,
 and the owner's judgement.
 
+**The sheet types against the PRD (audit, 2026-12-21, #7940).** What the harness
+measures of stratus (type 0), stratocumulus (0.5) and the sheet weathers, at the
+state of `af8c2b303`; the owner has not judged a capture, so CLD-G-001 is open.
+
+*CLD-WX-003* (a type 0 deck's opaque columns within 0.1 of coverage), the
+`cloud_deck_metrics` sweep with the type forced:
+
+| Coverage | Opaque columns, type 0 | Type 0.5 | Type 1 | Type 0 against coverage |
+|---|---|---|---|---|
+| 0.20 | 24.8% | 24.8% | 5.7% | +0.05 |
+| 0.40 | 46.0% | 46.0% | 15.5% | +0.06 |
+| 0.55 | 59.9% | 59.8% | 23.4% | +0.05 |
+| 0.70 | 68.0% | 67.9% | 25.4% | −0.02 |
+| 0.75 | 100.0% | 100.0% | 70.9% | +0.25 |
+| 0.80 | 100.0% | 100.0% | 84.7% | +0.20 |
+| 0.86 | 100.0% | 100.0% | 84.7% | +0.14 |
+
+It holds to 0.70 and fails from 0.75: the opaque share goes from 68% to 100% in
+0.05 of coverage, then has no openings, no edges and no direct sun (the rain, snow
+and thunder rows of the deck table, 0.86 / 0.80 / 0.86, are the same). The likely
+cause is in the code and not isolated by a control: `cloud_morphology`'s
+`stratiform` is `smoothstep(CLOUD_STRATIFORM_START 0.55, CLOUD_STRATIFORM_FULL 0.80,
+coverage)`, a function of the coverage, and `cloud_column_coverage` mixes the
+coverage to 1 by it. So at high coverage the coverage makes the sheet, not the type
+(a type 1 deck at 0.86 is 84.7% opaque, and has edges), which the §3.1 table's
+"sheet" row does not say.
+
+*The types against each other (CLD-G-001, CLD-SHAPE-005).* Stratus and stratocumulus
+are one deck in every deck measure: cloudy columns 26.7 / 26.7, 48.4 / 48.3,
+62.3 / 62.2 and 71.5 / 71.4% at 0.20 / 0.40 / 0.55 / 0.70, opaque columns within
+0.2 point, median edge 4-5 against 5-6 px, soft share 2.6-5.7% against 3.0-7.0%;
+the section table after the opening fix has a footprint at 0.06 of 43.9% and 43.5%
+and a depth of 510 and 490 m. They differ in the shading contrast (0.7 against 1.0 of the sheet's
+bright and dark: 0.173 against 0.227 of structure at 48 px, cloudy light) and in the
+height profile's breakpoints (`cloud_height_gradient`, 0 / 0.05 / 0.85 / 1 against
+0 / 0.10 / 0.70 / 1). Whether that reads as two types is the owner's call; the PRD
+§3.1 asks of stratocumulus "a sheet or patches of rounded masses or rolls", and no
+patches or rolls are built: at 0.40 its columns are as continuous as stratus's.
+
+*Edges (CLD-G-003).* A sheet's median edge is 4-6 px against a cumulus's 9-17 px
+from coverage 0.20 to 0.70 (22-23 above it); its soft share 2.6-7.0% against
+16-35% over the same range. The shading fix does not touch opacity, so the borders
+are as the opening fix left them.
+
+*Repeat (CLD-SHAPE-009; `cloud_deck_repeat`).* The correlation of the density at
+0.06 of the layer with the same plan moved along x, over the pixels both hold cloud
+in (the share of the view they are, in brackets), 768² pixels at 20 m, so 15.4 km.
+Shifts that are periods of nothing (3.7, 6.3 km) are the controls:
+
+| Sky | 3.7 km | 5 km | 6.3 km | 6.87 km | 8.62 km | 10 km | 12.5 km | 13.74 km | 25 km |
+|---|---|---|---|---|---|---|---|---|---|
+| pleasant, type 0 | 0.00 (20%) | **0.48** (21%) | 0.02 | −0.05 | 0.04 | **0.48** (21%) | −0.08 | 0.02 | **0.79** (32%) |
+| pleasant, type 0.5 | 0.00 (20%) | **0.31** (21%) | 0.00 | −0.04 | 0.02 | **0.32** (21%) | −0.06 | 0.02 | **0.71** (31%) |
+| pleasant, type 1 | 0.06 (2%) | −0.18 | 0.15 | −0.18 | −0.07 | −0.22 | **0.91** (9%) | 0.25 | **0.90** (8%) |
+| cloudy, as chosen (0.352) | −0.04 (42%) | −0.03 | 0.11 | **0.38** (41%) | 0.02 | −0.04 | 0.04 | **0.37** (40%) | −0.04 |
+| rain, type 0 | −0.11 (100%) | −0.10 | 0.05 | 0.10 | **0.994** (100%) | 0.13 | −0.12 | −0.10 | 0.18 |
+
+The period of a sheet is its 5 km (`CLOUD_SHEET_FREQUENCY`) over the storm scale
+`x` of `cloud_morphology`, 1 to 0.58: 5 km in a fair sky, 6.87 km in the cloudy sky
+(`stratiform` 0.648 at coverage 0.70, `x` 0.728), 8.62 km in rain. The columns above
+are those periods and the multiples tried, and the correlation is there at each of them. A
+fair sheet's masses repeat at 5 and 10 km with 0.3-0.5 correlation, 0.7-0.8 at
+25 km, where the weather map's lookup also repeats; the cloudy sheet at 0.37-0.38;
+a rain deck is the same deck at 8.62 km to 0.994, having full coverage, so there
+is no weather map's opening to tell one tile from the next. CLD-SHAPE-009 asks the
+columns one base-noise tile (12.5 km) apart to be able to differ: they can (the sheet
+rows at 12.5 km are −0.12 to 0.04), and a cumulus's repeat at 12.5 km (0.91) is its
+base tile as designed. The rain deck is the case where they cannot, because
+nothing but the sheet's 8.62 km pattern is in the sky. *Not checked:* whether this
+reads on the screen as a repeat: this is the density at one altitude on a plan, not
+the view from the ground.
+
+*Motion (CLD-MOT-001, -002; `cloud_deck_motion`, passed).* In the rows for a 0.40
+stratus and stratocumulus the body and the detail band both change with the gap
+(a minute apart, body 0.360 / 0.352 and detail 0.886 / 0.879 at a split of 8 px;
+a second apart 0.001 and 0.019 / 0.016), and the detail band changes more than the
+body in every row (detail over body 2.5 at a minute, 34.7 / 31.1 at a second), so
+MOT-002 holds. Two things the rows say that the PRD does not ask: a sheet's body
+changes in a minute 2.6 times as much as a cumulus's (0.360 against 0.141 at 8 px),
+which fits its masses being read at 2.5 times the base volume's frequency under the
+same 2 m/s rise (a fit, not isolated); and the 3× erosion rise gives a sheet nothing
+(detail change 0.886 against 0.885, 0.019 against 0.019 at a second, with the rise at
+the body's rate), where it doubles a cumulus's at a second (0.010 against 0.005). MOT-001 was measured in the
+engine on the pleasant and cloudy skies (above), not on a forced sheet type.
+
+*Cost (CLD-PERF-001, -003).* Not re-timed against `d2a248a7f`. Within runs: the
+opening fix made the forced pleasant sheet types 1.16-1.55× in the march and
+1.20-1.42× in the bake against the sheet before it, the cloudy sky 0.97-1.03×, and
+the shading fix is 0.95-1.04×. The dearest sheet view of the later run, a forced
+pleasant stratus 10° up, takes 1.061 ms in the march and 1.270 ms with the bake,
+against 1.020 and 1.062 ms for the baseline's worst view in the GPU table below: 1.04×
+and 1.20× across two runs whose milliseconds differ by about 9%, so under the 1.5× of
+PRD §10 Q4 on any drift that size, but not a measured ratio. The weather does not
+choose a forced pleasant sheet today.
+
+*What the audit leaves open:* the owner's judgement of the captures; the rain, snow
+and thunder deck (full, even, repeating at 8.62 km, and now mottled); whether
+`stratiform` should be set by the type; patches or rolls for stratocumulus; the
+baseline's `d2a248a7f` timing was not re-run, only ratios within a run compare.
+
 **GPU time.** The `d2a248a7f` shaders and noise against Phase 1, alternating in
 one command buffer, 1280×720, 32 field positions per view, median of five, RTX
 4070 Ti, milliseconds as baseline → Phase 1. The march runs in the harness's
