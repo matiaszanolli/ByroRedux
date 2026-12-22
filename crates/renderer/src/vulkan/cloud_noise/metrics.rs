@@ -26,8 +26,8 @@
 //!   buffer, with a same-shader pair for the noise floor. See [`cost_table`].
 //!
 //! * **Shading** (#7940) — the colour the march gives a view of a sheet, how much structure
-//!   it holds at three scales, and the same with one part of the shading taken away. See
-//!   [`shade_table`].
+//!   it holds at three scales, and the same with one part of the shading taken away or the
+//!   shading fix taken out, which its gates hold to. See [`shade_table`].
 //!
 //! Run:
 //! `cargo test -p byroredux-renderer --lib cloud_deck_metrics -- --ignored --nocapture`
@@ -147,14 +147,17 @@ struct Passes {
 }
 
 /// What [`cost_table`] times besides `Passes::shadow`: the march as the engine pays it, and the
-/// bake, each as shipped (`march`, `shadow`), as before the #7940 fix, and as shipped again, for the
-/// noise floor.
+/// bake, each as shipped (`march`, `shadow`), as before the #7940 opening fix, as before its shading
+/// fix, and as shipped again, for the noise floor.
 struct Costs {
     march: Pass,
     march_before: Pass,
     march_null: Pass,
     bake_before: Pass,
     bake_null: Pass,
+    /// The march and the bake with the sheet's sky light as it was before the shading fix.
+    march_unshaded: Pass,
+    bake_unshaded: Pass,
 }
 
 /// The deck's density and its parts on a plan view and on a vertical section
@@ -198,7 +201,7 @@ const PROBES: [(&str, &[Patch]); 5] = [
 ];
 /// How [`shade_table`] reads the march: the shader as shipped, then controls that each take one
 /// part of the shading away or give the sheet one thing a cumulus has.
-const SHADES: [(&str, &[Patch]); 7] = [
+const SHADES: [(&str, &[Patch]); 8] = [
     ("shipping", &[]),
     (
         "sky light even",
@@ -234,7 +237,27 @@ const SHADES: [(&str, &[Patch]); 7] = [
             "    sky_share = mix(1.0, sqrt(max(1.0 - depth, 0.0)), CLOUD_AMBIENT_OCCLUSION);",
         )],
     ),
+    // The sheet's sky light as it was before #7940's shading fix.
+    ("before the shading fix", &BEFORE_THE_SHADING_FIX),
 ];
+
+/// The sheet's sky light before the shading fix of #7940: a stratus at 0.35 of the contrast, the
+/// lights and darks at 1.6 and 0.65, and no mottling.
+const BEFORE_THE_SHADING_FIX: [Patch; 4] = [
+    (
+        "clouds.glsl",
+        "mix(CLOUD_SHEET_STRATUS_CONTRAST, 1.0, clamp(cloud_type * 2.0, 0.0, 1.0))",
+        "mix(0.35, 1.0, clamp(cloud_type * 2.0, 0.0, 1.0))",
+    ),
+    ("shader_constants.glsl", "#define CLOUD_SHEET_BRIGHT 2.0", "#define CLOUD_SHEET_BRIGHT 1.6"),
+    ("shader_constants.glsl", "#define CLOUD_SHEET_DARK 0.5", "#define CLOUD_SHEET_DARK 0.65"),
+    (
+        "clouds.glsl",
+        "    sky_share *= 1.0 + CLOUD_SHEET_MOTTLE * (2.0 * detail - 1.0) * (1.0 - cumulus);\n",
+        "",
+    ),
+];
+
 /// A plan view's pixels and metres a pixel, and a vertical section's: the same scale on both axes.
 const PLAN: [u32; 2] = [768, 768];
 const PLAN_M: f32 = 20.0;
@@ -1360,49 +1383,55 @@ unsafe fn cost_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
     // SAFETY: the whole body of the `unsafe fn`, under the caller's contract.
     unsafe {
         let costs = &passes.costs;
-        println!(
-            "Milliseconds, before the fix -> as shipped (shipped over before; the shipped shader again over it)\n"
-        );
-        println!("| Sky | {} | Shadow bake |\n|---|---|---|---|---|", COST_PITCHES_DEG.map(|p| format!("View {p}° up")).join(" | "));
-        // The dearest view before and after, over skies and pitches, and the same with the sky's bake added.
-        let mut worst_march = [0.0f64; 2];
-        let mut worst_both = [0.0f64; 2];
-        for (name, coverage, rain, snow, thunder, cloud_type) in COST_SKIES {
-            let sky = |origin| dome(coverage, rain, snow, thunder, cloud_type, origin, COST_SUN_UP_DEG);
-            let cell = |[before, after, again]: [f64; 3]| {
-                let noise = again / after;
-                format!(
-                    "{before:.3} -> {after:.3} ({:.2}x, null {noise:.2}x{})",
-                    after / before,
-                    if (noise - 1.0).abs() > COST_NOISE { ", noisy" } else { "" }
-                )
-            };
-            let bake = cost_of(rig, [&costs.bake_before, &passes.shadow, &costs.bake_null], &[], &sky)?;
-            let mut cells = Vec::new();
-            for pitch in COST_PITCHES_DEG {
-                let march = cost_of(
-                    rig,
-                    [&costs.march_before, &costs.march, &costs.march_null],
-                    &view_push_at(0.0, pitch),
-                    &sky,
-                )?;
-                for k in 0..2 {
-                    worst_march[k] = worst_march[k].max(march[k]);
-                    worst_both[k] = worst_both[k].max(march[k] + bake[k]);
+        // One report for each fix: the shipped shaders against the shipped shaders with that fix taken out.
+        for (fix, march_before, bake_before) in [
+            ("the sheet's opening", &costs.march_before, &costs.bake_before),
+            ("the sheet's shading", &costs.march_unshaded, &costs.bake_unshaded),
+        ] {
+            println!(
+                "\nMilliseconds, before {fix} -> as shipped (shipped over before; the shipped shader again over it)\n"
+            );
+            println!("| Sky | {} | Shadow bake |\n|---|---|---|---|---|", COST_PITCHES_DEG.map(|p| format!("View {p}° up")).join(" | "));
+            // The dearest view before and after, over skies and pitches, and the same with the sky's bake added.
+            let mut worst_march = [0.0f64; 2];
+            let mut worst_both = [0.0f64; 2];
+            for (name, coverage, rain, snow, thunder, cloud_type) in COST_SKIES {
+                let sky = |origin| dome(coverage, rain, snow, thunder, cloud_type, origin, COST_SUN_UP_DEG);
+                let cell = |[before, after, again]: [f64; 3]| {
+                    let noise = again / after;
+                    format!(
+                        "{before:.3} -> {after:.3} ({:.2}x, null {noise:.2}x{})",
+                        after / before,
+                        if (noise - 1.0).abs() > COST_NOISE { ", noisy" } else { "" }
+                    )
+                };
+                let bake = cost_of(rig, [bake_before, &passes.shadow, &costs.bake_null], &[], &sky)?;
+                let mut cells = Vec::new();
+                for pitch in COST_PITCHES_DEG {
+                    let march = cost_of(
+                        rig,
+                        [march_before, &costs.march, &costs.march_null],
+                        &view_push_at(0.0, pitch),
+                        &sky,
+                    )?;
+                    for k in 0..2 {
+                        worst_march[k] = worst_march[k].max(march[k]);
+                        worst_both[k] = worst_both[k].max(march[k] + bake[k]);
+                    }
+                    cells.push(cell(march));
                 }
-                cells.push(cell(march));
+                println!("| {name} | {} | {} |", cells.join(" | "), cell(bake));
             }
-            println!("| {name} | {} | {} |", cells.join(" | "), cell(bake));
+            println!(
+                "\nDearest view: march {:.3} -> {:.3} ms ({:.2}x); march plus the sky's bake {:.3} -> {:.3} ms ({:.2}x)",
+                worst_march[0],
+                worst_march[1],
+                worst_march[1] / worst_march[0],
+                worst_both[0],
+                worst_both[1],
+                worst_both[1] / worst_both[0],
+            );
         }
-        println!(
-            "\nDearest view: march {:.3} -> {:.3} ms ({:.2}x); march plus the sky's bake {:.3} -> {:.3} ms ({:.2}x)",
-            worst_march[0],
-            worst_march[1],
-            worst_march[1] / worst_march[0],
-            worst_both[0],
-            worst_both[1],
-            worst_both[1] / worst_both[0],
-        );
     }
     Ok(())
 }
@@ -1451,22 +1480,30 @@ const PLEASANT_LIGHT: SkyLight = SkyLight {
     sun_up_deg: 38.7,
 };
 
-/// Skies read: name, coverage, cloud type and the light. The cloudy weather's own choice (0.352)
-/// stands between the types forced on it.
-const SHADE_SKIES: [(&str, f32, f32, &SkyLight); 7] = [
-    ("cloudy, type 0", 0.70, 0.0, &CLOUDY_LIGHT),
-    ("cloudy, type 0.5", 0.70, 0.5, &CLOUDY_LIGHT),
-    ("cloudy, as chosen (0.352)", 0.70, 0.352, &CLOUDY_LIGHT),
-    ("cloudy, type 1", 0.70, 1.0, &CLOUDY_LIGHT),
-    ("pleasant, type 0", 0.40, 0.0, &PLEASANT_LIGHT),
-    ("pleasant, type 0.5", 0.40, 0.5, &PLEASANT_LIGHT),
-    ("pleasant, type 1", 0.40, 1.0, &PLEASANT_LIGHT),
+/// A sky read by [`shade_table`]: name, coverage, the precipitation (rain, snow, thunder), cloud
+/// type and the light.
+type ShadeSky = (&'static str, f32, [f32; 3], f32, &'static SkyLight);
+
+/// Skies read. The cloudy weather's own choice (0.352) stands between the types forced on it. The
+/// precipitating skies are lit as the cloudy one, as no capture of their own light was taken: their
+/// absolute luminance means little, and the change from the fix is what they are here for.
+const SHADE_SKIES: [ShadeSky; 10] = [
+    ("cloudy, type 0", 0.70, [0.0; 3], 0.0, &CLOUDY_LIGHT),
+    ("cloudy, type 0.5", 0.70, [0.0; 3], 0.5, &CLOUDY_LIGHT),
+    ("cloudy, as chosen (0.352)", 0.70, [0.0; 3], 0.352, &CLOUDY_LIGHT),
+    ("cloudy, type 1", 0.70, [0.0; 3], 1.0, &CLOUDY_LIGHT),
+    ("pleasant, type 0", 0.40, [0.0; 3], 0.0, &PLEASANT_LIGHT),
+    ("pleasant, type 0.5", 0.40, [0.0; 3], 0.5, &PLEASANT_LIGHT),
+    ("pleasant, type 1", 0.40, [0.0; 3], 1.0, &PLEASANT_LIGHT),
+    ("rain, type 0", 0.86, [1.0, 0.0, 0.0], 0.0, &CLOUDY_LIGHT),
+    ("snow, type 0", 0.80, [0.0, 1.0, 0.0], 0.0, &CLOUDY_LIGHT),
+    ("thunder, type 0", 0.86, [1.0, 0.0, 0.5], 0.0, &CLOUDY_LIGHT),
 ];
 const SHADE_PITCH_DEG: f32 = 14.0;
 
 /// A sky for [`shade_table`]: the deck's own state, lit by `light`.
-fn shade_sky(coverage: f32, cloud_type: f32, origin: [f32; 2], light: &SkyLight) -> SkyCubeParams {
-    let mut sky = dome(coverage, 0.0, 0.0, 0.0, cloud_type, origin, light.sun_up_deg);
+fn shade_sky(coverage: f32, [rain, snow, thunder]: [f32; 3], cloud_type: f32, origin: [f32; 2], light: &SkyLight) -> SkyCubeParams {
+    let mut sky = dome(coverage, rain, snow, thunder, cloud_type, origin, light.sun_up_deg);
     let vec4 = |[r, g, b]: [f32; 3]| [r, g, b, 0.0];
     sky.sky_zenith = vec4(light.zenith);
     sky.sky_horizon = vec4(light.horizon);
@@ -1501,21 +1538,39 @@ struct Shading {
     steps: u64,
 }
 
+/// One row of [`shade_table`], kept for its gates.
+struct ShadeRow {
+    sky: &'static str,
+    variant: &'static str,
+    mean: f64,
+    structure: [f64; 3],
+    ratio: f64,
+}
+
+/// How much more structure a sheet's shading holds at every scale than it did before the shading
+/// fix, at the least; and how far its lights may lie past a cumulus's of the same sky.
+const SHADE_GAIN_MIN: f64 = 1.5;
+const SHADE_RATIO_OVER_CUMULUS_MAX: f64 = 1.25;
+/// How far the fix may move the cloud's mean luminance, and how far it may move a cumulus's at all.
+const SHADE_MEAN_SHIFT_MAX: f64 = 0.10;
+const SHADE_CUMULUS_SLACK: f64 = 1.0e-3;
+
 unsafe fn shade_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
     // SAFETY: the whole body of the `unsafe fn`, under the caller's contract.
     unsafe {
+        let mut rows: Vec<ShadeRow> = Vec::new();
         let size = VIEW.map(|v| v as usize);
         let [w, h] = size;
         println!(
             "| Sky | Shading | Cloud px | Mean luma | p90/p10 | Structure {} px | {} px | {} px | Steps | Depth structure {} px (m) | {} px | {} px |\n|---|---|---|---|---|---|---|---|---|---|---|---|",
             SHADE_RADII_PX[0], SHADE_RADII_PX[1], SHADE_RADII_PX[2], SHADE_RADII_PX[0], SHADE_RADII_PX[1], SHADE_RADII_PX[2]
         );
-        for (sky_name, coverage, cloud_type, light) in SHADE_SKIES {
+        for (sky_name, coverage, precipitation, cloud_type, light) in SHADE_SKIES {
             for (pass, (variant, _)) in passes.shades.iter().zip(SHADES) {
                 let mut sum = Shading::default();
                 for (o, origin) in ORIGINS.into_iter().enumerate() {
                     for (a, azimuth) in AZIMUTHS_DEG.into_iter().enumerate() {
-                        let sky = || shade_sky(coverage, cloud_type, origin, light);
+                        let sky = || shade_sky(coverage, precipitation, cloud_type, origin, light);
                         let read = |rig: &mut Rig<'_>, channel: f32| -> Result<Vec<f32>> {
                             let mut push = view_push_at(azimuth, SHADE_PITCH_DEG);
                             push[3] = channel;
@@ -1581,6 +1636,13 @@ unsafe fn shade_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
                 let mean = sum.luma / covered;
                 sum.lumas.sort_unstable_by(f32::total_cmp);
                 let percentile = |p: usize| sum.lumas[(sum.lumas.len() * p / 100).min(sum.lumas.len() - 1)];
+                rows.push(ShadeRow {
+                    sky: sky_name,
+                    variant,
+                    mean,
+                    structure: sum.residual.map(|r| (r / covered).sqrt() / mean),
+                    ratio: f64::from(percentile(90) / percentile(10).max(1.0e-6)),
+                });
                 let structure: Vec<String> =
                     sum.residual.iter().map(|r| format!("{:.3}", (r / covered).sqrt() / mean)).collect();
                 let depth: Vec<String> =
@@ -1594,6 +1656,57 @@ unsafe fn shade_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
                     depth.join(" | "),
                 );
             }
+        }
+        // Gates for the shading fix. Each sky's shipped row against its row before the fix.
+        let row = |sky: &str, variant: &str| {
+            rows.iter().find(|r| r.sky == sky && r.variant == variant).expect("a row for every sky and shading")
+        };
+        for (sky, _, _, cloud_type, light) in SHADE_SKIES {
+            let (now, before) = (row(sky, "shipping"), row(sky, "before the shading fix"));
+            if cloud_type >= 1.0 {
+                // A cumulus takes none of it.
+                ensure!(
+                    now.structure.iter().zip(before.structure).all(|(a, b)| (a - b).abs() < SHADE_CUMULUS_SLACK)
+                        && (now.ratio - before.ratio).abs() < 1.0e-2,
+                    "the shading fix moved the cumulus of {sky}"
+                );
+                continue;
+            }
+            for k in 0..3 {
+                ensure!(
+                    now.structure[k] >= SHADE_GAIN_MIN * before.structure[k],
+                    "{sky}: structure at {} px is {:.3}, not {SHADE_GAIN_MIN}x the {:.3} it was",
+                    SHADE_RADII_PX[k],
+                    now.structure[k],
+                    before.structure[k]
+                );
+            }
+            ensure!(
+                (now.mean / before.mean - 1.0).abs() < SHADE_MEAN_SHIFT_MAX,
+                "{sky}: the fix moved the cloud's mean luminance from {:.4} to {:.4}",
+                before.mean,
+                now.mean
+            );
+            // Not past the cumulus of the same weather, whose lights and darks are the most the engine draws.
+            let cumulus = SHADE_SKIES
+                .iter()
+                .find(|(_, _, _, t, other)| *t >= 1.0 && std::ptr::eq(*other, light))
+                .map(|(name, ..)| row(name, "shipping"));
+            if let Some(cumulus) = cumulus {
+                ensure!(
+                    now.ratio <= SHADE_RATIO_OVER_CUMULUS_MAX * cumulus.ratio,
+                    "{sky}: lights over darks {:.2}, past {SHADE_RATIO_OVER_CUMULUS_MAX}x the cumulus's {:.2}",
+                    now.ratio,
+                    cumulus.ratio
+                );
+            }
+        }
+        // A stratus keeps its more even base: less structure than the stratocumulus of its sky.
+        for (stratus, stratocumulus) in [("cloudy, type 0", "cloudy, type 0.5"), ("pleasant, type 0", "pleasant, type 0.5")] {
+            ensure!(
+                row(stratus, "shipping").structure[2] < row(stratocumulus, "shipping").structure[2],
+                "{stratus} is no more even than {stratocumulus}"
+            );
         }
     }
     Ok(())
@@ -1790,8 +1903,8 @@ unsafe fn measure(
                 .push_next(&mut binding_flags),
             None,
         )?;
-        // Five passes, two a probe, five of the cost table, one a shading, then the empty texture set.
-        let set_layouts: Vec<_> = std::iter::repeat_n(set_layout, 5 + 2 * PROBES.len() + 5 + SHADES.len())
+        // Five passes, two a probe, seven of the cost table, one a shading, then the empty texture set.
+        let set_layouts: Vec<_> = std::iter::repeat_n(set_layout, 5 + 2 * PROBES.len() + 7 + SHADES.len())
             .chain([texture_layout])
             .collect();
         let pipeline_sets = [set_layout, texture_layout];
@@ -1979,6 +2092,12 @@ unsafe fn measure(
             march_before_spv != march_spv && bake_before_spv != shipped_bake,
             "a cost control compiled to the shipped shader"
         );
+        let march_unshaded_spv = compile_patched("march-unshaded", &march_source, &BEFORE_THE_SHADING_FIX)?;
+        let bake_unshaded_spv = compile_patched("bake-unshaded", &shadow_source, &BEFORE_THE_SHADING_FIX)?;
+        ensure!(
+            march_unshaded_spv != march_spv && bake_unshaded_spv != shipped_bake,
+            "a shading control compiled to the shipped shader"
+        );
         let first = 5 + 2 * PROBES.len();
         let costs = Costs {
             march: make("march cost", sets[first], &march_spv, VIEW)?,
@@ -1991,6 +2110,18 @@ unsafe fn measure(
                 [CLOUD_SHADOW_MAP_SIZE; 2],
             )?,
             bake_null: make("cloud shadow, again", sets[first + 4], shipped_bake, [CLOUD_SHADOW_MAP_SIZE; 2])?,
+            march_unshaded: make(
+                "march cost, before the shading fix",
+                sets[first + 5],
+                &march_unshaded_spv,
+                VIEW,
+            )?,
+            bake_unshaded: make(
+                "cloud shadow, before the shading fix",
+                sets[first + 6],
+                &bake_unshaded_spv,
+                [CLOUD_SHADOW_MAP_SIZE; 2],
+            )?,
         };
         // The shading table's views: the march with its colour written, as shipped and as each control.
         let shade_source = manifest.join("src/vulkan/cloud_noise/shade.comp");
@@ -2004,7 +2135,7 @@ unsafe fn measure(
                 ensure!(spv != shade_shipped, "the {name} control compiled to the shipped shading");
                 spv
             };
-            shades.push(make("shade", sets[first + 5 + i], &spv, VIEW)?);
+            shades.push(make("shade", sets[first + 7 + i], &spv, VIEW)?);
         }
         let mut passes = Passes {
             shadow,
@@ -2064,6 +2195,8 @@ unsafe fn measure(
             &mut passes.costs.march_null,
             &mut passes.costs.bake_before,
             &mut passes.costs.bake_null,
+            &mut passes.costs.march_unshaded,
+            &mut passes.costs.bake_unshaded,
         ]
         .into_iter()
         .chain(probe_passes)

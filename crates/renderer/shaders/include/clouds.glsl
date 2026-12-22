@@ -411,7 +411,8 @@ float cloud_base_shape(
 // eroded by the high-frequency volume. Both only remove density, so
 // `cloud_base_shape` stays a safe cheap sample. `sky_share` is how much of the
 // ambient sky light reaches the sample: less the deeper it sits in a cumulus,
-// and for a sheet more where the mass is thin and less where it is thick.
+// and for a sheet more where the mass is thin and less where it is thick, and
+// mottled by the detail noise.
 float cloud_density(
     vec3 position,
     float height_fraction,
@@ -454,7 +455,7 @@ float cloud_density(
     float sheet_share = mix(
         1.0,
         mix(CLOUD_SHEET_BRIGHT, CLOUD_SHEET_DARK, smoothstep(0.25, 0.75, mass)),
-        mix(0.35, 1.0, clamp(cloud_type * 2.0, 0.0, 1.0)));
+        mix(CLOUD_SHEET_STRATUS_CONTRAST, 1.0, clamp(cloud_type * 2.0, 0.0, 1.0)));
     sky_share = mix(
         sheet_share,
         mix(1.0, sqrt(max(1.0 - depth, 0.0)), CLOUD_AMBIENT_OCCLUSION),
@@ -474,6 +475,11 @@ float cloud_density(
         (position.y - 3.0 * evolution) * CLOUD_DETAIL_NOISE_FREQUENCY
     );
     float detail = texture(detail_noise, detail_uvw).r;
+    // A sheet's sky light is mottled by the same sample: the mass map alone is a
+    // swell 625 m across at its finest, and a sheet's colour is nearly all sky
+    // light, so without it the underside is smooth. A cumulus has its own
+    // occlusion and takes none.
+    sky_share *= 1.0 + CLOUD_SHEET_MOTTLE * (2.0 * detail - 1.0) * (1.0 - cumulus);
     float erosion = mix(detail, 1.0 - detail, clamp(local_height * 3.0, 0.0, 1.0));
     return clamp(
         cloud_remap(shaped, erosion * 0.45 * morphology.y * mix(0.4, 1.0, cumulus), 1.0, 0.0, 1.0),

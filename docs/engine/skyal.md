@@ -1179,8 +1179,68 @@ to the shipped shader, on the cloudy sky at type 0 (the same on 0.5 in brackets)
 
 *Not checked:* a sun other than 35° up or a heading fixed to the sun's; the colour
 after the composite's aerial perspective and tonemap; whether the owner reads
-"flat" as the lack of shading or as the openings; any change that would give a
-sheet shading that follows its shape without the band and the rings.
+"flat" as the lack of shading or as the openings.
+
+*A sheet's sky light has contrast and mottle.* The controls say the sun and the
+cumulus's own-depth sky light are not the way (the band and the rings), so the fix
+works on the one term that is a sheet's colour. `CLOUD_SHEET_BRIGHT` and
+`CLOUD_SHEET_DARK` go from 1.6 and 0.65 to 2.0 and 0.5; a stratus takes 0.7 of that
+contrast, not 0.35 (`CLOUD_SHEET_STRATUS_CONTRAST`); and a sheet's sky light is
+mottled by the detail noise the sample already reads,
+`1 + CLOUD_SHEET_MOTTLE * (2 * detail - 1)` with `CLOUD_SHEET_MOTTLE` 0.4, by the
+share of the sky that is not cumulus. The sun's share stays at the owner's 0.10;
+a cumulus, a sheet's opacity, its shape and the shadow bake do not change, since
+`sky_share` enters only the colour. Tried as controls on the way, no longer in the
+harness: contrast alone (stratus 0.7, bright 2.0, dark 0.5) took type 0 to 0.023 /
+0.066 / 0.137 (1.80), and the mottle on top of it to the figures below; a sun of
+0.2 on top of that added 0.001 to 0.002 of structure and up to two points of
+steps, so it was left out. The mottle samples the detail volume at the sample's height, which
+the view march jitters; the harness fixes the jitter, so its rings would show, and
+none do (below).
+
+Cloudy and pleasant skies, as shipped against before the shading fix
+(`before the shading fix` in the harness), the same measure as above:
+
+| Sky | Structure 3 / 12 / 48 px | p90/p10 | Steps | Mean luminance |
+|---|---|---|---|---|
+| cloudy, type 0 | 0.009 / 0.023 / 0.046 → 0.034 / 0.090 / 0.173 | 1.21 → 1.90 | 0.5% → 6.1% | 0.3734 → 0.3625 |
+| cloudy, type 0.5 | 0.020 / 0.061 / 0.128 → 0.039 / 0.113 / 0.227 | 1.72 → 2.47 | 2.6% → 7.4% | 0.3501 → 0.3513 |
+| cloudy, as chosen (0.352) | 0.017 / 0.049 / 0.102 → 0.037 / 0.106 / 0.210 | 1.54 → 2.27 | 1.8% → 7.0% | 0.3570 → 0.3547 |
+| cloudy, type 1 | 0.033 / 0.090 / 0.183, unchanged | 2.31 | 6.2% | 0.5124 |
+| pleasant, type 0 | 0.014 / 0.029 / 0.054 → 0.043 / 0.103 / 0.185 | 1.21 → 1.88 | 1.6% → 10.1% | 0.2589 → 0.2493 |
+| pleasant, type 0.5 | 0.027 / 0.071 / 0.140 → 0.050 / 0.130 / 0.245 | 1.70 → 2.43 | 4.8% → 11.9% | 0.2413 → 0.2406 |
+| pleasant, type 1 | 0.054 / 0.131 / 0.263, unchanged | 2.54 | 11.5% | 0.3189 |
+| rain, snow, thunder (type 0, lit as the cloudy sky) | 0.005 / 0.019 / 0.041 → 0.026 / 0.081 / 0.163 | 1.22 → 2.01 | 0.1% → 4.2% | 0.3786 → 0.3871 |
+
+A type 0 sheet now holds as much shading structure as the cumulus of its sky (0.173
+against 0.183 at 48 px, 0.034 against 0.033 at 3 px) and a type 0.5 sheet a little
+more at the coarse scales; the stratus is still the more even of the two (0.173
+against 0.227 at 48 px). The distance structure is identical to the table above, to
+the metre. The gates in `shade_table` hold the fix to it: every sheet at least 1.5
+times the structure at every scale, none past 1.25 times its sky's cumulus in lights
+over darks, the stratus more even than the stratocumulus, a cumulus unmoved, the mean
+luminance within 10%. In the images the sheets read as billows with a mottle in them,
+without the band round the openings or contour rings; the openings stay as crisp as
+before.
+
+Cost (`cloud_deck_cost`, the same method as above, one run, the shipped shader against
+the shipped shader with the shading fix taken out): every cell 0.95 to 1.04 times, the
+null pair within 5%; the dearest view, a forced pleasant stratus 10° up, 1.062 →
+1.061 ms (1.00×), with that sky's bake 1.274 → 1.270 ms. The opening comparison, run
+again alongside, reproduces the ratios above to within 0.06 (the forced pleasant types
+1.18-1.60×; the dearest view 1.081 → 1.053 ms, 0.97×); its milliseconds are about 9%
+higher than in that run, so only ratios within a run compare.
+
+*Rain, snow and thunder take the change too:* they are sheet types, and the march
+reads no precipitation in its shading, so their rows equal each other. A deck that
+was a near-uniform grey (lights within 22% of darks) is now mottled (2.0 over 1),
+which may not be what a rain deck should be; the weather's storm share is the lever
+if it is not, and none is built. The light of those rows is the cloudy sky's, as no
+capture of their own was taken.
+
+*Not checked:* the mottle in motion under the engine's per-pixel jitter and TAA, a
+sun other than 35° up, the colour after the composite's haze beyond the captures,
+and the owner's judgement.
 
 **GPU time.** The `d2a248a7f` shaders and noise against Phase 1, alternating in
 one command buffer, 1280×720, 32 field positions per view, median of five, RTX

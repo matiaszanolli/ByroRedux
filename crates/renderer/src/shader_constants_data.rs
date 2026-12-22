@@ -1931,8 +1931,20 @@ pub const CLOUD_SHEET_RAMP: f32 = 0.4;
 /// How far the thickest mass hangs below the thinnest, as a share of the layer.
 pub const CLOUD_SHEET_HANG: f32 = 0.05;
 /// Sky light under the thinnest and the thickest mass, against 1 for the mean.
-pub const CLOUD_SHEET_BRIGHT: f32 = 1.6;
-pub const CLOUD_SHEET_DARK: f32 = 0.65;
+/// A sheet's colour is nearly all sky light (`CLOUD_SHEET_SUN` takes a tenth of
+/// the sun), and this is most of what shades it: at 1.6 and 0.65 a stratus held
+/// a quarter of a cumulus's shading structure and read as flat (SKYAL §2.6.6,
+/// #7940). Engine choices, set against the shading harness and the capture sheet.
+pub const CLOUD_SHEET_BRIGHT: f32 = 2.0;
+pub const CLOUD_SHEET_DARK: f32 = 0.5;
+/// The share of that contrast a stratus takes, against 1 for stratocumulus: a
+/// stratus has the more even base. It was 0.35, which left a stratus nearly
+/// grey.
+pub const CLOUD_SHEET_STRATUS_CONTRAST: f32 = 0.7;
+/// How far the detail noise mottles a sheet's sky light, either side of 1: the
+/// fine structure the mass map, a swell 625 m across at its finest, does not
+/// hold. Only the detail volume the sample already reads, so it costs no fetch.
+pub const CLOUD_SHEET_MOTTLE: f32 = 0.4;
 /// The cloud's sunlit radiance, as a multiple of a white surface facing the
 /// sun, above which it is rolled off toward the sun's side of the sky, and the
 /// multiple it approaches (`clouds.glsl`). A departure from the sourced phase
@@ -3632,6 +3644,8 @@ pub const SHADER_DEFINES: &[HeaderLine] = &[
     shader_define!(Float CLOUD_SHEET_HANG),
     shader_define!(Float CLOUD_SHEET_BRIGHT),
     shader_define!(Float CLOUD_SHEET_DARK),
+    shader_define!(Float CLOUD_SHEET_STRATUS_CONTRAST),
+    shader_define!(Float CLOUD_SHEET_MOTTLE),
     shader_define!(Float CLOUD_RIM_KNEE),
     shader_define!(Float CLOUD_RIM_LIMIT),
     shader_define!(Float CLOUD_SHEET_SUN),
