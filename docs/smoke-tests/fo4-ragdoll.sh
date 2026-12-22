@@ -155,7 +155,7 @@ kill_by_swings() {
         debug_command "combat.approach $target" "$LOG_DIR/approach.log" || fail "approach failed"
         debug_command "input.press attack" "$LOG_DIR/press.log" || fail "attack failed"
         sleep 0.6
-        debug_command "combat.status" "$LOG_DIR/combat.log" || fail "combat.status failed"
+        debug_command "combat.status player" "$LOG_DIR/combat.log" || fail "combat.status failed"
         kills="$(sed -nE 's/.* kills=([0-9]+) .*/\1/p' "$LOG_DIR/combat.log" | tail -1)"
         if [[ -n "$kills" ]] && (( kills > seen_kills )) && grep -q "killed=true" "$LOG_DIR/combat.log"; then
             seen_kills="$kills"

@@ -206,7 +206,22 @@ wait_for_pattern "player.status" "mode=Character" "$command_log" "Character mode
 debug_command() { debug_commands "$@"; }
 smoke_end_boot_conversation "$command_log"
 smoke_answer_message_boxes "$command_log"
-wait_for_pattern "combat.status" "attacks=0 hits=0 kills=0" "$status_log" "combat state starts clean"
+wait_for_pattern "combat.status player" "attacks=0 hits=0 kills=0" "$status_log" "combat state starts clean"
+
+# #7801 — NPCs strike too (the FO4 ghoul pack fights back), and the session-wide
+# `combat.status` counters and last result cover every combatant. Every read
+# of the player's swings below uses `combat.status player`, which carries only
+# the player's own hits, kills and last result. The pack must also not kill the
+# player mid-sequence, so a fixture that declares P2_PLAYER_HEALTH_AV raises
+# the player's Health first.
+if [[ -n "${P2_PLAYER_HEALTH_AV:-}" ]]; then
+    debug_commands "player.status" "$player_status_log" || fail "could not read the player entity"
+    player_entity="$(sed -nE 's/.*mode=Character player=([0-9]+).*/\1/p' "$player_status_log" | tail -1)"
+    [[ "$player_entity" =~ ^[0-9]+$ ]] || fail "player.status did not name the player entity"
+    debug_commands "setav $player_entity 0x$P2_PLAYER_HEALTH_AV ${P2_PLAYER_HEALTH:-100000}" "$command_log" \
+        || fail "could not raise the player's Health"
+    echo "smoke[p2-melee-core]: PASS -- player Health raised so NPC strikes cannot end the run"
+fi
 
 # #2976 — a swing thrown while holding Block must land (counted, traced) but
 # deal zero damage; the pre-fix HitEvent producer hardcoded blocked=false,
@@ -232,7 +247,7 @@ grep -Fq "input.hold: queued Block through the C binding for 120 frames" "$comma
     || fail "Block hold did not enter through the normal Block binding"
 grep -Fq "input.press: queued action=Attack binding=R" "$command_log" \
     || fail "blocked swing did not enter through the normal Attack binding"
-wait_for_pattern "combat.status" "blocking=true attacks=1 hits=1 kills=0" "$status_log" \
+wait_for_pattern "combat.status player" "blocking=true attacks=1 hits=1 kills=0" "$status_log" \
     "swing thrown while blocking still lands as a hit"
 # #3039 — pin *which* actor the swing landed on. `combat.approach` only
 # places the capsule; the swing itself is a camera ray, so in a densely
@@ -246,12 +261,12 @@ grep -Fq "damage=0.0" "$status_log" \
     || fail "a blocked hit must deal zero damage"
 grep -Fq "health_before=$P2_TARGET_HEALTH health_after=$P2_TARGET_HEALTH" "$status_log" \
     || fail "a blocked hit must not change the target's Health"
-wait_for_pattern "combat.status" "cooldown_ready=true" "$status_log" "blocked swing cooldown elapsed"
+wait_for_pattern "combat.status player" "cooldown_ready=true" "$status_log" "blocked swing cooldown elapsed"
 # There is no console command to release a hold early — wait for the 120-frame
 # budget to lapse on its own so the real damage sequence below swings
 # unblocked. Without this, a still-active hold silently blocks swing 1 too
 # (exactly the failure mode this section exists to catch, just relocated).
-wait_for_pattern "combat.status" "blocking=false" "$status_log" \
+wait_for_pattern "combat.status player" "blocking=false" "$status_log" \
     "Block hold expired before the real damage sequence"
 echo "smoke[p2-melee-core]: PASS -- swing thrown while holding Block landed for zero damage"
 
@@ -307,7 +322,7 @@ input.press attack" "$command_log" || fail "could not queue swing $hit"
         "$player_status_log" \
         "swing $hit retained authored floor support"
     wait_for_pattern \
-        "combat.status" \
+        "combat.status player" \
         "hits=$((hit + blocked_swing_count))" \
         "$status_log" \
         "swing $hit emitted one HitEvent and applied damage"
@@ -336,7 +351,7 @@ input.press attack" "$command_log" || fail "could not queue swing $hit"
     if grep -Fq "killed=true" "$status_log"; then
         break
     fi
-    wait_for_pattern "combat.status" "cooldown_ready=true" "$status_log" "swing $hit cooldown elapsed"
+    wait_for_pattern "combat.status player" "cooldown_ready=true" "$status_log" "swing $hit cooldown elapsed"
 done
 echo "smoke[p2-melee-core]: PASS -- $expected_hits swings of $applied_damage applied ($loadout_damage incoming)"
 
