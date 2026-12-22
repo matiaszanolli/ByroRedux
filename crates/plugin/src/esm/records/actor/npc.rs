@@ -267,7 +267,9 @@ pub struct NpcRecord {
     pub class_form_id: u32,
     /// Voice type form ID.
     pub voice_form_id: u32,
-    /// Faction memberships (`SNAM` sub-records).
+    /// Faction memberships (`SNAM` sub-records): a FormID and a rank byte, with
+    /// three pad bytes after them on Oblivion, FO3, FNV and Skyrim and none on
+    /// Fallout 4 (5 bytes).
     pub factions: Vec<FactionMembership>,
     /// Inventory list (`CNTO` sub-records).
     pub inventory: Vec<NpcInventoryEntry>,
@@ -838,8 +840,11 @@ fn parse_npc_core(
                 record.starts_dead = true;
             }
         }
-        // SNAM (FNV NPC_): faction form ID (u32) + rank (i8) + pad x3
-        b"SNAM" if sub.data.len() >= 8 => {
+        // SNAM (NPC_): faction form ID (u32) + rank (i8). Oblivion, FO3, FNV and Skyrim author
+        // three trailing pad bytes (8 bytes); Fallout 4 authors none (5 bytes, every vanilla
+        // record: `LvlRaiderMelee` is `ED CB 01 00 00`). Gating on the padded length read no
+        // faction for any FO4 actor, so every one of them was Neutral to every other.
+        b"SNAM" if sub.data.len() >= 5 => {
             let mut r = SubReader::new(&sub.data);
             let faction = r.u32_or_default();
             let rank = r.u8_or_default() as i8;

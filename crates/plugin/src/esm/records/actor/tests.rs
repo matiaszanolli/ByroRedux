@@ -127,6 +127,33 @@ fn npc_extracts_race_class_factions_inventory() {
     assert_eq!(n.level, 5);
 }
 
+/// Fallout 4's `NPC_` `SNAM` is a faction FormID and a rank, 5 bytes with no trailing pad: the 8-byte
+/// guard the padded games need read no faction at all, and every FO4 actor was factionless.
+#[test]
+fn npc_snam_reads_the_five_byte_fallout4_faction_and_the_padded_forms() {
+    // `LvlRaiderMelee` (0x00019562) as `Fallout4.esm` authors it: RaiderFaction, rank 0.
+    let fo4 = parse_npc(0x0001_9562, &[sub(b"EDID", b"LvlRaiderMelee\0"), sub(b"SNAM", [0xED, 0xCB, 0x01, 0x00, 0x00])], GameKind::Fallout4, &None);
+    assert_eq!(fo4.factions.len(), 1);
+    assert_eq!(fo4.factions[0].faction_form_id, 0x0001_CBED);
+    assert_eq!(fo4.factions[0].rank, 0);
+
+    // A negative rank is a byte: -1 takes the actor out of the faction (`FactionRanks` drops it).
+    let out = parse_npc(0x600, &[sub(b"SNAM", [0x34, 0x12, 0x00, 0x00, 0xFF])], GameKind::Fallout4, &None);
+    assert_eq!(out.factions[0].rank, -1);
+
+    // The padded layouts keep reading as before, ranks and all.
+    for game in [GameKind::Oblivion, GameKind::Fallout3NV, GameKind::Skyrim] {
+        let padded = parse_npc(0x601, &[sub(b"SNAM", [0x20, 0x09, 0x05, 0x00, 0xFF, 0x00, 0x00, 0x00])], game, &None);
+        assert_eq!(padded.factions.len(), 1, "{game:?}");
+        assert_eq!(padded.factions[0].faction_form_id, 0x0005_0920, "{game:?}");
+        assert_eq!(padded.factions[0].rank, -1, "{game:?}");
+    }
+
+    // A record too short to hold a rank names no faction.
+    let short = parse_npc(0x602, &[sub(b"SNAM", [0xED, 0xCB, 0x01, 0x00])], GameKind::Fallout4, &None);
+    assert!(short.factions.is_empty());
+}
+
 /// #4137 — `DPLT` is the actor's default package list (an `FLST` FormID), kept apart from `PKID`.
 #[test]
 fn parse_npc_reads_the_dplt_default_package_list() {

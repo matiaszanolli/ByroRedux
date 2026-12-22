@@ -15,12 +15,19 @@
 #                         000F123A, 19 XRGD entries: 18 bodies + the marker) the
 #                         same; a LvlRaiderMelee (REFR 0007432D, a human) dies to
 #                         real swings; and LvlMoleratAggro512Delayed (REFR
-#                         000F2A45), a creature corpse that authors no XRGD pose
-#                         (the molerat rig is posable since #6065; this placement
-#                         carries none), is a starts-dead corpse that must
-#                         collapse from its spawn pose into a stable 20-body
-#                         ragdoll (every molerat in this cell is dead on load, so
-#                         there is none to swing at).
+#                         000F2A45), a creature whose rig authors no XRGD pose
+#                         (the molerat rig is posable since #6065), dies to real
+#                         swings into a stable 20-body ragdoll. Both are alive on
+#                         load: neither is authored Starts Dead (ACHR flags 0),
+#                         and the cell's actors do not kill each other first now
+#                         that an FO4 NPC_ carries its factions (SNAM is 5 bytes
+#                         there). Until it did, every faction-less actor was
+#                         Neutral to every other, and Very Aggressive ones
+#                         fought: the molerats killed each other and
+#                         LvlRaiderMelee died to LvlRaiderRevolver within three
+#                         seconds of load, so this leg once read that fight's
+#                         corpse as a starts-dead creature and the raider leg
+#                         never found a live target.
 #
 # Every ragdoll must report all bodies live, finite, every joint live, and no
 # invalid-solve recovery or parked body; every session must be validation-clean.
@@ -230,16 +237,6 @@ check_kill() {
     echo "smoke[fo4-ragdoll]: $cell $name $victim killed, $activation; $summary"
 }
 
-# A creature that spawns dead with no authored XRGD pose collapses into its
-# ragdoll at load.
-check_creature_corpse() {
-    local cell="$1" name="$2" refr="$3" bodies="$4"
-    local corpse summary
-    corpse="$(entity_of_ref "$name" "$refr")" || fail "$cell: $name $refr not found"
-    summary="$(check_ragdoll "$corpse" "$bodies" "$name")"
-    echo "smoke[fo4-ragdoll]: $cell creature corpse $refr (entity $corpse); $summary"
-}
-
 check_validation() {
     local cell="$1"
     grep -Fq 'Vulkan VALIDATION ENABLED' "$LOG_DIR/$cell.stderr" \
@@ -265,7 +262,7 @@ check_validation CharlestownHouse01
 launch ShamrockTaphouse01
 check_authored_corpse ShamrockTaphouse01 loot_corpsesettlermale 0x0F123A
 check_kill ShamrockTaphouse01 lvlraidermelee 0x07432D ""
-check_creature_corpse ShamrockTaphouse01 lvlmolerataggro512delayed 0x0F2A45 20
+check_kill ShamrockTaphouse01 lvlmolerataggro512delayed 0x0F2A45 20
 check_validation ShamrockTaphouse01
 
 echo "smoke[fo4-ragdoll]: PASS"
