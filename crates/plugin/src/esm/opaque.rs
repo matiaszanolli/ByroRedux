@@ -18,6 +18,7 @@ use std::sync::OnceLock;
 use anyhow::{Context, Result};
 
 use super::reader::{GameKind, SubRecord};
+use super::records::common::{follows_effect_start, names_an_effect};
 
 /// The embedded table: per game, per record type, the sub-record tags the parsers decode.
 const DECODED_TABLE: &str = include_str!("../../data/decoded_subrecords.toml");
@@ -135,13 +136,16 @@ impl OpaqueCollector {
         Self { game, records: HashMap::new() }
     }
 
-    /// A record a parser read: keep the sub-records the table does not list as decoded for its type.
+    /// A record a parser read: keep the sub-records the table does not list as decoded for its type, and the ones the
+    /// parsers skip by where they sit, which a list of tags cannot say: a script effect's name (an Oblivion `FULL` after an
+    /// `EFID`, `records::common::names_an_effect`) in a record whose own `FULL` the table lists as decoded.
     pub fn note_read(&mut self, record_type: [u8; 4], form_id: u32, subs: &[SubRecord]) {
         let table = decoded_table();
         let undecoded: Vec<OpaqueSubRecord> = subs
             .iter()
-            .filter(|sub| !table.is_decoded(self.game, record_type, sub.sub_type))
-            .map(|sub| OpaqueSubRecord { tag: sub.sub_type, data: sub.data.clone() })
+            .zip(follows_effect_start(subs))
+            .filter(|(sub, after_effect)| !table.is_decoded(self.game, record_type, sub.sub_type) || names_an_effect(sub, *after_effect))
+            .map(|(sub, _)| OpaqueSubRecord { tag: sub.sub_type, data: sub.data.clone() })
             .collect();
         self.store(record_type, form_id, undecoded);
     }
@@ -255,6 +259,27 @@ mod tests {
             OpaqueRecord { record_type: *b"MISC", subrecords: vec![OpaqueSubRecord { tag: *b"ZZZZ", data: b"opaque".to_vec() }] }
         );
         assert!(!records.contains_key(&0x0100_0002), "nothing undecoded, nothing kept");
+    }
+
+    /// The table lists tags, so `FULL` is "decoded" for an Oblivion `SPEL` (its own name), yet a script effect's `FULL`
+    /// (after its `EFID`) is one the shared walker skips: the collector keeps that one, by position, and only that one.
+    #[test]
+    fn a_script_effects_name_is_kept_where_the_table_lists_full() {
+        use crate::esm::records::common::CommonNamedFields;
+        assert!(decoded_table().is_decoded(GameKind::Oblivion, *b"SPEL", *b"FULL"), "the premise: SPEL's FULL is listed");
+        let effect = |name: &'static [u8]| [sub(b"EFID", b"SEFF"), sub(b"EFIT", [0u8; 24]), sub(b"SCIT", [0u8; 16]), sub(b"FULL", name)];
+        let mut greenmote = vec![sub(b"EDID", b"Greenmote\0"), sub(b"FULL", b"Greenmote\0"), sub(b"SPIT", [0u8; 16])];
+        greenmote.extend(effect(b"Greenmote Rapture\0"));
+        greenmote.extend(effect(b"Second Effect\0"));
+        let mut collector = OpaqueCollector::new(GameKind::Oblivion);
+        collector.note_read(*b"SPEL", 0x0001_0000, &greenmote);
+        collector.note_read(*b"SPEL", 0x0001_0001, &greenmote[..3]);
+        let records = collector.into_records();
+        let kept: Vec<(&[u8; 4], &[u8])> = records[&0x0001_0000].subrecords.iter().map(|sub| (&sub.tag, sub.data.as_slice())).collect();
+        assert_eq!(kept, [(b"FULL", b"Greenmote Rapture\0".as_slice()), (b"FULL", b"Second Effect\0".as_slice())]);
+        assert!(!records.contains_key(&0x0001_0001), "a spell with only its own name keeps nothing");
+        // The parser agrees: the record's name is the one the collector left alone.
+        assert_eq!(CommonNamedFields::from_subs_with_remap(&greenmote, &None).full_name, "Greenmote");
     }
 
     /// The file opens with the header `inspect decoded-subrecords` writes, so regenerating it changes only the sections.
@@ -377,5 +402,30 @@ mod tests {
         eprintln!("expected {} forms, collected {}; missed {:?}; extra {:?}", expected.len(), actual.len(), missed, extra);
         assert!(expected.len() > 1000, "the patch holds undecoded sub-records ({} forms)", expected.len());
         assert!(missed.is_empty() && extra.is_empty(), "missed {missed:?}, extra {extra:?}");
+    }
+
+    /// Real data (ignored: it needs Oblivion.esm): the script effects' names the shared walker skips are all collected.
+    /// 05c83883c counted the records that took an effect's name: 89 SPEL, 40 ENCH, 9 ALCH and 5 INGR. ENCH's `FULL` is not
+    /// listed in the table (no ENCH carries a name of its own), so those 40 were kept by tag already; the other three
+    /// are the ones the position rule keeps.
+    #[test]
+    #[ignore = "needs Oblivion.esm in the Oblivion Data directory"]
+    fn every_oblivion_script_effect_name_is_collected() {
+        use crate::esm::records::{parse_esm_with_options, ParseOptions};
+        let path = crate::esm::test_paths::oblivion_esm();
+        let Ok(bytes) = std::fs::read(&path) else {
+            crate::esm::test_paths::require_or_skip("Oblivion.esm");
+            return;
+        };
+        let index = parse_esm_with_options(&bytes, None, ParseOptions { collect_opaque: true, ..Default::default() }).expect("parse");
+        assert_eq!(index.game, GameKind::Oblivion);
+        let mut records_with_a_name: BTreeMap<[u8; 4], usize> = BTreeMap::new();
+        for record in index.opaque_subrecords.values() {
+            if record.subrecords.iter().any(|sub| &sub.tag == b"FULL") && matches!(&record.record_type, b"SPEL" | b"ENCH" | b"ALCH" | b"INGR") {
+                *records_with_a_name.entry(record.record_type).or_default() += 1;
+            }
+        }
+        eprintln!("Oblivion records holding a script effect's name: {records_with_a_name:?}");
+        assert_eq!(records_with_a_name, BTreeMap::from([(*b"SPEL", 89), (*b"ENCH", 40), (*b"ALCH", 9), (*b"INGR", 5)]));
     }
 }

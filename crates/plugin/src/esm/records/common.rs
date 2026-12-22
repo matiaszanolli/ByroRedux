@@ -391,15 +391,14 @@ impl CommonNamedFields {
         remap: &Option<crate::esm::reader::FormIdRemap>,
     ) -> Self {
         let mut out = Self::default();
-        // An Oblivion script effect names itself with a FULL after its SCIT, so a FULL after the first EFID is an
-        // effect's name, never the record's: 143 Oblivion.esm ENCH / SPEL / INGR / ALCH records (Greenmote's would
-        // read "Greenmote Rapture"; 54 have no name of their own). No later game's master places a FULL there.
-        let mut in_effects = false;
-        for sub in subs {
+        for (sub, after_effect) in subs.iter().zip(follows_effect_start(subs)) {
+            // A script effect's name is not the record's: see [`names_an_effect`].
+            if names_an_effect(sub, after_effect) {
+                continue;
+            }
             match &sub.sub_type {
                 b"EDID" => out.editor_id = read_zstring(&sub.data),
-                b"EFID" => in_effects = true,
-                b"FULL" if !in_effects => out.full_name = read_lstring_or_zstring(&sub.data),
+                b"FULL" => out.full_name = read_lstring_or_zstring(&sub.data),
                 b"MODL" => out.model_path = read_zstring(&sub.data),
                 b"ICON" => out.icon_path = read_zstring(&sub.data),
                 b"SCRI" if sub.data.len() >= 4 => {
@@ -434,6 +433,26 @@ impl CommonNamedFields {
         }
         out
     }
+}
+
+/// For each sub-record, whether an `EFID` (the start of an effect) precedes it.
+pub(crate) fn follows_effect_start(subs: &[SubRecord]) -> impl Iterator<Item = bool> + '_ {
+    let mut started = false;
+    subs.iter().map(move |sub| {
+        let follows = started;
+        started |= &sub.sub_type == b"EFID";
+        follows
+    })
+}
+
+/// Whether `sub` is a script effect's own name rather than its record's. An Oblivion script effect names itself with a
+/// `FULL` after its `SCIT`, so a `FULL` after the first `EFID` is an effect's name, never the record's: 143 Oblivion.esm
+/// ENCH / SPEL / INGR / ALCH records (Greenmote's would read "Greenmote Rapture"; 54 have no name of their own). No later
+/// game's master places a `FULL` there. [`CommonNamedFields::from_subs_with_remap`] skips it, so it is undecoded, and the
+/// opaque collector (`esm::opaque`, LMC-REC-010) keeps it: the decode table lists tags, not positions, and `FULL` is
+/// listed wherever a record's own name is decoded.
+pub(crate) fn names_an_effect(sub: &SubRecord, after_effect: bool) -> bool {
+    after_effect && &sub.sub_type == b"FULL"
 }
 
 /// Common name+model+value+weight bundle that nearly every item record carries.
