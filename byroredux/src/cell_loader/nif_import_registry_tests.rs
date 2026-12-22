@@ -21,6 +21,7 @@ pub(crate) fn dummy_cached() -> Arc<CachedNifImport> {
         meshes: Vec::new(),
         beam_volumes: Default::default(),
         synthesized_collision: Default::default(),
+        alpha_test_surface: Default::default(),
         geometry_dedup: Vec::new(),
         collisions: Vec::new(),
         collision_authoring: Default::default(),
@@ -1327,4 +1328,42 @@ fn window_daylight_cards(
             crate::fog::is_window_daylight_card(texture, &meshes[i].material, &meshes[i], &meshes[i], panes)
         })
         .count()
+}
+
+/// The alpha-test surface measurement is made once per distinct geometry for one set of inputs, and
+/// again (uncached) for a placement whose inputs differ: a REFR texture or material swap must not
+/// read the model's own result.
+#[test]
+fn alpha_test_surface_is_measured_once_per_input_set() {
+    use super::spawn::alpha_cutout::SurfaceKey;
+    use byroredux_nif::import::{ImportedMaterial, ImportedMesh};
+    let mesh = || ImportedMesh::from_geometry(Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut cached = Arc::try_unwrap(dummy_cached()).ok().expect("a fresh Arc");
+    cached.meshes = vec![mesh(), mesh()];
+    let material = ImportedMaterial { alpha_test: true, alpha_threshold: 0.5, alpha_test_func: 6, ..Default::default() };
+    let own = SurfaceKey::new("textures\\own_d.dds", &material);
+    let swapped = SurfaceKey::new("textures\\swapped_d.dds", &material);
+    let runs = std::cell::Cell::new(0u32);
+    let measure = |value: Option<f32>| {
+        let runs = &runs;
+        move || {
+            runs.set(runs.get() + 1);
+            value
+        }
+    };
+
+    assert_eq!(cached.alpha_test_surface_discard(0, own.clone(), measure(Some(0.02))), Some(0.02));
+    assert_eq!(cached.alpha_test_surface_discard(0, own.clone(), measure(Some(0.9))), Some(0.02), "cached");
+    assert_eq!(runs.get(), 1);
+
+    assert_eq!(cached.alpha_test_surface_discard(0, swapped.clone(), measure(Some(0.9))), Some(0.9), "swap: fresh");
+    assert_eq!(cached.alpha_test_surface_discard(0, swapped, measure(Some(0.9))), Some(0.9));
+    assert_eq!(runs.get(), 3, "a swap is not cached over the model's own entry");
+    assert_eq!(cached.alpha_test_surface_discard(0, own.clone(), measure(Some(0.9))), Some(0.02), "own entry kept");
+
+    // An unmeasurable mesh is remembered as such; another mesh has its own slot.
+    assert_eq!(cached.alpha_test_surface_discard(1, own.clone(), measure(None)), None);
+    assert_eq!(cached.alpha_test_surface_discard(1, own.clone(), measure(Some(0.0))), None);
+    // An index past the meshes measures every time rather than panicking.
+    assert_eq!(cached.alpha_test_surface_discard(9, own, measure(Some(0.3))), Some(0.3));
 }

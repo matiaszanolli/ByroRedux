@@ -31,6 +31,7 @@ fn dummy_cached() -> Arc<CachedNifImport> {
         meshes: Vec::new(),
         beam_volumes: Default::default(),
         synthesized_collision: Default::default(),
+        alpha_test_surface: Default::default(),
         geometry_dedup: Vec::new(),
         collisions: Vec::new(),
         collision_authoring: Default::default(),

@@ -569,7 +569,11 @@ The spawn policy now has two deliberately different approximations:
   it none: `missing_collision_fallback` returns `None` when
   `CollisionAuthoringSummary::walk_through_by_authoring()` holds, so FNV's
   sky planes and cave fungus stalks and Skyrim's water planes stay
-  walk-through (#6549).
+  walk-through (#6549). An alpha-tested submesh is skipped unless the NIF
+  authored collision the importer cannot read and a measured share of at most
+  5% of its surface fails its own alpha test (`spawn/alpha_cutout.rs`, memoised
+  per mesh on `CachedNifImport`; vertex alpha is left out of the measure, as it
+  is an authored fade on these bodies; Refs #6677).
 - **Clutter and actors with confirmed packed authoring:** all eligible render
   geometry is unioned after mesh-local translation/rotation/scale, producing
   one conservative placement-local AABB. The resulting cuboid is

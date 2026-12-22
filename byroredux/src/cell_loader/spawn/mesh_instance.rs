@@ -1010,6 +1010,41 @@ fn resolve_shared_geometry(
     }
 }
 
+/// Whether `material`'s alpha test leaves the surface of mesh `mesh_index` practically whole: the
+/// mesh is a body that carries the flag, not a cutout ([`alpha_cutout`]). `false` when the
+/// answer cannot be had, so an unreadable texture keeps the cutout.
+fn alpha_test_surface_is_opaque(
+    cached: &CachedNifImport,
+    mesh_index: usize,
+    material: &byroredux_nif::import::ImportedMaterial,
+    paths: &ResolvedMeshPaths,
+    tex_provider: &TextureProvider,
+) -> bool {
+    use super::alpha_cutout::{
+        alpha_test_can_discard, measure_discarded_surface, SurfaceKey, MAX_DISCARDED_SURFACE,
+    };
+    // `alphaComparePass` passes everything: the test is a no-op, and there is nothing to read.
+    if !alpha_test_can_discard(material) {
+        return true;
+    }
+    // An opacity map is the coverage the test reads (SMM-OPA-001), not the diffuse alpha.
+    let Some(diffuse) = paths.textures.base_color.as_deref().filter(|_| paths.textures.opacity.is_none())
+    else {
+        return false;
+    };
+    let geometry = cached.geometry_source(mesh_index);
+    let discarded = cached.alpha_test_surface_discard(mesh_index, SurfaceKey::new(diffuse, material), || {
+        let started = Instant::now();
+        let measured = measure_discarded_surface(geometry, material, &tex_provider.extract(diffuse)?);
+        log::debug!(
+            "alpha-test surface of '{diffuse}' on mesh {mesh_index}: {measured:?} discarded ({:?})",
+            started.elapsed()
+        );
+        measured
+    });
+    discarded.is_some_and(|fraction| fraction <= MAX_DISCARDED_SURFACE)
+}
+
 /// Spawn the render entity (+ optional physics ghost + ESM light
 /// fallback) for one imported sub-mesh. Returns `true` when an entity
 /// was spawned (the caller then increments its placement count); a
@@ -1272,9 +1307,11 @@ pub(super) fn spawn_mesh_instance(
     // sub-decomposed architecture changes behaviour.
     if collision_fallback == MissingCollisionFallback::ArchitectureTriMesh
         && mesh.skin.is_none()
-        && render_geometry_can_collide(source_material, collision_authoring)
         && geometry.positions.len() >= 3
         && geometry.indices.len() >= 3
+        && render_geometry_can_collide(source_material, collision_authoring, || {
+            alpha_test_surface_is_opaque(cached, mesh_index, source_material, paths, tex_provider)
+        })
     {
         // Shared with the exterior LAND path — see
         // `spawn_trimesh_collider_ghost`. The render `entity` keeps its

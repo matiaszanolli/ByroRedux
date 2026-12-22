@@ -88,6 +88,109 @@ impl Rgba8 {
     pub fn decoded_len(bytes: &[u8]) -> Option<usize> {
         dds_dimensions(bytes).map(|(width, height)| width as usize * height as usize * 4)
     }
+
+    /// The alpha of the top mip at each `uv`: the texel a repeat-addressed, unfiltered sampler
+    /// returns for `texture(uv).a`. The coordinate wraps (`uv - floor(uv)`), and v = 0 is the
+    /// file's first row. Matches [`Self::decode_dds`] texel for texel.
+    ///
+    /// BC1, BC2 and BC3 (`DXT1`/`DXT3`/`DXT5` and their DX10 forms) read only the blocks the points
+    /// fall in, so 256 points on a 2048x2048 texture cost 256 block reads and not the 4 million
+    /// texel decodes of [`Self::decode_dds`] (14 ms of a 20 ms read, measured over the Fallout 4
+    /// masters' alpha-tested diffuse maps). Any other format decodes whole, up to
+    /// [`WHOLE_DECODE_LIMIT`] bytes of RGBA. `None` for a file [`Self::decode_dds`] rejects.
+    pub fn dds_alpha_at_uv(bytes: &[u8], uvs: &[[f32; 2]]) -> Option<Vec<u8>> {
+        let (width, height) = dds_dimensions(bytes)?;
+        let texel = |uv: &[f32; 2]| -> (u32, u32) {
+            let wrap = |t: f32, n: u32| (((t - t.floor()) * n as f32) as u32).min(n - 1);
+            (wrap(uv[0], width), wrap(uv[1], height))
+        };
+        if let Some((format, payload)) = block_alpha_format(bytes) {
+            let bytes_per_block = format.bytes_per_block();
+            payload_fits(payload, width, height, bytes_per_block)?;
+            let blocks_per_row = width.div_ceil(4) as usize;
+            return Some(
+                uvs.iter()
+                    .map(|uv| {
+                        let (x, y) = texel(uv);
+                        let offset = ((y / 4) as usize * blocks_per_row + (x / 4) as usize) * bytes_per_block;
+                        let block = &payload[offset..offset + bytes_per_block];
+                        let i = (y % 4) * 4 + x % 4;
+                        match format {
+                            BlockAlpha::Bc1 => {
+                                let c0 = u16::from_le_bytes([block[0], block[1]]);
+                                let c1 = u16::from_le_bytes([block[2], block[3]]);
+                                let selector = (u32::from_le_bytes(block[4..8].try_into().unwrap()) >> (i * 2)) & 0x3;
+                                if selector == 3 && bc1_punches_through(c0, c1) { 0 } else { 255 }
+                            }
+                            BlockAlpha::Bc2 => bc2_texel_alpha(&block[0..8], i),
+                            BlockAlpha::Bc3 => bc4_block(&block[0..8])[i as usize],
+                        }
+                    })
+                    .collect(),
+            );
+        }
+        if Self::decoded_len(bytes)? > WHOLE_DECODE_LIMIT {
+            return None;
+        }
+        let image = decode_dds_impl(bytes)?;
+        Some(
+            uvs.iter()
+                .map(|uv| {
+                    let (x, y) = texel(uv);
+                    image.pixels[(y as usize * image.width as usize + x as usize) * 4 + 3]
+                })
+                .collect(),
+        )
+    }
+}
+
+/// The largest RGBA canvas [`Rgba8::dds_alpha_at_uv`] allocates for a format with no block shortcut
+/// (a 4096x4096 texture).
+pub const WHOLE_DECODE_LIMIT: usize = 64 << 20;
+
+/// The block-compressed formats whose alpha lives in a fixed place of each 4x4 block.
+#[derive(Clone, Copy)]
+enum BlockAlpha {
+    /// 8-byte block, alpha only as BC1 punch-through.
+    Bc1,
+    /// 16-byte block, explicit 4-bit alpha in the first 8 bytes.
+    Bc2,
+    /// 16-byte block, an interpolated BC4 alpha block in the first 8 bytes.
+    Bc3,
+}
+
+impl BlockAlpha {
+    fn bytes_per_block(self) -> usize {
+        match self {
+            Self::Bc1 => 8,
+            Self::Bc2 | Self::Bc3 => 16,
+        }
+    }
+}
+
+/// The block format of a DDS and its payload, for the formats [`Rgba8::dds_alpha_at_uv`] reads
+/// block by block. Mirrors the format dispatch of [`decode_dds_impl`] and [`decode_dx10`].
+fn block_alpha_format(bytes: &[u8]) -> Option<(BlockAlpha, &[u8])> {
+    const DDPF_FOURCC: u32 = 0x4;
+    let pf_flags = u32::from_le_bytes(bytes.get(80..84)?.try_into().unwrap());
+    if pf_flags & DDPF_FOURCC == 0 {
+        return None;
+    }
+    match bytes.get(84..88)? {
+        b"DXT1" => Some((BlockAlpha::Bc1, bytes.get(128..)?)),
+        b"DXT3" => Some((BlockAlpha::Bc2, bytes.get(128..)?)),
+        b"DXT5" => Some((BlockAlpha::Bc3, bytes.get(128..)?)),
+        b"DX10" => {
+            let format = match u32::from_le_bytes(bytes.get(128..132)?.try_into().unwrap()) {
+                70..=72 => BlockAlpha::Bc1,
+                73..=75 => BlockAlpha::Bc2,
+                76..=78 => BlockAlpha::Bc3,
+                _ => return None,
+            };
+            Some((format, bytes.get(148..)?))
+        }
+        _ => None,
+    }
 }
 
 /// The magic and dimension checks every decode starts with, shared with the
@@ -159,16 +262,30 @@ fn blocks(width: u32, height: u32) -> impl Iterator<Item = (u32, u32)> {
     (0..bh).flat_map(move |by| (0..bw).map(move |bx| (bx, by)))
 }
 
-/// Validate the complete compressed payload before reserving the RGBA canvas.
-fn bc_output(bytes: &[u8], width: u32, height: u32, bytes_per_block: usize) -> Option<Rgba8> {
+/// Whether `bytes` holds the complete compressed payload of a `width` x `height` top mip.
+fn payload_fits(bytes: &[u8], width: u32, height: u32, bytes_per_block: usize) -> Option<()> {
     let block_count = usize::try_from(width.div_ceil(4))
         .ok()?
         .checked_mul(usize::try_from(height.div_ceil(4)).ok()?)?;
     let payload_len = block_count.checked_mul(bytes_per_block)?;
-    if bytes.len() < payload_len {
-        return None;
-    }
+    (bytes.len() >= payload_len).then_some(())
+}
+
+/// Validate the complete compressed payload before reserving the RGBA canvas.
+fn bc_output(bytes: &[u8], width: u32, height: u32, bytes_per_block: usize) -> Option<Rgba8> {
+    payload_fits(bytes, width, height, bytes_per_block)?;
     Some(Rgba8::new(width, height))
+}
+
+/// BC1 selector 3 is transparent black when `c0 <= c1` (the three-colour mode): the one rule
+/// behind BC1's punch-through alpha, for the block decoders and [`Rgba8::dds_alpha_at_uv`] alike.
+fn bc1_punches_through(c0: u16, c1: u16) -> bool {
+    c0 <= c1
+}
+
+/// Texel `i` (row-major, 0..16) of a BC2 block's 8 bytes of explicit 4-bit alpha, widened to 8 bits.
+fn bc2_texel_alpha(alpha: &[u8], i: u32) -> u8 {
+    ((alpha[(i / 2) as usize] >> ((i % 2) * 4)) & 0xf) * 17
 }
 
 /// Decode the BC1 colour half of a block into `out` at pixel (px, py).
@@ -216,7 +333,7 @@ fn bc1_colors(
             0 => (a, 255),
             1 => (b, 255),
             2 => (c2, 255),
-            _ => (c3, if has_alpha && c0 <= c1 { 0 } else { 255 }),
+            _ => (c3, if has_alpha && bc1_punches_through(c0, c1) { 0 } else { 255 }),
         };
         let o = (y as usize * out.width as usize + x as usize) * 4;
         out.pixels[o..o + 4].copy_from_slice(&[rgb[0], rgb[1], rgb[2], alpha]);
@@ -251,9 +368,8 @@ fn decode_dxt3(bytes: &[u8], width: u32, height: u32) -> Option<Rgba8> {
             if x >= out.width || y >= out.height {
                 continue;
             }
-            let nibble = (alpha[(i / 2) as usize] >> ((i % 2) * 4)) & 0xf;
             let o = (y as usize * out.width as usize + x as usize) * 4 + 3;
-            out.pixels[o] = nibble * 17;
+            out.pixels[o] = bc2_texel_alpha(&alpha, i);
         }
     }
     Some(out)
@@ -735,5 +851,123 @@ mod uncompressed_decode_tests {
             [img.pixels[4], img.pixels[5], img.pixels[6], img.pixels[7]],
             [0, 255, 0, 255]
         );
+    }
+}
+
+#[cfg(test)]
+mod alpha_sampling_tests {
+    use super::Rgba8;
+
+    fn next(seed: &mut u32) -> u8 {
+        *seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (*seed >> 24) as u8
+    }
+
+    /// A DDS header: `DX10` form (148 bytes, `dxgi` in the extension) when `dxgi` is given, else the
+    /// legacy `fourcc` form.
+    fn header(width: u32, height: u32, fourcc: &[u8; 4], dxgi: Option<u32>) -> Vec<u8> {
+        let mut b = vec![0u8; 128];
+        b[0..4].copy_from_slice(b"DDS ");
+        b[4..8].copy_from_slice(&124u32.to_le_bytes());
+        b[12..16].copy_from_slice(&height.to_le_bytes());
+        b[16..20].copy_from_slice(&width.to_le_bytes());
+        b[76..80].copy_from_slice(&32u32.to_le_bytes());
+        b[80..84].copy_from_slice(&0x4u32.to_le_bytes());
+        match dxgi {
+            Some(dxgi) => {
+                b[84..88].copy_from_slice(b"DX10");
+                b.extend_from_slice(&dxgi.to_le_bytes());
+                b.extend_from_slice(&[0u8; 16]);
+            }
+            None => b[84..88].copy_from_slice(fourcc),
+        }
+        b
+    }
+
+    /// A block-compressed file with pseudo-random blocks: every BC1 mode and BC3 alpha mode occurs.
+    fn random_texture(width: u32, height: u32, fourcc: &[u8; 4], dxgi: Option<u32>, bytes_per_block: usize) -> Vec<u8> {
+        let mut bytes = header(width, height, fourcc, dxgi);
+        let mut seed = width * 31 + height;
+        for _ in 0..width.div_ceil(4) * height.div_ceil(4) * bytes_per_block as u32 {
+            bytes.push(next(&mut seed));
+        }
+        bytes
+    }
+
+    fn texel_centres(width: u32, height: u32) -> Vec<[f32; 2]> {
+        (0..height)
+            .flat_map(|y| (0..width).map(move |x| [(x as f32 + 0.5) / width as f32, (y as f32 + 0.5) / height as f32]))
+            .collect()
+    }
+
+    /// The sampler is only a shortcut: it must agree with the full decode on every texel, including
+    /// the partial blocks at the edge of a texture whose size is not a multiple of four.
+    #[test]
+    fn block_sampling_matches_the_full_decode_texel_for_texel() {
+        let forms: [(&[u8; 4], Option<u32>, usize); 9] = [
+            (b"DXT1", None, 8),
+            (b"DXT3", None, 16),
+            (b"DXT5", None, 16),
+            (b"DX10", Some(71), 8),
+            (b"DX10", Some(72), 8),
+            (b"DX10", Some(74), 16),
+            (b"DX10", Some(75), 16),
+            (b"DX10", Some(77), 16),
+            (b"DX10", Some(78), 16),
+        ];
+        for (width, height) in [(16, 8), (10, 6), (4, 4), (7, 13)] {
+            for (fourcc, dxgi, bytes_per_block) in forms {
+                let file = random_texture(width, height, fourcc, dxgi, bytes_per_block);
+                let image = Rgba8::decode_dds(&file).expect("the full decode reads it");
+                let sampled = Rgba8::dds_alpha_at_uv(&file, &texel_centres(width, height)).expect("the sampler reads it");
+                let decoded: Vec<u8> = image.pixels.as_chunks::<4>().0.iter().map(|px| px[3]).collect();
+                assert_eq!(sampled, decoded, "{width}x{height} {fourcc:?} {dxgi:?}");
+            }
+        }
+    }
+
+    /// BC1 alpha is punch-through only, and both of its values occur in the corpus above.
+    #[test]
+    fn random_bc1_exercises_both_alpha_values() {
+        let file = random_texture(16, 8, b"DXT1", None, 8);
+        let alpha = Rgba8::dds_alpha_at_uv(&file, &texel_centres(16, 8)).unwrap();
+        assert!(alpha.contains(&0) && alpha.contains(&255), "{alpha:?}");
+    }
+
+    /// Repeat addressing, nearest texel: whole turns of `uv` change nothing; v = 0 is the first row.
+    #[test]
+    fn coordinates_wrap_and_v_zero_is_the_first_row() {
+        let file = random_texture(16, 8, b"DXT5", None, 16);
+        let centres = texel_centres(16, 8);
+        let wrapped: Vec<[f32; 2]> = centres.iter().map(|[u, v]| [u + 3.0, v - 2.0]).collect();
+        assert_eq!(Rgba8::dds_alpha_at_uv(&file, &wrapped), Rgba8::dds_alpha_at_uv(&file, &centres));
+        let image = Rgba8::decode_dds(&file).unwrap();
+        assert_eq!(Rgba8::dds_alpha_at_uv(&file, &[[0.0, 0.0]]).unwrap()[0], image.pixel(0, 0)[3]);
+        assert_eq!(Rgba8::dds_alpha_at_uv(&file, &[[0.999, 0.999]]).unwrap()[0], image.pixel(15, 7)[3]);
+        // An unfinished coordinate still lands on a texel instead of panicking.
+        assert_eq!(Rgba8::dds_alpha_at_uv(&file, &[[f32::NAN, f32::INFINITY]]).unwrap().len(), 1);
+    }
+
+    /// A format with no block shortcut reads through the full decode; one that cannot be read at all
+    /// is `None`, as is a truncated payload.
+    #[test]
+    fn other_formats_fall_back_and_unreadable_files_are_none() {
+        let mut rgba = header(2, 1, b"\0\0\0\0", None);
+        rgba[80..84].copy_from_slice(&0x41u32.to_le_bytes()); // DDPF_RGB | DDPF_ALPHAPIXELS
+        rgba[88..92].copy_from_slice(&32u32.to_le_bytes());
+        for (i, mask) in [0xFFu32, 0xFF00, 0xFF_0000, 0xFF00_0000].iter().enumerate() {
+            rgba[92 + i * 4..96 + i * 4].copy_from_slice(&mask.to_le_bytes());
+        }
+        rgba.extend_from_slice(&[1, 2, 3, 40, 4, 5, 6, 200]);
+        assert_eq!(Rgba8::dds_alpha_at_uv(&rgba, &[[0.25, 0.5], [0.75, 0.5]]), Some(vec![40, 200]));
+
+        let mut bc7 = header(4, 4, b"DX10", Some(98));
+        bc7.extend_from_slice(&[0u8; 16]);
+        assert_eq!(Rgba8::dds_alpha_at_uv(&bc7, &[[0.5, 0.5]]), None, "BC7 is not decoded on the CPU");
+
+        let mut truncated = random_texture(16, 8, b"DXT5", None, 16);
+        truncated.truncate(truncated.len() - 1);
+        assert_eq!(Rgba8::dds_alpha_at_uv(&truncated, &[[0.5, 0.5]]), None);
+        assert_eq!(Rgba8::dds_alpha_at_uv(b"not a texture", &[[0.5, 0.5]]), None);
     }
 }

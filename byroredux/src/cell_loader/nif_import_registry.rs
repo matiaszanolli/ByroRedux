@@ -30,6 +30,10 @@ use byroredux_core::ecs::{BillboardMode, Resource};
 
 use crate::parsed_nif_cache::ParsedNifCache;
 
+/// One mesh's memoised alpha-test measurement: the inputs it was taken from, and the discarded
+/// share it found (`None` when the surface could not be measured).
+pub(super) type AlphaSurfaceSlot = std::sync::OnceLock<(super::spawn::alpha_cutout::SurfaceKey, Option<f32>)>;
+
 /// Canonical [`NifImportRegistry`] cache key for a raw (authored)
 /// `model_path`. Lowercases and prefixes `meshes\` when the path is
 /// stored folder-relative — the archive-path form `extract_mesh`
@@ -226,6 +230,11 @@ pub(crate) struct CachedNifImport {
     /// placement and shared by every one after (MRS-COL-001, -002). Indexed
     /// by [`Self::geometry_index`]; `None` for a mesh that cannot collide.
     pub(super) synthesized_collision: std::sync::OnceLock<Vec<Option<byroredux_core::ecs::components::CollisionShape>>>,
+    /// The share of each mesh's surface its alpha test discards, measured on the first placement that
+    /// needs it and shared by every one after (see [`super::spawn::alpha_cutout`]). Indexed by
+    /// [`Self::geometry_index`]; each slot keeps the inputs it was measured from, so a REFR material
+    /// or texture swap measures afresh instead of reading the model's own result.
+    pub(super) alpha_test_surface: std::sync::OnceLock<Vec<AlphaSurfaceSlot>>,
     pub(super) meshes: Vec<byroredux_nif::import::ImportedMesh>,
     /// #3510 — per-mesh geometry representative, parallel to `meshes`.
     ///
@@ -495,6 +504,7 @@ impl CachedNifImport {
             meshes,
             beam_volumes: Default::default(),
             synthesized_collision: Default::default(),
+            alpha_test_surface: Default::default(),
             geometry_dedup: Vec::new(),
             collisions,
             collision_authoring: satellites.collision_authoring,
@@ -596,6 +606,31 @@ impl CachedNifImport {
             })
             .get(self.geometry_index(index))?
             .as_ref()
+    }
+
+    /// The share of mesh `index`'s surface its alpha test discards, `measure`d once per distinct
+    /// geometry for the inputs `key` names. `measure` runs again, uncached, when the slot holds a
+    /// measurement of other inputs (a placement whose material or texture was swapped).
+    pub(super) fn alpha_test_surface_discard(
+        &self,
+        index: usize,
+        key: super::spawn::alpha_cutout::SurfaceKey,
+        measure: impl FnOnce() -> Option<f32>,
+    ) -> Option<f32> {
+        let slots = self
+            .alpha_test_surface
+            .get_or_init(|| self.meshes.iter().map(|_| std::sync::OnceLock::new()).collect());
+        let Some(slot) = slots.get(self.geometry_index(index)) else {
+            return measure();
+        };
+        let mut measure = Some(measure);
+        let (measured_key, discard) =
+            slot.get_or_init(|| (key.clone(), measure.take().and_then(|measure| measure())));
+        if *measured_key == key {
+            *discard
+        } else {
+            measure.take().and_then(|measure| measure())
+        }
     }
 
     pub(super) fn beam_volumes(

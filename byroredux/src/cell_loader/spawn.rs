@@ -109,21 +109,31 @@ enum MissingCollisionFallback {
 /// cobwebs and `HangCrud01`.) An opaque surface keeps the fallback here; a classic-dialect
 /// model that authored no body never reaches this predicate (#6549, [`missing_collision_fallback`]).
 ///
+/// An alpha-tested mesh is a cutout, not a body (Refs #6677): leaf cards, fence mesh and cobwebs are
+/// not solid. Two exceptions, both decided last and only for a mesh nothing else has ruled out.
+/// Where the NIF authored collision the importer cannot read (the same condition as the blended
+/// rule above), the flag is measured instead of trusted: `alpha_test_is_opaque` is
+/// [`alpha_cutout`]'s answer for whether the mesh's own alpha test discards (at most
+/// [`alpha_cutout::MAX_DISCARDED_SURFACE`] of) the surface it draws. It is a closure because the
+/// answer costs a texture read, and it is asked only here. With no collision authored, an
+/// alpha-tested mesh stays a cutout whatever its texture reads: nothing says it is a body.
+///
 /// [`MATERIAL_KIND_NO_LIGHTING`]: byroredux_renderer::MATERIAL_KIND_NO_LIGHTING
 fn render_geometry_can_collide(
     material: &byroredux_nif::import::ImportedMaterial,
     authoring: byroredux_nif::import::collision::CollisionAuthoringSummary,
+    alpha_test_is_opaque: impl FnOnce() -> bool,
 ) -> bool {
     let unlit_blended_sheet = material.material_kind == byroredux_renderer::MATERIAL_KIND_NO_LIGHTING
         && material.has_alpha;
     let blended_overlay = material.has_alpha && authoring.authors_no_body();
     !material.is_decal
-        && !material.alpha_test
         && material.effect_shader.is_none()
         && material.material_kind != byroredux_renderer::MATERIAL_KIND_EFFECT_SHADER
         && material.material_kind != byroredux_renderer::MATERIAL_KIND_FIRE_REFRACTION
         && !unlit_blended_sheet
         && !blended_overlay
+        && (!material.alpha_test || (!authoring.authors_no_body() && alpha_test_is_opaque()))
 }
 
 fn missing_collision_fallback(
@@ -1854,6 +1864,8 @@ mod node_collision_tests {
 // `scene/nif_loader.rs` calls `mesh_instance::try_spawn_morph_slot` where
 // its `SkinnedMesh` is built (#4399).
 pub(crate) mod mesh_instance;
+// Whether an alpha-tested mesh is a cutout or a body that only carries the flag.
+pub(super) mod alpha_cutout;
 // #4413 — authored ground-cover templates, spawned through the same
 // `mesh_instance` path as a placed reference.
 pub(crate) mod authored_cover;
@@ -1864,6 +1876,8 @@ use mesh_instance::{
     prepare_mesh_uploads, resolve_mesh_paths_with_pre_merge, spawn_mesh_instance, PlacementCtx,
 };
 
+#[cfg(test)]
+mod alpha_cutout_tests;
 #[cfg(test)]
 mod dismemberment_cap_census_tests;
 #[cfg(test)]

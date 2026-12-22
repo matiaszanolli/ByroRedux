@@ -579,6 +579,7 @@ pub(super) fn spt_cached_import(
         meshes: imported.meshes,
         beam_volumes: Default::default(),
         synthesized_collision: Default::default(),
+        alpha_test_surface: Default::default(),
         geometry_dedup: Vec::new(),
         collisions: Vec::new(),
         collision_authoring,

@@ -288,6 +288,7 @@ fn packed_proxy_placement_scale_is_applied_once_end_to_end() {
         meshes: vec![mesh],
         beam_volumes: Default::default(),
         synthesized_collision: Default::default(),
+        alpha_test_surface: Default::default(),
         geometry_dedup: Vec::new(),
         collisions: Vec::new(),
         collision_authoring: CollisionAuthoringSummary {
@@ -531,6 +532,7 @@ fn packed_proxy_is_keyframed_and_parented_to_visual_placement() {
         meshes: vec![mesh],
         beam_volumes: Default::default(),
         synthesized_collision: Default::default(),
+        alpha_test_surface: Default::default(),
         geometry_dedup: Vec::new(),
         collisions: Vec::new(),
         collision_authoring: CollisionAuthoringSummary {
@@ -591,13 +593,13 @@ fn packed_proxy_is_keyframed_and_parented_to_visual_placement() {
 fn effect_shader_sheets_do_not_synthesize_collision() {
     let none = CollisionAuthoringSummary::default();
     let solid = ImportedMaterial::default();
-    assert!(render_geometry_can_collide(&solid, none));
+    assert!(render_geometry_can_collide(&solid, none, || false));
 
     let effect = ImportedMaterial {
         effect_shader: Some(BsEffectShaderData::default()),
         ..Default::default()
     };
-    assert!(!render_geometry_can_collide(&effect, PACKED));
+    assert!(!render_geometry_can_collide(&effect, PACKED, || false));
 
     // #6519 — a Starfield material-reference stub never fills `effect_shader`;
     // the kind tag the stub arm still sets is what marks it.
@@ -606,14 +608,54 @@ fn effect_shader_sheets_do_not_synthesize_collision() {
         material_kind: byroredux_renderer::MATERIAL_KIND_EFFECT_SHADER,
         ..Default::default()
     };
-    assert!(!render_geometry_can_collide(&stub, PACKED));
-    assert!(!render_geometry_can_collide(&stub, none));
+    assert!(!render_geometry_can_collide(&stub, PACKED, || false));
+    assert!(!render_geometry_can_collide(&stub, none, || false));
 
     let decal = ImportedMaterial { is_decal: true, ..Default::default() };
-    assert!(!render_geometry_can_collide(&decal, PACKED));
+    assert!(!render_geometry_can_collide(&decal, PACKED, || false));
 
     let tested = ImportedMaterial { alpha_test: true, ..Default::default() };
-    assert!(!render_geometry_can_collide(&tested, PACKED));
+    assert!(!render_geometry_can_collide(&tested, PACKED, || false));
+}
+
+/// The closure [`render_geometry_can_collide`] asks, counting its calls.
+fn asked(calls: &std::cell::Cell<u32>, answer: bool) -> impl FnOnce() -> bool + '_ {
+    move || {
+        calls.set(calls.get() + 1);
+        answer
+    }
+}
+
+/// Refs #6677 — an alpha-tested mesh is a cutout, unless its NIF authored collision the importer
+/// cannot read AND its own alpha test discards (almost) none of the surface it draws: the Med-Tek
+/// floor plates are alpha-tested bodies, and a corpse on one fell through the tile without this.
+#[test]
+fn alpha_tested_meshes_collide_only_where_authored_and_measured_opaque() {
+    let tested = ImportedMaterial { alpha_test: true, ..Default::default() };
+    let nothing = CollisionAuthoringSummary::default();
+    let precombine = CollisionAuthoringSummary { external: 1, ..Default::default() };
+
+    assert!(render_geometry_can_collide(&tested, PACKED, || true), "packed + opaque in practice: a body");
+    assert!(!render_geometry_can_collide(&tested, PACKED, || false), "packed + a real cutout: still a cutout");
+    assert!(render_geometry_can_collide(&tested, precombine, || true), "a precombine's bodies are its _physics.nif");
+    assert!(!render_geometry_can_collide(&tested, nothing, || true), "no collision authored: nothing says it is a body");
+
+    // The texture is read only for a mesh nothing else has decided: not for an opaque mesh, a
+    // decal, an effect sheet, or a cutout whose NIF authored no body.
+    let calls = std::cell::Cell::new(0);
+    assert!(render_geometry_can_collide(&ImportedMaterial::default(), PACKED, asked(&calls, true)));
+    let decal = ImportedMaterial { alpha_test: true, is_decal: true, ..Default::default() };
+    assert!(!render_geometry_can_collide(&decal, PACKED, asked(&calls, true)), "a decal stays an overlay");
+    let effect = ImportedMaterial {
+        alpha_test: true,
+        effect_shader: Some(BsEffectShaderData::default()),
+        ..Default::default()
+    };
+    assert!(!render_geometry_can_collide(&effect, PACKED, asked(&calls, true)), "an effect sheet stays a sheet");
+    assert!(!render_geometry_can_collide(&tested, nothing, asked(&calls, true)));
+    assert_eq!(calls.get(), 0);
+    assert!(render_geometry_can_collide(&tested, PACKED, asked(&calls, true)));
+    assert_eq!(calls.get(), 1, "asked once for the one mesh that needed it");
 }
 
 /// A NIF that authored FO4+ packed Havok the importer cannot read yet: its render geometry is the
@@ -637,17 +679,17 @@ fn unlit_blended_sheets_do_not_synthesize_collision() {
         has_alpha: true,
         ..Default::default()
     };
-    assert!(!render_geometry_can_collide(&beam, PACKED));
+    assert!(!render_geometry_can_collide(&beam, PACKED, || false));
 
     let unlit_sign = ImportedMaterial {
         material_kind: byroredux_renderer::MATERIAL_KIND_NO_LIGHTING,
         ..Default::default()
     };
-    assert!(render_geometry_can_collide(&unlit_sign, CollisionAuthoringSummary::default()));
+    assert!(render_geometry_can_collide(&unlit_sign, CollisionAuthoringSummary::default(), || false));
 
     let blended_lit = ImportedMaterial { has_alpha: true, ..Default::default() };
     assert!(
-        render_geometry_can_collide(&blended_lit, PACKED),
+        render_geometry_can_collide(&blended_lit, PACKED, || false),
         "alpha blending alone (glass, foliage cards) is not VFX where collision was authored"
     );
 }
@@ -660,15 +702,15 @@ fn unlit_blended_sheets_do_not_synthesize_collision() {
 fn blended_surfaces_collide_only_where_collision_was_authored() {
     let blended = ImportedMaterial { has_alpha: true, ..Default::default() };
     let nothing = CollisionAuthoringSummary::default();
-    assert!(!render_geometry_can_collide(&blended, nothing), "a cobweb is not a body");
+    assert!(!render_geometry_can_collide(&blended, nothing, || false), "a cobweb is not a body");
     let trigger_only = CollisionAuthoringSummary { phantom: 1, ..Default::default() };
-    assert!(!render_geometry_can_collide(&blended, trigger_only), "a phantom is a trigger, not a body");
-    assert!(render_geometry_can_collide(&blended, PACKED));
+    assert!(!render_geometry_can_collide(&blended, trigger_only, || false), "a phantom is a trigger, not a body");
+    assert!(render_geometry_can_collide(&blended, PACKED, || false));
     let precombine = CollisionAuthoringSummary { external: 1, ..Default::default() };
-    assert!(render_geometry_can_collide(&blended, precombine), "a precombine's bodies are its _physics.nif");
+    assert!(render_geometry_can_collide(&blended, precombine, || false), "a precombine's bodies are its _physics.nif");
     let classic = CollisionAuthoringSummary { classic: 1, ..Default::default() };
-    assert!(render_geometry_can_collide(&blended, classic), "authored but declined shapes keep the stand-in");
-    assert!(render_geometry_can_collide(&ImportedMaterial::default(), nothing), "opaque keeps the fallback");
+    assert!(render_geometry_can_collide(&blended, classic, || false), "authored but declined shapes keep the stand-in");
+    assert!(render_geometry_can_collide(&ImportedMaterial::default(), nothing, || false), "opaque keeps the fallback");
     // The precombine cache entry carries the marker.
     let cached = crate::cell_loader::precombined::geometry_only_cached(Vec::new(), Vec::new());
     assert!(!cached.collision_authoring.authors_no_body());
@@ -818,7 +860,7 @@ fn assert_census_vfx_sheets_synthesize_no_collider(data_dir: std::path::PathBuf,
                 "{path}: no longer canonicalises as an unlit blended sheet"
             );
             assert!(
-                !render_geometry_can_collide(&mesh.material, authoring),
+                !render_geometry_can_collide(&mesh.material, authoring, || false),
                 "{path}: an unlit blended VFX sheet would synthesize a solid collider"
             );
             checked += 1;
@@ -868,7 +910,7 @@ fn oblivion_cobwebs_and_fx_sheets_synthesize_no_collider() {
         let imported = byroredux_nif::import::import_nif_scene(&scene, &mut pool);
         for mesh in &imported.meshes {
             assert!(
-                !render_geometry_can_collide(&mesh.material, authoring),
+                !render_geometry_can_collide(&mesh.material, authoring, || false),
                 "{path}: a blended overlay would synthesize a solid collider"
             );
             checked += 1;

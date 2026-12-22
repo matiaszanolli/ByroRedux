@@ -316,9 +316,9 @@ components and the **M28.5 kinematic character controller** (closed
 on floors, slides along walls, autosteps, and falls under gravity. When
 a NIF authored no `bhk*` collision, a trimesh fallback is synthesised
 from the render geometry (gated on `base_layer`, #1294). Overlay surfaces
-never take it: decals, alpha-tested cards, effect-shader and unlit blended
-VFX sheets (#6459), and any alpha-blended surface whose NIF authored no
-collision body at all (#6555 — Oblivion's cobwebs and FX sheets; the
+never take it: decals, alpha-tested cards (bar the measured exception below),
+effect-shader and unlit blended VFX sheets (#6459), and any alpha-blended
+surface whose NIF authored no collision body at all (#6555 — Oblivion's cobwebs and FX sheets; the
 original engines give such a mesh no body). A blended surface keeps the
 stand-in only where collision was authored but cannot be read yet (FO4+
 packed Havok, a precombine's `_physics.nif`). In the classic-Havok dialects
@@ -327,7 +327,12 @@ a `bhk*` object in its own NIF, so a model with none gets no stand-in at
 all, opaque or not (#6549: FNV's sky planes, fake sky dome and waterfall
 sheet, cave fungus stalks, rugs; about 125k placements across the four
 games). The stand-in remains for collision authored but declined, and for
-FO4+. Havok constraints / ragdolls remain parse-only.
+FO4+. An alpha-tested mesh is the one overlay with a way back in: where the
+NIF authored collision that cannot be read yet, it takes the stand-in when its
+own alpha test discards at most 5% of its surface (`spawn/alpha_cutout.rs`;
+Refs #6677), so a Med-Tek floor tile with a cutout edge holds a corpse up while
+a tree canopy or a fern stays walk-through. Havok constraints / ragdolls remain
+parse-only.
 
 ### 11. Mesh GPU upload
 
