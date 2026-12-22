@@ -673,6 +673,7 @@ pub fn evaluate_function(
         ConditionFunction::GetReputation => actor::get_reputation(condition, entity, world),
         ConditionFunction::GetReputationThreshold => actor::get_reputation_threshold(condition, entity, world),
         ConditionFunction::GetVMScriptVariable => global::get_vm_script_variable(condition, world),
+        ConditionFunction::GetVMScriptVariableByScript => global::get_vm_script_variable_by_script(condition, entity, world),
         ConditionFunction::GetVMQuestVariable => global::get_vm_quest_variable(condition, world),
         // Answered by `evaluate_contextual` above.
         ConditionFunction::GetInCurrentLoc

@@ -36,9 +36,6 @@ pub struct ConditionContext<'a> {
     /// Subject's current combat target. `None` when not in combat or
     /// out of M47.1's scope.
     pub combat_target: Option<EntityId>,
-    /// Subject's linked-reference chain head. `None` until M47.0.x
-    /// linked-ref wiring lands.
-    pub linked_reference: Option<EntityId>,
     /// Owning quest for `RunOn::QuestAlias` resolution. Scene evaluation
     /// supplies this; consumers outside a quest leave it `None`.
     pub quest: Option<QuestFormId>,
@@ -119,7 +116,6 @@ impl<'a> ConditionContext<'a> {
             subject,
             target: None,
             combat_target: None,
-            linked_reference: None,
             quest: None,
             pending_alias_bindings: None,
             event_data: None,
@@ -221,7 +217,9 @@ impl<'a> ConditionContext<'a> {
             RunOn::Subject => Some(self.subject),
             RunOn::Target => self.target,
             RunOn::CombatTarget => self.combat_target,
-            RunOn::LinkedReference => self.linked_reference,
+            // The subject's link under the keyword `param_3` names (`0`: the unkeyworded link), a script's or the
+            // authored `XLKR` pair; a link to a reference that is not loaded resolves to nothing.
+            RunOn::LinkedReference => crate::linked_refs::linked_entity(world, self.subject, condition.extra_data_id),
             // #2123 — `condition.reference_form_id` goes through the same
             // parse-time global-form-id remap as `GetDistance`'s `param_1`
             // below; `resolve_entity_by_global_form_id` is the shared

@@ -303,8 +303,8 @@ pub struct Condition {
     /// [`RunOn::Reference`]; zero otherwise.
     pub reference_form_id: u32,
     /// Skyrim+ trailing 4-byte field (alias id / package data id /
-    /// event data id, depending on `run_on`). Zero on FO3 / FNV
-    /// 28-byte layouts.
+    /// event data id, or the link's keyword FormID for [`RunOn::LinkedReference`],
+    /// depending on `run_on`). Zero on FO3 / FNV 28-byte layouts.
     pub extra_data_id: u32,
     /// If `true`, this condition is OR-combined with the NEXT
     /// condition in the list (forming an OR group that binds tighter
@@ -651,6 +651,10 @@ pub fn remap_condition_form_ids(cond: &mut Condition, remap: &Option<FormIdRemap
         && fid != 0 {
             cond.comparand = ConditionValue::Global(remap.remap(fid));
         }
+    // Run On Linked Reference names the link by keyword in the trailing field, a FormID of the owning plugin.
+    if cond.run_on == RunOn::LinkedReference && !is_param_sentinel(cond.extra_data_id) {
+        cond.extra_data_id = remap.remap(cond.extra_data_id);
+    }
     if !is_param_sentinel(cond.param_1)
         && param1_is_form_id(cond.function_index)
         && !(cond.function_index == GET_ACTOR_VALUE && actor_value_param_is_an_index())
@@ -1084,6 +1088,23 @@ mod tests {
                 cond.param_1, 0x0200_0ABC,
                 "fn {function_index}: param_1 must be promoted to global space"
             );
+        }
+    }
+
+    /// Run On Linked Reference names its link by keyword in the trailing field (`param_3`), a FormID of the owning
+    /// plugin: promoted to global space with the other FormIDs, and left alone for every other Run On, whose trailing
+    /// field is an alias, package-data or event-data id.
+    #[test]
+    fn remap_promotes_the_link_keyword_only_for_run_on_linked_reference() {
+        let remapped = |run_on: RunOn, extra: u32| {
+            let mut cond = Condition { run_on, extra_data_id: extra, ..Default::default() };
+            remap_condition_form_ids(&mut cond, &Some(FormIdRemap::regular(2, vec![0])));
+            cond.extra_data_id
+        };
+        assert_eq!(remapped(RunOn::LinkedReference, 0x0100_0ABC), 0x0200_0ABC, "a keyword of the plugin itself");
+        assert_eq!(remapped(RunOn::LinkedReference, 0), 0, "keyword 0 is the unkeyworded link");
+        for run_on in [RunOn::Subject, RunOn::QuestAlias, RunOn::PackageData, RunOn::EventData] {
+            assert_eq!(remapped(run_on, 0x0100_0ABC), 0x0100_0ABC, "{run_on:?}: not a FormID");
         }
     }
 

@@ -158,7 +158,7 @@ with the M47.1 evaluator (`byroredux_scripting::condition::evaluate`).
 The predicate lives at the caller because `scripting` depends on
 `plugin`, not the reverse — the plugin crate carries the conditions but
 can't reach the evaluator. **Fail-open on unimplemented functions:**
-the M47.1 catalog covers 120 of Bethesda's ~300 condition functions, so
+the M47.1 catalog covers 121 of Bethesda's ~300 condition functions, so
 if any condition in a package's list references an out-of-catalog
 function, `package_conditions_pass` (`npc_spawn/ai_package.rs`) treats the whole
 list as passing rather than let an unevaluable `Func == 1` silently
@@ -178,12 +178,22 @@ later) is now catalogued, read from the placement's `XLKR` pairs and a script's 
 (`byroredux_scripting::linked_ref`), so the term refutes the package for an unlinked actor and it falls through
 (`ShamrockTaphouse01`: no actor wins it now, eleven take `DefaultMasterPackage`, whose Sandbox forbids sitting and so still installs nothing, and a Protectron its own pod package; `AndrewStation01`, whose placements carry the link, still gives it to four).
 A `HasLinkedRef` run on package data stays unreadable (`RunOn::PackageData` resolves to nothing, so it would read false
-and refute eight vanilla packages that author `== 0` there). The third term is still unreadable: Fallout 4's 660 is
-`GetVMScriptVariable(string, string)` on the run-on reference, a different function from Skyrim's 630, and its Linked
-Ref run-on takes the keyword from `param_3`, which `ConditionContext::resolve` does not read. The template's `Eat`
-leaf also tests 612 `GetNumericPackageData`, which needs the package's own data inputs. Those two and the `Sit` runtime
-(with FO4 `FURN` seat positions, AIP-SEAT-007, and furniture state, AIP-SIT-003) are what keep the 529 linked, unblocked
-sleepers awake.
+and refute eight vanilla packages that author `== 0` there).
+
+The third term reads too now. Fallout 4's 660 is `GetVMScriptVariable(script, variable)` on the **Run-On** reference
+(catalogued as `GetVMScriptVariableByScript`: Skyrim's 630 names the reference in `param_1`, and Skyrim authors 660 as
+`EPTemperingItemHasKeyword`), and a Run-On *Linked Reference* resolves the subject's link under the keyword in `param_3`
+(`byroredux_scripting::linked_entity`; the plugin remaps that keyword to load-order space). The variable is read where
+Skyrim's is, from the entity's `ScriptVariables` or the VM's saved reference-script variables, by name alone, so the
+`CIS1` script name is not consulted. On `AndrewStation01` the turf is a loaded entity, `EncounterActive_var` reads 0,
+and `pack.ambient` shows the four linked sleepers' sleep package as `conditions pass (modelled)`. The same function
+gates 26 other vanilla packages, 16 of them on the Workshop settler flags (`workshopnpcscript::bIsGuard_var`,
+`bIsWorker_var`, `bNewSettler_var`): the engine runs no Workshop script, so those read 0 until something writes them, and a package that
+needs `== 1` is refuted where the fail-open used to select it.
+
+What keeps the 529 linked, unblocked sleepers awake is the package's own tree: `Sit` has no runtime (AIP-TREE-004, with FO4
+`FURN` seat positions, AIP-SEAT-007, and furniture state, AIP-SIT-003), and its `Eat` leaf tests 612
+`GetNumericPackageData`, which needs the package's own data inputs.
 
 Selection (`select_active_package`, `npc_spawn/ai_package.rs`) runs at spawn
 and again from `ambient_ai_package_system`, once per in-game minute and on

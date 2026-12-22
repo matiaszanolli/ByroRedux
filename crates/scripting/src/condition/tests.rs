@@ -245,6 +245,8 @@ fn colliding_indices_are_unmodeled_on_the_games_that_reuse_them() {
         (550, Fallout3NV, Skyrim),
         (555, Fallout3NV, Fallout4),
         (630, Fallout4, Skyrim),
+        // `EPTemperingItemHasKeyword` on Skyrim.
+        (660, Skyrim, Fallout4),
         (659, Fallout4, Skyrim),
     ];
     let mut world = World::new();
@@ -767,6 +769,130 @@ fn has_linked_ref_reads_the_run_on_references_link_under_the_keyword() {
         judge(&vec![on_package_data], &world, &ctx(sleeper)) != Verdict::Refuted,
         "so a selection that stays open on unreadable terms is not refuted by it"
     );
+}
+
+/// Fallout 4's `GetVMScriptVariable(script, variable)` (660) reads the variable on the Run-On reference, where Skyrim's
+/// (630) reads the one `param_1` names; both find it in the entity's variables or the VM's saved ones.
+#[test]
+fn fo4_get_vm_script_variable_reads_the_run_on_references_variable() {
+    use crate::quest_variables::QuestScriptVariables;
+    use crate::{QuestFormId, ScriptVariables};
+    use byroredux_core::ecs::components::FormIdComponent;
+    use byroredux_core::form_id::{FormIdPair, FormIdPool, LocalFormId, PluginId};
+    use byroredux_plugin::esm::reader::GameKind;
+    use byroredux_plugin::esm::records::condition::ConditionStringId;
+
+    const DOOR: u32 = 0x0020_CE30;
+    let mut world = World::new();
+    crate::register(&mut world);
+    world.insert_resource(crate::ScriptGame(GameKind::Fallout4));
+    let mut pool = FormIdPool::new();
+    let id = pool.intern(FormIdPair { plugin: PluginId::from_filename("Fallout4.esm"), local: LocalFormId(DOOR) });
+    world.insert_resource(pool);
+    let door = world.spawn();
+    world.insert(door, FormIdComponent(id));
+    let bare = world.spawn();
+    let reads = |variable: &str, comparand: f32| {
+        let mut condition = cond(660, ComparisonOp::Eq, comparand, false);
+        condition.param_1_text = Some(ConditionStringId::from_text("Default2StateActivator"));
+        condition.param_2_text = Some(ConditionStringId::from_text(variable));
+        condition
+    };
+
+    assert!(is_modeled(&world, &reads("::isOpen_var", 0.0)));
+    assert!(evaluate_condition(&reads("::isOpen_var", 0.0), &world, &ctx(door)), "nothing written reads 0");
+    let mut variables = ScriptVariables::default();
+    variables.set_by_name("::isOpen_var", 1.0);
+    world.insert(door, variables);
+    assert!(evaluate_condition(&reads("::isOpen_var", 1.0), &world, &ctx(door)), "the entity's variable");
+    assert!(evaluate_condition(&reads("::isOpen_var", 0.0), &world, &ctx(bare)), "another reference reads its own");
+    assert!(evaluate_condition(&reads("::isAnimating_var", 0.0), &world, &ctx(door)), "another variable");
+
+    // The VM's saved variables of a reference script, under the reference's FormID.
+    world.init_resource::<QuestScriptVariables>();
+    world
+        .resource_mut::<QuestScriptVariables>()
+        .set(QuestFormId(DOOR), QuestScriptVariables::property_key("count"), 3.0);
+    assert!(evaluate_condition(&reads("::count_var", 3.0), &world, &ctx(door)));
+    assert!(evaluate_condition(&reads("::count_var", 0.0), &world, &ctx(bare)));
+
+    // Skyrim authors 660 as another function, and its variable function takes the reference as `param_1`.
+    world.insert_resource(crate::ScriptGame(GameKind::Skyrim));
+    assert!(!is_modeled(&world, &reads("::isOpen_var", 1.0)));
+}
+
+/// Run On *Linked Reference* tests the subject's link under the keyword `param_3` names. Fallout 4's Encounter
+/// Manager sleep package (`EMSystemLinkToSleepPackage`) carries exactly these three conditions: the sleep link, no
+/// blocking link, and the turf's `EncounterActive_var` clear.
+#[test]
+fn run_on_linked_reference_reads_the_link_under_the_keyword() {
+    use crate::scene::SceneAliasCandidate;
+    use crate::ScriptVariables;
+    use byroredux_core::ecs::components::FormIdComponent;
+    use byroredux_core::form_id::{FormIdPair, FormIdPool, LocalFormId, PluginId};
+    use byroredux_plugin::esm::reader::GameKind;
+    use byroredux_plugin::esm::records::condition::ConditionStringId;
+
+    const SLEEPER: u32 = 0x0007_5337;
+    const TURF: u32 = 0x001D_8854;
+    const BED: u32 = 0x0001_9A01;
+    const SLEEP_LINK: u32 = 0x0006_6510;
+    const BLOCKER: u32 = 0x0002_C967;
+    const TURF_LINK: u32 = 0x0018_12F6;
+    let mut world = World::new();
+    crate::register(&mut world);
+    world.insert_resource(crate::ScriptGame(GameKind::Fallout4));
+    let mut pool = FormIdPool::new();
+    let mut place = |world: &mut World, form: u32, links: Vec<(u32, u32)>| {
+        let id = pool.intern(FormIdPair { plugin: PluginId::from_filename("Fallout4.esm"), local: LocalFormId(form) });
+        let entity = world.spawn();
+        world.insert(entity, FormIdComponent(id));
+        world.insert(entity, SceneAliasCandidate { reference_form_id: form, linked_refs: links, ..Default::default() });
+        entity
+    };
+    let sleeper = place(&mut world, SLEEPER, vec![(SLEEP_LINK, BED), (TURF_LINK, TURF)]);
+    let turf = place(&mut world, TURF, Vec::new());
+    let unlinked = place(&mut world, 0x0007_5338, Vec::new());
+    world.insert_resource(pool);
+
+    let has_link = |keyword: u32, wanted: f32| cond(362, ComparisonOp::Eq, wanted, false).with_param_1(keyword);
+    let turf_idle = |wanted: f32| {
+        let mut condition = cond(660, ComparisonOp::Eq, wanted, false);
+        condition.param_1_text = Some(ConditionStringId::from_text("EMSystemTurfScript"));
+        condition.param_2_text = Some(ConditionStringId::from_text("::EncounterActive_var"));
+        condition.run_on = RunOn::LinkedReference;
+        condition.extra_data_id = TURF_LINK;
+        condition
+    };
+    let sleep_package = vec![has_link(SLEEP_LINK, 1.0), has_link(BLOCKER, 0.0), turf_idle(0.0)];
+
+    assert!(sleep_package.iter().all(|condition| is_modeled(&world, condition)));
+    assert!(evaluate(&sleep_package, &world, &ctx(sleeper)), "linked, unblocked, the turf's encounter inactive");
+    assert!(!evaluate(&sleep_package, &world, &ctx(unlinked)), "no sleep link");
+    assert_eq!(judge(&sleep_package, &world, &ctx(unlinked)), Verdict::Refuted);
+
+    // The turf's own variable decides the last term; the sleeper's own variables are not read.
+    let mut active = ScriptVariables::default();
+    active.set_by_name("::EncounterActive_var", 1.0);
+    world.insert(turf, active);
+    assert!(!evaluate(&sleep_package, &world, &ctx(sleeper)), "the encounter is active: the sleeper wakes");
+    assert!(evaluate(&vec![turf_idle(1.0)], &world, &ctx(sleeper)));
+    let mut own = ScriptVariables::default();
+    own.set_by_name("::EncounterActive_var", 0.0);
+    world.insert(sleeper, own);
+    assert!(!evaluate(&vec![turf_idle(0.0)], &world, &ctx(sleeper)), "read on the link, not the subject");
+
+    // A link under another keyword is none, and so is one whose target is not loaded.
+    let mut other = turf_idle(0.0);
+    other.extra_data_id = BLOCKER;
+    assert!(!evaluate(&vec![other], &world, &ctx(sleeper)), "no link under the keyword fails the term");
+    world.resource_mut::<crate::LinkedRefOverrides>().set(SLEEPER, TURF_LINK, 0x00DE_AD00);
+    assert!(!evaluate(&vec![turf_idle(1.0)], &world, &ctx(sleeper)), "a target that is not loaded");
+    // Keyword 0 is the unkeyworded link.
+    world.resource_mut::<crate::LinkedRefOverrides>().set(SLEEPER, 0, TURF);
+    let mut default_link = turf_idle(1.0);
+    default_link.extra_data_id = 0;
+    assert!(evaluate(&vec![default_link], &world, &ctx(sleeper)));
 }
 
 /// #5985 — a reference script the Papyrus VM runs keeps its variables under the

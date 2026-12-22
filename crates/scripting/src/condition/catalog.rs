@@ -541,6 +541,15 @@ pub enum ConditionFunction {
     /// the unkeyworded link, as `GetLinkedRef` does, and no vanilla Fallout 4 condition authors one on a resolvable
     /// reference.
     HasLinkedRef,
+    /// `GetVMScriptVariable(script, variable) → f32` as Fallout 4, Fallout 76 and Starfield author it (CTDA **660**,
+    /// xEdit `ptString` × 2): the `CIS2`-named variable of the **Run-On** reference's script, `CIS1` naming the script.
+    /// Skyrim's [`GetVMScriptVariable`](Self::GetVMScriptVariable) (630) instead takes the reference as `param_1`; the two
+    /// conventions share xEdit's name, so this one carries its own for [`Self::from_name`]. The variable is read where
+    /// Skyrim's is — the entity's [`crate::ScriptVariables`], else the saved variables of the VM's reference scripts —
+    /// by its name alone: two scripts on one reference that name a variable alike share it. A Run-On Linked Reference
+    /// takes its keyword from `param_3` ([`crate::linked_refs::linked_entity`]); Fallout 4's Encounter Manager sleep
+    /// package tests `EMSystemTurfScript::EncounterActive_var` on the turf its actor is linked to.
+    GetVMScriptVariableByScript,
     /// Function index outside the M47.1 catalog. Evaluates to 0.0
     /// (the Bethesda "unknown function safe-default" — see file-
     /// header doc-comment).
@@ -737,6 +746,8 @@ const ROWS: &[Row] = &[
     Row { func: ConditionFunction::CanPayCrimeGoldFaction, indices: &[497], name: "CanPayCrimeGoldFaction", first_param_form_id: true, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
     // 362 is `GetPlayerHasLastRiddenHorse` on Oblivion / FO3 / FNV (see `FOREIGN_INDICES`); every later game authors it as this.
     Row { func: ConditionFunction::HasLinkedRef, indices: &[362], name: "HasLinkedRef", first_param_form_id: true, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
+    // 660 is `EPTemperingItemHasKeyword` on Skyrim (see `FOREIGN_INDICES`). `param_1` is a string here (`CIS1`), not a form.
+    Row { func: ConditionFunction::GetVMScriptVariableByScript, indices: &[660], name: "GetVMScriptVariableByScript", first_param_form_id: false, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
 ];
 
 /// FO3 / FNV's VATS area checks (518-521) and visibility checks (525-528), which later games reuse for other
@@ -776,6 +787,7 @@ const OBLIVION_DIALECT: &[(u32, ConditionFunction)] = &[
 /// | 630 | `GetVMScriptVariable` (Skyrim) | FO4: `GetCombatAudioDetection` |
 /// | 659 | `EPTemperingItemIsEnchanted` (Skyrim) | FO4: `HasVMScript` |
 /// | 362 | `HasLinkedRef` (Skyrim and later) | Oblivion, FO3/FNV: `GetPlayerHasLastRiddenHorse` |
+/// | 660 | `GetVMScriptVariableByScript` (FO4 and later) | Skyrim: `EPTemperingItemHasKeyword` |
 /// | 131 | `GetPCIsSex` (Oblivion, FO3/FNV, Skyrim) | FO4, FO76, Starfield: `GetSceneActionPercent` |
 /// | 426 | `GetIsVoiceType` (Skyrim/FO4) | FO3/FNV: a different function (theirs is 427) |
 /// | 427 | `GetIsVoiceType` (FO3/FNV) | Skyrim, FO4: a different function (theirs is 426) |
@@ -811,6 +823,9 @@ const FOREIGN_INDICES: &[(u32, &[GameKind])] = &[
     // `HasLinkedRef` is Skyrim's and later (xEdit `wbDefinitionsTES5` / `FO4` / `FO76` / `SF1`); Oblivion, FO3 and FNV
     // (`wbDefinitionsTES4` / `FO3` / `FNV`) author 362 as `GetPlayerHasLastRiddenHorse`.
     (362, &[GameKind::Oblivion, GameKind::Fallout3NV]),
+    // The (script, variable) `GetVMScriptVariable` is Fallout 4's, Fallout 76's and Starfield's (`wbDefinitionsFO4` /
+    // `FO76` / `SF1`); Skyrim authors 660 as `EPTemperingItemHasKeyword`, and takes its variable function at 630.
+    (660, &[GameKind::Skyrim]),
     // `EPTemperingItemIsEnchanted` is Skyrim's; FO4 authors 659 as `HasVMScript` (#6570).
     (659, &[GameKind::Fallout4]),
     (131, &[GameKind::Fallout4, GameKind::Fallout76, GameKind::Starfield]),
@@ -909,7 +924,7 @@ impl ConditionFunction {
     /// declined count: re-run the `--ignored` legs of
     /// `crates/scripting/tests/condition_catalog_real_data.rs` with the change and
     /// re-pin them (the FO3 leg drifted silently three times, #7879).
-    pub const CATALOG: [ConditionFunction; 120] = [
+    pub const CATALOG: [ConditionFunction; 121] = [
         Self::GetDistance,
         Self::GetQuestVariable,
         Self::GetActorValue,
@@ -1030,6 +1045,7 @@ impl ConditionFunction {
         Self::GetCrimeGoldNonviolent,
         Self::CanPayCrimeGoldFaction,
         Self::HasLinkedRef,
+        Self::GetVMScriptVariableByScript,
     ];
 
     /// This function's [`ROWS`] row. `Unknown` has none — the panicking
@@ -1330,7 +1346,8 @@ mod tests {
                 ConditionFunction::GetCrimeGoldViolent |
                 ConditionFunction::GetCrimeGoldNonviolent |
                 ConditionFunction::CanPayCrimeGoldFaction |
-                ConditionFunction::HasLinkedRef => {
+                ConditionFunction::HasLinkedRef |
+                ConditionFunction::GetVMScriptVariableByScript => {
                     assert_eq!(
                         rows_of(function),
                         1,

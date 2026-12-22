@@ -22,7 +22,7 @@
 //! ## Function catalog status
 //!
 //! Bethesda ships ~300 condition functions across the four-game
-//! lineage. This catalog ships **120 functions** at their canonical CTDA
+//! lineage. This catalog ships **121 functions** at their canonical CTDA
 //! function indices, verified against TES5Edit `wbDefinitions*.pas`
 //! (the same value `parse_ctda` reads from CTDA bytes 8–11; FO3 == FNV
 //! for every shared function):
@@ -59,6 +59,7 @@
 //! | 629   | GetVMQuestVariable     | `QuestScriptVariables`      |
 //! | 630   | GetVMScriptVariable    | `ScriptVariables`           |
 //! | 362   | HasLinkedRef (Skyrim and later) | `LinkedRefOverrides` over the authored `XLKR` |
+//! | 660   | GetVMScriptVariableByScript (FO4 and later) | `ScriptVariables` of the Run-On reference |
 //! | 359   | GetInCurrentLoc        | `LocationTable` + cell      |
 //! | 360   | GetInCurrentLocAlias   | `LocationAliasBindings`     |
 //! | 562   | LocationHasKeyword     | `LocationTable` keywords    |

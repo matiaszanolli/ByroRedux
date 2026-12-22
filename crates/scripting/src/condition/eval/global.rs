@@ -1,10 +1,12 @@
 //! #5804 — the `evaluate_function` arms that read game state rather than
 //! the Run-On: quest stages and variables, globals, script variables, scene
 //! actions, the Hardcore flag, location records, and `GetRandomPercent`.
-//! Every one is a `reads_run_on_entity: false` row of the catalog.
+//! Every one is a `reads_run_on_entity: false` row of the catalog, but Fallout 4's
+//! `GetVMScriptVariable`, which shares the script-variable reader with Skyrim's.
 
+use byroredux_core::ecs::storage::EntityId;
 use byroredux_core::ecs::world::World;
-use byroredux_plugin::esm::records::condition::Condition;
+use byroredux_plugin::esm::records::condition::{Condition, ConditionStringId};
 
 use crate::quest_stages::QuestFormId;
 
@@ -130,9 +132,33 @@ pub(super) fn get_vm_script_variable(condition: &Condition, world: &World) -> f3
     let Some(variable) = condition.param_2_text else {
         return 0.0;
     };
+    reference_script_variable(
+        world,
+        resolve_entity_by_global_form_id(world, condition.param_1),
+        condition.param_1,
+        variable,
+    )
+}
+
+/// Fallout 4's `GetVMScriptVariable(script, variable)` (CTDA 660): the same variable, but the reference it is read
+/// on is the Run-On's. `CIS1` names the script and is not consulted: variables are kept by name alone.
+pub(super) fn get_vm_script_variable_by_script(condition: &Condition, entity: EntityId, world: &World) -> f32 {
+    let Some(variable) = condition.param_2_text else {
+        return 0.0;
+    };
+    reference_script_variable(world, Some(entity), super::entity_global_form_id(world, entity).unwrap_or(0), variable)
+}
+
+/// The value of `variable` on `reference` (its loaded `entity`, if any), `0` when nothing wrote it.
+fn reference_script_variable(
+    world: &World,
+    entity: Option<EntityId>,
+    reference: u32,
+    variable: ConditionStringId,
+) -> f32 {
     // The lowered `SetReferenceVariable` effect and the two native activator
     // systems keep a reference script's variables on the entity...
-    let on_entity = resolve_entity_by_global_form_id(world, condition.param_1).and_then(|target| {
+    let on_entity = entity.and_then(|target| {
         world
             .get::<crate::vm_state::ScriptVariables>(target)
             .and_then(|variables| variables.get(variable))
@@ -143,7 +169,7 @@ pub(super) fn get_vm_script_variable(condition: &Condition, world: &World) -> f3
     // still has its variables. Same store and spelling `GetVMQuestVariable`
     // reads.
     on_entity
-        .or_else(|| crate::quest_variables::quest_variable(world, QuestFormId(condition.param_1), variable))
+        .or_else(|| crate::quest_variables::quest_variable(world, QuestFormId(reference), variable))
         .unwrap_or(0.0)
 }
 

@@ -72,6 +72,13 @@ pub fn linked_ref(world: &World, source: u32, keyword: u32) -> Option<u32> {
     })
 }
 
+/// The loaded entity `source` is linked to under `keyword` — a condition's Run On *Linked Reference*. `None` when
+/// `source` has no placed-reference identity, no such link, or its target is not loaded.
+pub fn linked_entity(world: &World, source: byroredux_core::ecs::storage::EntityId, keyword: u32) -> Option<byroredux_core::ecs::storage::EntityId> {
+    let reference = crate::condition::entity_global_form_id(world, source)?;
+    crate::condition::resolve_entity_by_global_form_id(world, linked_ref(world, reference, keyword)?)
+}
+
 /// The references linked to `target` under `keyword` (`0`: the unkeyworded link)
 /// — CK *GetLinkedRefChildren*: "the references are directly linked as
 /// children to this object using the specified keyword". Only loaded
