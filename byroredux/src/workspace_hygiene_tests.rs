@@ -1884,7 +1884,9 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // parses a mapped plugin.
         // FO3/FNV `XATR` re-measure: +1 LOC, no new target — `esm_dim8_bench`
         // names the new `PlacedRefExtra` field.
-        ("plugin", 76, 12063),
+        // #7801 re-measure: +2 LOC, no new target — `probe_combat_fixture` prints
+        // the Health AVIF key a fixture's `setav` takes.
+        ("plugin", 76, 12065),
         // M47.3 result scripts — `obscript_tools avcodes` aligns the Fallout
         // misc-stat codes and `live` names the quests a script advanced
         // (no new target; the existing triage tool grew).

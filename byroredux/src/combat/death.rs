@@ -267,7 +267,15 @@ pub(crate) fn reconcile_dead_actor(world: &World, actor: EntityId) -> String {
     // pose. One-shot: the pose is consumed whether or not it applies, and a
     // refused pose (an unfamiliar skeleton) falls back to the collapse.
     let posed = remove_component_taking::<crate::ragdoll_pose::AuthoredRagdollPose>(world, actor)
-        .map(|pose| crate::ragdoll_pose::pose_skeleton(world, skeleton_root, &pose.0));
+        .map(|pose| {
+            // #6677 — a tilted placement is composed with the pose, not the shipped way.
+            crate::ragdoll_pose::pose_skeleton_placed(
+                world,
+                skeleton_root,
+                &pose.entries,
+                Some((actor, pose.placement_rotation)),
+            )
+        });
     let pose_note = match posed {
         Some(Ok(bones)) => format!("; posed {bones} bones from XRGD"),
         Some(Err(reason)) => {

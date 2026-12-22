@@ -926,8 +926,8 @@ fn advance_actor_synth(
                         ) {
                             world.insert(
                                 root,
-                                crate::ragdoll_pose::AuthoredRagdollPose(
-                                    placed_ref.ragdoll_pose.clone(),
+                                crate::ragdoll_pose::AuthoredRagdollPose::new(
+                                    placed_ref.ragdoll_pose.clone(), placed_ref.rotation,
                                 ),
                             );
                         }

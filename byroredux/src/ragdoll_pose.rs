@@ -91,20 +91,33 @@
 //! ids are all 0; one human whose surplus entry (bone id 20) is 38 units out; and the rigs the id
 //! set cannot tell apart from a humanoid (Protectron, Handy and Assaultron match no skeleton's ids).
 //!
-//! **Placement tilt (open, #6677).** The entries are poses relative to the
-//! reference, but most of the posed FO4 human / ghoul corpses carry a large X
-//! or Y rotation on the reference itself (the CK writes the settled root
-//! orientation into it; the Skyrim corpses are nearly all upright). Composed
-//! the usual way (`REFR_ROTATION_MODE_SHIP`, the same mode as the entries) the
-//! pose of such a corpse is not a lying one — MedTekResearch01's
-//! `Loot_CorpseFeralGhoul01` (REFR 00106A72, rotation -0.79 / 0.90 / 4.65) seeds
-//! 121 units tall with its legs 60 below the centre of mass, and the solver
-//! throws it ~2,700 units — and none of the 48 axis-order / angle-sign
-//! alternatives (or their inverses) restores the untilted corpses' lying extent
-//! (best 32.5 against 25.1 for a human; the shipped mode is not among the
-//! top eight). Corpses with |X|, |Y| under ~0.25 rad are unaffected, and
-//! `docs/smoke-tests/fo4-ragdoll.sh` gates those. The composition for the rest
-//! is not established.
+//! **Placement tilt (#6677).** The entries are poses relative to the
+//! reference, but nearly half of the posed FO4 corpses (509 of 1,084;
+//! one of 1,071 in Skyrim, none in FO3 / FNV) carry a large X or Y rotation on
+//! the reference itself (the CK writes the settled root orientation into it).
+//! Composed the way every other reference is (`REFR_ROTATION_MODE_SHIP`,
+//! `Rx(-rx) · Ry(-ry) · Rz(-rz)` in Z-up) such a corpse is not a lying one:
+//! MedTekResearch01's `Loot_CorpseFeralGhoul01` (REFR 00106A72, rotation
+//! -0.79 / 0.90 / 4.65) seeds 121 units tall with its legs 60 below the centre
+//! of mass, and the solver threw it ~2,700 units.
+//!
+//! The composition is `Rz(-rz) · Rx(-rx) · Ry(-ry)` in Z-up, the heading
+//! outermost ([`corpse_placement_rotation`]). Evidence, reproducible with
+//! `scripts/xrgd-fo4-tilt.py`: the untilted corpses (|X|, |Y| < 0.25 rad) are
+//! the reference, with no composition involved, and the tilted ones are posed
+//! under each of 48 candidate compositions (6 axis orders, intrinsic or
+//! extrinsic, either sign, either inverse). Each is scored against the
+//! untilted corpses' lying extent and the depth of their lowest body under the
+//! COM (two-sample KS distance, summed). This one ranks first on both rigs, as
+//! one matrix four ways: ghoul 0.15 against 0.56 for the runner-up, human 0.27
+//! against 0.52. The shipped mode ranks 30th and 26th of 48 (1.21 and 1.12),
+//! and leaving the rotation out altogether scores 1.39 and 1.28. The ghoul
+//! fit is exact (median extent 18.0 tilted against 18.0 untilted); the human
+//! fit is looser (32.0 against 25.4) and the cause is not known, so the
+//! human result is the weaker half of the evidence. A yaw about the vertical
+//! changes neither measure, so the data fixes where the heading sits
+//! (outermost) and how the tilt is ordered, and cannot check the heading
+//! itself; an untilted corpse gets the shipped rotation either way.
 //!
 //! ## Other Skyrim rigs (#6068, #6069)
 //!
@@ -580,7 +593,20 @@ const FO4_TREE_ORDERED_RAGDOLLS: [&[&str]; 8] = [
 /// its death reconciliation, which consumes it. Derived from plugin data on
 /// every spawn, so it is not part of a save.
 #[derive(Debug, Clone)]
-pub(crate) struct AuthoredRagdollPose(pub(crate) Vec<RagdollPoseBone>);
+pub(crate) struct AuthoredRagdollPose {
+    pub(crate) entries: Vec<RagdollPoseBone>,
+    /// The placement's own `DATA` rotation `(rx, ry, rz)`, Z-up radians: the
+    /// corpse's root is turned from it by [`corpse_placement_rotation`] (#6677).
+    /// Kept here, not read back from the root's `Transform`, because that is a
+    /// saved delta and a reload would compose the rotation twice.
+    pub(crate) placement_rotation: [f32; 3],
+}
+
+impl AuthoredRagdollPose {
+    pub(crate) fn new(entries: Vec<RagdollPoseBone>, placement_rotation: [f32; 3]) -> Self {
+        Self { entries, placement_rotation }
+    }
+}
 
 impl Component for AuthoredRagdollPose {
     type Storage = SparseSetStorage<Self>;
@@ -627,6 +653,15 @@ impl Component for PosedAccumRoot {
 /// The local rotation an `XRGD` entry gives the root body.
 pub(crate) fn authored_root_rotation(bind: Option<AccumRootBind>, authored: Quat) -> Quat {
     bind.map_or(authored, |bind| bind.0 * authored)
+}
+
+/// The Y-up rotation of an authored corpse's root from its placement's `DATA` rotation (#6677):
+/// `Rz(-rz) · Rx(-rx) · Ry(-ry)` in Z-up, the heading outermost, which under the axis swap
+/// (`Rx` stays, a turn about Z-up Y becomes the opposite turn about Y-up Z, and one about Z-up Z
+/// is one about Y-up Y) is `Ry(-rz) · Rx(-rx) · Rz(ry)`. The module docs hold the evidence. It is
+/// the shipped placement rotation whenever `rx` and `ry` are zero.
+pub(crate) fn corpse_placement_rotation([rx, ry, rz]: [f32; 3]) -> Quat {
+    Quat::from_rotation_y(-rz) * Quat::from_rotation_x(-rx) * Quat::from_rotation_z(ry)
 }
 
 /// `euler_zup_to_quat_yup_mode`'s mode for the `XRGD` rotation convention:
@@ -925,10 +960,23 @@ pub(crate) fn bone_poses_mapped(
 /// Pose `skeleton_root`'s ragdoll bones from `entries` and recompute the
 /// skeleton's world transforms, so the activation that follows seeds its
 /// bodies from the authored pose. Returns the number of bones posed.
+#[cfg(test)]
 pub(crate) fn pose_skeleton(
     world: &World,
     skeleton_root: EntityId,
     entries: &[RagdollPoseBone],
+) -> Result<usize, String> {
+    pose_skeleton_placed(world, skeleton_root, entries, None)
+}
+
+/// [`pose_skeleton`], and, given `placed = (actor, placement rotation)`, first turn the
+/// placed `actor` to [`corpse_placement_rotation`] of that rotation (#6677). The turn
+/// is made only once the pose is known to apply, so a refused pose leaves the actor as spawned.
+pub(crate) fn pose_skeleton_placed(
+    world: &World,
+    skeleton_root: EntityId,
+    entries: &[RagdollPoseBone],
+    placed: Option<(EntityId, [f32; 3])>,
 ) -> Result<usize, String> {
     let bones: Vec<EntityId> = world
         .query::<crate::ragdoll::RagdollTemplate>()
@@ -965,6 +1013,12 @@ pub(crate) fn pose_skeleton(
         );
     };
 
+    // #6677 — the pose is valid, so the corpse can take its placement's rotation; the root
+    // body's placement and the globals below are read from the turned actor.
+    if let Some((actor, rotation)) = placed {
+        turn_placed_actor(world, actor, corpse_placement_rotation(rotation))?;
+    }
+
     // Resolved before the write: the root body's parents are not ragdoll
     // bodies, so the pose leaves their globals as they are.
     let placements: Vec<Option<Vec3>> = bones
@@ -996,6 +1050,34 @@ pub(crate) fn pose_skeleton(
     }
     recompute_globals(world, skeleton_root);
     Ok(bones.len())
+}
+
+/// Give `actor` the local `rotation` and recompose its globals and its subtree's. An actor
+/// without a `Transform` (a bare test fixture) is left as it is.
+fn turn_placed_actor(world: &World, actor: EntityId, rotation: Quat) -> Result<(), String> {
+    {
+        let mut transforms = world
+            .query_mut::<Transform>()
+            .ok_or("Transform storage not registered")?;
+        let Some(local) = transforms.get_mut(actor) else {
+            return Ok(());
+        };
+        local.rotation = rotation;
+    }
+    let parent_rotation = world
+        .get::<Parent>(actor)
+        .and_then(|parent| world.get::<GlobalTransform>(parent.0).map(|global| global.rotation))
+        .unwrap_or(Quat::IDENTITY);
+    {
+        let mut globals = world
+            .query_mut::<GlobalTransform>()
+            .ok_or("GlobalTransform storage not registered")?;
+        if let Some(global) = globals.get_mut(actor) {
+            global.rotation = parent_rotation * rotation;
+        }
+    }
+    recompute_globals(world, actor);
+    Ok(())
 }
 
 /// The local translation that puts `bone` at `skeleton_root`'s position: the

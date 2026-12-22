@@ -519,14 +519,13 @@ echo "smoke[p2-melee-core]: PASS -- restored corpse bodies stayed finite and wit
 if [[ -n "${P2_RAGDOLL_JOINTS:-}" ]]; then
     # #4772 — the restore's first solve must not explode. The physics
     # recovery counters (`recoveries_total`, `phys.stats`) are world-wide, and
-    # a cell can hold a corpse that explodes by itself: Med-Tek's
-    # `Loot_CorpseFeralGhoul01` (REFR 00106A72) carries a tilted placement
-    # that the XRGD pose does not compose yet (#6677), and it throws itself
-    # ~2,700 units in every session, before and after the reload. So read the
-    # recovery evidence for THIS corpse: every invalid-solve, solver-explosion
-    # and detach line the physics layer logs names its body as
-    # `[actor <entity> bone <name>]`. A detached articulation also shows as
-    # live_joints < joints in the samples above.
+    # a cell can hold a corpse that explodes by itself: Med-Tek's tilted
+    # `Loot_CorpseFeralGhoul01` (REFR 00106A72) did, in every session before
+    # and after the reload, until its placement was composed (#6677). So read
+    # the recovery evidence for THIS corpse: every invalid-solve,
+    # solver-explosion and detach line the physics layer logs names its body
+    # as `[actor <entity> bone <name>]`. A detached articulation also shows
+    # as live_joints < joints in the samples above.
     if grep -F "byroredux_physics" "$reloaded_stderr" | grep -Fq "[actor $restored_target bone"; then
         fail "the restore's first solve exploded the killed corpse's articulation (#4772): $(grep -F 'byroredux_physics' "$reloaded_stderr" | grep -F "[actor $restored_target bone" | head -1 | cut -c1-300)"
     fi

@@ -543,6 +543,22 @@ fn fo4_xrgd_posed_ghoul_corpse_holds_together_in_free_fall() {
     fo4_xrgd_posed_corpse_holds_together_in_free_fall(
         r"meshes\actors\feralghoul\characterassets\skeleton.nif",
         &MEDTEK_GHOUL_XRGD,
+        None,
+        18,
+        &[],
+    );
+}
+
+/// #6677 — the same corpse with its placement's tilt (REFR 00106A72, rotation -0.79 / 0.90 / 4.65): turned by
+/// [`crate::ragdoll_pose::corpse_placement_rotation`] it seeds lying (extent 23.2, lowest body 11.4 under the COM, as the
+/// untilted corpses' 11.6), where the shipped composition seeded it 121 units tall and the solver threw it ~2,700.
+#[test]
+#[ignore = "requires installed Fallout 4 mesh archive"]
+fn fo4_xrgd_posed_tilted_ghoul_corpse_lies_flat_and_holds_together() {
+    fo4_xrgd_posed_corpse_holds_together_in_free_fall(
+        r"meshes\actors\feralghoul\characterassets\skeleton.nif",
+        &MEDTEK_GHOUL_XRGD,
+        Some([-0.7903658, 0.90303147, 4.647827]),
         18,
         &[],
     );
@@ -563,6 +579,7 @@ fn fo4_xrgd_posed_molerat_corpse_holds_together_in_free_fall() {
     fo4_xrgd_posed_corpse_holds_together_in_free_fall(
         r"meshes\actors\molerat\characterassets\skeleton.nif",
         &COMMONWEALTH_MOLERAT_XRGD,
+        None,
         20,
         &[4],
     );
@@ -572,9 +589,12 @@ fn fo4_xrgd_posed_molerat_corpse_holds_together_in_free_fall() {
 /// node order, as the loader spawns them), check every joint at the posed seed, then activate the `bodies`-body
 /// ragdoll and step it 120 ticks in free fall: every joint stays live and nothing explodes. `past_limits` is the
 /// exact set of ragdoll joints measured more than 0.15 rad past their limits at the seed; any other set fails.
+/// `tilt` is the placement's `DATA` rotation, when the corpse is tilted (#6677): the actor is turned with
+/// [`crate::ragdoll_pose::pose_skeleton_placed`] and the seed must lie flat.
 fn fo4_xrgd_posed_corpse_holds_together_in_free_fall(
     skeleton: &str,
     pose: &[[f32; 7]],
+    tilt: Option<[f32; 3]>,
     bodies: usize,
     past_limits: &[usize],
 ) {
@@ -654,7 +674,9 @@ fn fo4_xrgd_posed_corpse_holds_together_in_free_fall(
             rotation: [e[4], e[5], e[6]],
         })
         .collect();
-    let posed = crate::ragdoll_pose::pose_skeleton(&world, actor, &entries);
+    // As spawned, a placed actor carries the shipped composition of its rotation; the pose replaces it.
+    world.insert(actor, Transform::new(Vec3::new(0.0, 500.0, 0.0), Quat::IDENTITY, 1.0));
+    let posed = crate::ragdoll_pose::pose_skeleton_placed(&world, actor, &entries, tilt.map(|r| (actor, r)));
     eprintln!("pose_skeleton: {posed:?}");
     posed.unwrap();
 
@@ -666,6 +688,16 @@ fn fo4_xrgd_posed_corpse_holds_together_in_free_fall(
         let gt = *world.get::<GlobalTransform>(b.bone).unwrap();
         (gt.translation + gt.rotation * (b.local_translation * gt.scale), gt.rotation * b.local_rotation)
     };
+    if tilt.is_some() {
+        // #6677 — a tilted corpse seeds lying, not standing: its bodies span a lying corpse's vertical extent
+        // (23.2 measured) and the lowest sits as far under the COM as the untilted corpses' (11.4 against 11.6).
+        let heights: Vec<f32> = (0..template.bodies.len()).map(|i| seed(i).0.y).collect();
+        let (low, high) = heights.iter().fold((f32::MAX, f32::MIN), |(l, h), y| (l.min(*y), h.max(*y)));
+        let com = heights[0];
+        eprintln!("tilted seed: extent {:.1}, lowest {:.1} under the COM", high - low, com - low);
+        assert!(high - low < 40.0, "a tilted corpse must seed lying, not standing: extent {}", high - low);
+        assert!((8.0..=16.0).contains(&(com - low)), "lowest body {} under the COM", com - low);
+    }
     for (k, c) in template.constraints.iter().enumerate() {
         let (pa, ra) = seed(c.body_a);
         let (pb, rb) = seed(c.body_b);

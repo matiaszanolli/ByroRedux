@@ -215,7 +215,7 @@ fn dead_pose_world(rename_body: Option<usize>) -> (World, EntityId, EntityId) {
     entries[0] = entry([0.0; 3], [-std::f32::consts::FRAC_PI_2, 0.0, 0.0]);
     world.insert(
         root,
-        crate::ragdoll_pose::AuthoredRagdollPose(entries),
+        crate::ragdoll_pose::AuthoredRagdollPose { entries, placement_rotation: [0.0; 3] },
     );
     (world, root, bones[0])
 }
@@ -321,7 +321,7 @@ fn starts_dead_spawn_parks_xrgd_before_queuing_reconciliation() {
         .expect("XRGD pose parking stays gated on a corpse and a non-empty pose");
     let body = &loader[gate..];
     let insert = body
-        .find("AuthoredRagdollPose(")
+        .find("AuthoredRagdollPose::new(")
         .expect("pose is parked on the actor root");
     let reconcile = body
         .find("apply_starts_dead(world, root, record_index)")
@@ -335,7 +335,7 @@ fn reconciliation_poses_before_ragdoll_activation() {
     let start = source.find("pub(crate) fn reconcile_dead_actor").unwrap();
     let reconcile = &source[start..source[start..].find("\n}\n").unwrap() + start];
     let pose = reconcile
-        .find("pose_skeleton(world, skeleton_root, &pose.0)")
+        .find("pose_skeleton_placed(")
         .expect("the parked XRGD pose is applied");
     let activate = reconcile
         .find("match crate::ragdoll::activate_ragdoll(world, skeleton_root)")
@@ -1299,4 +1299,63 @@ fn fo3_xrgd_corpse_poses_line_up_with_the_humanoid_ragdoll() {
     // the 3 nineteen-entry poses refused by the count gate; no pose on a live base.
     assert_eq!((parked, posable), (310, 307));
     assert_eq!(live_posed, 0);
+}
+
+/// #6677 — a tilted authored corpse's root takes `Rz(-rz) · Rx(-rx) · Ry(-ry)` in Z-up.
+#[test]
+fn corpse_placement_rotation_is_the_heading_over_the_tilt() {
+    use byroredux_core::math::Mat3;
+    // Z-up to Y-up: (x, y, z) -> (x, z, -y).
+    let to_yup = Mat3::from_cols(Vec3::X, Vec3::NEG_Z, Vec3::Y);
+    let (rx, ry, rz) = (-0.7903658_f32, 0.90303147, 4.647827);
+    let zup = Quat::from_rotation_z(-rz) * Quat::from_rotation_x(-rx) * Quat::from_rotation_y(-ry);
+    let expected = Quat::from_mat3(&(to_yup * Mat3::from_quat(zup) * to_yup.transpose()));
+    assert!(same_rotation(corpse_placement_rotation([rx, ry, rz]), expected));
+}
+
+#[test]
+fn corpse_placement_rotation_is_the_shipped_one_when_untilted() {
+    for rz in [0.0, 1.1, -2.9, 5.383186] {
+        assert!(same_rotation(corpse_placement_rotation([0.0, 0.0, rz]), expected_yup(0.0, 0.0, rz)), "rz={rz}");
+    }
+}
+
+/// The heading is outermost: a turn about the vertical leaves where the tilt puts the corpse's up axis alone,
+/// which is why the measured evidence (extent, lowest body) fixes the order but cannot check the heading.
+#[test]
+fn corpse_placement_rotation_heading_does_not_change_the_tilt() {
+    let up = |rz: f32| (corpse_placement_rotation([-0.79, 0.90, rz]) * Vec3::Z).y;
+    assert!((up(0.0) - up(2.3)).abs() < 1e-5);
+    assert!((up(0.0) - up(-4.0)).abs() < 1e-5);
+    // The shipped composition does not have that property: it is why the tilted corpses stood.
+    let shipped = |rz: f32| (expected_yup(-0.79, 0.90, rz) * Vec3::Z).y;
+    assert!((shipped(0.0) - shipped(2.3)).abs() > 1e-2);
+}
+
+#[test]
+fn posing_a_placed_corpse_turns_the_actor_and_recomposes_its_globals() {
+    let mut world = World::new();
+    let (root, bones) = humanoid_chain(&mut world);
+    let rotation = [-0.79, 0.90, 4.65];
+    let mut entries = vec![entry([0.0; 3], [0.0; 3]); 18];
+    entries[0] = entry([0.0; 3], [-std::f32::consts::FRAC_PI_2, 0.0, 0.0]);
+    assert_eq!(pose_skeleton_placed(&world, root, &entries, Some((root, rotation))), Ok(18));
+
+    let want = corpse_placement_rotation(rotation);
+    assert!(same_rotation(world.get::<Transform>(root).unwrap().rotation, want));
+    assert!(same_rotation(world.get::<GlobalTransform>(root).unwrap().rotation, want));
+    let com = bones[0];
+    let com_local = world.get::<Transform>(com).unwrap().rotation;
+    assert!(same_rotation(world.get::<GlobalTransform>(com).unwrap().rotation, want * com_local));
+}
+
+#[test]
+fn a_refused_pose_leaves_a_placed_corpse_as_spawned() {
+    let mut world = World::new();
+    let (root, _bones) = humanoid_chain(&mut world);
+    let before = world.get::<Transform>(root).unwrap().rotation;
+    let too_few = vec![entry([0.0; 3], [0.0; 3]); 5];
+    assert!(pose_skeleton_placed(&world, root, &too_few, Some((root, [-0.79, 0.90, 4.65]))).is_err());
+    assert_eq!(world.get::<Transform>(root).unwrap().rotation, before);
+    assert_eq!(world.get::<GlobalTransform>(root).unwrap().rotation, Quat::IDENTITY);
 }

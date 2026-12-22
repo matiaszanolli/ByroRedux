@@ -6,7 +6,8 @@
 # three interiors, each session under `BYRO_VALIDATION=1`:
 #
 #   MedTekResearch01      the P2 fixture's LvlFeralGhoul (REFR 000860BE) dies to
-#                         real swings.
+#                         real swings, and the tilted authored corpse
+#                         Loot_CorpseFeralGhoul01 (REFR 00106A72) is posed.
 #   CharlestownHouse01    two authored feral-ghoul corpses (REFR 00203ACA,
 #                         00203AC9; 18 XRGD entries each) are posed from their
 #                         XRGD and simulate 18-body ragdolls.
@@ -25,13 +26,12 @@
 # invalid-solve recovery or parked body; every session must be validation-clean.
 # Not gated: the death hitch (no per-frame timing is read back).
 #
-# Not covered, and why: an authored corpse whose REFR carries a large X/Y
-# rotation. 466 of the 971 posed FO4 human / ghoul corpses do (the CK writes
-# the settled root orientation into the reference), and the composition of that
-# rotation with the pose is not established: MedTekResearch01's
-# Loot_CorpseFeralGhoul01 (REFR 00106A72, rotation -0.79 / 0.90 / 4.65) seeds
-# 121 units tall, 60 below its centre of mass, and the solver throws it ~2,700
-# units. The corpses above all have |X|, |Y| under 0.25 rad.
+# MedTekResearch01's Loot_CorpseFeralGhoul01 (REFR 00106A72) carries a large X/Y
+# rotation on its reference (-0.79 / 0.90 / 4.65; the CK writes the settled root
+# orientation into it). The pose composes with it as `Rz(-rz) Rx(-rx) Ry(-ry)`
+# (#6677, byroredux/src/ragdoll_pose.rs), so this tilted corpse is gated too:
+# composed like any other placement it seeded 121 units tall and the solver
+# threw it ~2,700 units.
 #
 #   docs/smoke-tests/fo4-ragdoll.sh
 set -euo pipefail
@@ -150,6 +150,12 @@ kill_by_swings() {
         (( SECONDS < deadline )) || fail "the player never reached Character mode"
         sleep 0.5
     done
+    # The fixtures' packs hit back (#7801): raise the player's Health (AVIF 0x2D4)
+    # or they end the run before the target dies.
+    local player
+    player="$(sed -nE 's/.*mode=Character player=([0-9]+).*/\1/p' "$LOG_DIR/player.log" | tail -1)"
+    [[ "$player" =~ ^[0-9]+$ ]] || fail "player.status did not name the player entity"
+    debug_command "setav $player 0x2D4 100000" "$LOG_DIR/setav.log" || fail "could not raise the player's Health"
     local seen_kills=0 kills victim
     for swing in $(seq 1 60); do
         debug_command "combat.approach $target" "$LOG_DIR/approach.log" || fail "approach failed"
@@ -248,6 +254,7 @@ check_validation() {
 launch MedTekResearch01
 # The P2 fixture's reference (fixtures/fo4.env); 0x084CEC has an Initially Disabled enable parent.
 check_kill MedTekResearch01 lvlferalghoul 0x0860BE ""
+check_authored_corpse MedTekResearch01 loot_corpseferalghoul01 0x106A72
 check_validation MedTekResearch01
 
 launch CharlestownHouse01
