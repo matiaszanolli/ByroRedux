@@ -230,10 +230,13 @@ fn vats_area_checks_read_their_side_of_the_context() {
 /// an uncatalogued function. The same index stays modeled on its own games.
 #[test]
 fn colliding_indices_are_unmodeled_on_the_games_that_reuse_them() {
-    use byroredux_plugin::esm::reader::GameKind::{Fallout3NV, Fallout4, Skyrim};
+    use byroredux_plugin::esm::reader::GameKind::{Fallout3NV, Fallout4, Oblivion, Skyrim};
 
     // (index, a game that reuses it, a game the catalog row is right for)
     let cases = [
+        // `GetPlayerHasLastRiddenHorse` on Oblivion, FO3 and FNV.
+        (362, Fallout3NV, Skyrim),
+        (362, Oblivion, Fallout4),
         (403, Fallout3NV, Skyrim),
         (449, Skyrim, Fallout3NV),
         (449, Fallout4, Fallout3NV),
@@ -704,6 +707,66 @@ fn get_vm_script_variable_reads_cis2_named_state_from_reference() {
     condition.param_2_text = Some(ConditionStringId::from_text("::isOpen_var"));
 
     assert!(evaluate(&vec![condition], &world, &ctx(subject)));
+}
+
+/// `HasLinkedRef(keyword)` (362): the Run-On reference's link under the keyword — authored `XLKR`, or a script's
+/// `SetLinkedRef` over it. Fallout 4's Encounter Manager gates its sleep package on one placed by `00066510`.
+#[test]
+fn has_linked_ref_reads_the_run_on_references_link_under_the_keyword() {
+    use crate::scene::SceneAliasCandidate;
+    use byroredux_core::ecs::components::FormIdComponent;
+    use byroredux_core::form_id::{FormIdPair, FormIdPool, LocalFormId, PluginId};
+    use byroredux_plugin::esm::reader::GameKind;
+
+    const SLEEPER: u32 = 0x0007_5337;
+    const BED: u32 = 0x0001_9A01;
+    const SLEEP_LINK: u32 = 0x0006_6510;
+    const OTHER_LINK: u32 = 0x0002_C967;
+    let mut world = World::new();
+    crate::register(&mut world);
+    world.insert_resource(crate::ScriptGame(GameKind::Fallout4));
+    let mut pool = FormIdPool::new();
+    let mut place = |world: &mut World, form: u32, links: Vec<(u32, u32)>| {
+        let id = pool.intern(FormIdPair { plugin: PluginId::from_filename("Fallout4.esm"), local: LocalFormId(form) });
+        let entity = world.spawn();
+        world.insert(entity, FormIdComponent(id));
+        world.insert(entity, SceneAliasCandidate { reference_form_id: form, linked_refs: links, ..Default::default() });
+        entity
+    };
+    let sleeper = place(&mut world, SLEEPER, vec![(SLEEP_LINK, BED), (0, 0x1234)]);
+    let bare = place(&mut world, 0x0007_5338, Vec::new());
+    world.insert_resource(pool);
+    let has = |keyword: u32, wanted: f32| cond(362, ComparisonOp::Eq, wanted, false).with_param_1(keyword);
+
+    assert!(is_modeled(&world, &has(SLEEP_LINK, 1.0)));
+    assert!(evaluate_condition(&has(SLEEP_LINK, 1.0), &world, &ctx(sleeper)), "the authored link");
+    assert!(evaluate_condition(&has(OTHER_LINK, 0.0), &world, &ctx(sleeper)), "another keyword is no link");
+    assert!(evaluate_condition(&has(0, 1.0), &world, &ctx(sleeper)), "the unkeyworded link, keyword 0");
+    assert!(evaluate_condition(&has(SLEEP_LINK, 0.0), &world, &ctx(bare)), "an unlinked reference");
+    assert!(!evaluate_condition(&has(SLEEP_LINK, 1.0), &world, &ctx(bare)));
+
+    // A script's link answers over the authored one: cleared, then set on the unlinked reference.
+    {
+        let mut links = world.resource_mut::<crate::LinkedRefOverrides>();
+        links.set(SLEEPER, SLEEP_LINK, 0);
+        links.set(0x0007_5338, OTHER_LINK, BED);
+    }
+    assert!(evaluate_condition(&has(SLEEP_LINK, 0.0), &world, &ctx(sleeper)), "a cleared link");
+    assert!(evaluate_condition(&has(OTHER_LINK, 1.0), &world, &ctx(bare)), "a link a script set");
+
+    // An entity with no placed-reference identity has no links; the player has none either.
+    let anonymous = world.spawn();
+    assert!(evaluate_condition(&has(SLEEP_LINK, 0.0), &world, &ctx(anonymous)));
+
+    // Run on package data, which resolves to nothing yet, the condition stays unreadable rather than reading false.
+    let mut on_package_data = has(0, 0.0);
+    on_package_data.run_on = RunOn::PackageData;
+    assert!(!is_modeled(&world, &on_package_data));
+    assert!(!evaluate_condition(&on_package_data, &world, &ctx(sleeper)), "unresolved run-on reads false");
+    assert!(
+        judge(&vec![on_package_data], &world, &ctx(sleeper)) != Verdict::Refuted,
+        "so a selection that stays open on unreadable terms is not refuted by it"
+    );
 }
 
 /// #5985 — a reference script the Papyrus VM runs keeps its variables under the

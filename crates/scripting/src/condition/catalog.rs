@@ -532,6 +532,15 @@ pub enum ConditionFunction {
     /// faction's bounty asks (the Papyrus `Faction.CanPayCrimeGold`: "whether the player can pay the
     /// crime gold for this faction").
     CanPayCrimeGoldFaction,
+    /// `HasLinkedRef(keyword)` (CTDA **362**): 1.0 when the Run-On reference is linked to another under `keyword`
+    /// (`0`: the unkeyworded link) — a link a script set (`SetLinkedRef`), else its authored `XLKR`
+    /// ([`crate::linked_refs::linked_ref`]). xEdit authors it as `HasLinkedRef(ptKeyword)` in Skyrim, Fallout 4,
+    /// Fallout 76 and Starfield; Oblivion, FO3 and FNV author 362 as `GetPlayerHasLastRiddenHorse`, so
+    /// [`FOREIGN_INDICES`] leaves the index alone there. Fallout 4's Encounter Manager sleep package
+    /// (`EMSystemLinkToSleepPackage`) is gated on it. The CK wiki page for it is empty: a keyword of `0` is read as
+    /// the unkeyworded link, as `GetLinkedRef` does, and no vanilla Fallout 4 condition authors one on a resolvable
+    /// reference.
+    HasLinkedRef,
     /// Function index outside the M47.1 catalog. Evaluates to 0.0
     /// (the Bethesda "unknown function safe-default" — see file-
     /// header doc-comment).
@@ -726,6 +735,8 @@ const ROWS: &[Row] = &[
     Row { func: ConditionFunction::GetCrimeGoldViolent, indices: &[375], name: "GetCrimeGoldViolent", first_param_form_id: true, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetCrimeGoldNonviolent, indices: &[376], name: "GetCrimeGoldNonviolent", first_param_form_id: true, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::CanPayCrimeGoldFaction, indices: &[497], name: "CanPayCrimeGoldFaction", first_param_form_id: true, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
+    // 362 is `GetPlayerHasLastRiddenHorse` on Oblivion / FO3 / FNV (see `FOREIGN_INDICES`); every later game authors it as this.
+    Row { func: ConditionFunction::HasLinkedRef, indices: &[362], name: "HasLinkedRef", first_param_form_id: true, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
 ];
 
 /// FO3 / FNV's VATS area checks (518-521) and visibility checks (525-528), which later games reuse for other
@@ -764,6 +775,7 @@ const OBLIVION_DIALECT: &[(u32, ConditionFunction)] = &[
 /// | 555 | `HasLoaded3D` (Skyrim/FO4) | FO3/FNV: `GetSpellUsageNum` |
 /// | 630 | `GetVMScriptVariable` (Skyrim) | FO4: `GetCombatAudioDetection` |
 /// | 659 | `EPTemperingItemIsEnchanted` (Skyrim) | FO4: `HasVMScript` |
+/// | 362 | `HasLinkedRef` (Skyrim and later) | Oblivion, FO3/FNV: `GetPlayerHasLastRiddenHorse` |
 /// | 131 | `GetPCIsSex` (Oblivion, FO3/FNV, Skyrim) | FO4, FO76, Starfield: `GetSceneActionPercent` |
 /// | 426 | `GetIsVoiceType` (Skyrim/FO4) | FO3/FNV: a different function (theirs is 427) |
 /// | 427 | `GetIsVoiceType` (FO3/FNV) | Skyrim, FO4: a different function (theirs is 426) |
@@ -796,6 +808,9 @@ const FOREIGN_INDICES: &[(u32, &[GameKind])] = &[
     (550, &[GameKind::Fallout3NV]),
     (555, &[GameKind::Fallout3NV]),
     (630, &[GameKind::Fallout4]),
+    // `HasLinkedRef` is Skyrim's and later (xEdit `wbDefinitionsTES5` / `FO4` / `FO76` / `SF1`); Oblivion, FO3 and FNV
+    // (`wbDefinitionsTES4` / `FO3` / `FNV`) author 362 as `GetPlayerHasLastRiddenHorse`.
+    (362, &[GameKind::Oblivion, GameKind::Fallout3NV]),
     // `EPTemperingItemIsEnchanted` is Skyrim's; FO4 authors 659 as `HasVMScript` (#6570).
     (659, &[GameKind::Fallout4]),
     (131, &[GameKind::Fallout4, GameKind::Fallout76, GameKind::Starfield]),
@@ -894,7 +909,7 @@ impl ConditionFunction {
     /// declined count: re-run the `--ignored` legs of
     /// `crates/scripting/tests/condition_catalog_real_data.rs` with the change and
     /// re-pin them (the FO3 leg drifted silently three times, #7879).
-    pub const CATALOG: [ConditionFunction; 119] = [
+    pub const CATALOG: [ConditionFunction; 120] = [
         Self::GetDistance,
         Self::GetQuestVariable,
         Self::GetActorValue,
@@ -1014,6 +1029,7 @@ impl ConditionFunction {
         Self::GetCrimeGoldViolent,
         Self::GetCrimeGoldNonviolent,
         Self::CanPayCrimeGoldFaction,
+        Self::HasLinkedRef,
     ];
 
     /// This function's [`ROWS`] row. `Unknown` has none — the panicking
@@ -1313,7 +1329,8 @@ mod tests {
                 ConditionFunction::GetCrimeGoldFaction |
                 ConditionFunction::GetCrimeGoldViolent |
                 ConditionFunction::GetCrimeGoldNonviolent |
-                ConditionFunction::CanPayCrimeGoldFaction => {
+                ConditionFunction::CanPayCrimeGoldFaction |
+                ConditionFunction::HasLinkedRef => {
                     assert_eq!(
                         rows_of(function),
                         1,

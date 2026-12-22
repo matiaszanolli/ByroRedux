@@ -3210,6 +3210,50 @@ mod tests {
         );
     }
 
+    /// Fallout 4's Encounter Manager sleep package (`EMSystemLinkToSleepPackage`) is gated on `HasLinkedRef(0x66510) ==
+    /// 1`. Unreadable, that term passed for every actor, so a raider with no sleep link won a package the tree
+    /// declines and stood idle instead of running the package behind it. Readable, the package is refuted for the
+    /// unlinked actor, which falls through, and still selected for the actor the placement linked.
+    #[test]
+    fn a_package_gated_on_a_linked_ref_wins_only_for_the_linked_actor() {
+        use byroredux_core::ecs::components::FormIdComponent;
+        use byroredux_core::form_id::{FormIdPair, FormIdPool, LocalFormId, PluginId};
+
+        const SLEEP_LINK: u32 = 0x0006_6510;
+        const ACTOR_REF: u32 = 0x0007_5337;
+        const BED: u32 = 0x0001_9A01;
+        let mut gated = pack(0x100, PROCEDURE_GUARD, None);
+        gated.conditions.push(Condition {
+            function_index: 362,
+            comparator: ComparisonOp::Eq,
+            comparand: ConditionValue::Literal(1.0),
+            param_1: SLEEP_LINK,
+            run_on: RunOn::Subject,
+            ..Default::default()
+        });
+        let (mut world, actor) = setup_actor(10.0, vec![gated, pack(0x200, PROCEDURE_WANDER, None)]);
+        world.insert_resource(byroredux_scripting::ScriptGame(byroredux_plugin::esm::reader::GameKind::Fallout4));
+        assert!(world.has::<WanderBehavior>(actor), "no link: the gated package is refuted");
+        assert!(!world.has::<GuardBehavior>(actor));
+
+        let mut pool = FormIdPool::new();
+        let id = pool.intern(FormIdPair { plugin: PluginId::from_filename("Fallout4.esm"), local: LocalFormId(ACTOR_REF) });
+        world.insert_resource(pool);
+        world.insert(actor, FormIdComponent(id));
+        world.insert(
+            actor,
+            byroredux_scripting::SceneAliasCandidate {
+                reference_form_id: ACTOR_REF,
+                linked_refs: vec![(SLEEP_LINK, BED)],
+                ..Default::default()
+            },
+        );
+        world.query_mut::<EvaluatePackageRequest>().unwrap().insert(actor, EvaluatePackageRequest);
+        ambient_ai_package_system(&world, 0.0);
+        assert!(world.has::<GuardBehavior>(actor), "linked: the gated package wins");
+        assert!(!world.has::<WanderBehavior>(actor));
+    }
+
     /// #5448 — the `BYRO_M42_DEBUG` probe sits ahead of the due-set early-out,
     /// so it runs every frame; an environ scan per frame is the cost. The
     /// variable may be read from exactly one place — the `OnceLock` helper.

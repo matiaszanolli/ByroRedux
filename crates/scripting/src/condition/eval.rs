@@ -144,6 +144,10 @@ pub fn is_modeled(world: &World, condition: &Condition) -> bool {
         ConditionFunction::GetActorValue | ConditionFunction::GetPermanentActorValue => {
             crate::actor_value_names::condition_actor_value_form(world, condition.param_1).is_some()
         }
+        // `RunOn::PackageData` resolves to no entity yet (`ConditionContext::resolve`), so a condition run on it reads
+        // false whatever it asks. Eight vanilla Fallout 4 package conditions author `HasLinkedRef(None) == 0` on it,
+        // which that false would refute at selection: they stay unreadable until package data resolves.
+        ConditionFunction::HasLinkedRef => condition.run_on != RunOn::PackageData,
         _ => true,
     }
 }
@@ -796,6 +800,11 @@ pub fn evaluate_function(
             let (nonviolent, violent) = crate::guards::faction_bounty(world, entity, condition.param_1);
             truth(crate::guards::player_gold(world) >= i64::from(nonviolent) + i64::from(violent))
         }
+        // A placed reference's links are its authored `XLKR` pairs, a script's `SetLinkedRef` over them.
+        ConditionFunction::HasLinkedRef => truth(
+            entity_global_form_id(world, entity)
+                .is_some_and(|source| crate::linked_refs::linked_ref(world, source, condition.param_1).is_some()),
+        ),
         ConditionFunction::Unknown(index) => {
             log::trace!(
                 "M47.1: condition function index {index} not in M47.1 catalog — \

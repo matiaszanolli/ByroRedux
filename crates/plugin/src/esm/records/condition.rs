@@ -595,6 +595,7 @@ pub fn param1_is_form_id(function_index: u32) -> bool {
         | 409 // IsKiller — actor FormID, FO3/FNV; Skyrim/FO4's IsKillerObject — FLST FormID (#6558)
         | 136 // GetIsReference — reference FormID, every game (#6545)
         | 278 // IsOwner — faction / NPC FormID, every game (#6545)
+        | 362 // HasLinkedRef — KYWD FormID (Skyrim and later; Oblivion / FO3 / FNV author no parameter there, so `0`)
     )
 }
 

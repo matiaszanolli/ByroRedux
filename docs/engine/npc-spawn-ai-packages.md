@@ -158,7 +158,7 @@ with the M47.1 evaluator (`byroredux_scripting::condition::evaluate`).
 The predicate lives at the caller because `scripting` depends on
 `plugin`, not the reverse — the plugin crate carries the conditions but
 can't reach the evaluator. **Fail-open on unimplemented functions:**
-the M47.1 catalog covers 119 of Bethesda's ~300 condition functions, so
+the M47.1 catalog covers 120 of Bethesda's ~300 condition functions, so
 if any condition in a package's list references an out-of-catalog
 function, `package_conditions_pass` (`npc_spawn/ai_package.rs`) treats the whole
 list as passing rather than let an unevaluable `Func == 1` silently
@@ -166,6 +166,24 @@ resolve to `0.0 == 1` (false) and drop a package the engine can't
 reason about. Only lists whose every function is implemented gate for
 real — honoring the common `GetIsID` / `GetActorValue` /
 `GetFactionRank` / `GetStage` cases without regressing the rest.
+
+Fallout 4's Encounter Manager sleep package (`EMSystemLinkToSleepPackage`, `00066513`) shows the cost of the
+fail-open. Its conditions are `HasLinkedRef(0x66510) == 1`, `HasLinkedRef(0x2C967) == 0` and
+`GetVMScriptVariable("EMSystemTurfScript", "::EncounterActive_var") == 0` run on the reference linked under
+`0x1812F6`. Only placements the Encounter Manager linked pass the first term (734 of `Fallout4.esm`'s 7,615 `ACHR`;
+719 of them also carry the turf link), but with 362 uncatalogued the term was unreadable, so every actor whose package
+list reached it won a package its tree declines (`Sit` has no runtime, AIP-TREE-004) and installed nothing, whatever
+the list held behind it: the Shamrock raiders and molerats were on it. `HasLinkedRef` (362, Skyrim and
+later) is now catalogued, read from the placement's `XLKR` pairs and a script's `SetLinkedRef`
+(`byroredux_scripting::linked_ref`), so the term refutes the package for an unlinked actor and it falls through
+(`ShamrockTaphouse01`: no actor wins it now, eleven take `DefaultMasterPackage`, whose Sandbox forbids sitting and so still installs nothing, and a Protectron its own pod package; `AndrewStation01`, whose placements carry the link, still gives it to four).
+A `HasLinkedRef` run on package data stays unreadable (`RunOn::PackageData` resolves to nothing, so it would read false
+and refute eight vanilla packages that author `== 0` there). The third term is still unreadable: Fallout 4's 660 is
+`GetVMScriptVariable(string, string)` on the run-on reference, a different function from Skyrim's 630, and its Linked
+Ref run-on takes the keyword from `param_3`, which `ConditionContext::resolve` does not read. The template's `Eat`
+leaf also tests 612 `GetNumericPackageData`, which needs the package's own data inputs. Those two and the `Sit` runtime
+(with FO4 `FURN` seat positions, AIP-SEAT-007, and furniture state, AIP-SIT-003) are what keep the 529 linked, unblocked
+sleepers awake.
 
 Selection (`select_active_package`, `npc_spawn/ai_package.rs`) runs at spawn
 and again from `ambient_ai_package_system`, once per in-game minute and on
