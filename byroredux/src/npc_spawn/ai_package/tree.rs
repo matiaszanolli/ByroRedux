@@ -16,8 +16,8 @@
 //!    open-ended leaf: taking its `Travel` first would stop 300+ vanilla sandboxers at their first waypoint.
 //!    The rest of the leaves are walked in tree order.
 //! 2. **Per leaf**, with the values read from the leaf's data inputs ([`procedure_inputs`]):
-//!    `Sandbox` / `Patrol` (PACKAL §4-5), `Travel` (AIP-TREE-002), `Sleep` / `Eat` (-003), `ForceGreet` (-005),
-//!    `Follow` / `Escort` / `Guard` / `Flee`, and `Wander` when it is the whole tree (-006).
+//!    `Sandbox` / `Patrol` (PACKAL §4-5), `Travel` (AIP-TREE-002), `Sleep` / `Eat` (-003), `Sit` (-004),
+//!    `ForceGreet` (-005), `Follow` / `Escort` / `Guard` / `Flee`, and `Wander` when it is the whole tree (-006).
 //! 3. **Anything else** is declined with the reason `no-runtime` and the leaf's name (AIP-TREE-007), in the one
 //!    debug line the package's other declines use (AIP-DX-002).
 //!
@@ -325,7 +325,21 @@ fn leaf_behavior(
             location: location_anchor(location),
         }),
         "Wander" => Err(LeafDecline::NotRootLeaf),
-        // Sit / UseIdleMarker wait on the seat runtime (AIP-SIT-002, -003); the rest have none.
+        // AIP-TREE-004: sit on the furniture the leaf's Target names. The Eat runtime is the seat runtime: it
+        // walks to the reference and takes its sit marker (the Travel-to-furniture rule, applied to a leaf whose
+        // only job is the seat), so no second walk-then-seat system exists. The target is a placed reference; a
+        // keyword link, an alias, an object type or the actor itself is resolved at run time and has no
+        // reference at install (Travel's rule), so the leaf is declined for that. Vanilla Sit targets author a
+        // distance of 0 on every game; an authored one bounds the seat search.
+        "Sit" => {
+            let target = target_input(&inputs).ok_or(LeafDecline::UnresolvedInput)?;
+            Ok(AmbientBehavior::Eat {
+                radius: target_distance(target),
+                location: EatSleepLocation::NearReference(target_reference(target).ok_or(LeafDecline::UnresolvedInput)?),
+                actor_form_id,
+            })
+        }
+        // UseIdleMarker waits on the furniture state of the behaviour graph (AIP-SIT-003); the rest have none.
         _ => Err(LeafDecline::NoRuntime),
     }
 }
@@ -522,6 +536,41 @@ mod tests {
         );
     }
 
+    /// AIP-TREE-004 -- a Sit leaf seats the actor on the furniture its Target names, through the Eat runtime; a
+    /// target that is not a placed reference (a keyword link, an alias, the actor) or an absent one declines the
+    /// leaf as unresolved input, not as missing runtime, and the `Wait` after it is never reached.
+    #[test]
+    fn a_sit_leaf_seats_the_actor_on_its_target_furniture() {
+        let world = world();
+        let sit_wait = || vec![leaf("Sit", &[0], vec![]), leaf("Wait", &[1], vec![])];
+        let (package, template) = tree(sit_wait(), vec![target(0, PackDataTargetKind::SpecificReference(0x4321), 0)]);
+        assert_eq!(
+            decide(&package, &template, None, &world),
+            Ok(AmbientBehavior::Eat { radius: None, location: EatSleepLocation::NearReference(0x4321), actor_form_id: 0xAA })
+        );
+        let (package, template) = tree(sit_wait(), vec![target(0, PackDataTargetKind::SpecificReference(0x4321), 96)]);
+        assert_eq!(
+            decide(&package, &template, None, &world),
+            Ok(AmbientBehavior::Eat { radius: Some(96.0), location: EatSleepLocation::NearReference(0x4321), actor_form_id: 0xAA }),
+            "an authored distance bounds the seat search"
+        );
+        for kind in [
+            PackDataTargetKind::LinkedReference(0x66510),
+            PackDataTargetKind::ReferenceAlias(2),
+            PackDataTargetKind::ObjectType(4),
+            PackDataTargetKind::SelfTarget,
+        ] {
+            let (package, template) = tree(sit_wait(), vec![target(0, kind, 0)]);
+            assert_eq!(
+                decide(&package, &template, None, &world),
+                Err(vec![("Sit".to_owned(), LeafDecline::UnresolvedInput), ("Wait".to_owned(), LeafDecline::NoRuntime)]),
+                "{kind:?}"
+            );
+        }
+        let (package, template) = tree(sit_wait(), vec![]);
+        assert_eq!(decide(&package, &template, None, &world).unwrap_err()[0], ("Sit".to_owned(), LeafDecline::UnresolvedInput), "no Target input");
+    }
+
     /// AIP-TREE-005 -- a ForceGreet leaf installs the Dialogue behaviour only when every condition is modelled
     /// and the target is the player; AIP-TREE-007 -- any other leaf is declined by name.
     #[test]
@@ -548,8 +597,8 @@ mod tests {
         package.conditions = vec![uncatalogued];
         assert!(decide(&package, &template, None, &world).is_err(), "a fail-open pass must not arm a takeover");
 
-        let (package, template) = tree(vec![leaf("Sit", &[], vec![]), leaf("UseMagic", &[], vec![]), leaf("Wait", &[], vec![])], vec![]);
+        let (package, template) = tree(vec![leaf("UseIdleMarker", &[], vec![]), leaf("UseMagic", &[], vec![]), leaf("Wait", &[], vec![])], vec![]);
         let declined = decide(&package, &template, None, &world).unwrap_err();
-        assert_eq!(decline_text(&declined), "Sit no-runtime, UseMagic no-runtime, Wait no-runtime");
+        assert_eq!(decline_text(&declined), "UseIdleMarker no-runtime, UseMagic no-runtime, Wait no-runtime");
     }
 }

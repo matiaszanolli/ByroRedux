@@ -191,9 +191,22 @@ gates 26 other vanilla packages, 16 of them on the Workshop settler flags (`work
 `bIsWorker_var`, `bNewSettler_var`): the engine runs no Workshop script, so those read 0 until something writes them, and a package that
 needs `== 1` is refuted where the fail-open used to select it.
 
-What keeps the 529 linked, unblocked sleepers awake is the package's own tree: `Sit` has no runtime (AIP-TREE-004, with FO4
-`FURN` seat positions, AIP-SEAT-007, and furniture state, AIP-SIT-003), and its `Eat` leaf tests 612
-`GetNumericPackageData`, which needs the package's own data inputs.
+A `Sit` leaf installs the Eat runtime (AIP-TREE-004): the actor walks to the placed reference its `Target` input names
+and takes that furniture's sit marker, the Travel-to-furniture rule applied to a leaf whose whole job is the seat. A
+target that is not a placed reference (a keyword link, a quest alias, an object type, the actor itself) has no
+reference at install, so the leaf declines as `unresolved-input`; `UseIdleMarker` stays `no-runtime`. Skyrim's
+`SitTarget` template (`Sit`, `Wait`) was 138 NPC package edges across 100 packages that declined whole; 296 of the 341
+`Sit` targets in `Skyrim.esm` name a reference (every one authors a distance of 0, so the seat search keeps its default
+radius). In `RiftenHaelgasBunkhouse` Haelga now walks to her chair and sits on `chair_leftenter.hkx` under
+`RiftenHaelgaWork0x0` (`pack.ambient` reads `installs`, the log line is `[m42] eat npc=… seated at furn=…`, her
+`AnimationPlayer` is parked on the clip's last frame). No Fallout 4 actor changes: the Encounter Manager's sleepers name their
+furniture by keyword link (`0x66510`), and the FO4 seat clip does not exist yet.
+
+What keeps the 529 linked, unblocked sleepers awake is the package's own tree: its `Sit` target is that keyword link,
+which needs a keyword-aware Near Linked Reference anchor (`PLDT` type 6 carries the keyword in Skyrim and later, and
+the plugin decode drops it into `PackLocationTarget::Other`), then FO4 `FURN` seat positions (AIP-SEAT-007) and the
+furniture state of the behaviour graph (AIP-SIT-003), and its `Eat` leaf tests 612 `GetNumericPackageData`, which needs
+the package's own data inputs.
 
 Selection (`select_active_package`, `npc_spawn/ai_package.rs`) runs at spawn
 and again from `ambient_ai_package_system`, once per in-game minute and on
