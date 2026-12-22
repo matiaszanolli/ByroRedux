@@ -243,7 +243,7 @@ debug_commands "combat.approach $target" "$command_log" \
     || fail "could not place the character at the melee approach pose"
 debug_commands "input.hold block 120
 input.press attack" "$command_log" || fail "could not queue the blocked swing"
-grep -Fq "input.hold: queued Block through the C binding for 120 frames" "$command_log" \
+grep -Fq "input.hold: queued Block through the X binding for 120 frames" "$command_log" \
     || fail "Block hold did not enter through the normal Block binding"
 grep -Fq "input.press: queued action=Attack binding=R" "$command_log" \
     || fail "blocked swing did not enter through the normal Attack binding"

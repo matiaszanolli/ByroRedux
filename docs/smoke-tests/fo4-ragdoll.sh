@@ -5,7 +5,7 @@
 # verified against the data files only. This drives them in the engine, in
 # three interiors, each session under `BYRO_VALIDATION=1`:
 #
-#   MedTekResearch01      the P2 fixture's LvlFeralGhoul (REFR 00084CEC) dies to
+#   MedTekResearch01      the P2 fixture's LvlFeralGhoul (REFR 000860BE) dies to
 #                         real swings.
 #   CharlestownHouse01    two authored feral-ghoul corpses (REFR 00203ACA,
 #                         00203AC9; 18 XRGD entries each) are posed from their
@@ -246,7 +246,7 @@ check_validation() {
 }
 
 launch MedTekResearch01
-# REFR 0x084CEC has an Initially Disabled enable parent; use 0x0860BE instead (no disabled parent)
+# The P2 fixture's reference (fixtures/fo4.env); 0x084CEC has an Initially Disabled enable parent.
 check_kill MedTekResearch01 lvlferalghoul 0x0860BE ""
 check_validation MedTekResearch01
 
