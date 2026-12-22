@@ -651,6 +651,11 @@ pub struct EsmIndex {
     /// M43 — Skyrim `FURN` `WBDT` by base form: the crafting menu the furniture opens and the skill it uses
     /// (CRFT-DATA-009). Every Skyrim furniture has an entry; the other games decode none.
     pub workbenches: HashMap<u32, super::misc::WorkbenchData>,
+    /// AIP-SEAT-007 — Fallout 4 / Starfield `FURN` `SNAM` marker parameters and the `MNAM` sleep flag by base
+    /// form: where the furniture's actors sit, lie and lean ([`Self::authored_furniture`] resolves them). Every
+    /// Fallout 4 and Starfield furniture has an entry, empty when it authors no marker, so an override that
+    /// drops them replaces them; the other games decode none (their positions are in the mesh).
+    pub furniture_markers: HashMap<u32, super::misc::FurnitureMarkers>,
     /// M43 — Fallout 4 `AORU` attraction rules: a keyword's `DATA` names one, and an object and an actor
     /// that share that keyword react to each other inside its radius (CK *AttractionRule*).
     pub attraction_rules: HashMap<u32, super::misc::AttractionRuleRecord>,
@@ -976,6 +981,22 @@ impl EsmIndex {
             .map(|(form_id, keywords)| (*form_id, keywords))
     }
 
+    /// AIP-SEAT-007 — the `Furniture` component a Fallout 4 / Starfield `FURN` base's `SNAM` markers resolve to:
+    /// one entry position per marker, kinded from the `MNAM` sleep flag and the editor ids of the furniture's
+    /// keywords (`furniture_marker_kind`). `None` for a base that authors no marker, is no seat, bed or lean, or
+    /// is not a furniture of a game that authors its positions on the record; the caller then keeps whatever the
+    /// mesh carries.
+    pub fn authored_furniture(&self, base: u32) -> Option<byroredux_core::ecs::components::Furniture> {
+        let markers = self.furniture_markers.get(&base)?;
+        let keywords = self.placed_object_keywords.get(&base).map(Vec::as_slice).unwrap_or_default();
+        markers.furniture(
+            keywords
+                .iter()
+                .filter_map(|keyword| self.keywords.get(keyword))
+                .map(|record| record.editor_id.as_str()),
+        )
+    }
+
     /// The base actor record a placed actor REFR points at — `NPC_` first,
     /// then `CREA`.
     ///
@@ -1177,6 +1198,7 @@ impl EsmIndex {
             map_category!("research_projects", research_projects),
             map_category!("placed_object_keywords", placed_object_keywords),
             map_category!("workbenches", workbenches),
+            map_category!("furniture_markers", furniture_markers),
             map_category!("attraction_rules", attraction_rules),
             // #810 / FNV-D2-NEW-03 — long-tail minimal stubs.
             map_category!("media_locations", media_locations),

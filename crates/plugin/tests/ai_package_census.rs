@@ -19,7 +19,6 @@ use byroredux_plugin::esm::parse_esm;
 use byroredux_plugin::esm::records::{PackDays, PackMonth, PackTargetKind};
 use byroredux_plugin::esm::test_paths;
 use byroredux_plugin::esm::reader::GameKind;
-use byroredux_plugin::RecordType;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -202,17 +201,29 @@ fn census_schedules(index: &byroredux_plugin::esm::EsmIndex) {
     println!("  Weekday origin resolved: {:?}", index.weekday_origin);
 }
 
-/// FURN SNAM marker counts for AIP-SEAT-007 (FO4/Starfield).
+/// FURN SNAM marker counts for AIP-SEAT-007 (FO4/Starfield): the records that author a marker, the markers, and
+/// what `EsmIndex::authored_furniture` resolves them to (a work station or power armor frame resolves to none).
 fn census_furn_snam_markers(index: &byroredux_plugin::esm::EsmIndex) {
-    let mut furn_with_snam = 0;
-    for record in index.cells.statics.values() {
-        if record.record_type == RecordType::FURN {
-            // Note: SNAM markers are decoded at the plugin boundary, not stored in EsmIndex yet.
-            // This is a placeholder - the actual count requires decoding FURN SNAM sub-records.
-            furn_with_snam += 1;
+    use byroredux_core::ecs::components::FurnitureMarkerKind;
+    let (mut with_markers, mut markers) = (0usize, 0usize);
+    let mut kinds: BTreeMap<&str, usize> = BTreeMap::new();
+    for (base, authored) in &index.furniture_markers {
+        with_markers += usize::from(!authored.markers.is_empty());
+        markers += authored.markers.len();
+        if let Some(furniture) = index.authored_furniture(*base) {
+            let kind = match furniture.markers[0].kind {
+                FurnitureMarkerKind::Sit => "sit",
+                FurnitureMarkerKind::Sleep => "sleep",
+                FurnitureMarkerKind::Lean => "lean",
+                FurnitureMarkerKind::Other => "other",
+            };
+            *kinds.entry(kind).or_default() += 1;
         }
     }
-    println!("\n[AIP-SEAT-007] FURN records (SNAM markers need decode at plugin boundary): {}", furn_with_snam);
+    println!(
+        "\n[AIP-SEAT-007] FURN records: {}, with SNAM markers: {with_markers}, markers: {markers}, resolved kinds: {kinds:?}",
+        index.furniture_markers.len()
+    );
 }
 
 /// Per-game census entry points.

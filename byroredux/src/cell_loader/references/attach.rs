@@ -79,6 +79,22 @@ pub(crate) fn furniture_component(
     }
 }
 
+/// AIP-SEAT-007 — stamp the furniture positions a Fallout 4 / Starfield `FURN` record authors on its `SNAM`
+/// (resolved to kinds by `EsmIndex::authored_furniture`). The record is the authority on these two games, so its
+/// markers replace whatever the mesh's `BSFurnitureMarker` lifted into `stamp_attach_components` (19 Fallout 4
+/// meshes carry one, every position with `AnimationType` 0); a base that authors none, or is no seat, bed or lean,
+/// keeps the mesh's.
+pub(crate) fn stamp_authored_furniture(
+    world: &mut World,
+    entity: byroredux_core::ecs::storage::EntityId,
+    base: u32,
+    index: &esm::records::EsmIndex,
+) {
+    if let Some(furniture) = index.authored_furniture(base) {
+        world.insert(entity, furniture);
+    }
+}
+
 /// Intern an [`ImportedChildAttachConnections`] into the
 /// `ChildAttachConnections` ECS component (#985 / #1594).
 pub(crate) fn child_attach_connections_component(
@@ -1387,6 +1403,67 @@ mod furniture_component_tests {
             FurnitureMarkerKind::Sit,
             "legacy markers with no AnimationType default to Sit (v0)"
         );
+    }
+
+    const CHAIR: u32 = 0x100;
+    const WORKBENCH: u32 = 0x101;
+    const CHAIR_KEYWORD: u32 = 0x200;
+    const BENCH_KEYWORD: u32 = 0x201;
+
+    /// A Fallout 4 index with a chair (one `SNAM` marker, the `AnimFurnChairSitAnims` keyword) and a work
+    /// station (two markers, no seat keyword), as `parse_furniture_markers` decodes them.
+    fn authored_index() -> byroredux_plugin::esm::records::EsmIndex {
+        use byroredux_plugin::esm::records::{EsmIndex, FurnitureMarkerParams, FurnitureMarkers, KywdRecord};
+        let marker = |x: f32| FurnitureMarkerParams {
+            offset: [x, 0.0, 0.0],
+            rotation_z: 1.5,
+            keyword: 0,
+            entry_types: Some(0xFF),
+            exit_types: None,
+        };
+        let mut index = EsmIndex::default();
+        index.furniture_markers.insert(CHAIR, FurnitureMarkers { sleep_furniture: false, markers: vec![marker(-2.0)] });
+        index
+            .furniture_markers
+            .insert(WORKBENCH, FurnitureMarkers { sleep_furniture: false, markers: vec![marker(0.0), marker(5.0)] });
+        index.placed_object_keywords.insert(CHAIR, vec![CHAIR_KEYWORD]);
+        index.placed_object_keywords.insert(WORKBENCH, vec![BENCH_KEYWORD]);
+        for (form_id, editor_id) in [(CHAIR_KEYWORD, "AnimFurnChairSitAnims"), (BENCH_KEYWORD, "AnimFurnWorkbenchArmorA")] {
+            index.keywords.insert(form_id, KywdRecord { form_id, editor_id: editor_id.into(), ..Default::default() });
+        }
+        index
+    }
+
+    /// AIP-SEAT-007 — a Fallout 4 chair's `SNAM` marker becomes the placed reference's `Furniture`, in place
+    /// of the mesh's; the player's Sit prompt reads it (`player_seat::is_seat`).
+    #[test]
+    fn a_furn_record_authors_the_seat_a_reference_carries() {
+        let mut world = byroredux_core::ecs::World::new();
+        let chair = world.spawn();
+        // The mesh's block, lifted by `stamp_attach_components`: AnimationType 0 → a Sit at the origin.
+        world.insert(chair, furniture_component(&[imported(Some(0.0), 0)]));
+        stamp_authored_furniture(&mut world, chair, CHAIR, &authored_index());
+        let furniture = world.get::<byroredux_core::ecs::components::Furniture>(chair).expect("furniture");
+        assert_eq!(furniture.markers.len(), 1);
+        assert_eq!(furniture.markers[0].local_offset[0], -2.0, "the record's offset, not the mesh's origin");
+        assert_eq!(furniture.markers[0].heading_z_radians, Some(1.5));
+        assert!(crate::player_seat::is_seat(&world, chair));
+    }
+
+    /// A work station is no seat: its record's markers attach nothing, and a base without a `FURN` entry
+    /// (every Skyrim and older reference) keeps the mesh's markers untouched.
+    #[test]
+    fn a_work_station_and_an_unauthored_base_keep_what_the_mesh_carried() {
+        let mut world = byroredux_core::ecs::World::new();
+        let bench = world.spawn();
+        stamp_authored_furniture(&mut world, bench, WORKBENCH, &authored_index());
+        assert!(world.get::<byroredux_core::ecs::components::Furniture>(bench).is_none(), "no seat, no component");
+
+        let meshed = world.spawn();
+        world.insert(meshed, furniture_component(&[imported(Some(0.5), 1)]));
+        stamp_authored_furniture(&mut world, meshed, 0x999, &authored_index());
+        let furniture = world.get::<byroredux_core::ecs::components::Furniture>(meshed).expect("the mesh's markers");
+        assert_eq!(furniture.markers[0].heading_z_radians, Some(0.5));
     }
 }
 

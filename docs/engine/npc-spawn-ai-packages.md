@@ -217,9 +217,9 @@ now each walk 110-125 units to their own link's position and stop. Install censu
 
 On Fallout 4's `AndrewStation01` the four Encounter Manager sleepers now install the package (`NearLinkedReference(0x66510)`)
 and walk to their link target (they were placed 45-246 units from it), then stand at it: there is no FO4 seat clip, so
-nothing lies down. What keeps them from sleeping is FO4 `FURN` seat positions (AIP-SEAT-007), the furniture state of the
-behaviour graph (AIP-SIT-003), and the package's `Eat` leaf, which tests 612 `GetNumericPackageData` and so needs the
-package's own data inputs.
+nothing lies down. The `FURN` positions they would take are decoded (AIP-SEAT-007, [below](#fallout-4-and-starfield-furn-positions));
+what keeps them from sleeping is a sleep-enter clip, the furniture state of the behaviour graph (AIP-SIT-003), and the
+package's `Eat` leaf, which tests 612 `GetNumericPackageData` and so needs the package's own data inputs.
 
 Selection (`select_active_package`, `npc_spawn/ai_package.rs`) runs at spawn
 and again from `ambient_ai_package_system`, once per in-game minute and on
@@ -341,6 +341,38 @@ the behaviour graph's furniture state is not needed. A Skyrim sit marker sits
 the marker hung the pelvis that far over the cushion, so the root goes to the
 furniture's floor for a Sit marker that carries a heading
 (`seat_world_transform`).
+
+#### Fallout 4 and Starfield `FURN` positions
+
+Neither game authors its furniture positions in the mesh (19 Fallout 4 meshes carry a `BSFurnitureMarker`, every position
+with `AnimationType` 0). The `FURN` record's `SNAM` carries one entry per position: offset, Rotation Z in radians and a
+`KYWD`, then the entry types (form version 125 and later) and, in Starfield (555 and later), the exit types. The entry is
+20, 24 or 28 bytes by the record's form version (xEdit `wbSNAMMarkerParams`); every `Starfield.esm` `FURN` is version 581
+and every one of its `SNAM` arrays is a whole number of 28-byte entries. `parse_furniture_markers`
+(`crates/plugin/src/esm/records/misc/furniture.rs`) decodes them into `EsmIndex::furniture_markers`, and
+`EsmIndex::authored_furniture` resolves a base to the `Furniture` component, which `stamp_authored_furniture` puts on the
+placed reference in place of the mesh's.
+
+**The kind is not authored.** The `SNAM` keyword names who may use a position (`AnimFurnBatteryInsert`, `ActorTypeDog`,
+`PlayerKeyword`; 82 of Fallout 4's 760 entries carry one), and `FNPR`'s Sit type appears on bar counters, clipboards and work
+objects (115 records, 65 of them with as many `FNPR` as `SNAM` entries), so neither says what the position is. The engine
+picks an animation set from the furniture's keywords: `HumanRaceSubGraphData`'s `Furniture`-role subgraphs map
+`AnimFurnChairSitAnims` to `Furniture\Chair`, `AnimFurnBedAnims` to `SleepBed`, `AnimFurnWallLean` to `WallLean`.
+`furniture_marker_kind` follows that: the `MNAM` flag `Is Sleep Furniture` (108 Fallout 4 records, the same 108 that carry
+`IsSleepFurniture`) makes every position a bed; a keyword in `SIT_KEYWORDS` or `LEAN_KEYWORDS` (the editor ids of those
+keywords) makes a seat or a lean; anything else (a work station, a power armor frame) attaches no `Furniture`.
+
+| | `FURN` | with `SNAM` | positions | seats | beds | leans |
+|---|---:|---:|---:|---:|---:|---:|
+| Fallout 4 | 598 | 598 | 760 | 126 | 108 | 4 |
+| Starfield | 899 | 844 | 976 | 424 | 56 | 0 |
+
+(2026-12-22, `fo4_and_starfield_furn_markers_resolve_to_seats_and_beds`, an ignored real-data test.) The seats it leaves out
+are the ones whose keyword the table does not name: a church bench, a school desk, a kid on the ground, a newspaper reader.
+Starfield's table lists only the keywords its `HumanRace` subgraphs map to a chair, bench, table seat or stool; its other
+`AnimFurn` keywords (`AnimFurnStool`, `AnimFurnConsoleSitting`) resolve to nothing until a subgraph or a census says what
+they are. In `AndrewStation01` 57 placed references carry the component (45 seats, 9 beds, 3 leans, all from `SNAM`); a
+seat gives the player the Sit prompt like any other seat, and the NPCs stay standing for want of a clip.
 
 ## 6. Wander locomotion (M42.3)
 

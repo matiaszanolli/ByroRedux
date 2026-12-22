@@ -2036,7 +2036,9 @@ fn categories_table_row_count_pinned() {
     // Bumped 119 → 120 in #7658 (component_scrap_items — Fallout 4 / 76 CMPO, the loose item a recipe's component
     //   row is paid with).
     // Bumped 120 → 121 for research_projects (Starfield RSPJ — 82 research projects, CRFT-DATA-009).
-    assert_eq!(EsmIndex::categories().len(), 121);
+    // Bumped 121 → 122 for AIP-SEAT-007 (furniture_markers — Fallout 4 / Starfield FURN `SNAM`, where a furniture's
+    //   actors sit, lie and lean).
+    assert_eq!(EsmIndex::categories().len(), 122);
 }
 
 /// Regression test for #989 — `.STRINGS` companion file resolves lstring

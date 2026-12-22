@@ -45,7 +45,7 @@ pub(crate) use attach::attach_light_flicker_if_needed;
 // can populate `furniture` the same way the
 // synchronous import path does, instead of hardcoding `None` for data it
 // already has the `&NifScene` to compute (#3072 / #3074).
-pub(crate) use attach::furniture_component;
+pub(crate) use attach::{furniture_component, stamp_authored_furniture};
 pub(super) use import::parse_and_import_nif_pub;
 pub(crate) use import::read_spt;
 // The streaming worker's cache-fill path applies the same root rule.

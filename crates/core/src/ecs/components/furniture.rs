@@ -2,11 +2,14 @@
 //! `BSFurnitureMarker` block on a furniture mesh (chairs, benches, beds,
 //! wall-lean spots, workbenches).
 //!
-//! The marker data lives in the furniture *NIF*, not the FURN ESM record
-//! (the ESM side carries only the model path). The importer parses
-//! `BSFurnitureMarker` / `FurniturePosition` and this component surfaces
-//! those positions to the runtime — the foundation an actor uses to seat
-//! itself (M41.5 Phase C, gated on an AI/linked-ref assignment signal).
+//! Where the marker data lives depends on the game. Oblivion through Skyrim
+//! author it in the furniture *NIF*: the importer parses `BSFurnitureMarker`
+//! / `FurniturePosition` and this component surfaces those positions to the
+//! runtime — the foundation an actor uses to seat itself (M41.5 Phase C,
+//! gated on an AI/linked-ref assignment signal). Fallout 4 and Starfield
+//! author it on the `FURN` record's `SNAM` instead (AIP-SEAT-007,
+//! `EsmIndex::authored_furniture`), which replaces the mesh's markers at
+//! placement (`stamp_authored_furniture`).
 //!
 //! Attaching this component does NOT change how the furniture renders —
 //! it still draws as its static mesh. It only makes the entry positions

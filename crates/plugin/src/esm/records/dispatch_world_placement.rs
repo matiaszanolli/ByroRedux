@@ -36,15 +36,22 @@ pub(super) fn dispatch_world_placement_group(
         }
         // FURN — the same placement entry, plus the `KWDA` keywords a crafting bench is recognised
         // by (a `COBJ`'s `BNAM` names one of them) and Skyrim's `WBDT`, which says what the bench
-        // does (Fallout 4 authors its Bench Type alone). Every Skyrim and Fallout 4 base gets an entry, so an
-        // override that drops `WBDT` replaces it.
+        // does (Fallout 4 authors its Bench Type alone), and Fallout 4's and Starfield's `SNAM` marker
+        // parameters with the `MNAM` sleep flag (AIP-SEAT-007; the entry layout follows the record's form
+        // version). Every Skyrim and Fallout 4 base gets a workbench entry, and every Fallout 4 and Starfield
+        // base a marker entry, so an override that drops `WBDT` or `SNAM` replaces it.
         b"FURN" => {
             let remap = reader.get_form_id_remap();
             let workbench_data = matches!(index.game, GameKind::Skyrim | GameKind::Fallout4);
-            extract_records_with_modl(reader, end, b"FURN", statics, &mut |fid, subs| {
+            let authored_markers = authors_furniture_markers(index.game);
+            extract_records_with_modl_and_header(reader, end, b"FURN", statics, &mut |header, subs| {
+                let fid = header.form_id;
                 index.placed_object_keywords.insert(fid, kwda_keywords(subs, &remap));
                 if workbench_data {
                     index.workbenches.insert(fid, parse_workbench(subs));
+                }
+                if authored_markers {
+                    index.furniture_markers.insert(fid, parse_furniture_markers(subs, header.form_version, &remap));
                 }
             })?
         }

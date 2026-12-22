@@ -108,6 +108,7 @@ crates/plugin/src/esm/
         ├── ai.rs          PACK / QUST / DIAL / INFO / MESG / IDLE / CSTY
         ├── magic.rs       PERK / SPEL / MGEF / ENCH
         ├── effects.rs     AVIF / PROJ / EFSH / IMOD / EXPL / IPCT / IPDS / REPU
+        ├── furniture.rs   FO4 / Starfield FURN SNAM marker parameters + the kind rule (AIP-SEAT-007)
         └── equipment.rs   ARMA / BPTD / COBJ + parse_minimal_esm_record long-tail
 ```
 

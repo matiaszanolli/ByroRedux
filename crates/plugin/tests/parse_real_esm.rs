@@ -442,6 +442,65 @@ fn assert_expl_rows(
     index
 }
 
+/// AIP-SEAT-007 — every Fallout 4 and Starfield `FURN` carries a `SNAM` marker entry, and the resolved kinds
+/// follow the `MNAM` sleep flag and the seat keywords. Counts measured 2026-12-22 on the vanilla masters
+/// (Fallout 4: 598 `FURN`, 760 markers, 108 beds, 126 seats, 4 leans; Starfield: 899 `FURN` at form version 581,
+/// 844 with 976 markers in 28-byte entries, 424 seats and 56 beds).
+#[test]
+#[ignore = "needs Fallout 4 and Starfield game data on disk"]
+fn fo4_and_starfield_furn_markers_resolve_to_seats_and_beds() {
+    use byroredux_core::ecs::components::FurnitureMarkerKind;
+    let census = |master: &std::path::Path, game: GameKind| {
+        let bytes = std::fs::read(master).unwrap_or_else(|e| panic!("read {master:?}: {e}"));
+        let index = parse_esm(&bytes).unwrap_or_else(|e| panic!("parse {master:?}: {e}"));
+        assert_eq!(index.game, game);
+        let (mut furn, mut with_markers, mut markers) = (0usize, 0usize, 0usize);
+        let (mut sit, mut sleep, mut lean) = (0usize, 0usize, 0usize);
+        for (base, authored) in &index.furniture_markers {
+            furn += 1;
+            with_markers += usize::from(!authored.markers.is_empty());
+            markers += authored.markers.len();
+            if let Some(furniture) = index.authored_furniture(*base) {
+                match furniture.markers[0].kind {
+                    FurnitureMarkerKind::Sit => sit += 1,
+                    FurnitureMarkerKind::Sleep => sleep += 1,
+                    FurnitureMarkerKind::Lean => lean += 1,
+                    FurnitureMarkerKind::Other => panic!("{base:08X}: an Other furniture attaches nothing"),
+                }
+            }
+        }
+        eprintln!("[{game:?}] FURN={furn} with_markers={with_markers} markers={markers} sit={sit} sleep={sleep} lean={lean}");
+        (index, furn, with_markers, markers, sit, sleep, lean)
+    };
+
+    if let Some(data) = data_dir(test_paths::FO4_ENV, test_paths::FO4_DEFAULT) {
+        let (index, furn, with_markers, markers, sit, sleep, lean) = census(&data.join("Fallout4.esm"), GameKind::Fallout4);
+        assert_eq!((furn, with_markers, markers), (598, 598, 760));
+        assert_eq!((sit, sleep, lean), (126, 108, 4));
+        // `NpcBenchHighTechMetalBenchSit01`: one Sit marker two units behind the origin, turned a quarter circle.
+        let bench = index.authored_furniture(0x0005_1C9B).expect("a seat");
+        assert_eq!(bench.markers.len(), 1);
+        assert_eq!(bench.markers[0].kind, FurnitureMarkerKind::Sit);
+        assert_eq!(bench.markers[0].heading_z_radians, Some(std::f32::consts::FRAC_PI_2));
+        // `WorkshopNpcBedVaultLay01DblNoEdit`: a double bed.
+        let bed = index.authored_furniture(0x0024_9040).expect("a bed");
+        assert_eq!(bed.markers.len(), 2);
+        assert!(bed.markers.iter().all(|marker| marker.kind == FurnitureMarkerKind::Sleep));
+    } else {
+        eprintln!("[FO4/FURN] skipping: game data unavailable");
+    }
+    if let Some(data) = data_dir(test_paths::STARFIELD_ENV, test_paths::STARFIELD_DEFAULT) {
+        let (index, furn, with_markers, markers, sit, sleep, lean) = census(&data.join("Starfield.esm"), GameKind::Starfield);
+        assert_eq!((furn, with_markers, markers), (899, 844, 976));
+        assert_eq!((sit, sleep, lean), (424, 56, 0));
+        // `NPCInvCrowdCouchSit_Free`: the 28-byte entry's offset and exit types.
+        let couch = index.furniture_markers.get(&0x0001_6AE4).expect("a couch");
+        assert_eq!((couch.markers[0].offset, couch.markers[0].exit_types), ([0.0, 0.049_999_997, 0.0], Some(0xED)));
+    } else {
+        eprintln!("[Starfield/FURN] skipping: game data unavailable");
+    }
+}
+
 /// #2905 — FNAM is a display/coercion hint; FLTV is always an IEEE f32.
 #[test]
 #[ignore = "needs FNV game data on disk"]

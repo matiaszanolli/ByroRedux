@@ -955,6 +955,7 @@ pub(super) fn spawn_synth_child(
     );
     if !placement_disabled {
         crate::crime::stamp_sleep_furniture(world, placement_root, child_form_id, record_index);
+        stamp_authored_furniture(world, placement_root, child_form_id, record_index);
     }
     accum.entity_count += count;
     // Skyrim's placed river/stream sections are activators whose `WNAM`

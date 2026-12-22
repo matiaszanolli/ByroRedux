@@ -8,7 +8,7 @@
 //! internal walkers outside the crate.
 
 use super::super::cell::{build_static_object_from_subs, StaticObject};
-use super::super::reader::{EsmReader, GameKind, SubRecord};
+use super::super::reader::{EsmReader, GameKind, RecordHeader, SubRecord};
 use super::misc::{parse_dial, parse_dlbr, parse_info, parse_qust, parse_scen};
 use super::{DialRecord, DlbrRecord, QustRecord, ScenRecord};
 use anyhow::Result;
@@ -41,6 +41,21 @@ pub(super) fn extract_records_with_modl_and_flags(
     statics: &mut HashMap<u32, StaticObject>,
     f: &mut dyn FnMut(u32, u32, &[SubRecord]),
 ) -> Result<()> {
+    extract_records_with_modl_and_header(reader, end, expected_type, statics, &mut |header, subs| {
+        f(header.form_id, header.flags, subs)
+    })
+}
+
+/// As [`extract_records_with_modl_and_flags`], handing the closure the whole record header: a layout that
+/// moved with the record's form version (the `FURN` `SNAM` marker stride, AIP-SEAT-007) reads
+/// [`RecordHeader::form_version`] from it.
+pub(super) fn extract_records_with_modl_and_header(
+    reader: &mut EsmReader,
+    end: usize,
+    expected_type: &[u8; 4],
+    statics: &mut HashMap<u32, StaticObject>,
+    f: &mut dyn FnMut(&RecordHeader, &[SubRecord]),
+) -> Result<()> {
     extract_records_with_modl_inner(reader, end, expected_type, statics, f, 0)
 }
 
@@ -49,7 +64,7 @@ fn extract_records_with_modl_inner(
     end: usize,
     expected_type: &[u8; 4],
     statics: &mut HashMap<u32, StaticObject>,
-    f: &mut dyn FnMut(u32, u32, &[SubRecord]),
+    f: &mut dyn FnMut(&RecordHeader, &[SubRecord]),
     depth: u32,
 ) -> Result<()> {
     let remap = reader.get_form_id_remap();
@@ -79,7 +94,7 @@ fn extract_records_with_modl_inner(
                 statics.insert(header.form_id, stat);
             }
             // Records-side: typed parser.
-            f(header.form_id, header.flags, &subs);
+            f(&header, &subs);
         } else {
             reader.skip_record(&header);
         }

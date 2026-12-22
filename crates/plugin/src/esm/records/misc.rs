@@ -26,6 +26,7 @@
 //! - [`imagespace`] — animated `IMAD` lens and color-grade curves
 //! - [`equipment`] — `ARMA` / `BPTD` / `COBJ` / `SLGM` /
 //!   `MinimalEsmRecord`, and the `FURN` `WBDT` workbench data
+//! - [`furniture`] — the Fallout 4 / Starfield `FURN` `SNAM` marker parameters (AIP-SEAT-007)
 //!
 //! Per-game bit layouts vary on the LGTM + DATA / HDPT / EYES / HAIR
 //! records past Skyrim; the stubs parse the FO3/FNV byte layout and
@@ -37,6 +38,7 @@ mod character;
 pub mod dialogue;
 mod effects;
 mod equipment;
+mod furniture;
 pub(crate) use equipment::parse_bptd_for_game;
 mod imagespace;
 mod location;
@@ -73,6 +75,10 @@ pub use equipment::{
     parse_workbench_starfield,
     ArmaRecord, BptdPart, BptdRecord, CobjRecord, MinimalEsmRecord, RspjRecord, SlgmRecord, WorkbenchData,
     DEFAULT_BODY_PART_DATA, PLAYER_BODY_PART_DATA,
+};
+pub use furniture::{
+    authors_furniture_markers, furniture_marker_kind, parse_furniture_markers, FurnitureMarkerParams, FurnitureMarkers,
+    LEAN_KEYWORDS, MNAM_IS_SLEEP_FURNITURE, SIT_KEYWORDS,
 };
 pub use imagespace::{parse_imad, ImadColorKey, ImadRecord, ImadScalarKey};
 pub use location::{carried as lctn_carried, parse_lctn, LctnRecord, LctnRefTables};
