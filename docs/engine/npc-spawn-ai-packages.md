@@ -191,22 +191,35 @@ gates 26 other vanilla packages, 16 of them on the Workshop settler flags (`work
 `bIsWorker_var`, `bNewSettler_var`): the engine runs no Workshop script, so those read 0 until something writes them, and a package that
 needs `== 1` is refuted where the fail-open used to select it.
 
-A `Sit` leaf installs the Eat runtime (AIP-TREE-004): the actor walks to the placed reference its `Target` input names
-and takes that furniture's sit marker, the Travel-to-furniture rule applied to a leaf whose whole job is the seat. A
-target that is not a placed reference (a keyword link, a quest alias, an object type, the actor itself) has no
-reference at install, so the leaf declines as `unresolved-input`; `UseIdleMarker` stays `no-runtime`. Skyrim's
+A `Sit` leaf installs the Eat runtime (AIP-TREE-004): the actor walks to the furniture its `Target` input names and
+takes that piece's sit marker, the Travel-to-furniture rule applied to a leaf whose whole job is the seat. The target
+is a placed reference, or the actor's own link under a keyword (below); a quest alias, an object type or the actor itself
+has no reference to walk to, so the leaf declines as `unresolved-input`. `UseIdleMarker` stays `no-runtime`. Skyrim's
 `SitTarget` template (`Sit`, `Wait`) was 138 NPC package edges across 100 packages that declined whole; 296 of the 341
 `Sit` targets in `Skyrim.esm` name a reference (every one authors a distance of 0, so the seat search keeps its default
 radius). In `RiftenHaelgasBunkhouse` Haelga now walks to her chair and sits on `chair_leftenter.hkx` under
 `RiftenHaelgaWork0x0` (`pack.ambient` reads `installs`, the log line is `[m42] eat npc=… seated at furn=…`, her
-`AnimationPlayer` is parked on the clip's last frame). No Fallout 4 actor changes: the Encounter Manager's sleepers name their
-furniture by keyword link (`0x66510`), and the FO4 seat clip does not exist yet.
+`AnimationPlayer` is parked on the clip's last frame).
 
-What keeps the 529 linked, unblocked sleepers awake is the package's own tree: its `Sit` target is that keyword link,
-which needs a keyword-aware Near Linked Reference anchor (`PLDT` type 6 carries the keyword in Skyrim and later, and
-the plugin decode drops it into `PackLocationTarget::Other`), then FO4 `FURN` seat positions (AIP-SEAT-007) and the
-furniture state of the behaviour graph (AIP-SIT-003), and its `Eat` leaf tests 612 `GetNumericPackageData`, which needs
-the package's own data inputs.
+**Near Linked Reference carries its keyword.** From Skyrim on, a `PLDT` of type 6 holds the link's KYWD (xEdit `wbPLDT`
+`{6} 'Keyword'`; 175 of Skyrim's 244 type-6 locations and most of Fallout 4's name one, while FO3's 59 and FNV's 238 all
+author 0). The plugin decodes it as `PackLocationTarget::LinkedReference(keyword)`, remapped to load-order space, where
+it used to be kept raw in `Other` and ignored; a `Sit` leaf's Linked Reference target is the same keyword. The anchor is
+`EatSleepLocation::NearLinkedReference(keyword)`: a keyword names that link exactly, through the keyword-aware lookup
+conditions and scripts use (`byroredux_scripting::linked_ref`, so a script's `SetLinkedRef` wins over the authored
+edge), and `0` keeps the registry's older rule, the unkeyworded link else the first, which is all FO3 and FNV author.
+A keyword the actor has no link under stays unresolved and is retried, never answered with another link. The Travel
+leaf installs for such a location too (the flat Travel already resolved its linked anchor each tick). In
+`MarkarthWizardsQuarters03`, `dunMarkarthWizard_GuardsStayAtLinkedRef` was `Travel unresolved-input`; the four guards
+now each walk 110-125 units to their own link's position and stop. Install census (`real_*_esm_package_install_counts`,
+`PKID`-referenced packages, 2026-12-22): Skyrim 2,061 of 2,315 (1,909 after #7736), FO4 662 of 723 (506), FNV unchanged at
+1,907 of 1,966.
+
+On Fallout 4's `AndrewStation01` the four Encounter Manager sleepers now install the package (`NearLinkedReference(0x66510)`)
+and walk to their link target (they were placed 45-246 units from it), then stand at it: there is no FO4 seat clip, so
+nothing lies down. What keeps them from sleeping is FO4 `FURN` seat positions (AIP-SEAT-007), the furniture state of the
+behaviour graph (AIP-SIT-003), and the package's `Eat` leaf, which tests 612 `GetNumericPackageData` and so needs the
+package's own data inputs.
 
 Selection (`select_active_package`, `npc_spawn/ai_package.rs`) runs at spawn
 and again from `ambient_ai_package_system`, once per in-game minute and on

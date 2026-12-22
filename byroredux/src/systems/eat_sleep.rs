@@ -454,12 +454,15 @@ pub(crate) fn resolve_anchor(
         EatSleepLocation::NearReference(form_id) => {
             super::travel::resolve_near_reference_target(world, Some(form_id))
         }
-        // #5500 — the target of the actor's own XLKR edge, through the
-        // same registry the scene runtime reads (keyword 0 = the default
-        // link, preferred over named edges).
-        EatSleepLocation::NearLinkedReference => {
-            let linked = linked_package_reference(world, npc)?;
-            world.try_resource::<PackageTargetRegistry>()?.position(linked)
+        // #5500 — the target of the actor's own XLKR edge: the registry's
+        // position where it holds one, else the loaded target's own (a script's
+        // link can name a reference no package or link of the ESM did).
+        EatSleepLocation::NearLinkedReference(keyword) => {
+            let linked = linked_package_reference(world, npc, keyword)?;
+            world
+                .try_resource::<PackageTargetRegistry>()
+                .and_then(|registry| registry.position(linked))
+                .or_else(|| super::travel::resolve_near_reference_target(world, Some(linked)))
         }
         EatSleepLocation::InCell(cell_form_id) => {
             cell_is_resident(world, cell_form_id).then_some(current)
@@ -474,9 +477,15 @@ pub(crate) fn resolve_anchor(
     }
 }
 
-/// The form targeted by a Near Linked Reference package's authored XLKR edge.
-pub(super) fn linked_package_reference(world: &World, actor: EntityId) -> Option<u32> {
+/// The form targeted by a Near Linked Reference package's XLKR edge under `keyword`. A keyword names its link
+/// exactly, through the keyword-aware lookup conditions and scripts use (`byroredux_scripting::linked_ref`, a
+/// script's `SetLinkedRef` over the authored edge); keyword `0` — all FO3 and FNV author — keeps the registry's
+/// rule: the unkeyworded link, else the first one.
+pub(super) fn linked_package_reference(world: &World, actor: EntityId, keyword: u32) -> Option<u32> {
     let actor_form = entity_global_form_id(world, actor)?;
+    if keyword != 0 {
+        return byroredux_scripting::linked_ref(world, actor_form, keyword);
+    }
     world.try_resource::<PackageTargetRegistry>()?.linked_reference(actor_form)
 }
 
@@ -701,7 +710,7 @@ mod tests {
             actor,
             EatBehavior {
                 radius: Some(512.0),
-                location: EatSleepLocation::NearLinkedReference,
+                location: EatSleepLocation::NearLinkedReference(0),
                 form_id: 0xAB,
             },
         );
@@ -712,6 +721,47 @@ mod tests {
             state.destination,
             Vec3::new(400.0, 0.0, 0.0),
             "the anchor is the XLKR target's position, not the actor's own"
+        );
+    }
+
+    /// A keyworded Near Linked Reference (the `PLDT` union from Skyrim on, a `Sit` leaf's Linked Reference target)
+    /// anchors on the link under that keyword, not on the first or the unkeyworded one; a keyword the actor has no
+    /// link under stays unresolved and is retried, never answered with another link or the actor's own position.
+    #[test]
+    fn a_keyworded_linked_reference_anchors_on_the_link_under_that_keyword() {
+        use byroredux_core::ecs::components::FormIdComponent;
+        use byroredux_core::form_id::{FormIdPair, LocalFormId, PluginId};
+
+        const SOURCE: u32 = 0x0100_0042;
+        const KEYWORD_A: u32 = 0x0100_0A01;
+        const KEYWORD_B: u32 = 0x0100_0B02;
+        let (mut world, actor) = setup();
+        world.register::<FormIdComponent>();
+        world.register::<byroredux_scripting::SceneAliasCandidate>();
+        let mut pool = byroredux_core::form_id::FormIdPool::default();
+        let fid = pool.intern(FormIdPair { plugin: PluginId::from_filename("Fallout4.esm"), local: LocalFormId(SOURCE) });
+        world.insert_resource(pool);
+        world.insert(actor, FormIdComponent(fid));
+        let links = vec![(KEYWORD_A, 0x0100_0099), (KEYWORD_B, 0x0100_00AA)];
+        world.insert(
+            actor,
+            byroredux_scripting::SceneAliasCandidate { reference_form_id: SOURCE, linked_refs: links.clone(), ..Default::default() },
+        );
+        byroredux_scripting::install_package_linked_references(&mut world, vec![(SOURCE, links)]);
+        byroredux_scripting::install_package_target_positions(
+            &mut world,
+            vec![(0x0100_0099, Vec3::new(400.0, 0.0, 0.0)), (0x0100_00AA, Vec3::new(-300.0, 0.0, 0.0))],
+        );
+        let anchor = |world: &World, keyword: u32| {
+            resolve_anchor(world, actor, Some(Vec3::ZERO), EatSleepLocation::NearLinkedReference(keyword))
+        };
+        assert_eq!(anchor(&world, KEYWORD_B), Some(Vec3::new(-300.0, 0.0, 0.0)), "the second link, by its keyword");
+        assert_eq!(anchor(&world, KEYWORD_A), Some(Vec3::new(400.0, 0.0, 0.0)));
+        assert_eq!(anchor(&world, 0x0100_0C03), None, "no link under that keyword: unresolved, not the first link");
+        assert_eq!(
+            anchor(&world, 0),
+            Some(Vec3::new(400.0, 0.0, 0.0)),
+            "keyword 0 keeps the registry's rule: no unkeyworded link, so the first"
         );
     }
 
@@ -1292,7 +1342,7 @@ mod tests {
             actor,
             EatBehavior {
                 radius: Some(512.0),
-                location: EatSleepLocation::NearLinkedReference,
+                location: EatSleepLocation::NearLinkedReference(0),
                 form_id: 0xAB,
             },
         );

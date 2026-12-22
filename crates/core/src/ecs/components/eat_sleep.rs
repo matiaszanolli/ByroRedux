@@ -42,11 +42,13 @@ pub enum EatSleepLocation {
     /// Location type 3 — the actor's [`EditorPlacement`].
     NearEditorLocation,
     /// #5500 — location type 6 (Near Linked Reference): the target of
-    /// the actor's own XLKR edge, resolved through the
-    /// `PackageTargetRegistry`. Unresolved until the link (or its
-    /// position) is resident — retried next tick, never cached as the
-    /// actor's current position.
-    NearLinkedReference,
+    /// the actor's own XLKR edge. The payload is the link's keyword (the
+    /// `PLDT` union from Skyrim on, a `Sit` leaf's Linked Reference target):
+    /// a keyword names that link exactly, and `0` — all FO3 and FNV author —
+    /// takes the unkeyworded link, else the first one. Unresolved until the
+    /// link (or its position) is resident — retried next tick, never cached
+    /// as the actor's current position.
+    NearLinkedReference(u32),
     /// Location type 2, and every type with no resolvable anchor here
     /// (4 Object ID, 5 Object Type, 7 Package Location, no `PLDT`):
     /// where the actor stands when the package takes over.

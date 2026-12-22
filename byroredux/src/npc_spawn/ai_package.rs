@@ -410,10 +410,8 @@ fn location_anchor(location: Option<PackLocation>) -> EatSleepLocation {
                 EatSleepLocation::NearEditorLocation
             }
             // #5500 — type 6 (Linked Ref) is resolvable: the actor's own
-            // XLKR edge, held by `PackageTargetRegistry`.
-            PackLocationTarget::Other(_) if location.location_type == 6 => {
-                EatSleepLocation::NearLinkedReference
-            }
+            // XLKR edge under the location's keyword (0 on FO3/FNV).
+            PackLocationTarget::LinkedReference(keyword) => EatSleepLocation::NearLinkedReference(keyword),
             _ => EatSleepLocation::NearCurrentLocation,
         },
         None => EatSleepLocation::NearCurrentLocation,
@@ -673,9 +671,9 @@ impl AmbientBehavior {
         let anchor_override = match self {
             Self::Sandbox { location, allow_sitting: true, .. } | Self::Wander { location, .. }
             | Self::Travel { location, .. } | Self::Guard { location, .. } | Self::Ambush { location, .. }
-                if location == EatSleepLocation::NearLinkedReference => Some(location),
+                if matches!(location, EatSleepLocation::NearLinkedReference(_)) => Some(location),
             Self::Escort { location, .. }
-                if matches!(location, EatSleepLocation::NearEditorLocation | EatSleepLocation::NearLinkedReference) => Some(location),
+                if matches!(location, EatSleepLocation::NearEditorLocation | EatSleepLocation::NearLinkedReference(_)) => Some(location),
             _ => None,
         };
         if let Some(location) = anchor_override {
@@ -2824,12 +2822,12 @@ mod tests {
         // (256), the ambush location a 1024 radius around the linked ref.
         let mut ambush = pack(0x100, PROCEDURE_AMBUSH, None);
         ambush.location = Some(PackLocation { location_type: 3, target: PackLocationTarget::Other(0), radius: 256 });
-        ambush.location2 = Some(PackLocation { location_type: 6, target: PackLocationTarget::Other(0), radius: 1024 });
+        ambush.location2 = Some(PackLocation { location_type: 6, target: PackLocationTarget::LinkedReference(0), radius: 1024 });
         let (world, actor) = setup_actor(10.0, vec![ambush]);
         assert_eq!(
             world.get::<AmbushBehavior>(actor).map(|behavior| *behavior),
             Some(AmbushBehavior {
-                zone: EatSleepLocation::NearLinkedReference,
+                zone: EatSleepLocation::NearLinkedReference(0),
                 zone_radius: 1024.0,
                 target_form_id: None,
             })

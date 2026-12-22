@@ -182,10 +182,11 @@ pub struct PackLocation {
 }
 
 /// The `union` half of PLDT — its meaning depends on the Location Type
-/// enum. Only types 0/1/4 carry a resolvable FormID per the FO3/FNV spec;
-/// types 2/3/6/7 (Near Current Location / Near Editor Location / Near
-/// Linked Reference / At Package Location) are self-referential to the
-/// runtime actor or package and carry no FormID to look up.
+/// enum. Types 0/1/4 carry a resolvable FormID per the FO3/FNV spec; type 6
+/// (Near Linked Reference) carries the link's KYWD from Skyrim on. Types
+/// 2/3/7 (Near Current Location / Near Editor Location / At Package
+/// Location) are self-referential to the runtime actor or package and carry
+/// no FormID to look up.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PackLocationTarget {
     /// Type 0 — Near Reference. FormID of a REFR/PGRE/PMIS/ACHR/ACRE/PLYR.
@@ -196,10 +197,15 @@ pub enum PackLocationTarget {
     /// STAT/FURN/CREA/SPEL/NPC_/CONT/ARMO/AMMO/MISC/WEAP/BOOK/KEYM/
     /// ALCH/LIGH/…).
     ObjectId(u32),
+    /// Type 6 — Near Linked Reference. The KYWD FormID of the link
+    /// (xEdit `wbPLDT` `{6} 'Keyword'`, Skyrim and later), remapped to load-
+    /// order space; `0` is the unkeyworded link, and is all FO3 and FNV
+    /// author (59 and 238 vanilla locations, every one `0`).
+    LinkedReference(u32),
     /// Types 2 (Near Current Location), 3 (Near Editor Location), 5
-    /// (Object Type — an enum value, not a FormID), 6 (Near Linked
-    /// Reference), 7 (At Package Location). The raw union bytes are kept
-    /// but not interpreted as a FormID.
+    /// (Object Type — an enum value, not a FormID), 7 (At Package
+    /// Location). The raw union bytes are kept but not interpreted as a
+    /// FormID.
     Other(u32),
 }
 
@@ -1042,9 +1048,7 @@ fn parse_location(
         0 => PackLocationTarget::NearReference(remap_fid(raw, remap)),
         1 => PackLocationTarget::InCell(remap_fid(raw, remap)),
         4 => PackLocationTarget::ObjectId(remap_fid(raw, remap)),
-        // Skyrim type 6 is a KYWD FormID, but the legacy public enum does
-        // not expose a keyword variant. Keep it raw here; typed scene
-        // package execution currently resolves specific references only.
+        6 => PackLocationTarget::LinkedReference(remap_fid(raw, remap)),
         _ => PackLocationTarget::Other(raw),
     };
     Some(PackLocation {
@@ -2432,13 +2436,12 @@ mod tests {
         );
     }
 
-    /// Types other than 0/1/4 (Near Current Location, Near Editor
-    /// Location, Object Type, Near Linked Reference, At Package
-    /// Location) carry no FormID — the raw union value passes through
-    /// unremapped as `Other`.
+    /// Types other than 0/1/4/6 (Near Current Location, Near Editor
+    /// Location, Object Type, At Package Location) carry no FormID — the
+    /// raw union value passes through unremapped as `Other`.
     #[test]
     fn parse_pack_reads_pldt_other_types_pass_through_raw() {
-        for location_type in [2u32, 3, 5, 6, 7] {
+        for location_type in [2u32, 3, 5, 7] {
             let data = pldt(location_type, 0x0009_9999, 128);
             let p = parse_pack(0x1, &[sub(b"PLDT", &data)], &None, GameKind::default());
             let loc = p.location.unwrap();
@@ -2467,6 +2470,23 @@ mod tests {
             p.location.unwrap().target,
             PackLocationTarget::NearReference((2u32 << 24) | 0x0000_5678)
         );
+    }
+
+    /// Type 6 (Near Linked Reference) carries the link's keyword (xEdit `wbPLDT`
+    /// `{6} 'Keyword'`): a plugin-local KYWD remaps like any FormID, and the
+    /// all-zero union FO3 and FNV author is the unkeyworded link, not a FormID.
+    #[test]
+    fn parse_pack_pldt_near_linked_reference_carries_its_keyword() {
+        let remap = crate::esm::reader::FormIdRemap::regular(2, vec![0]);
+        let local = (1u32 << 24) | 0x0000_5678;
+        let p = parse_pack(0x1, &[sub(b"PLDT", pldt(6, local, 128))], &Some(remap.clone()), GameKind::default());
+        let loc = p.location.unwrap();
+        assert_eq!(loc.location_type, 6);
+        assert_eq!(loc.target, PackLocationTarget::LinkedReference((2u32 << 24) | 0x0000_5678), "a keyword of the plugin itself");
+        let p = parse_pack(0x1, &[sub(b"PLDT", pldt(6, 0, 128))], &Some(remap), GameKind::default());
+        assert_eq!(p.location.unwrap().target, PackLocationTarget::LinkedReference(0), "the unkeyworded link stays 0");
+        let p = parse_pack(0x1, &[sub(b"PLDT", pldt(6, 0x0005_D5E7, 64))], &None, GameKind::default());
+        assert_eq!(p.location.unwrap().target, PackLocationTarget::LinkedReference(0x0005_D5E7));
     }
 
     fn ptdt(target_type: u32, raw: u32, count_or_distance: i32) -> Vec<u8> {

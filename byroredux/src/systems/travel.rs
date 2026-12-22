@@ -427,7 +427,12 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
             };
             let current = transform.translation;
             let state = state_q.as_ref().and_then(|q| q.get(entity)).copied();
-            let linked = world.has::<PackageAnchorOverride>(entity);
+            // The anchor override's keyword (0 unless it is a keyworded Near Linked Reference).
+            let anchor_keyword = world.get::<PackageAnchorOverride>(entity).map(|anchor| match anchor.0 {
+                EatSleepLocation::NearLinkedReference(keyword) => keyword,
+                _ => 0,
+            });
+            let linked = anchor_keyword.is_some();
             let needs_route = state.is_none() || !scratch.routed.contains(&entity);
             if needs_route
                 && let Some(wait) = scratch.unroutable.get_mut(&entity) {
@@ -438,7 +443,7 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
                     scratch.unroutable.remove(&entity);
                 }
             let target_form_id = if linked && needs_route {
-                let Some(target) = super::eat_sleep::linked_package_reference(world, entity) else {
+                let Some(target) = super::eat_sleep::linked_package_reference(world, entity, anchor_keyword.unwrap_or(0)) else {
                     scratch.unroutable.insert(entity, ANCHOR_RETRY_SECS);
                     continue;
                 };
@@ -1025,7 +1030,7 @@ mod tests {
         world.insert(actor, FormIdComponent(fid));
         world.insert(actor, Transform::from_translation(Vec3::ZERO));
         world.insert(actor, TravelBehavior { radius: None, target_form_id: None, form_id: 0x42, near_editor_location: false });
-        world.insert(actor, PackageAnchorOverride(EatSleepLocation::NearLinkedReference));
+        world.insert(actor, PackageAnchorOverride(EatSleepLocation::NearLinkedReference(0)));
         let mut tick = make_travel_system();
         tick(&world, 0.1);
         assert!(!world.has::<TravelState>(actor));

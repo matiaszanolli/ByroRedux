@@ -223,8 +223,9 @@ fn leaf_behavior(
                 .filter(|radius| *radius > 0.0),
             actor_form_id,
         }),
-        // AIP-TREE-002: a destination that is a reference, or the actor's own place (the flat Travel's two
-        // cases). A destination that is a quest alias or a keyword link has no reference at install time.
+        // AIP-TREE-002: a destination that is a reference, the actor's own place, or its link under the
+        // location's keyword (the flat Travel's cases). The link is resolved each tick against the actor's own
+        // XLKR edge, so it needs no reference at install; a quest alias has none and is declined.
         "Travel" => {
             let location = location.ok_or(LeafDecline::UnresolvedInput)?;
             match location.target {
@@ -239,6 +240,12 @@ fn leaf_behavior(
                     target_form_id: None,
                     actor_form_id,
                     // Type 3 is Near Editor Location (#7225), type 2 Near Current Location.
+                    location: location_anchor(Some(location)),
+                }),
+                PackLocationTarget::LinkedReference(_) => Ok(AmbientBehavior::Travel {
+                    radius: radius_of(location),
+                    target_form_id: None,
+                    actor_form_id,
                     location: location_anchor(Some(location)),
                 }),
                 _ => Err(LeafDecline::UnresolvedInput),
@@ -327,17 +334,19 @@ fn leaf_behavior(
         "Wander" => Err(LeafDecline::NotRootLeaf),
         // AIP-TREE-004: sit on the furniture the leaf's Target names. The Eat runtime is the seat runtime: it
         // walks to the reference and takes its sit marker (the Travel-to-furniture rule, applied to a leaf whose
-        // only job is the seat), so no second walk-then-seat system exists. The target is a placed reference; a
-        // keyword link, an alias, an object type or the actor itself is resolved at run time and has no
-        // reference at install (Travel's rule), so the leaf is declined for that. Vanilla Sit targets author a
-        // distance of 0 on every game; an authored one bounds the seat search.
+        // only job is the seat), so no second walk-then-seat system exists. The target is a placed reference, or
+        // the actor's own link under a keyword, which the runtime resolves each tick like a Near Linked Reference
+        // location (the link may not be resident at install); an alias, an object type or the actor itself has no
+        // reference to walk to, so the leaf is declined for that. Vanilla Sit targets author a distance of 0 on
+        // every game; an authored one bounds the seat search.
         "Sit" => {
             let target = target_input(&inputs).ok_or(LeafDecline::UnresolvedInput)?;
-            Ok(AmbientBehavior::Eat {
-                radius: target_distance(target),
-                location: EatSleepLocation::NearReference(target_reference(target).ok_or(LeafDecline::UnresolvedInput)?),
-                actor_form_id,
-            })
+            let location = match target.target {
+                PackDataTargetKind::SpecificReference(form_id) => EatSleepLocation::NearReference(form_id),
+                PackDataTargetKind::LinkedReference(keyword) => EatSleepLocation::NearLinkedReference(keyword),
+                _ => return Err(LeafDecline::UnresolvedInput),
+            };
+            Ok(AmbientBehavior::Eat { radius: target_distance(target), location, actor_form_id })
         }
         // UseIdleMarker waits on the furniture state of the behaviour graph (AIP-SIT-003); the rest have none.
         _ => Err(LeafDecline::NoRuntime),
@@ -440,7 +449,18 @@ mod tests {
             Ok(AmbientBehavior::Travel { radius: None, target_form_id: None, actor_form_id: 0xAA, location: EatSleepLocation::NearEditorLocation }),
             "#7225: type 3 is Near Editor Location"
         );
-        for (location_type, target) in [(1, PackLocationTarget::InCell(0x40)), (6, PackLocationTarget::Other(0)), (12, PackLocationTarget::Other(0))] {
+        let (package, template) = tree(vec![leaf("Travel", &[0], vec![])], vec![location(0, 6, PackLocationTarget::LinkedReference(0x5D5FF), 1024)]);
+        assert_eq!(
+            decide(&package, &template, None, &world),
+            Ok(AmbientBehavior::Travel {
+                radius: Some(1024.0),
+                target_form_id: None,
+                actor_form_id: 0xAA,
+                location: EatSleepLocation::NearLinkedReference(0x5D5FF)
+            }),
+            "type 6: the actor's link under the location's keyword, resolved at run time"
+        );
+        for (location_type, target) in [(1, PackLocationTarget::InCell(0x40)), (12, PackLocationTarget::Other(0))] {
             let (package, template) = tree(vec![leaf("Travel", &[0], vec![])], vec![location(0, location_type, target, 0)]);
             assert_eq!(
                 decide(&package, &template, None, &world),
@@ -506,10 +526,16 @@ mod tests {
             decide(&package, &template, None, &world),
             Ok(AmbientBehavior::Sleep { radius: Some(128.0), location: EatSleepLocation::NearReference(0x77), actor_form_id: 0xAA })
         );
-        let (package, template) = tree(vec![leaf("Eat", &[0], vec![])], vec![location(0, 6, PackLocationTarget::Other(0), 0)]);
+        let (package, template) = tree(vec![leaf("Eat", &[0], vec![])], vec![location(0, 6, PackLocationTarget::LinkedReference(0), 0)]);
         assert_eq!(
             decide(&package, &template, None, &world),
-            Ok(AmbientBehavior::Eat { radius: None, location: EatSleepLocation::NearLinkedReference, actor_form_id: 0xAA })
+            Ok(AmbientBehavior::Eat { radius: None, location: EatSleepLocation::NearLinkedReference(0), actor_form_id: 0xAA })
+        );
+        let (package, template) = tree(vec![leaf("Sleep", &[0], vec![])], vec![location(0, 6, PackLocationTarget::LinkedReference(0x5D5E7), 96)]);
+        assert_eq!(
+            decide(&package, &template, None, &world),
+            Ok(AmbientBehavior::Sleep { radius: Some(96.0), location: EatSleepLocation::NearLinkedReference(0x5D5E7), actor_form_id: 0xAA }),
+            "Skyrim and later: the PLDT union is the link's keyword"
         );
         let (package, template) = tree(vec![leaf("Wander", &[0], vec![])], loc.clone());
         assert_eq!(
@@ -536,9 +562,10 @@ mod tests {
         );
     }
 
-    /// AIP-TREE-004 -- a Sit leaf seats the actor on the furniture its Target names, through the Eat runtime; a
-    /// target that is not a placed reference (a keyword link, an alias, the actor) or an absent one declines the
-    /// leaf as unresolved input, not as missing runtime, and the `Wait` after it is never reached.
+    /// AIP-TREE-004 -- a Sit leaf seats the actor on the furniture its Target names, through the Eat runtime: a
+    /// placed reference, or the actor's link under a keyword. A target with no reference to walk to (an alias, an
+    /// object type, the actor) or an absent one declines the leaf as unresolved input, not as missing runtime, and
+    /// the `Wait` after it is never reached.
     #[test]
     fn a_sit_leaf_seats_the_actor_on_its_target_furniture() {
         let world = world();
@@ -554,8 +581,13 @@ mod tests {
             Ok(AmbientBehavior::Eat { radius: Some(96.0), location: EatSleepLocation::NearReference(0x4321), actor_form_id: 0xAA }),
             "an authored distance bounds the seat search"
         );
+        let (package, template) = tree(sit_wait(), vec![target(0, PackDataTargetKind::LinkedReference(0x66510), 0)]);
+        assert_eq!(
+            decide(&package, &template, None, &world),
+            Ok(AmbientBehavior::Eat { radius: None, location: EatSleepLocation::NearLinkedReference(0x66510), actor_form_id: 0xAA }),
+            "the Encounter Manager's sleep link: resolved against the actor's own XLKR edge each tick"
+        );
         for kind in [
-            PackDataTargetKind::LinkedReference(0x66510),
             PackDataTargetKind::ReferenceAlias(2),
             PackDataTargetKind::ObjectType(4),
             PackDataTargetKind::SelfTarget,
