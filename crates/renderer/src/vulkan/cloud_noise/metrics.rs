@@ -25,12 +25,17 @@
 //!   a sheet had before the fix and as shipped, alternating in one command
 //!   buffer, with a same-shader pair for the noise floor. See [`cost_table`].
 //!
+//! * **Shading** (#7940) — the colour the march gives a view of a sheet, how much structure
+//!   it holds at three scales, and the same with one part of the shading taken away. See
+//!   [`shade_table`].
+//!
 //! Run:
 //! `cargo test -p byroredux-renderer --lib cloud_deck_metrics -- --ignored --nocapture`
 //! `cargo test -p byroredux-renderer --lib cloud_deck_motion -- --ignored --nocapture`
 //! `cargo test -p byroredux-renderer --lib cloud_deck_consistency -- --ignored --nocapture`
 //! `CLOUD_SECTION_DIR=<folder> cargo test -p byroredux-renderer --lib cloud_deck_section -- --ignored --nocapture`
 //! `cargo test -p byroredux-renderer --lib cloud_deck_cost -- --ignored --nocapture`
+//! `CLOUD_SECTION_DIR=<folder> cargo test -p byroredux-renderer --lib cloud_deck_shade -- --ignored --nocapture`
 
 use super::CloudNoiseVolumes;
 use crate::shader_constants::{
@@ -137,6 +142,8 @@ struct Passes {
     /// The deck read on a plane, once for each of [`PROBES`].
     probes: Vec<Probe>,
     costs: Costs,
+    /// The view of the colour the march gives, once for each of [`SHADES`].
+    shades: Vec<Pass>,
 }
 
 /// What [`cost_table`] times besides `Passes::shadow`: the march as the engine pays it, and the
@@ -187,6 +194,45 @@ const PROBES: [(&str, &[Patch]); 5] = [
     (
         "opening 0.8, slope 3",
         &[("shader_constants.glsl", "#define CLOUD_SHEET_OPENING 0.5", "#define CLOUD_SHEET_OPENING 0.8")],
+    ),
+];
+/// How [`shade_table`] reads the march: the shader as shipped, then controls that each take one
+/// part of the shading away or give the sheet one thing a cumulus has.
+const SHADES: [(&str, &[Patch]); 7] = [
+    ("shipping", &[]),
+    (
+        "sky light even",
+        &[("clouds.glsl", "vec3 sky_light = ambient * sky_share;", "vec3 sky_light = ambient;")],
+    ),
+    (
+        "no sky light",
+        &[("clouds.glsl", "vec3 sky_light = ambient * sky_share;", "vec3 sky_light = vec3(0.0);")],
+    ),
+    (
+        "no sun",
+        &[(
+            "clouds.glsl",
+            "vec3 sun_radiance = sun_illuminance * (sun_gain * sheet_sun);",
+            "vec3 sun_radiance = vec3(0.0);",
+        )],
+    ),
+    (
+        "sun at full strength",
+        &[(
+            "clouds.glsl",
+            "float sheet_sun = mix(CLOUD_SHEET_SUN, 1.0, cloud_cumulus_share(morphology));",
+            "float sheet_sun = 1.0;",
+        )],
+    ),
+    ("erosion as cumulus", &[("clouds.glsl", "mix(0.4, 1.0, cumulus)", "1.0")]),
+    // The sky light a cumulus takes, which follows the cloud's own depth, for a sheet too.
+    (
+        "sky light as cumulus",
+        &[(
+            "clouds.glsl",
+            "    sky_share = mix(\n        sheet_share,\n        mix(1.0, sqrt(max(1.0 - depth, 0.0)), CLOUD_AMBIENT_OCCLUSION),\n        cumulus);",
+            "    sky_share = mix(1.0, sqrt(max(1.0 - depth, 0.0)), CLOUD_AMBIENT_OCCLUSION);",
+        )],
     ),
 ];
 /// A plan view's pixels and metres a pixel, and a vertical section's: the same scale on both axes.
@@ -1361,6 +1407,198 @@ unsafe fn cost_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
     Ok(())
 }
 
+// ---------------------------------------------------------------------------
+// #7940: why the cloudy sheet types look flat
+//
+// The march's colour for a view 14° up, as `shade.comp` writes it, for the sky the
+// capture sheet drew. Over the pixels the cloud covers (opacity 0.9 or more): the
+// mean luminance, how far the dark and the light of the cloud lie apart (the 90th
+// percentile over the 10th), how much structure the shading holds at three scales
+// (the root-mean-square of the luminance's difference from the cloud-only mean over a
+// window, over the mean) and how many neighbouring pixels differ by a step. The same
+// at three scales for the distance to the scattering. Rows follow each of
+// [`SHADES`]: the shipped shader, then a control each that takes one part of the
+// shading away or gives the sheet one thing a cumulus has.
+// ---------------------------------------------------------------------------
+
+/// The light a weather gives its clouds: the dome's radiance at zenith, horizon and below, the
+/// sun's illuminance and its elevation, as the engine's `sky.dump` printed them for the capture
+/// sheet's weathers at 16:30. The other tables read opacity and need none of it; the colour the
+/// march gives is mostly sky light, which an empty dome would drop.
+struct SkyLight {
+    zenith: [f32; 3],
+    horizon: [f32; 3],
+    lower: [f32; 3],
+    illuminance: [f32; 3],
+    sun_up_deg: f32,
+}
+
+/// Weather `0000015E`, the cloudy sky: sun direction y 0.574.
+const CLOUDY_LIGHT: SkyLight = SkyLight {
+    zenith: [0.126, 0.209, 0.250],
+    horizon: [0.361, 0.408, 0.291],
+    lower: [0.461, 0.556, 0.464],
+    illuminance: [0.940, 0.878, 0.587],
+    sun_up_deg: 35.0,
+};
+
+/// Weather `001237D7`, the pleasant sky: sun direction y 0.625.
+const PLEASANT_LIGHT: SkyLight = SkyLight {
+    zenith: [0.047, 0.065, 0.219],
+    horizon: [0.716, 0.669, 0.621],
+    lower: [0.109, 0.167, 0.353],
+    illuminance: [1.000, 0.790, 0.505],
+    sun_up_deg: 38.7,
+};
+
+/// Skies read: name, coverage, cloud type and the light. The cloudy weather's own choice (0.352)
+/// stands between the types forced on it.
+const SHADE_SKIES: [(&str, f32, f32, &SkyLight); 7] = [
+    ("cloudy, type 0", 0.70, 0.0, &CLOUDY_LIGHT),
+    ("cloudy, type 0.5", 0.70, 0.5, &CLOUDY_LIGHT),
+    ("cloudy, as chosen (0.352)", 0.70, 0.352, &CLOUDY_LIGHT),
+    ("cloudy, type 1", 0.70, 1.0, &CLOUDY_LIGHT),
+    ("pleasant, type 0", 0.40, 0.0, &PLEASANT_LIGHT),
+    ("pleasant, type 0.5", 0.40, 0.5, &PLEASANT_LIGHT),
+    ("pleasant, type 1", 0.40, 1.0, &PLEASANT_LIGHT),
+];
+const SHADE_PITCH_DEG: f32 = 14.0;
+
+/// A sky for [`shade_table`]: the deck's own state, lit by `light`.
+fn shade_sky(coverage: f32, cloud_type: f32, origin: [f32; 2], light: &SkyLight) -> SkyCubeParams {
+    let mut sky = dome(coverage, 0.0, 0.0, 0.0, cloud_type, origin, light.sun_up_deg);
+    let vec4 = |[r, g, b]: [f32; 3]| [r, g, b, 0.0];
+    sky.sky_zenith = vec4(light.zenith);
+    sky.sky_horizon = vec4(light.horizon);
+    sky.sky_lower = vec4(light.lower);
+    sky.sun_illuminance = vec4(light.illuminance);
+    sky
+}
+/// Window radii, pixels, for the structure at fine, middle and coarse scales.
+const SHADE_RADII_PX: [usize; 3] = [3, 12, 48];
+/// Two neighbours differ by a step when their luminances differ by more than this share.
+const SHADE_STEP: f32 = 0.05;
+/// Every this many cloud pixels go into the percentiles.
+const SHADE_PERCENTILE_STRIDE: usize = 7;
+
+/// The mean of `values` over the pixels `mask` covers within `radius` of each, `0` where none is.
+fn masked_blur(values: &[f32], mask: &[f32], [w, h]: [usize; 2], radius: usize) -> Vec<f32> {
+    let weighted: Vec<f32> = values.iter().zip(mask).map(|(v, m)| v * m).collect();
+    let (num, den) = (box_blur(&weighted, w, h, radius), box_blur(mask, w, h, radius));
+    num.iter().zip(&den).map(|(n, d)| if *d > 0.0 { n / d } else { 0.0 }).collect()
+}
+
+/// What one sky and shading give over every view: sums to be divided out at the end.
+#[derive(Default)]
+struct Shading {
+    pixels: u64,
+    cloud: u64,
+    luma: f64,
+    lumas: Vec<f32>,
+    residual: [f64; 3],
+    depth_residual: [f64; 3],
+    pairs: u64,
+    steps: u64,
+}
+
+unsafe fn shade_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
+    // SAFETY: the whole body of the `unsafe fn`, under the caller's contract.
+    unsafe {
+        let size = VIEW.map(|v| v as usize);
+        let [w, h] = size;
+        println!(
+            "| Sky | Shading | Cloud px | Mean luma | p90/p10 | Structure {} px | {} px | {} px | Steps | Depth structure {} px (m) | {} px | {} px |\n|---|---|---|---|---|---|---|---|---|---|---|---|",
+            SHADE_RADII_PX[0], SHADE_RADII_PX[1], SHADE_RADII_PX[2], SHADE_RADII_PX[0], SHADE_RADII_PX[1], SHADE_RADII_PX[2]
+        );
+        for (sky_name, coverage, cloud_type, light) in SHADE_SKIES {
+            for (pass, (variant, _)) in passes.shades.iter().zip(SHADES) {
+                let mut sum = Shading::default();
+                for (o, origin) in ORIGINS.into_iter().enumerate() {
+                    for (a, azimuth) in AZIMUTHS_DEG.into_iter().enumerate() {
+                        let sky = || shade_sky(coverage, cloud_type, origin, light);
+                        let read = |rig: &mut Rig<'_>, channel: f32| -> Result<Vec<f32>> {
+                            let mut push = view_push_at(azimuth, SHADE_PITCH_DEG);
+                            push[3] = channel;
+                            rig.run(pass, sky(), &push)
+                        };
+                        let alpha = read(rig, 0.0)?;
+                        let luma = read(rig, 1.0)?;
+                        let depth: Vec<f32> = read(rig, 2.0)?.iter().map(|d| d * 16_384.0).collect();
+                        let mask: Vec<f32> = alpha.iter().map(|a| f32::from(*a >= OPAQUE)).collect();
+                        sum.pixels += mask.len() as u64;
+                        let covered = mask.iter().filter(|m| **m > 0.0).count();
+                        sum.cloud += covered as u64;
+                        let view_luma: f64 = luma.iter().zip(&mask).map(|(l, m)| f64::from(l * m)).sum();
+                        sum.luma += view_luma;
+                        for i in (0..mask.len()).step_by(SHADE_PERCENTILE_STRIDE) {
+                            if mask[i] > 0.0 {
+                                sum.lumas.push(luma[i]);
+                            }
+                        }
+                        for (k, radius) in SHADE_RADII_PX.into_iter().enumerate() {
+                            let (near, far) = (masked_blur(&luma, &mask, size, radius), masked_blur(&depth, &mask, size, radius));
+                            for i in 0..mask.len() {
+                                if mask[i] > 0.0 {
+                                    sum.residual[k] += f64::from((luma[i] - near[i]).powi(2));
+                                    sum.depth_residual[k] += f64::from((depth[i] - far[i]).powi(2));
+                                }
+                            }
+                        }
+                        for y in 0..h {
+                            for x in 0..w {
+                                let i = y * w + x;
+                                if mask[i] == 0.0 {
+                                    continue;
+                                }
+                                for j in [if x + 1 < w { Some(i + 1) } else { None }, if y + 1 < h { Some(i + w) } else { None }]
+                                    .into_iter()
+                                    .flatten()
+                                {
+                                    if mask[j] > 0.0 {
+                                        sum.pairs += 1;
+                                        sum.steps += u64::from((luma[j] - luma[i]).abs() > SHADE_STEP * luma[i].max(1.0e-4));
+                                    }
+                                }
+                            }
+                        }
+                        // The first view of each sky and shading, for the eye: the luminance over
+                        // twice the view's mean, and the distance over its far end.
+                        if o == 0 && a == 3 && covered > 0 {
+                            let scale = 2.0 * (view_luma / covered as f64) as f32;
+                            let name = |what: &str| format!("shade_{what}_{sky_name}_{variant}").replace([' ', ',', '(', ')'], "_");
+                            dump_grey(&name("luma"), VIEW, &luma.iter().zip(&mask).map(|(l, m)| l * m / scale).collect::<Vec<_>>())?;
+                            if variant == "shipping" {
+                                dump_grey(&name("depth"), VIEW, &depth.iter().zip(&mask).map(|(d, m)| (d - 4_000.0) / 8_000.0 * m).collect::<Vec<_>>())?;
+                            }
+                        }
+                    }
+                }
+                if sum.cloud == 0 {
+                    println!("| {sky_name} | {variant} | 0% | - | - | - | - | - | - | - | - | - |");
+                    continue;
+                }
+                let covered = sum.cloud as f64;
+                let mean = sum.luma / covered;
+                sum.lumas.sort_unstable_by(f32::total_cmp);
+                let percentile = |p: usize| sum.lumas[(sum.lumas.len() * p / 100).min(sum.lumas.len() - 1)];
+                let structure: Vec<String> =
+                    sum.residual.iter().map(|r| format!("{:.3}", (r / covered).sqrt() / mean)).collect();
+                let depth: Vec<String> =
+                    sum.depth_residual.iter().map(|r| format!("{:.0}", (r / covered).sqrt())).collect();
+                println!(
+                    "| {sky_name} | {variant} | {:.1}% | {mean:.4} | {:.2} | {} | {:.1}% | {} |",
+                    100.0 * covered / sum.pixels as f64,
+                    percentile(90) / percentile(10).max(1.0e-6),
+                    structure.join(" | "),
+                    100.0 * sum.steps as f64 / sum.pairs.max(1) as f64,
+                    depth.join(" | "),
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn a_box_blur_averages_its_window_and_shrinks_it_at_the_borders() {
     let image = [0.0, 0.0, 6.0, 0.0, 0.0, 0.0];
@@ -1429,6 +1667,12 @@ fn cloud_deck_section() -> Result<()> {
 #[ignore = "requires a Vulkan device; run with --ignored --nocapture"]
 fn cloud_deck_cost() -> Result<()> {
     run_on_device(cost_table)
+}
+
+#[test]
+#[ignore = "requires a Vulkan device; run with --ignored --nocapture"]
+fn cloud_deck_shade() -> Result<()> {
+    run_on_device(shade_table)
 }
 
 fn run_on_device(table: Table) -> Result<()> {
@@ -1546,8 +1790,8 @@ unsafe fn measure(
                 .push_next(&mut binding_flags),
             None,
         )?;
-        // Five passes, two a probe, five of the cost table, then the empty texture set.
-        let set_layouts: Vec<_> = std::iter::repeat_n(set_layout, 5 + 2 * PROBES.len() + 5)
+        // Five passes, two a probe, five of the cost table, one a shading, then the empty texture set.
+        let set_layouts: Vec<_> = std::iter::repeat_n(set_layout, 5 + 2 * PROBES.len() + 5 + SHADES.len())
             .chain([texture_layout])
             .collect();
         let pipeline_sets = [set_layout, texture_layout];
@@ -1748,6 +1992,20 @@ unsafe fn measure(
             )?,
             bake_null: make("cloud shadow, again", sets[first + 4], shipped_bake, [CLOUD_SHADOW_MAP_SIZE; 2])?,
         };
+        // The shading table's views: the march with its colour written, as shipped and as each control.
+        let shade_source = manifest.join("src/vulkan/cloud_noise/shade.comp");
+        let shade_shipped = compile(&shade_source, &manifest.join("shaders"))?;
+        let mut shades = Vec::new();
+        for (i, (name, patches)) in SHADES.iter().enumerate() {
+            let spv = if patches.is_empty() {
+                shade_shipped.clone()
+            } else {
+                let spv = compile_patched(name, &shade_source, patches)?;
+                ensure!(spv != shade_shipped, "the {name} control compiled to the shipped shading");
+                spv
+            };
+            shades.push(make("shade", sets[first + 5 + i], &spv, VIEW)?);
+        }
         let mut passes = Passes {
             shadow,
             view,
@@ -1756,6 +2014,7 @@ unsafe fn measure(
             shadow_fine,
             probes,
             costs,
+            shades,
         };
 
         let cmd = device.allocate_command_buffers(
@@ -1808,6 +2067,7 @@ unsafe fn measure(
         ]
         .into_iter()
         .chain(probe_passes)
+        .chain(passes.shades.iter_mut())
         {
             device.destroy_pipeline(pass.pipeline, None);
             pass.image.destroy(device, allocator);

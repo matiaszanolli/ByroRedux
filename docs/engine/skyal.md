@@ -1122,6 +1122,66 @@ one run: the absolute figures were not taken with the table above and are not
 comparable with it. *Not timed:* the composite's own work around the march, the
 sky probe's march, snow and thunder.
 
+*Why the cloudy sheet types look flat.* `cloud_deck_shade` (`shade.comp`) reads the
+colour the march gives a view 14° up, over the pixels the cloud covers (opacity 0.9 or
+more), 16 views a sky (four field positions, four headings), lit as the engine's
+`sky.dump` printed the cloudy weather `0000015E` at 16:30 (sun 35° up, the dome's
+zenith, horizon and lower radiance, the sun's illuminance). The harness's other
+tables use an empty dome, which drops the sky light that nearly all of a sheet's
+colour is. *Structure* is the root-mean-square of a pixel's luminance from the cloud-only
+mean over a window of 3, 12 and 48 px, over the mean luminance; *p90/p10* is how far
+the cloud's lights lie from its darks; *steps* is the share of neighbouring cloud
+pixels differing by more than 5%. Depth structure is the same measure on the
+distance to the scattering, in metres.
+
+| Cloudy sky | Structure 3 / 12 / 48 px | p90/p10 | Steps | Depth structure 3 / 12 / 48 px (m) |
+|---|---|---|---|---|
+| type 0 | 0.009 / 0.023 / 0.046 | 1.21 | 0.5% | 54 / 133 / 394 |
+| type 0.5 | 0.020 / 0.061 / 0.128 | 1.72 | 2.6% | 51 / 129 / 390 |
+| as chosen (0.352) | 0.017 / 0.049 / 0.102 | 1.54 | 1.8% | 51 / 129 / 391 |
+| type 1 | 0.033 / 0.090 / 0.183 | 2.31 | 6.2% | 31 / 94 / 373 |
+
+A sheet's shading holds about a quarter of a cumulus's structure at type 0
+(0.009 against 0.033 at 3 px, 0.046 against 0.183 at 48 px), and its lights and
+darks lie within 21% of each other. Its shape is not what is flat: its distance
+varies as much as the cumulus's or more at every scale. Controls, each one change
+to the shipped shader, on the cloudy sky at type 0 (the same on 0.5 in brackets):
+
+| Control | Structure 3 / 12 / 48 px | p90/p10 | Steps |
+|---|---|---|---|
+| as shipped | 0.009 / 0.023 / 0.046 (0.020 / 0.061 / 0.128) | 1.21 (1.72) | 0.5% (2.6%) |
+| sky light even (`sky_share` 1) | 0.005 / 0.010 / 0.016 (0.005 / 0.010 / 0.017) | 1.04 (1.05) | 0.2% (0.1%) |
+| no sun | 0.007 / 0.020 / 0.042 (0.020 / 0.059 / 0.126) | 1.20 (1.72) | 0.2% (2.2%) |
+| sun at full strength (`sheet_sun` 1) | 0.051 / 0.098 / 0.165 (0.052 / 0.117 / 0.213) | 1.56 (2.01) | 5.5% (6.8%) |
+| erosion as cumulus's | 0.009 / 0.023 / 0.046 (0.021 / 0.061 / 0.128) | 1.21 (1.72) | 0.5% (2.6%) |
+| sky light as cumulus's (its own depth) | 0.030 / 0.046 / 0.059 (0.020 / 0.033 / 0.046) | 1.17 (1.12) | 8.4% (3.7%) |
+
+* **The colour is sky light.** With the sun taken away the cloud's mean luminance goes
+  from 0.373 to 0.370 at type 0: the sun is about 1% of it, because
+  `CLOUD_SHEET_SUN` takes a tenth of it ("at 1 the sheet's thin edges outline every
+  opening").
+* **The sky light's variation is the mass map and nothing else.** A sheet's
+  `sky_share` is `CLOUD_SHEET_BRIGHT` to `CLOUD_SHEET_DARK` by the one noise value
+  `mass`, which is not the surface's slope, depth or what lies above it, and stratus
+  takes 0.35 of that contrast (`mix(0.35, 1.0, ...)` by type). With it even, at type 0, 45% of the fine and 65% of the
+  coarse structure goes (at 0.5, 75% and 87%), and the sheet is a flat grey but for its openings.
+* **The shape is there and the light ignores it.** Let the sun in and structure at
+  3 px rises 5.7 times at type 0. That brings back the bright band round each
+  opening and contour rings in the bright patches, which is what `CLOUD_SHEET_SUN`
+  was set to hide; so does giving the sheet a cumulus's own-depth sky light (rings
+  and steps, fine structure up and the coarse falls at type 0.5 from 0.128 to
+  0.046). Neither is a fix as it stands.
+* **Not the erosion.** A cumulus's erosion strength on a sheet changes nothing.
+* **The dark patches with hard edges in the capture are openings,** the sky seen
+  through them: a sheet's soft share is 2.6% (the deck table, 0.70 type 0), so a
+  pixel is clear or opaque. The harness view shows the same shapes; I have not
+  matched them pixel for pixel to the capture.
+
+*Not checked:* a sun other than 35° up or a heading fixed to the sun's; the colour
+after the composite's aerial perspective and tonemap; whether the owner reads
+"flat" as the lack of shading or as the openings; any change that would give a
+sheet shading that follows its shape without the band and the rings.
+
 **GPU time.** The `d2a248a7f` shaders and noise against Phase 1, alternating in
 one command buffer, 1280×720, 32 field positions per view, median of five, RTX
 4070 Ti, milliseconds as baseline → Phase 1. The march runs in the harness's
