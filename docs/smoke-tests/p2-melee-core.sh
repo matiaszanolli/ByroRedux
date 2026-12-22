@@ -507,8 +507,6 @@ for sample in $(seq 1 20); do
     if [[ -n "${P2_RAGDOLL_JOINTS:-}" ]]; then
         grep -Fq " joints=$P2_RAGDOLL_JOINTS live_joints=$P2_RAGDOLL_JOINTS " "$corpse_log" \
             || fail "restored ragdoll lost joints (want $P2_RAGDOLL_JOINTS live)"
-        grep -Fq 'recoveries_total=0 ' "$corpse_log" \
-            || fail "restored ragdoll needed an invalid-solve recovery (#4772)"
     fi
     distance="$(sed -nE 's/.*max_distance=([0-9]+[.][0-9]+).*/\1/p' "$corpse_log")"
     [[ -n "$distance" ]] || fail "corpse distance metric absent"
@@ -519,13 +517,20 @@ for sample in $(seq 1 20); do
 done
 echo "smoke[p2-melee-core]: PASS -- restored corpse bodies stayed finite and within $P2_RAGDOLL_MAX_DISTANCE units over 20 samples"
 if [[ -n "${P2_RAGDOLL_JOINTS:-}" ]]; then
-    debug_commands "phys.stats" "$LOG_DIR/physics.restored.final" \
-        || fail "final restored physics diagnostics unavailable"
-    grep -Fq 'recoveries: total=0 ' "$LOG_DIR/physics.restored.final" \
-        || fail "the restore's first solve fired an invalid-solve recovery (#4772)"
-    grep -Fq 'explosive detaches: total=0' "$LOG_DIR/physics.restored.final" \
-        || fail "the restore's first solve detached an exploding articulation (#4772)"
-    echo "smoke[p2-melee-core]: PASS -- restore solved clean: 0 recoveries, 0 explosive detaches, $P2_RAGDOLL_JOINTS/$P2_RAGDOLL_JOINTS joints live"
+    # #4772 — the restore's first solve must not explode. The physics
+    # recovery counters (`recoveries_total`, `phys.stats`) are world-wide, and
+    # a cell can hold a corpse that explodes by itself: Med-Tek's
+    # `Loot_CorpseFeralGhoul01` (REFR 00106A72) carries a tilted placement
+    # that the XRGD pose does not compose yet (#6677), and it throws itself
+    # ~2,700 units in every session, before and after the reload. So read the
+    # recovery evidence for THIS corpse: every invalid-solve, solver-explosion
+    # and detach line the physics layer logs names its body as
+    # `[actor <entity> bone <name>]`. A detached articulation also shows as
+    # live_joints < joints in the samples above.
+    if grep -F "byroredux_physics" "$reloaded_stderr" | grep -Fq "[actor $restored_target bone"; then
+        fail "the restore's first solve exploded the killed corpse's articulation (#4772): $(grep -F 'byroredux_physics' "$reloaded_stderr" | grep -F "[actor $restored_target bone" | head -1 | cut -c1-300)"
+    fi
+    echo "smoke[p2-melee-core]: PASS -- restore solved clean: no recovery names the corpse, $P2_RAGDOLL_JOINTS/$P2_RAGDOLL_JOINTS joints live"
 fi
 
 echo "smoke[p2-melee-core]: PASS"

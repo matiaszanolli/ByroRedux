@@ -52,6 +52,11 @@ fn main() -> anyhow::Result<()> {
             })
             .collect();
 
+        // The Health AVIF key (what `setav <entity> <key> <value>` takes), so a
+        // fixture can keep the player alive against NPCs that hit back (#7801).
+        if let Some(key) = index.health_actor_value_key() {
+            println!("HEALTH_AV {key:08X}");
+        }
         println!(
             "CELL {} form={:08X} refs={} direct_npc={} lvln={}",
             cell.editor_id,
