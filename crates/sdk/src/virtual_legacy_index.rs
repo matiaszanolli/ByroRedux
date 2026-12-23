@@ -410,7 +410,9 @@ pub fn adapt_virtual_legacy_obscript_load_order(
 /// Execute SKSE's `Game.GetModByName` against the virtual legacy index.
 ///
 /// Returns the game-compatible index: 0..=253 for regular, 0x100+ for light.
-/// Overflow regular plugins return 0xFF (255 = missing).
+/// A name the index does not hold returns 0xFF (255 = missing) whatever its
+/// extension, as `adapt_papyrus_game_get_mod_by_name` does.
+/// Overflow regular plugins also return 0xFF.
 /// Overflow light plugins return 0xFFFF (missing light).
 pub fn adapt_papyrus_game_get_mod_by_name_virtual(
     index: &VirtualLegacyIndex,
@@ -557,7 +559,6 @@ pub fn adapt_papyrus_game_get_nth_light_mod_dependency_virtual(
 mod tests {
     use super::*;
     use crate::content::{ContentCatalog, PluginInfo, PluginKind};
-    use crate::identity::FormRef;
 
     fn make_catalog(regular: usize, light: usize, medium: usize) -> ContentCatalog {
         let mut plugins = Vec::new();
@@ -669,7 +670,7 @@ mod tests {
 
         assert_eq!(adapt_papyrus_game_get_mod_by_name_virtual(&index, "Light0.esl"), 0x100);
         assert_eq!(adapt_papyrus_game_get_mod_by_name_virtual(&index, "Light5.esl"), 0x105);
-        assert_eq!(adapt_papyrus_game_get_mod_by_name_virtual(&index, "Missing.esl"), 0xFFFF);
+        assert_eq!(adapt_papyrus_game_get_mod_by_name_virtual(&index, "Missing.esl"), 255);
     }
 
     #[test]
