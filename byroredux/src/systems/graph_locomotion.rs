@@ -122,6 +122,8 @@ struct Observed {
     position: Vec3,
     rotation: Quat,
     parked: bool,
+    /// A seat has paused the actor's graph: it takes no motion events until the seat lets go.
+    paused: bool,
 }
 
 /// Feed every graph-driven actor's `Speed` / `Direction` variables and `moveStart` /
@@ -129,7 +131,7 @@ struct Observed {
 pub(crate) fn graph_locomotion_system(world: &World, dt: f32) {
     // Drop the graph and walker guards before acquiring Transform. Movers
     // acquire WalkAnimation before Transform (#4546).
-    let candidates: Vec<(EntityId, bool)> = {
+    let candidates: Vec<(EntityId, bool, bool)> = {
         let Some(graphs) = world.query::<ObjectAnimationGraph>() else { return };
         let walkers = world.query::<WalkAnimation>();
         let seated = world.query::<Seated>();
@@ -137,10 +139,10 @@ pub(crate) fn graph_locomotion_system(world: &World, dt: f32) {
         graphs
             .iter()
             .filter(|(entity, _)| !walkers.as_ref().is_some_and(|walkers| walkers.contains(*entity)))
-            .map(|(entity, _)| {
+            .map(|(entity, graph)| {
                 let parked = seated.as_ref().is_some_and(|q| q.contains(entity))
                     || dead.as_ref().is_some_and(|q| q.contains(entity));
-                (entity, parked)
+                (entity, parked, graph.is_paused())
             })
             .collect()
     };
@@ -156,7 +158,7 @@ pub(crate) fn graph_locomotion_system(world: &World, dt: f32) {
         let scripted_idles = world.query::<PlayingScriptedIdle>();
         candidates
             .into_iter()
-            .filter_map(|(entity, parked)| {
+            .filter_map(|(entity, parked, paused)| {
                 let transform = transforms.get(entity)?;
                 let parked = parked
                     || scripted_idles.as_ref().is_some_and(|q| q.contains(entity))
@@ -168,7 +170,7 @@ pub(crate) fn graph_locomotion_system(world: &World, dt: f32) {
                             idle_catalog.as_deref(),
                         )
                     });
-                Some(Observed { entity, position: transform.translation, rotation: transform.rotation, parked })
+                Some(Observed { entity, position: transform.translation, rotation: transform.rotation, parked, paused })
             })
             .collect()
     };
@@ -194,7 +196,9 @@ pub(crate) fn graph_locomotion_system(world: &World, dt: f32) {
         if in_motion != state.moving {
             state.dwell += dt;
             let window = if in_motion { WALK_ANIM_TAKE_DWELL } else { WALK_ANIM_RELEASE_DWELL };
-            if state.dwell >= window {
+            // A paused graph (a seat holds the pose) is sent nothing: the disagreement stays,
+            // and the event goes out the moment the seat lets go.
+            if state.dwell >= window && !actor.paused {
                 state.moving = in_motion;
                 state.dwell = 0.0;
                 let event = if in_motion { "moveStart" } else { "moveStop" };
@@ -428,6 +432,29 @@ mod tests {
         assert_eq!(variable(&world, actor, "Speed"), 0.0);
         let graphs = world.query::<ObjectAnimationGraph>().unwrap();
         assert_eq!(graphs.get(actor).unwrap().state(), 0, "moveStop returned it to the idle");
+    }
+
+    /// An actor a seat has stopped is sent no `moveStop` while the seat holds its pose: the event
+    /// would move the paused graph on and stack its idle over the held player. The stop goes out
+    /// the moment the seat lets go.
+    #[test]
+    fn a_paused_graph_takes_no_move_stop_until_it_resumes() {
+        let (world, actor) = world_with_actor();
+        graph_locomotion_system(&world, 0.016); // baseline
+        walk(&world, actor, 40, 0.016, Vec3::new(0.0, 0.0, -1.6));
+        let state = |world: &World| world.query::<ObjectAnimationGraph>().unwrap().get(actor).unwrap().state();
+        assert_eq!(state(&world), 1, "walking");
+
+        byroredux_scripting::pause_graph_for_seat(&world, actor);
+        walk(&world, actor, 80, 0.016, Vec3::ZERO);
+        assert!(variable(&world, actor, "Speed") < 0.01, "the motion inputs still follow the actor");
+        assert_eq!(state(&world), 1, "no moveStop while the seat holds the pose");
+
+        // Nothing holds the pose any more (this world has no seat): the step starts the graph again.
+        byroredux_scripting::object_graph_step_system(&world, 0.016);
+        assert!(!world.query::<ObjectAnimationGraph>().unwrap().get(actor).unwrap().is_paused());
+        walk(&world, actor, 1, 0.016, Vec3::ZERO);
+        assert_eq!(state(&world), 0, "the stop goes out as the seat lets go");
     }
 
     #[test]

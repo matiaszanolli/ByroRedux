@@ -16,6 +16,26 @@ use rustc_hash::FxHashMap;
 use std::collections::HashSet;
 
 const SKELETON_PATH: &str = r"meshes\actors\character\character assets\skeleton.hkx";
+
+/// Where a humanoid rig and its standalone `.hkx` takes live: the skeleton every clip is bound against,
+/// and the words diagnostics use for the game and for the archive to add when a take is missing.
+struct CharacterRig {
+    game: &'static str,
+    archive: &'static str,
+    skeleton: &'static str,
+}
+
+const SKYRIM_RIG: CharacterRig = CharacterRig {
+    game: "Skyrim",
+    archive: "Skyrim - Animations.bsa",
+    skeleton: SKELETON_PATH,
+};
+
+const FALLOUT4_RIG: CharacterRig = CharacterRig {
+    game: "Fallout 4",
+    archive: "Fallout4 - Animations.ba2",
+    skeleton: r"meshes\actors\character\characterassets\skeleton.hkx",
+};
 const ANIMATION_ROOT: &str = r"meshes\actors\character\animations";
 /// M42.10 — the humanoid walk cycle `npc_walk_animation_system` swaps in
 /// while a locomotion package moves an actor. Vanilla SSE ships no
@@ -269,7 +289,7 @@ pub(crate) fn load_skyrim_locomotion_clip(
     path: &str,
     name: &str,
 ) -> Option<u32> {
-    load_skyrim_character_clip(world, provider, path, name, false, Some("NPC COM [COM ]"))
+    load_character_clip(world, provider, &SKYRIM_RIG, path, name, false, Some("NPC COM [COM ]"))
 }
 
 /// The Skyrim humanoid sit-**enter** clip (AIP-SIT-002): `chair_leftenter.hkx`, which the Sandbox seat
@@ -284,18 +304,43 @@ const SKYRIM_SIT_ENTER_PATH: &str = r"meshes\actors\character\animations\male\ch
 /// Install the Skyrim sit-enter clip and return `(handle, duration)` for the `SandboxSitClip` resource.
 /// `None` when the game isn't Skyrim, the archives are absent, or decode fails.
 pub(crate) fn load_skyrim_sit_clip(world: &mut World, provider: &TextureProvider) -> Option<(u32, f32)> {
-    let handle = load_skyrim_character_clip(world, provider, SKYRIM_SIT_ENTER_PATH, "chair_leftenter", true, None)?;
+    let handle = load_character_clip(world, provider, &SKYRIM_RIG, SKYRIM_SIT_ENTER_PATH, "chair_leftenter", true, None)?;
     let duration = world.resource::<AnimationClipRegistry>().get(handle).map(|clip| clip.duration)?;
     Some((handle, duration))
 }
 
-/// Decode one Skyrim humanoid take at `path` against the character skeleton into the clip registry:
+/// The Fallout 4 humanoid sit-**enter** clip (AIP-SIT-002): `chair\neutral\enterfromstand.hkx`, the neutral
+/// chair take of the `AnimFurnChairSitAnims` subgraph the human race's Furniture role names, which the seat
+/// procedure parks on its final frame like Skyrim's. Archive and decode check (2026-12-22,
+/// `Fallout4 - Animations.ba2`): 3.50 s, 95 tracks over the 95-bone `characterassets\skeleton.hkx`; `NPC COM`
+/// drops 69.08 -> 36.26, and the last frame matches the first frame of the seated idle `posea_idle1.hkx` to
+/// within 2 degrees on every bone. The three walk-in takes (`frontenterfromwalk`, `leftenterfromwalk`,
+/// `rearenterfromwalk`) end at COM 36.26, 36.18 and 36.26, so the seated pose does not depend on the
+/// approach; `enterfromstand` is the one that starts where a placed actor already stands. The male take
+/// serves both genders (a `female\` twin exists), as in Skyrim. A one-shot, like Skyrim's.
+///
+/// Unlike Skyrim's, the clip carries a Havok reference frame: the 53-unit step and half turn of the
+/// entry ride on the `Root` bone, which [`convert_hkx_clip`] binds as the accumulation root. The held
+/// frame's sample strips that horizontal travel out of the pose and the parked player's delta is zero, so
+/// the actor stays on the marker the seat system snapped it to instead of standing 53 units past it.
+const FALLOUT4_SIT_ENTER_PATH: &str = r"meshes\actors\character\animations\furniture\chair\neutral\enterfromstand.hkx";
+
+/// Install the Fallout 4 sit-enter clip and return `(handle, duration)` for the `SandboxSitClip` resource.
+/// `None` when the archive is absent or decode fails.
+pub(crate) fn load_fallout4_sit_clip(world: &mut World, provider: &TextureProvider) -> Option<(u32, f32)> {
+    let handle = load_character_clip(world, provider, &FALLOUT4_RIG, FALLOUT4_SIT_ENTER_PATH, "enterfromstand", true, None)?;
+    let duration = world.resource::<AnimationClipRegistry>().get(handle).map(|clip| clip.duration)?;
+    Some((handle, duration))
+}
+
+/// Decode one humanoid take at `path` against `rig`'s skeleton into the clip registry:
 /// `one_shot` holds the last pose instead of looping, `accum_root` names the bone whose travel becomes root
 /// motion (see [`convert_hkx_clip`]). Path-keyed and idempotent; `None` (diagnosed at `warn`) when the skeleton,
 /// the archive entry or the decode fails.
-fn load_skyrim_character_clip(
+fn load_character_clip(
     world: &mut World,
     provider: &TextureProvider,
+    rig: &CharacterRig,
     path: &str,
     name: &str,
     one_shot: bool,
@@ -304,22 +349,22 @@ fn load_skyrim_character_clip(
     if let Some(handle) = world.try_resource::<AnimationClipRegistry>()?.get_by_path(path) {
         return Some(handle);
     }
-    let skeleton_bytes = provider.extract_mesh(SKELETON_PATH)?;
+    let skeleton_bytes = provider.extract_mesh(rig.skeleton)?;
     let skeleton = match byroredux_hkx::decode_skeleton(&skeleton_bytes) {
         Ok(skeleton) => skeleton,
         Err(error) => {
-            log::warn!("Skyrim character clip: failed to decode skeleton HKX: {error}");
+            log::warn!("{} character clip: failed to decode skeleton HKX: {error}", rig.game);
             return None;
         }
     };
     let Some(anim_bytes) = provider.extract_mesh(path) else {
-        log::warn!("Skyrim character clip: '{path}' is missing; add Skyrim - Animations.bsa");
+        log::warn!("{} character clip: '{path}' is missing; add {}", rig.game, rig.archive);
         return None;
     };
     let animation = match byroredux_hkx::decode_animation(&anim_bytes) {
         Ok(animation) => animation,
         Err(error) => {
-            log::warn!("Skyrim character clip: HKX '{path}' is not usable: {error}");
+            log::warn!("{} character clip: HKX '{path}' is not usable: {error}", rig.game);
             return None;
         }
     };
@@ -331,7 +376,7 @@ fn load_skyrim_character_clip(
     let handle = world
         .resource_mut::<AnimationClipRegistry>()
         .get_or_insert_by_path(path.to_owned(), || clip);
-    log::info!("Skyrim character clip installed from '{path}' → handle {handle}");
+    log::info!("{} character clip installed from '{path}' → handle {handle}", rig.game);
     Some(handle)
 }
 
@@ -1584,5 +1629,46 @@ mod tests {
         // Z-up 39.00 (the seated height of chair_idlebasevar2) is Y-up `y` after the axis swap.
         let last = com.translation_keys.last().unwrap();
         assert!((last.value.y - 39.0).abs() < 0.5, "final COM height {:?}", last.value);
+    }
+
+    /// AIP-SIT-002 — the real FO4 `chair\neutral\enterfromstand.hkx` installs as a one-shot with the
+    /// seated-height COM on its final frame, and binds the `Root` bone that carries its extracted step
+    /// as the accumulation root so the parked frame stays on the marker.
+    #[test]
+    #[ignore = "needs Fallout 4 game data on disk"]
+    fn fallout_4_sit_enter_clip_installs_as_a_one_shot_that_ends_seated() {
+        let animations_path = byroredux_plugin::esm::test_paths::fo4_data_dir().join("Fallout4 - Animations.ba2");
+        if !animations_path.is_file() {
+            byroredux_plugin::esm::test_paths::require_or_skip("Fallout4 - Animations.ba2");
+            return;
+        }
+        let provider = build_texture_provider(&["--bsa".to_owned(), animations_path.to_string_lossy().into_owned()]);
+        let mut world = World::new();
+        world.insert_resource(StringPool::new());
+        world.insert_resource(AnimationClipRegistry::new());
+
+        let (handle, duration) = load_fallout4_sit_clip(&mut world, &provider).expect("the clip installs");
+        assert!((duration - 3.5).abs() < 0.05, "archive scan: 3.50 s, got {duration}");
+        let again = load_fallout4_sit_clip(&mut world, &provider).unwrap();
+        assert_eq!(again.0, handle, "path-keyed and idempotent");
+
+        let registry = world.resource::<AnimationClipRegistry>();
+        let clip = registry.get(handle).unwrap();
+        assert_eq!(clip.cycle_type, CycleType::Clamp);
+        let pool = world.resource::<StringPool>();
+        let named = |name: &str| clip.channels.iter().find(|(key, _)| pool.resolve(**key).is_some_and(|n| n.eq_ignore_ascii_case(name))).map(|(_, channel)| channel);
+        assert_eq!(
+            clip.accum_root_name.and_then(|name| pool.resolve(name)).map(str::to_ascii_lowercase).as_deref(),
+            Some("root"),
+            "the reference frame's travel rides on the root bone, which accumulates it"
+        );
+        // The step the entry takes is the reference frame's 53.1 units forward (Havok +Y), on the root bone.
+        let root = named("Root").expect("the clip drives Root");
+        let travel = root.translation_keys.last().unwrap().value;
+        assert!((Vec3::new(travel.x, 0.0, travel.z).length() - 53.14).abs() < 0.2, "root travel {travel:?}");
+        // Z-up 36.26 (the seated height of the `posea_idle1` loop) is Y-up `y` after the axis swap.
+        let com = named("COM").expect("the clip drives COM");
+        let last = com.translation_keys.last().unwrap();
+        assert!((last.value.y - 36.26).abs() < 0.1, "final COM height {:?}", last.value);
     }
 }

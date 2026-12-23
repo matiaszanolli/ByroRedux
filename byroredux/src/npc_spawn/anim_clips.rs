@@ -36,15 +36,17 @@ pub fn load_idle_clip(
 /// registry. Returns `(handle, duration)`: the seat system holds the clip at
 /// `local_time = duration` with `playing = false`, which yields the seated end
 /// pose (see the M42.1 diagnosis in `systems::sandbox`). Path-keyed memoised
-/// (#790). Skyrim's is a decoded `.hkx` (AIP-SIT-002); `None` for FO4+ or when
-/// the clip isn't archived.
+/// (#790). Skyrim's and Fallout 4's are decoded `.hkx` takes (AIP-SIT-002); `None` for
+/// FO76 and Starfield or when the clip isn't archived.
 pub fn load_sit_clip(
     world: &mut World,
     tex_provider: &TextureProvider,
     game: GameKind,
 ) -> Option<(u32, f32)> {
-    if game == GameKind::Skyrim {
-        return crate::asset_provider::load_skyrim_sit_clip(world, tex_provider);
+    match game {
+        GameKind::Skyrim => return crate::asset_provider::load_skyrim_sit_clip(world, tex_provider),
+        GameKind::Fallout4 => return crate::asset_provider::load_fallout4_sit_clip(world, tex_provider),
+        _ => {}
     }
     let kf_path = sandbox_sit_enter_kf_path(game)?;
     let parked_key = format!("{kf_path}#parked");
@@ -97,8 +99,8 @@ fn align_parked_sit_yaw(channel: &mut TransformChannel, duration: f32) {
 /// the accum root + `Bip01 NonAccum` down onto the seat; its last frame is a
 /// complete, grounded seated pose. Verified present in vanilla FNV
 /// `Fallout - Meshes.bsa` (BSA scan 2026-07-12). `None` for games whose actors
-/// animate through Havok `.hkx` (Skyrim+/FO4+; Skyrim's standalone clip is
-/// `asset_provider::load_skyrim_sit_clip`, AIP-SIT-002).
+/// animate through Havok `.hkx` (Skyrim+/FO4+; the standalone clips are
+/// `asset_provider::load_skyrim_sit_clip` and `load_fallout4_sit_clip`, AIP-SIT-002).
 /// FO3 shares the FNV path. Oblivion's counterpart is `chair_leftenter.kf`:
 /// same 1.13 s length, accum root `Bip01` dropping ~51.6 units onto the seat
 /// (FNV 50.7), where its `dynamicidle_sit.kf` loop is flat like the FO3/FNV

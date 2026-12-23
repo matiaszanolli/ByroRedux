@@ -216,10 +216,12 @@ now each walk 110-125 units to their own link's position and stop. Install censu
 1,907 of 1,966.
 
 On Fallout 4's `AndrewStation01` the four Encounter Manager sleepers now install the package (`NearLinkedReference(0x66510)`)
-and walk to their link target (they were placed 45-246 units from it), then stand at it: there is no FO4 seat clip, so
-nothing lies down. The `FURN` positions they would take are decoded (AIP-SEAT-007, [below](#fallout-4-and-starfield-furn-positions));
-what keeps them from sleeping is a sleep-enter clip, the furniture state of the behaviour graph (AIP-SIT-003), and the
-package's `Eat` leaf, which tests 612 `GetNumericPackageData` and so needs the package's own data inputs.
+and walk to their link target (they were placed 45-246 units from it). With the `FURN` positions decoded (AIP-SEAT-007,
+[below](#fallout-4-and-starfield-furn-positions)) and a Fallout 4 sit-enter clip ([below](#fallout-4-sit-enter-clip)),
+each now takes a chair (`[m42] eat npc=… seated`, all four, 2026-12-22) and holds the seated pose; nothing lies down.
+What keeps them from sleeping is a sleep-enter clip (`SleepBed\Neutral`), the furniture state of the behaviour graph
+(AIP-SIT-003), and the package's `Eat` leaf, which tests 612 `GetNumericPackageData` and so needs the package's own data
+inputs.
 
 Selection (`select_active_package`, `npc_spawn/ai_package.rs`) runs at spawn
 and again from `ambient_ai_package_system`, once per in-game minute and on
@@ -279,7 +281,8 @@ this the reservation was keyed by furniture entity alone and a six-stool
 counter seated exactly one NPC. The seat pose comes from the sit-enter
 clip (`sandbox_sit_enter_kf_path`, `npc_spawn/anim_clips.rs` — FNV/FO3
 `chairskirt_leftenter.kf`, Oblivion `chair_leftenter.kf`, Skyrim `chair_leftenter.hkx` decoded by
-`asset_provider::load_skyrim_sit_clip`; FO4+ none yet), parked at its **final frame**
+`asset_provider::load_skyrim_sit_clip`, FO4 `chair\neutral\enterfromstand.hkx` by `load_fallout4_sit_clip`; FO76 and
+Starfield none yet), parked at its **final frame**
 (`local_time = duration`, `playing = false`).
 
 That last detail is the M42.1 fix worth calling out explicitly: the
@@ -341,6 +344,32 @@ the behaviour graph's furniture state is not needed. A Skyrim sit marker sits
 the marker hung the pelvis that far over the cushion, so the root goes to the
 furniture's floor for a Sit marker that carries a heading
 (`seat_world_transform`).
+
+#### Fallout 4 sit-enter clip
+
+Fallout 4's human race names its chair animations in the Furniture-role subgraph for `AnimFurnChairSitAnims`
+(`Actors\Character\Animations\Furniture\Chair\Neutral`, with `Female`, `Depressed`, `Elderly` and `Kellog` variants
+by actor keyword). Its enter takes are in `Fallout4 - Animations.ba2`: `enterfromstand`, `frontenterfromwalk`,
+`leftenterfromwalk` and `rearenterfromwalk` (archive scan and the `hkx` crate's `root_travel` example, 2026-12-22).
+`SandboxSitClip` holds `chair\neutral\enterfromstand.hkx` (`asset_provider::load_fallout4_sit_clip`, resolved inside
+`load_sit_clip`, which stays the one per-game lookup, AIP-SIT-004):
+
+- 3.50 s, 95 tracks over the 95-bone `characterassets\skeleton.hkx`; `COM` drops 69.08 to 36.26. The three walk-in takes
+  end at 36.26, 36.18 and 36.26, so the seated pose does not depend on the approach.
+- Its last frame is the seated idle: against the first frame of `posea_idle1.hkx` no bone differs by more than 2.0 degrees
+  (thigh 1.98, pelvis 1.90; the `Camera` helper's translation is 8.3 units off).
+- Unlike Skyrim's clip it has a Havok reference frame: the entry's 53.1-unit step and half turn ride on the `Root` bone,
+  which `convert_hkx_clip` binds as the accumulation root, so the held frame stays on the marker instead of 53 units past
+  it. The male take serves both genders, as in Skyrim.
+
+A parked `AnimationPlayer` alone did not seat a Fallout 4 actor. Its behaviour graph keeps an `AnimationStack` on the
+actor, applied after every player, so the raider was snapped onto the chair and stood in it (legs through the seat). The
+seat now pauses the graph of an actor it holds (`pause_graph_for_seat`): the graph's stack is dropped, its clock stops,
+the lazy-clip restart and the `moveStart`/`moveStop` events of `graph_locomotion_system` leave it alone, and
+`object_graph_step_system` starts it again, from its state, when the seat lets go. Both of those paths had restarted the
+graph over the held pose in the first live run. This is AIP-SIT-002's "furniture-enter HKX clip"; the graph's own
+furniture state (AIP-SIT-003) stays open. The same clip seats a `Sleep` marker, as the Skyrim and legacy clips do, so a
+Fallout 4 sleeper would sit upright on a bed until there is a sleep-enter clip.
 
 #### Fallout 4 and Starfield `FURN` positions
 
@@ -794,10 +823,12 @@ animation-clip swap).
   them Travel. The original engine's semantic for a zero duration could
   not be sourced (xEdit types the field as a bare `itU32`), so no
   replacement was invented. See `PackSchedule::active_at` (#3352).
-- **Sit-enter clip coverage** — FO3/FNV, Oblivion (`.kf`) and Skyrim (`.hkx`,
-  AIP-SIT-002); `None` for FO4/FO76/Starfield, whose actors run a behaviour
-  graph (AIP-SIT-003). A Skyrim actor has no `AnimationPlayer` until
-  something plays on it, so the seat inserts one and un-seating removes it.
+- **Sit-enter clip coverage** — FO3/FNV, Oblivion (`.kf`), Skyrim and Fallout 4
+  (`.hkx`, AIP-SIT-002); `None` for FO76/Starfield. A Skyrim actor has no
+  `AnimationPlayer` until something plays on it, so the seat inserts one and
+  un-seating removes it. A Fallout 4 actor also runs a behaviour graph, which
+  the seat pauses while it holds the pose (AIP-SIT-003 would drive the graph's
+  furniture state instead).
 
 This is the M42 *bootstrap*, by its own module docs' framing — "v0 is
 sit in the nearest free chair, once" for Sandbox, "v0 is walk to a

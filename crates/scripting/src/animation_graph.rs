@@ -29,6 +29,11 @@
 //! formula the files do not give; and the `SoundPlayAt.<name>.<node>`
 //! node-attached sound form (plain `SoundPlay.<name>` plays).
 //!
+//! A seat that holds a pose on the owner (a [`Seated`] actor whose `AnimationPlayer` is held, the
+//! sit-enter clip parked on its last frame) pauses the graph: its clock stops and the stack it was
+//! blending is dropped, which the animation system would otherwise lay over the held pose. When
+//! the seat lets go the graph starts again in the state it was in.
+//!
 //! The CK's results apply: `PlayAnimation` returns true when the graph accepted
 //! the event; `PlayAnimationAndWait` suspends until the named event is raised
 //! (the schedule is deterministic, so the wait is computed up front) and "if the
@@ -45,6 +50,7 @@ use std::sync::Arc;
 use crate::animation_modifiers::{coerce, ModifierState, Vars};
 
 use byroredux_core::animation::{AnimationLayer, AnimationPlayer, AnimationStack};
+use byroredux_core::ecs::components::Seated;
 use byroredux_core::string::FixedString;
 use rustc_hash::FxHashMap;
 use byroredux_core::ecs::sparse_set::SparseSetStorage;
@@ -391,6 +397,9 @@ pub struct ObjectAnimationGraph {
     raised: Vec<String>,
     /// A runaway trigger was already reported for this graph: say it once, not every frame.
     runaway_reported: bool,
+    /// A seat holds a pose on the owner, so the graph is paused (see [`object_graph_step_system`]).
+    /// Runtime only: it is derived again each frame from the seat.
+    parked: bool,
 }
 
 impl Component for ObjectAnimationGraph {
@@ -434,6 +443,7 @@ impl ObjectAnimationGraph {
             scheduled: Vec::new(),
             raised: Vec::new(),
             runaway_reported: false,
+            parked: false,
             variables,
             pending_fade: 0.0,
             sync_phase: 0.0,
@@ -454,6 +464,12 @@ impl ObjectAnimationGraph {
     /// The entity the graph's clips animate.
     pub fn animated(&self) -> EntityId {
         self.animated_root.unwrap_or(self.root)
+    }
+
+    /// Whether a seat has paused the graph (see [`object_graph_step_system`]): it plays nothing
+    /// and is not to be sent the events of motion until the seat lets go.
+    pub fn is_paused(&self) -> bool {
+        self.parked
     }
 
     /// The root machine's current state.
@@ -855,8 +871,11 @@ impl ObjectAnimationGraph {
     /// a partial blend, to play). A graph that shares the same [`LoadedGraph`] but was
     /// not waiting on it keeps running — restarting it snapped a mid-swing attack back
     /// to its first frame and re-based its completion triggers (#6005).
+    ///
+    /// A graph a seat has paused starts nothing: the seat owns the pose, and the graph starts
+    /// from its state when the seat lets go.
     pub fn start_if_pose_changed(&mut self) -> Option<Playback> {
-        if Self::signature(&self.terms()) == self.applied {
+        if self.parked || Self::signature(&self.terms()) == self.applied {
             return None;
         }
         self.start()
@@ -1497,14 +1516,33 @@ fn send(world: &World, entity: EntityId, event: &str) -> Option<()> {
 /// completion event, which moves the machine on). Run each frame.
 pub fn object_graph_step_system(world: &World, dt: f32) {
     type Poses = Vec<(EntityId, Vec<PoseLayer>)>;
-    let (started, poses, plain): (Vec<(EntityId, EntityId, Playback)>, Poses, Vec<EntityId>) = {
+    type Starts = Vec<(EntityId, EntityId, Playback)>;
+    let held = owners_held_by_a_seat(world);
+    let (started, poses, plain, yielded): (Starts, Poses, Vec<EntityId>, Vec<EntityId>) = {
         let Some(mut graphs) = world.query_mut::<ObjectAnimationGraph>() else {
             return;
         };
         let mut started = Vec::new();
         let mut poses = Vec::new();
         let mut plain = Vec::new();
+        let mut yielded = Vec::new();
         for (_, graph) in graphs.iter_mut() {
+            if held.contains(&graph.root) {
+                // The seat owns the pose: the graph's clock stands still until it lets go.
+                if !graph.parked {
+                    graph.parked = true;
+                    yielded.push(graph.root);
+                }
+                continue;
+            }
+            if graph.parked {
+                // The seat let go: the state the graph was in plays again from its start.
+                graph.parked = false;
+                if let Some(playback) = graph.start() {
+                    started.push((graph.root, graph.animated(), playback));
+                }
+                continue;
+            }
             if let Some(playback) = graph.step(dt).pop() {
                 started.push((graph.root, graph.animated(), playback));
                 continue;
@@ -1517,8 +1555,17 @@ pub fn object_graph_step_system(world: &World, dt: f32) {
                 None => plain.push(graph.root),
             }
         }
-        (started, poses, plain)
+        (started, poses, plain, yielded)
     };
+    if !yielded.is_empty()
+        && let Some(mut stacks) = world.query_mut::<AnimationStack>()
+    {
+        // The held pose is the seat's `AnimationPlayer`; a stack the graph was blending would be
+        // applied after it and win.
+        for root in yielded {
+            stacks.remove(root);
+        }
+    }
     for (root, animated, playback) in started {
         apply_playback_for(world, root, animated, playback);
     }
@@ -1542,6 +1589,36 @@ pub fn object_graph_step_system(world: &World, dt: f32) {
             update_pose(stack, pose);
         }
     }
+}
+
+/// A seat has just parked a pose on `owner`: pause its graph at once and drop the stack it was
+/// blending, instead of at the next step, so a clip the lazy decoder lands in between cannot
+/// restart the graph over the held pose. [`object_graph_step_system`] keeps it paused while the
+/// seat holds the pose and starts it again when the seat lets go. No graph, no change.
+pub fn pause_graph_for_seat(world: &World, owner: EntityId) {
+    let paused = world
+        .query_mut::<ObjectAnimationGraph>()
+        .and_then(|mut graphs| graphs.get_mut(owner).map(|graph| graph.parked = true))
+        .is_some();
+    if paused && let Some(mut stacks) = world.query_mut::<AnimationStack>() {
+        stacks.remove(owner);
+    }
+}
+
+/// The owners a seat is holding a pose on: [`Seated`], with an `AnimationPlayer` that is not
+/// playing (the sit-enter clip parked on its final frame). A `Seated` owner whose player plays, or
+/// who has none (the player character's state-only seat), keeps its graph running.
+fn owners_held_by_a_seat(world: &World) -> Vec<EntityId> {
+    let Some(seats) = world.query::<Seated>() else { return Vec::new() };
+    if seats.is_empty() {
+        return Vec::new();
+    }
+    let Some(players) = world.query::<AnimationPlayer>() else { return Vec::new() };
+    seats
+        .iter()
+        .filter(|(owner, _)| players.get(*owner).is_some_and(|player| !player.playing))
+        .map(|(owner, _)| owner)
+        .collect()
 }
 
 /// `Actor.ChangeAnimArchetype(keyword)` (Fallout 4; CK: "adds the specified
@@ -1979,6 +2056,91 @@ mod tests {
         assert!(world.get::<AnimationStack>(3).is_none());
         let player = world.get::<AnimationPlayer>(3).expect("a player");
         assert_eq!((player.clip_handle, player.local_time, player.root_entity), (1, 0.75, Some(3)));
+    }
+
+    /// A seat that holds a pose on the owner (the sit-enter clip parked on its last frame) pauses
+    /// the owner's graph and drops the stack the graph was blending, which the animation system
+    /// would otherwise lay over the held pose; when the seat lets go the graph's state plays again.
+    #[test]
+    fn a_seat_holding_a_pose_pauses_the_graph_until_it_lets_go() {
+        let mut world = World::new();
+        world.register::<AnimationPlayer>();
+        world.register::<AnimationStack>();
+        world.register::<ObjectAnimationGraph>();
+        world.register::<Seated>();
+        let mut graph = locomotion();
+        apply_playback_for(&world, 3, 3, graph.start().unwrap());
+        graph.set_variable("Speed", 80.0);
+        apply_playback_for(&world, 3, 3, graph.send_event(0).unwrap().unwrap());
+        assert!(world.get::<AnimationStack>(3).is_some(), "the move state blends a stack");
+        world.query_mut::<ObjectAnimationGraph>().unwrap().insert(3, graph);
+
+        // A seat that has no pose to hold (the player character's) leaves the graph running.
+        world.query_mut::<Seated>().unwrap().insert(3, Seated { furniture: 4, animation_restore: Default::default() });
+        object_graph_step_system(&world, 0.25);
+        assert!(world.get::<AnimationStack>(3).is_some(), "no held player: the graph keeps its stack");
+        let clock = world.get::<ObjectAnimationGraph>(3).unwrap().now;
+        assert!(clock > 0.0, "and keeps running");
+
+        // The seat parks a clip on the owner's player.
+        let mut held = AnimationPlayer::new(99);
+        held.local_time = 3.0;
+        held.prev_time = 3.0;
+        held.playing = false;
+        world.query_mut::<AnimationPlayer>().unwrap().insert(3, held);
+        object_graph_step_system(&world, 0.5);
+        assert!(world.get::<AnimationStack>(3).is_none(), "the graph's stack no longer shadows the held pose");
+        object_graph_step_system(&world, 0.5);
+        {
+            // A clip the lazy decoder lands while the seat holds the pose does not restart the graph
+            // over it either (it would stack the held player away).
+            let mut graphs = world.query_mut::<ObjectAnimationGraph>().unwrap();
+            let graph = graphs.get_mut(3).unwrap();
+            graph.applied.clear();
+            assert!(graph.start_if_pose_changed().is_none(), "a parked graph starts nothing");
+        }
+        {
+            let player = world.get::<AnimationPlayer>(3).expect("the seat's player stays");
+            assert_eq!((player.clip_handle, player.local_time, player.playing), (99, 3.0, false));
+            assert!(world.get::<AnimationStack>(3).is_none());
+            let graph = world.get::<ObjectAnimationGraph>(3).unwrap();
+            assert_eq!(graph.now, clock, "the graph's clock stands still while the seat holds the pose");
+            assert!(graph.parked);
+        }
+
+        // The seat lets go: its player goes and the graph's state plays again.
+        world.query_mut::<Seated>().unwrap().remove(3);
+        world.query_mut::<AnimationPlayer>().unwrap().remove(3);
+        object_graph_step_system(&world, 0.1);
+        assert!(!world.get::<ObjectAnimationGraph>(3).unwrap().parked);
+        assert!(
+            world.get::<AnimationStack>(3).is_some(),
+            "the move state's blend is back on the owner"
+        );
+        assert!(world.get::<AnimationPlayer>(3).is_none());
+    }
+
+    /// The seat pauses the graph the moment it parks its pose, not a step later: the stack goes
+    /// and nothing the graph does in between replaces the held player. An owner with no graph is
+    /// left alone.
+    #[test]
+    fn parking_a_pose_pauses_the_owners_graph_at_once() {
+        let mut world = World::new();
+        world.register::<AnimationPlayer>();
+        world.register::<AnimationStack>();
+        world.register::<ObjectAnimationGraph>();
+        pause_graph_for_seat(&world, 9);
+        let mut graph = locomotion();
+        apply_playback_for(&world, 3, 3, graph.start().unwrap());
+        graph.set_variable("Speed", 80.0);
+        apply_playback_for(&world, 3, 3, graph.send_event(0).unwrap().unwrap());
+        world.query_mut::<ObjectAnimationGraph>().unwrap().insert(3, graph);
+        assert!(world.get::<AnimationStack>(3).is_some());
+
+        pause_graph_for_seat(&world, 3);
+        assert!(world.get::<AnimationStack>(3).is_none());
+        assert!(world.get::<ObjectAnimationGraph>(3).unwrap().parked);
+        assert!(world.get::<ObjectAnimationGraph>(3).unwrap().clone().start_if_pose_changed().is_none());
     }
 
     /// A transition gated on a condition fires only while the expression holds over the

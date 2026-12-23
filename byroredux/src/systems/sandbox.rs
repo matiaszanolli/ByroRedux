@@ -264,6 +264,11 @@ pub(crate) fn apply_seat_assignments(
     } else {
         restores.resize(assignments.len(), SeatedAnimationRestore::default());
     }
+    // A graph-driven actor (Fallout 4's) would blend its own pose over the parked clip: its graph
+    // pauses until the seat lets go.
+    for (npc, _, _) in assignments {
+        byroredux_scripting::pause_graph_for_seat(world, *npc);
+    }
     if let Some(mut sq) = world.query_mut::<Seated>() {
         for ((npc, furn, _), animation_restore) in assignments.iter().zip(restores) {
             sq.insert(
@@ -722,6 +727,80 @@ mod tests {
         let kept = seated.get(animated).unwrap().animation_restore;
         assert!(!kept.player_was_inserted(), "an existing player is restored, not removed");
         assert_eq!((kept.clip_handle, kept.local_time, kept.playing), (3, 0.4, true));
+    }
+
+    /// A graph-driven actor (Fallout 4's) is seated like any other, and its behaviour graph is paused with
+    /// the stack it was blending dropped: left running, the graph's pose would be applied over the parked
+    /// clip and the actor would sit down in the standing idle.
+    #[test]
+    fn seating_a_graph_driven_actor_pauses_its_graph() {
+        use crate::components::{AnimationTarget, SandboxSitClip, SeatReservations};
+        use byroredux_core::animation::AnimationStack;
+        use byroredux_core::ecs::components::{Furniture, GlobalTransform, Seated};
+        use byroredux_hkx::{BehaviorGraph, ClipMode, State, StateClip, StateMachine};
+        use byroredux_scripting::{GraphClip, LoadedGraph, ObjectAnimationGraph};
+        use std::collections::HashMap;
+        use std::sync::Arc;
+
+        let mut world = World::new();
+        world.register::<SandboxBehavior>();
+        world.register::<Seated>();
+        world.register::<Furniture>();
+        world.register::<GlobalTransform>();
+        world.register::<AnimationPlayer>();
+        world.register::<AnimationStack>();
+        world.register::<AnimationTarget>();
+        world.register::<ObjectAnimationGraph>();
+        world.insert_resource(SandboxSitClip(Some((7, 3.5))));
+        world.insert_resource(SeatReservations::default());
+
+        let furn = world.spawn();
+        world.insert(furn, GlobalTransform::default());
+        world.insert(furn, Furniture { markers: vec![marker([0.0, 0.0, 0.0], None, 0)] });
+
+        let skeleton = world.spawn();
+        let actor = world.spawn();
+        world.insert(actor, GlobalTransform::default());
+        world.insert(actor, SandboxBehavior { search_radius: Some(1000.0), near_editor_location: false });
+        world.insert(actor, AnimationTarget { skeleton_root: skeleton, consumed_idle_serial: 0 });
+        let machine = StateMachine {
+            start_state: 0,
+            start_state_variable: None,
+            states: vec![State {
+                id: 0,
+                name: "Idle".into(),
+                transitions: Vec::new(),
+                clip: Some(StateClip {
+                    animation: "idle".into(),
+                    mode: ClipMode::Looping,
+                    playback_speed: 1.0,
+                    start_time: 0.0,
+                    user_fraction: 0.0,
+                    triggers: Vec::new(),
+                    playback_speed_variable: None,
+                }),
+                content: Default::default(),
+            }],
+            wildcard: Vec::new(),
+        };
+        let behavior = BehaviorGraph { variables: Vec::new(), events: Vec::new(), machine: Some(machine) };
+        let mut clips = HashMap::new();
+        clips.insert(("idle".to_owned(), true), GraphClip { handle: 1, duration: 2.0 });
+        let loaded = Arc::new(LoadedGraph { graph: behavior, clips, sequences: HashMap::new(), lazy: None });
+        let graph = ObjectAnimationGraph::new(loaded, actor).unwrap().with_animated_root(skeleton);
+        world.insert(actor, graph);
+        let mut blending = AnimationStack::new();
+        blending.root_entity = Some(skeleton);
+        world.insert(actor, blending);
+
+        sandbox_seat_system_inner(&world, 0.0, &mut SandboxScratch::default());
+
+        assert!(world.query::<Seated>().unwrap().contains(actor), "the actor took the seat");
+        assert!(world.get::<AnimationStack>(actor).is_none(), "the graph's blend no longer shadows the parked clip");
+        assert!(world.get::<ObjectAnimationGraph>(actor).unwrap().is_paused());
+        let players = world.query::<AnimationPlayer>().unwrap();
+        let held = players.get(actor).expect("the seat parks its clip");
+        assert_eq!((held.clip_handle, held.local_time, held.playing), (7, 3.5, false));
     }
 
     /// #7262 — a Near Editor Location Sandbox searches for its seat around the actor's editor placement;
