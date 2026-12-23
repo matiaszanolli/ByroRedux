@@ -3,7 +3,6 @@ use crate::papyrus_demo::PapyrusPlayerEntity;
 use crate::translate::effects::Effect;
 use byroredux_core::ecs::components::FormIdComponent;
 use byroredux_core::form_id::{FormIdPair, FormIdPool, LocalFormId, PluginId};
-use byroredux_plugin::esm::reader::GlobalSlot as PluginGlobalSlot;
 use byroredux_sdk::virtual_legacy_index::{GlobalSlot, VirtualLegacyIndex};
 
 const Q: QuestFormId = QuestFormId(0x0001_0F00);

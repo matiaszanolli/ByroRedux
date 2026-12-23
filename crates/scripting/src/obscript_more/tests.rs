@@ -3,7 +3,7 @@ use byroredux_core::ecs::components::{
     ActorVitals, ActorValues, Dead, EquippedWeapon, FactionRanks, FormIdComponent, Inventory,
 };
 use byroredux_core::form_id::{FormIdPair, FormIdPool, LocalFormId, PluginId};
-use byroredux_plugin::esm::reader::{GameKind, GlobalSlot as PluginGlobalSlot};
+use byroredux_plugin::esm::reader::GameKind;
 use byroredux_sdk::virtual_legacy_index::{GlobalSlot, VirtualLegacyIndex};
 
 use crate::obscript_ledger::FactionFlag;

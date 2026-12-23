@@ -1991,7 +1991,8 @@ mod tests {
         let mut graph = locomotion();
         let idle = graph.start().expect("the idle plays");
         apply_playback_for(&world, 3, 3, idle);
-        assert!(world.get::<AnimationPlayer>(3).is_some() && world.get::<AnimationStack>(3).is_none());
+        assert!(world.get::<AnimationPlayer>(3).is_some());
+        assert!(world.get::<AnimationStack>(3).is_none());
 
         graph.set_variable("Speed", 80.0);
         let moving = graph.send_event(0).unwrap().unwrap();
@@ -2099,10 +2100,12 @@ mod tests {
             graph.applied.clear();
             assert!(graph.start_if_pose_changed().is_none(), "a parked graph starts nothing");
         }
+        // One guard at a time: holding the player's across another read closes a lock-order cycle
+        // with the `AnimationStack` -> `AnimationPlayer` order the systems take.
+        let player = world.get::<AnimationPlayer>(3).map(|p| (p.clip_handle, p.local_time, p.playing));
+        assert_eq!(player, Some((99, 3.0, false)), "the seat's player stays");
+        assert!(world.get::<AnimationStack>(3).is_none());
         {
-            let player = world.get::<AnimationPlayer>(3).expect("the seat's player stays");
-            assert_eq!((player.clip_handle, player.local_time, player.playing), (99, 3.0, false));
-            assert!(world.get::<AnimationStack>(3).is_none());
             let graph = world.get::<ObjectAnimationGraph>(3).unwrap();
             assert_eq!(graph.now, clock, "the graph's clock stands still while the seat holds the pose");
             assert!(graph.parked);
