@@ -14,7 +14,7 @@ until those are closed.
 |---|---|---|
 | Bako 2017: normalised kernel weights, single-frame operation (NDN-NET-010) | Checked from the full text, both claims hold | [§3](#3-the-papers-ndn-net-010) |
 | Işık 2021: samples per pixel, Figure 1 timings, temporal parts (NDN-NET-010) | **Not read.** The publisher page refuses automated access and no open copy was obtained | [§3](#3-the-papers-ndn-net-010) |
-| Fit of a candidate to NDN-G-002 (NDN-MEAS-007) | **KP-16 does not fit every scene.** As five dispatches it takes 0.19–0.23 ms against a 0.120–0.173 ms budget and fits no scene. Fused into three dispatches it takes 0.13 ms warm and 0.18 ms cold: four scenes warm, none cold, Dugout Inn in neither. Only the two-layer 3 × 3 variant fits all five scenes, fused (0.064 / 0.108 ms), and nothing says yet that a network that small denoises well enough. Whether that counts as a candidate, or Q4 reopens, is the owner's | [§5](#5-fit-check-ndn-meas-007) |
+| Fit of a candidate to NDN-G-002 (NDN-MEAS-007) | **KP-16 fits four of the five scenes and misses Dugout Inn.** As five dispatches it takes 0.19–0.23 ms against a 0.120–0.173 ms budget and fits no scene; fused into three, 0.13 ms warm and 0.18 ms cold; as one dispatch, 0.128 warm and 0.140 cold, which fits four scenes in both regimes and is 7 % short warm and 17 % short cold on Dugout Inn. Smaller networks of the same family fit Dugout Inn (two layers with a 3 × 3 output by at least 27 %), with no quality evidence. The choice of candidate, or Q4, is the owner's | [§5](#5-fit-check-ndn-meas-007) |
 | Budget in ms and MACs per pixel (NDN-MEAS-011) | Stated | [§6](#6-the-budget-ndn-meas-011) |
 | History-age buckets (NDN-DATA-015) | Stated | [§9](#9-history-age-buckets-ndn-data-015) |
 | Moving-camera instability frames (NDN-TMP-007) | Chosen | [§10](#10-moving-camera-instability-frames-ndn-tmp-007) |
@@ -81,7 +81,8 @@ them: Işık's family (affinity of features) is not chosen ([§4](#4-topology-nd
 **Chosen as the first candidate: kernel prediction, "KP-16".** It is the
 PRD's first family (§3.4), and the smallest to try. As five separate
 dispatches it fits no scene; fused into three it fits four scenes warm and none
-cold ([§5](#5-fit-check-ndn-meas-007)). It stays the reference candidate the
+cold; as one dispatch it fits four scenes warm and cold and misses Dugout Inn by
+7–17 % ([§5](#5-fit-check-ndn-meas-007)). It stays the reference candidate the
 variants of §5 are measured against.
 
 | Family | Decision | Why |
@@ -316,33 +317,140 @@ Margin against the conservative budget, warm / cold:
   throwaway, and mine; a production kernel could be faster or slower. The
   harness reads buffers where the engine reads images, and every pixel carries a
   valid mesh id, the worst case for the gather. The halo recompute in the first
-  dispatch is inside the numbers. Full-chain fusion (all three layers in one
-  kernel, with halo recompute), fewer than 16 channels, 1 × 1 layers, a
-  non-cooperative-matrix path and other GPUs were not tried.
+  dispatch is inside the numbers. Full-chain fusion is timed in the next
+  subsection; fewer than 16 channels, 1 × 1 layers, a non-cooperative-matrix
+  path and other GPUs were not tried.
 
-**Status of NDN-MEAS-007: KP-16, the design's first candidate, does not fit
-NDN-G-002 on every bench scene, fused or not.** NDN-MEAS-007 says that if no
-candidate fits, the owner reopens Q4 before Phase 1's capture infrastructure
-starts. Whether a candidate fits depends on two things this design does not
-decide:
+### The full-chain pass, timed
+
+The last step of fusion puts the whole pass in one dispatch. Same harness,
+extent and method; a new kernel.
+
+**Kernel.**
+
+- A workgroup owns a tile of output pixels, 26 wide for three layers (16 × RT
+  − 2 × layers, RT = 2) and TH tall. It packs the raw attachments of the tile
+  plus a halo as wide as the layer count (3 pixels for KP-16) into shared
+  memory, then runs every convolution from shared memory. Each layer is
+  recomputed over the halo: for KP-16 at 26 × 16 that is 1 728 pixels of matrix
+  work for 1 248 pixels of output, 1.4 times.
+- A layer's output is a flat row-major pixel array of stride 32, so a 3 × 3 tap
+  is one constant offset and a 16-pixel matrix tile never needs a gather. Two
+  arrays alternate (47 104 of the device's 49 152 bytes of shared memory for
+  KP-16 at TH = 16); the logits scratch aliases the array the last layer does
+  not read.
+- Zero padding at the image edge is real here. A workgroup whose tile or halo
+  leaves the image (122 of 990, 12 %) zeroes the out-of-image pixels after
+  each layer; the others skip it. The earlier buffers carried non-zero values
+  in their padded columns, so the chain is checked against its own CPU
+  reference with true zero padding.
+- The last layer writes each row's logits to a small per-subgroup scratch, and
+  the softmax and gather run on that row, one lane per pixel, with no
+  workgroup barrier.
+- The convolution weights stay in registers across rows. That won in every
+  variant.
+
+**Checked.** Every swept configuration (48 to 66 per variant, the ones that fit
+shared memory) was compared with the CPU reference on a 133 × 43 extent with
+background pixels and partial tiles: the largest error relative to the largest
+value was 5.2 × 10⁻⁴ over 1 344 validated runs, and none failed.
+
+**Swept.** TH 4 to 16 rows, RT 2 and 3, 2, 4 or 8 subgroups, weights in
+registers or loaded per tap. The best three were re-measured fresh, because
+the sweep minimum is selected optimistically. Six runs of the same kernel: the
+three full runs (which also re-time the earlier passes) and three chain-only
+runs. While busy the GPU held 2820–2865 MHz in P0 with the memory at
+10 501 MHz and stayed at or under 60 °C.
+
+**Results** (ms, median of six runs; FP16 accumulate; the last two columns are
+the medians of the three full runs):
+
+| Variant | Chain, warm | Chain, cold | Range over six runs, warm / cold | Chosen tile | 3 dispatches, warm / cold | Unfused, warm / cold |
+|---|---|---|---|---|---|---|
+| 3 layers, 5 × 5 output (KP-16) | 0.128 | 0.140 | 0.121–0.130 / 0.140–0.141 | 26 × 16, 4 subgroups | 0.130 / 0.175 | 0.207 / 0.225 |
+| 2 layers, 5 × 5 output | 0.092 | 0.115 | 0.090–0.098 / 0.115–0.121 | 28 × 16, 4 (once 28 × 10, 2) | 0.102 / 0.142 | 0.172 / 0.191 |
+| 3 layers, 3 × 3 output | 0.091 | 0.116 | 0.088–0.095 / 0.115–0.116 | 26 × 16, 4 | 0.095 / 0.139 | 0.173 / 0.186 |
+| 2 layers, 3 × 3 output | 0.059 | 0.088 | 0.059 / 0.084–0.092 | 28 × 10 or 28 × 16, 4 | 0.064 / 0.106 | 0.135 / 0.151 |
+
+The unfused warm figure reads 0.207 here, against 0.193 in the first table and
+0.201–0.203 above, with the same kernels; its cold figure stays within 0.004 ms
+of the first (0.222–0.229 against 0.226). The cause was not found. The chain and
+3-dispatch figures did not move (3-dispatch KP-16 warm 0.130 against 0.132).
+
+Margin against the conservative budget, warm / cold:
+
+| Variant | Cornell 0.162 | Prospector 0.173 | Whiterun 0.168 | MedTek 0.158 | Dugout Inn 0.120 |
+|---|---|---|---|---|---|
+| KP-16 | +21 % / +13 % | +26 % / +19 % | +24 % / +16 % | +19 % / +11 % | **−7 % / −17 %** |
+| 2 layers, 5 × 5 | +43 % / +29 % | +47 % / +34 % | +45 % / +32 % | +42 % / +27 % | +23 % / +4 % |
+| 3 layers, 3 × 3 | +44 % / +28 % | +47 % / +33 % | +46 % / +31 % | +42 % / +27 % | +24 % / +3 % |
+| 2 layers, 3 × 3 | +64 % / +46 % | +66 % / +49 % | +65 % / +48 % | +63 % / +45 % | +51 % / +27 % |
+
+**Reading.**
+
+- **In one dispatch KP-16 fits four scenes warm and cold** (11–26 %, against a
+  warm range of 0.009 ms and a cold range of 0.001 ms) **and misses Dugout
+  Inn by 7 % warm and 17 % cold.** The best of the six runs (0.121 ms) still
+  misses Dugout Inn warm, by 1 %. Against the 70 %-of-upper-bound budgets
+  (0.158–0.215 ms) it fits all five scenes in both regimes (warm 19–40 %,
+  cold 11–35 %).
+- **Against the 3-dispatch pass the gain is cold, not warm.** KP-16 reads
+  0.128 against 0.130 warm, inside the 0.013 ms spread of the 3-dispatch
+  figure, and 0.140 against 0.175 cold. The three smaller variants gain
+  0.004–0.010 warm and 0.018–0.027 cold. Against the unfused pass in the same
+  runs, KP-16 takes 38 % less time in both regimes.
+- **Where the time goes** (KP-16, in the run that also timed truncated kernels;
+  each truncated kernel is timed on its own, so these are marginal costs, not
+  an exact split): pack 0.014 warm / 0.045 cold; the first two convolutions
+  +0.043 / +0.030; the last convolution, 32 logit channels, +0.050 / +0.039;
+  softmax and gather +0.024 / +0.027, out of 0.130 / 0.141. The matrix work
+  is 71 % of the warm time, the pack 11 % and the gather 18 %. In the 3 × 3
+  variant the last convolution and the gather cost +0.021 and +0.011 warm.
+- **Dugout Inn is 0.008 ms short warm and 0.020 ms cold** (budget 0.120,
+  chain 0.128 / 0.140). The gather's 25 global-memory taps and the pack's 16
+  scalar shared-memory stores per pixel were not reworked, and nothing
+  measured says the cut is there.
+- **Smaller networks fit Dugout Inn, two of them barely.** Three layers with a
+  3 × 3 output and two layers with a 5 × 5 output fit all five scenes in both
+  regimes, but Dugout Inn cold sits at +3 % and +4 % (the 2-layer 5 × 5's
+  slowest run reads −1 %): on the line, not clear passes. Two layers with a
+  3 × 3 output fit every scene in both regimes by at least 27 %. The quality of
+  any of them is unmeasured.
+- **Alternative A** (30 % of the à-trous time, 0.051–0.074 ms against the lower
+  bounds): only two layers with a 3 × 3 output come near. They fit Cornell,
+  Prospector, Whiterun and MedTek warm (+15 %, +20 %, +18 %, +13 %), miss
+  Dugout Inn by 15 % and every scene cold. Every other variant misses every
+  scene.
+- **What the numbers do not cover.** The kernel is untuned, throwaway, and
+  mine; a production kernel could be faster or slower. Only the tile, the
+  subgroup count and the weight placement were swept. The harness reads
+  buffers where the engine reads images, and every pixel carries a valid mesh
+  id, the worst case for the gather. The engine's pass is between warm and
+  cold. Not tried: the gather from shared memory or a texture, wider pack
+  stores, fewer than 16 channels, 1 × 1 layers, a non-cooperative-matrix path,
+  other GPUs.
+
+**Status of NDN-MEAS-007: KP-16, the design's first candidate, fits four of the
+five bench scenes and misses Dugout Inn in every form timed; the best form,
+one dispatch, is 7 % short warm and 17 % short cold.** NDN-MEAS-007 says that
+if no candidate fits, the owner reopens Q4 before Phase 1's capture
+infrastructure starts. Whether a candidate fits depends on two things this
+design does not decide:
 
 - **Which topology is the candidate.** The PRD leaves the topology to this
-  design (NDN-NET-007), and [§4](#4-topology-ndn-net-007) chose KP-16. The only
-  variant that fits every scene is two layers with a 3 × 3 output, fused, a
-  smaller network of the same family whose quality nobody has measured.
-  Switching to it would be a choice made on the time check alone, so it is put
-  to the owner here instead of being taken.
-- **Which regime the pass runs in.** Against the conservative budget, fused
-  KP-16 fits four scenes if the engine's pass is warm and none if it is cold.
+  design (NDN-NET-007), and [§4](#4-topology-ndn-net-007) chose KP-16. Smaller
+  networks of the same family fit Dugout Inn: three layers with a 3 × 3 output
+  and two layers with a 5 × 5 output by 3–4 % cold, two layers with a 3 × 3
+  output by 27 %. None has been through quality, so switching candidate on the
+  time check alone is a choice put to the owner here, not taken.
+- **Whether one scene decides.** NDN-G-002 says every bench scene, and Dugout
+  Inn sets the budget at 0.120 ms. KP-16 meets the target on the other four.
 
 Q4's own alternatives are the choices: a looser reading of the target
 (alternative B, a better but slower neural stage, which changes the ROADMAP
-promise and keeps à-trous the default in raster mode); or taking the fused
-two-layer variant forward as the candidate. Alternative A (30 % of the à-trous
-time) is stricter, 0.051–0.074 ms against the lower bounds: the fused
-two-layer 3 × 3 variant fits Cornell, Prospector, Whiterun and MedTek warm
-(0.064 ms; margins 8 %, 14 %, 11 %, 6 %), misses Dugout Inn by 25 %, and fits
-none cold. Every other variant misses every scene.
+promise and keeps à-trous the default in raster mode), or a smaller candidate,
+or tuning the kernel for the 0.008 ms (6 %) warm shortfall. Alternative A (30 %
+of the à-trous time) is stricter and is read in the list above.
 
 ## 6. The budget (NDN-MEAS-011)
 
@@ -485,12 +593,13 @@ skipped while frame N's is in flight.
 Closing these closes #8021:
 
 1. **Q4, or the choice of candidate, is the owner's** ([§5](#5-fit-check-ndn-meas-007)):
-   KP-16 does not fit every scene, fused or not (fused: four scenes warm, none
-   cold, Dugout Inn neither). The fused two-layer 3 × 3 variant fits all five in
-   both regimes, with no evidence yet that a network that small denoises well
-   enough. Phase 1's capture work (#8024) waits on the answer, as NDN-MEAS-007
-   says. Which regime the engine's pass runs in is not known until Phase 1's
-   in-engine bracket exists.
+   in one dispatch KP-16 fits four of five scenes in both regimes and misses
+   Dugout Inn (7 % warm, 17 % cold). Smaller variants fit it (two layers with a
+   3 × 3 output by at least 27 %), with no evidence yet that a network that
+   small denoises well enough. Phase 1's capture work (#8024) waits on the
+   answer, as NDN-MEAS-007 says. Which regime the engine's pass runs in is
+   not known until Phase 1's in-engine bracket exists; it decides Dugout Inn
+   only for the smaller variants.
 2. **Işık 2021** is unread ([§3](#3-the-papers-ndn-net-010)). The PRD's
    statements about it stay marked verify until someone supplies the text.
 3. **#8017** (cooperative-matrix shape table per device class, NDN-INF-005)
