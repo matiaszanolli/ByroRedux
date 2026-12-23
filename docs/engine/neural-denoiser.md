@@ -408,8 +408,9 @@ Margin against the conservative budget, warm / cold:
   variant the last convolution and the gather cost +0.021 and +0.011 warm.
 - **Dugout Inn is 0.008 ms short warm and 0.020 ms cold** (budget 0.120,
   chain 0.128 / 0.140). The gather's 25 global-memory taps and the pack's 16
-  scalar shared-memory stores per pixel were not reworked, and nothing
-  measured says the cut is there.
+  scalar shared-memory stores per pixel were not reworked in these runs; the
+  [next subsection](#the-gather-from-shared-memory-timed) moves the taps to
+  shared memory, and it does not close the gap.
 - **Smaller networks fit Dugout Inn, two of them barely.** Three layers with a
   3 × 3 output and two layers with a 5 × 5 output fit all five scenes in both
   regimes, but Dugout Inn cold sits at +3 % and +4 % (the 2-layer 5 × 5's
@@ -426,9 +427,110 @@ Margin against the conservative budget, warm / cold:
   subgroup count and the weight placement were swept. The harness reads
   buffers where the engine reads images, and every pixel carries a valid mesh
   id, the worst case for the gather. The engine's pass is between warm and
-  cold. Not tried: the gather from shared memory or a texture, wider pack
-  stores, fewer than 16 channels, 1 × 1 layers, a non-cooperative-matrix path,
-  other GPUs.
+  cold. Not tried: the gather from a texture, wider pack stores, fewer than 16
+  channels, 1 × 1 layers, a non-cooperative-matrix path, other GPUs. The gather
+  from shared memory is the next subsection.
+
+### The gather from shared memory, timed
+
+The full-chain pass leaves the gather's own reads open: 25 taps a pixel, each a
+colour and a mesh id, from global memory. This subsection moves them into
+shared memory. Same harness, extent and method, and the same kernel with two
+switches that can be set apart, so that a saving from one is not credited to
+the other:
+
+- **Shared taps.** During the pack, the workgroup also copies the colour (8
+  bytes) and mesh id (4 bytes) of its tile plus a 2-pixel border into a shared
+  cache, out-of-image pixels clamped, and the gather reads its 25 taps from
+  there. The cache is 12 bytes a pixel over (TH + 4) × 32 pixels.
+- **Pixel-contiguous logits.** The last layer's logits go to the per-subgroup
+  scratch column-major, so the gather's one-lane-per-pixel read has no bank
+  conflict. Row-major, that read has a 64-byte stride between lanes, a 16-way
+  conflict.
+
+The cache is what the tile pays for. The kernel's two layer arrays and its
+other shared data take 47 104 of the device's 49 152 bytes at TH = 16, which
+leaves 2 048 bytes: 3.2 bytes a pixel for the 640 pixels of a TH = 16 cache,
+against the 12 it needs. For the three-layer variants the cache fits only at
+TH = 12 (45 056 bytes); TH = 14 needs 49 920.
+
+**Swept.** Each of the four switch settings over TH 4 to 16 rows and 2, 4 or 8
+subgroups, RT = 2, weights in registers; the best two re-measured fresh; the
+best also timed with the kernel cut after the pack, and cut before the gather.
+Four runs of that. Every swept configuration was compared with the CPU reference as
+before: 1 088 validations, largest error 5.2 × 10⁻⁴ relative to the largest
+value, none failed. The switches-off kernel reproduces the previous
+subsection: KP-16 0.128 warm / 0.141 cold against 0.128 / 0.140, pack only
+0.013 / 0.046 against 0.014 / 0.045. (The first attempt at this experiment
+rewrote the pack for both paths and slowed the switches-off kernel; it was
+reverted so the control is the original pack, and its four runs were set aside.)
+While busy, 111 of 114 samples at 50 % utilisation or more read 2800–2865 MHz in
+P0, memory at 10 501 MHz, at or under 60 °C and 189 W; the other three read
+2385–2655 MHz at 62–76 W, not under load.
+
+**KP-16** (ms, median of four runs, range in brackets; the pack and gather
+columns are the medians of the best configuration's cut kernels, so they are
+marginal costs):
+
+| Switches | Chain, warm | Chain, cold | Tile | Pack only, warm / cold | Gather, warm / cold |
+|---|---|---|---|---|---|
+| Neither (the control) | 0.128 (0.127–0.129) | 0.141 (0.141–0.142) | 26 × 16, 4 subgroups | 0.013 / 0.046 | +0.021 / +0.028 |
+| Shared taps | 0.137 (0.135–0.138) | 0.150 (0.149–0.150) | 26 × 12, 4 | 0.021 / 0.066 | +0.019 / +0.018 |
+| Contiguous logits | 0.128 (0.126–0.132) | 0.144 (0.143–0.144) | 26 × 16, 4 | 0.013 / 0.046 | +0.016 / +0.025 |
+| Both | 0.138 (0.134–0.140) | 0.152 (0.152–0.153) | 26 × 12, 4 | 0.021 / 0.065 | +0.010 / +0.015 |
+
+The other variants, chain time warm / cold, median of four runs:
+
+| Variant | Neither | Shared taps | Contiguous logits | Both |
+|---|---|---|---|---|
+| 2 layers, 5 × 5 output | 0.096 / 0.116 | 0.100 / 0.124 | 0.096 / 0.116 | 0.101 / 0.126 |
+| 3 layers, 3 × 3 output | 0.091 / 0.117 | 0.099 / 0.120 | 0.093 / 0.118 | 0.103 / 0.121 |
+| 2 layers, 3 × 3 output | 0.059 / 0.088 | 0.064 / 0.088 | 0.062 / 0.094 | 0.065 / 0.094 |
+
+(The 2-layer 5 × 5 control reads 0.096 here against 0.092 in the six-run median
+of the previous subsection, whose range is 0.090–0.098.)
+
+Margin of KP-16 against the conservative budget, warm / cold:
+
+| Switches | Cornell 0.162 | Prospector 0.173 | Whiterun 0.168 | MedTek 0.158 | Dugout Inn 0.120 |
+|---|---|---|---|---|---|
+| Neither | +21 % / +13 % | +26 % / +18 % | +24 % / +16 % | +19 % / +10 % | **−7 % / −18 %** |
+| Shared taps | +15 % / +7 % | +21 % / +13 % | +18 % / +11 % | +13 % / +5 % | **−14 % / −25 %** |
+| Contiguous logits | +21 % / +11 % | +26 % / +17 % | +24 % / +14 % | +19 % / +9 % | **−7 % / −20 %** |
+| Both | +15 % / +6 % | +20 % / +12 % | +18 % / +9 % | +13 % / +3 % | **−15 % / −27 %** |
+
+**Reading.**
+
+- **The shared cache makes KP-16 slower, not faster: +0.009 ms in both
+  regimes**, with ranges that do not overlap (0.135–0.138 against 0.127–0.129
+  warm, 0.149–0.150 against 0.141–0.142 cold). The gather's own cost does fall
+  (cold +0.028 to +0.018), but the pack-only time rises by +0.008 warm and
+  +0.020 cold, which is more than the gather gives back, and the tile drops
+  from 16 rows to 12. The pack-only figure covers the cache fill and the
+  smaller tile together; they are not set apart.
+- **Contiguous logits alone move nothing in the total.** KP-16 reads 0.128 warm
+  in both, and 0.144 against 0.141 cold (non-overlapping ranges, 0.003 ms).
+  The gather's marginal cost falls by 0.005 warm and 0.003 cold, so the total
+  gives it back somewhere in the kernel; the cut kernels do not say where.
+- **Both together** have the cheapest gather (+0.010 / +0.015) and the slowest
+  kernel (0.138 / 0.152).
+- **No form of KP-16 fits Dugout Inn.** The best (0.128 warm, the control and
+  the contiguous logits) is 0.008 ms short, as before. Against the 70 %-of-
+  upper-bound budgets (0.158–0.215 ms), all four forms fit all five scenes in
+  both regimes; the thinnest margin is 4 % (both switches, cold, Dugout Inn).
+- **The smaller variants lose a little too.** Shared taps cost 0.004–0.008 warm
+  and 0–0.008 cold across them; the 2-layer 3 × 3 cold figure alone is
+  unchanged (0.088 either way). The two borderline fits of the previous
+  subsection fall off the line at Dugout Inn cold with the cache: the 2-layer
+  5 × 5 goes from +3 % to −3 % (−5 % with both switches), and the 3-layer 3 × 3
+  from +3 % to 0 % (−1 %).
+
+**What it does not cover.** The harness gathers from buffers, and the engine
+reads images through the texture cache. A cache small enough to keep TH = 16
+(at most about 3 bytes a pixel, so not the colour alone) was not tried, nor was
+a gather from a texture, nor any reduction of the pack's cost to pay for the
+cache. The marginal costs are differences of separately timed kernels and carry
+about 0.005 ms of noise.
 
 **Status of NDN-MEAS-007: KP-16, the design's first candidate, fits four of the
 five bench scenes and misses Dugout Inn in every form timed; the best form,
@@ -449,7 +551,8 @@ design does not decide:
 Q4's own alternatives are the choices: a looser reading of the target
 (alternative B, a better but slower neural stage, which changes the ROADMAP
 promise and keeps à-trous the default in raster mode), or a smaller candidate,
-or tuning the kernel for the 0.008 ms (6 %) warm shortfall. Alternative A (30 %
+or tuning the kernel for the 0.008 ms (6 %) warm shortfall (the one rework
+timed, the gather from shared memory, made KP-16 slower). Alternative A (30 %
 of the à-trous time) is stricter and is read in the list above.
 
 ## 6. The budget (NDN-MEAS-011)
