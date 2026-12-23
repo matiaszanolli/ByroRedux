@@ -14,7 +14,7 @@ until those are closed.
 |---|---|---|
 | Bako 2017: normalised kernel weights, single-frame operation (NDN-NET-010) | Checked from the full text, both claims hold | [§3](#3-the-papers-ndn-net-010) |
 | Işık 2021: samples per pixel, Figure 1 timings, temporal parts (NDN-NET-010) | **Not read.** The publisher page refuses automated access and no open copy was obtained | [§3](#3-the-papers-ndn-net-010) |
-| Fit of a candidate to NDN-G-002 (NDN-MEAS-007) | Fits on matrix-multiply time only, for one small candidate; the rest of the pass is unmeasured | [§5](#5-fit-check-ndn-meas-007) |
+| Fit of a candidate to NDN-G-002 (NDN-MEAS-007) | **Does not fit.** The complete pass was timed: KP-16 takes 0.19–0.23 ms against a 0.120–0.173 ms budget; no variant fits every scene. Q4 is the owner's to reopen | [§5](#5-fit-check-ndn-meas-007) |
 | Budget in ms and MACs per pixel (NDN-MEAS-011) | Stated | [§6](#6-the-budget-ndn-meas-011) |
 | History-age buckets (NDN-DATA-015) | Stated | [§9](#9-history-age-buckets-ndn-data-015) |
 | Moving-camera instability frames (NDN-TMP-007) | Chosen | [§10](#10-moving-camera-instability-frames-ndn-tmp-007) |
@@ -79,8 +79,9 @@ them: Işık's family (affinity of features) is not chosen ([§4](#4-topology-nd
 ## 4. Topology (NDN-NET-007)
 
 **Chosen as the first candidate: kernel prediction, "KP-16".** It is the
-PRD's first family (§3.4), and it is the only one that fits a budget measured
-in a hundredth of a frame ([§5](#5-fit-check-ndn-meas-007)).
+PRD's first family (§3.4), and the smallest to try. As a complete pass it
+does not fit the budget ([§5](#5-fit-check-ndn-meas-007)); it stays the
+reference candidate the variants of §5 are measured against.
 
 | Family | Decision | Why |
 |---|---|---|
@@ -126,7 +127,8 @@ NHWC, as timed by #8018):
 Inputs: per-layer times of #8018 (RTX 4070 Ti, 853 × 480, median of the best
 tile variant) and the budget of #8019. Matrix-multiply time only: bias is not
 timed and feature packing, the 5 × 5 gather and the copy rules
-(NDN-PASS-011, NDN-PASS-012) are not included.
+(NDN-PASS-011, NDN-PASS-012) are not included. This sum was the first
+estimate; the timed pass below supersedes it and comes out higher.
 
 | Candidate | Layers | Matmul ms, FP32 / FP16 accumulate | Multiply-accumulates per pixel |
 |---|---|---|---|
@@ -148,8 +150,8 @@ Margin against the conservative budget (70 % of the lower bound):
 
 **Reading.**
 
-- KP-16 fits on matrix-multiply time on every scene with FP16 accumulate, and
-  on four of five with FP32. On Dugout Inn with FP32 accumulate the 2 % margin
+- On this sum KP-16 fits on every scene with FP16 accumulate, and on four of
+  five with FP32. On Dugout Inn with FP32 accumulate the 2 % margin
   is inside #8018's own 15 % noise, so it is not a pass.
 - Nothing wider than KP-16 fits on every scene. KP-32 with FP16 accumulate
   fits four of the five scenes against the upper-bound budget (0.158–0.215
@@ -159,14 +161,93 @@ Margin against the conservative budget (70 % of the lower bound):
   (0.011 ms for 16→16); it was not timed, so no claim is made for it.
 - KP-16 fits only with a 5 × 5 footprint ([§4](#4-topology-ndn-net-007)).
 
-**Status of NDN-MEAS-007: shown for the matrix-multiply part only.** The PRD
-asks for the owner to reopen Q4 if *no* candidate fits; one does, on the
-measured part, so this design does not reopen it. The check is not closed
-until a throwaway measurement times a complete KP-16 pass (feature packing,
-three layers, softmax, 5 × 5 gather, copy rules) at the same extent and
-against the same scenes. If that pass does not fit, Q4 is reopened before
-Phase 1's capture work, as NDN-MEAS-007 says. Whether a network this small
-beats the à-trous stage on quality is unknown until Phase 2 trains one.
+### The complete pass, timed
+
+The matrix-multiply sum above was optimistic, so the whole pass was timed in a
+throwaway Vulkan harness (outside the repository, not kept, like #8018's):
+RTX 4070 Ti, driver 580.196.07, 853 × 480, `VK_KHR_cooperative_matrix` with
+the 16 × 16 × 16 FP16 kernel of #8018 plus a bias loaded as the accumulator's
+initial value (its cost is under 0.003 ms).
+
+**Stages**, each a compute dispatch with a barrier between:
+
+1. **Pack**: reads buffers with the byte size of the real attachments per
+   pixel (colour RGBA16F 8 B, moments 8 B, normal 4 B, depth 4 B, albedo 4 B),
+   decodes the octahedral normal, forms the variance, and writes the 16 FP16
+   channels with a one-pixel zero border.
+2. **Convolutions**: 3 × 3, ReLU, NHWC, the last layer without ReLU. Tile
+   shape swept per layer; rows padded to 896.
+3. **Gather**: softmax over the logits with the mesh-id mask (a neighbour on
+   another mesh gets −10⁴), the weighted sum of the input colour, and the
+   background copy rule (NDN-PASS-012). Every pixel was a valid mesh, the
+   worst case.
+
+**Checked first.** The whole pass was compared with a CPU reference on a
+61 × 16 extent (padding columns and background pixels included); the largest
+error relative to the largest value was 1.4 × 10⁻³ (first layer), 1.8 × 10⁻³
+(logits) and 3.6 × 10⁻⁴ (output) with FP16 accumulate.
+
+**Method.** One submission per repetition, 25 repetitions, the first 6
+discarded, median reported. *Warm*: the pass 40 times back to back. *Cold*:
+a 256 MB write first (more than the 48 MB L2), then the pass with a timestamp
+after every stage. The engine's pass sees inputs a previous pass just wrote,
+so the truth lies between the two. The SM clock held 2850–2865 MHz in P0
+with the memory at 10 501 MHz, and the temperature stayed under 56 °C. Three
+full runs agree within 0.005 ms for every figure. The desktop session shared
+the GPU (about 1 % utilisation before the runs).
+
+**Results** (ms; FP16 accumulate; FP32 accumulate was within 0.01 ms):
+
+| Variant | 3-conv chain | Full pass, warm | Full pass, cold |
+|---|---|---|---|
+| 3 layers, 5 × 5 output (KP-16) | 0.152 | 0.193 | 0.226 |
+| 2 layers, 5 × 5 output | 0.095 | 0.161 | 0.194 |
+| 3 layers, 3 × 3 output | 0.113 | 0.162 | 0.186 |
+| 2 layers, 3 × 3 output | 0.050 | 0.125 | 0.150 |
+
+Cold KP-16, by stage: pack 0.067, layer 1 0.034, layer 2 0.032, layer 3 0.059,
+gather 0.033. Warm, the pack is 0.023 and the gather 0.019.
+
+Margin against the conservative budget, warm / cold:
+
+| Variant | Cornell 0.162 | Prospector 0.173 | Whiterun 0.168 | MedTek 0.158 | Dugout Inn 0.120 |
+|---|---|---|---|---|---|
+| KP-16 | −19 % / −40 % | −12 % / −31 % | −15 % / −35 % | −22 % / −43 % | −61 % / −88 % |
+| 2 layers, 5 × 5 | +1 % / −20 % | +7 % / −12 % | +4 % / −15 % | −2 % / −23 % | −34 % / −62 % |
+| 3 layers, 3 × 3 | 0 % / −15 % | +6 % / −8 % | +4 % / −11 % | −3 % / −18 % | −35 % / −55 % |
+| 2 layers, 3 × 3 | +23 % / +7 % | +28 % / +13 % | +26 % / +11 % | +21 % / +5 % | **−4 % / −25 %** |
+
+**Reading.**
+
+- **KP-16 does not fit on any scene, warm or cold.** The sum of #8018's
+  isolated layers (0.117 ms) understated the chained convolutions
+  (0.152 ms): a chain's buffers (about 70 MB with the 32-channel logits)
+  exceed the L2, a repeated single layer's do not.
+- **Even the convolutions alone** (0.152 ms) leave no room for the pack and
+  the gather, which together cost 0.04 ms warm and 0.10 ms cold. The cold
+  pack, 0.067 ms for 13 MB read and 13 MB written, is the largest single
+  stage.
+- **Only the smallest variant fits, and not on every scene.** Two layers with
+  a 3 × 3 output fit four scenes (5–28 %, the cold MedTek margin of 5 % is
+  inside noise) and miss Dugout Inn by 4 % warm and 25 % cold. Its output
+  reaches one pixel; the à-trous stage reaches 14.
+- **The budget is set by Dugout Inn.** At 0.120 ms, the pack and the gather
+  alone take 0.04 ms warm.
+- **Not measured, so not claimed:** a fused pass (the pack folded into the
+  first layer's tile loads, the gather into the last layer's epilogue); fewer
+  than 16 channels, which the 16 × 16 × 16 shape cannot express; 1 × 1 layers;
+  a non-cooperative-matrix FP16 path; other GPUs.
+
+**Status of NDN-MEAS-007: no candidate fits NDN-G-002 on every bench scene.**
+NDN-MEAS-007 says the owner reopens Q4 before Phase 1's capture
+infrastructure starts. This design does not decide it. Q4's own alternatives
+are the choices: a looser reading of the target (alternative B, a better but
+slower neural stage, which changes the ROADMAP promise and keeps à-trous the
+default in raster mode); or a measured fused pass, which has to take 0.02–0.04 ms
+warm (0.05–0.07 cold) off KP-16 to fit four scenes, and 0.07 warm (0.11 cold)
+to fit Dugout Inn.
+Alternative A (30 % of the à-trous time) is stricter and rules out every
+variant above.
 
 ## 6. The budget (NDN-MEAS-011)
 
@@ -308,15 +389,16 @@ skipped while frame N's is in flight.
 
 Closing these closes #8021:
 
-1. **Işık 2021** is unread ([§3](#3-the-papers-ndn-net-010)). The PRD's
+1. **Q4 is the owner's to reopen** ([§5](#5-fit-check-ndn-meas-007)): the
+   complete pass does not fit on every scene. Phase 1's capture work
+   (#8024) waits on the answer, as NDN-MEAS-007 says. The cheapest evidence
+   still missing is a fused pass, which is a second throwaway measurement and
+   a larger one than the first.
+2. **Işık 2021** is unread ([§3](#3-the-papers-ndn-net-010)). The PRD's
    statements about it stay marked verify until someone supplies the text.
-2. **The complete KP-16 pass is untimed** ([§5](#5-fit-check-ndn-meas-007)):
-   packing, softmax, the 5 × 5 gather and the copy rules. NDN-MEAS-007 closes
-   on that number or reopens Q4.
 3. **#8017** (cooperative-matrix shape table per device class, NDN-INF-005)
    and **#8020** (R0 coverage, NDN-DATA-014) are open. [§4](#4-topology-ndn-net-007)
    uses 16 × 16 × 16 FP16, which #8018 found on the 4070 Ti; no other device
    class has been checked.
-4. **Q4's wording and the ROADMAP row** say "~1–2 MB" of weights while the
-   budget allows about 20 KB ([§4](#4-topology-ndn-net-007)); the row is not
-   edited here.
+4. **The ROADMAP row** says "~1–2 MB" of weights while the budget allows
+   about 20 KB ([§4](#4-topology-ndn-net-007)); the row is not edited here.
