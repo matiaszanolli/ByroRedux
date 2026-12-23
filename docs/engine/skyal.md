@@ -1091,7 +1091,8 @@ types 0 and 0.5 now differ (a layer against billowing masses), and the cloud
 borders stay crisp. The bake and the view still agree (`cloud_deck_consistency`:
 0.002 to 0.003 at the zenith, as before). *Not checked:* the cloudy sky's look,
 which moved a little, and the owner's judgement of any of it. Rain and snow are
-still opaque in every column (CLD-WX-003, Phase 2).
+still opaque in every column at the state this describes; the coverage cliff paragraph
+below (the audit's) changes that.
 
 *GPU cost of the fix.* `cloud_deck_cost` times the march (`march_cost.comp`, which
 keeps the scattered light so the light march stays) and the bake, each as shipped
@@ -1267,7 +1268,7 @@ cause is in the code and not isolated by a control: `cloud_morphology`'s
 coverage)`, a function of the coverage, and `cloud_column_coverage` mixes the
 coverage to 1 by it. So at high coverage the coverage makes the sheet, not the type
 (a type 1 deck at 0.86 is 84.7% opaque, and has edges), which the §3.1 table's
-"sheet" row does not say.
+"sheet" row does not say. The next paragraph fixes it.
 
 *The types against each other (CLD-G-001, CLD-SHAPE-005).* Stratus and stratocumulus
 are one deck in every deck measure: cloudy columns 26.7 / 26.7, 48.4 / 48.3,
@@ -1341,6 +1342,96 @@ choose a forced pleasant sheet today.
 and thunder deck (full, even, repeating at 8.62 km, and now mottled); whether
 `stratiform` should be set by the type; patches or rolls for stratocumulus; the
 baseline's `d2a248a7f` timing was not re-run, only ratios within a run compare.
+
+**The sheet's opening no longer jumps with coverage (2026-12-21, #7940).** The
+audit's CLD-WX-003 cliff, a type 0 deck from 68% opaque at coverage 0.70 to 100% at
+0.75, came from the sheet's opening: `gap` blended the weather map's law toward
+`(1 - coverage) * CLOUD_SHEET_BREAK` by `morphology.w`, the stratiform share, which
+is `smoothstep(0.55, 0.80, coverage)` and so a function of coverage. At full share
+the column coverage is 1 everywhere and the gap is nothing, a whole deck. The fix
+drops the blend: a sheet opens by `CLOUD_SHEET_OPENING - CLOUD_SHEET_OPENING_SLOPE *
+excess` at every coverage, the law the fair sky already used, so the weather map
+says which columns open at any coverage and the type, not the coverage, makes a
+sheet (the design table's "Coverage meaning" row). `CLOUD_SHEET_BREAK` is gone, the
+harness's controls carry its 1.7. The stratiform share still sets the storm scale,
+the column ramp and the type the host picks; a cumulus deck does not read the gap.
+The harness controls (`before the cliff fix`) restore the blend. Type 0 opaque
+columns, the deck metrics with the type forced:
+
+| Coverage | Before | After | After against coverage |
+|---|---|---|---|
+| 0.20 | 24.8% | 24.8% | +0.05 |
+| 0.40 | 46.0% | 46.0% | +0.06 |
+| 0.55 | 59.9% | 59.9% | +0.05 |
+| 0.70 | 68.0% | 74.4% | +0.04 |
+| 0.75 | 100.0% | 77.5% | +0.03 |
+| 0.80 | 100.0% | 82.1% | +0.02 |
+| 0.86 | 100.0% | 87.7% | +0.02 |
+| 0.90 | not measured | 91.3% | +0.01 |
+| 0.95 | not measured | 95.1% | +0.00 |
+| 0.98 | not measured | 98.1% | +0.00 |
+| 1.00 | not measured | 100.0% | 0.00 |
+
+Type 0.5 is within 0.1 point of type 0 in every row. The pleasant, unclassified and
+type 1 rows are as before to the digit, and the section harness's cumulus planes
+differ from both controls by under 1e-3. The rows that moved:
+
+| Row | Opaque columns | Direct sun | Soft share | Median edge px |
+|---|---|---|---|---|
+| snow, 0.80 | 100% → 82.1% | 0.000 → 0.032 | 0% → 0.6% | none → 5 |
+| rain and thunder, 0.86 | 100% → 87.7% | 0.000 → 0.017 | 0% → 0.2% | none → 4 |
+| cloudy, type 0.352, 0.70 | 67.9% → 74.3% | 0.085 → 0.069 | 2.9% → 1.5% | 5 → 5 |
+
+*Rain, snow and thunder now have openings* (12-18% of columns), which is what
+CLD-WX-003 asks of them and a different sky from the whole deck they had; their
+edges are as crisp as a sheet's. The cloudy sky the engine draws covers more
+(opaque 67.9% to 74.3%, direct sun 0.085 to 0.069), nearer its coverage of 0.70.
+The section harness reads the cloudy sheet's footprint at 0.06 of the layer as 61.0%
+to 68.3% and its edge, the depth over which a column rises from 10% to 90%, as
+1140 m to 460 m (the pleasant sheet's is 510 m; the gate's floor is 300 m, now
+applied to the cloudy rows too), with fewer small clouds (35 to 10 counted). The
+cloudy sky's openings are therefore the more abrupt, not softer.
+
+Gates, all in the harness: `opaque_follows_coverage` over every type 0 row of the
+deck table (within 0.1 of the coverage, and between neighbouring rows the opaque
+share rises within 0.1 of the coverage's own rise; a plain unit test runs the old
+rows through it and it fails on 0.75); the section gates for the cloudy sheet; the
+cumulus planes against both controls. The consistency check passes with the bake and
+the march agreeing on the cloudy sky better than before (zenith 0.003 to 0.001; 30°
+0.022 to 0.011, 10° 0.056 to 0.025, 5° 0.048 to 0.022, bake at 10 samples), with one
+column of 1024 off by more than a quarter (view 0.703, bake 0.387) which the bake at
+80 samples does not have: a thin edge the ten samples miss. The zenith gate allows
+two such columns at the engine's samples and none at 80. `run_on_device` now tears
+the rig down before it returns a gate's error, which used to surface as a leaked
+image instead.
+
+*Cost* (`cloud_deck_cost`, one run, the shipped shader against the shipped shader with
+the blend restored): every cell 0.92 to 1.06 times, the null pair within 3%; the
+dearest view, a forced pleasant stratus 10° up, 1.023 → 1.027 ms (1.00×), and with
+the sky's bake added 1.228 → 1.228 ms. The engine's cloudy sky 0.93-0.99× in the
+march; rain 1.06× at 10° up, 1.04× at 35° and 0.93× at 75°, inside the noise of the
+runs. Pleasant and cumulus rows are unchanged, as the
+law there is the same.
+
+*Shading, motion, repeat.* The cloudy sheet's shading structure is as before
+(type 0 0.033 / 0.091 / 0.175 and p90/p10 1.93; rain 0.026 / 0.078 / 0.160 and 2.01).
+The cloudy sky's motion at a minute: body 0.432 → 0.388, detail 0.921 → 0.871 (detail
+over body 2.13 → 2.24). On the repeat measure (`cloud_deck_repeat`) the rain deck at
+8.62 km falls from 0.994 to 0.749 over 74% of the view (a reading, not isolated: its
+openings now follow the weather map, which has not that period), and the cloudy sky at its 6.87 km rises
+from 0.38 to 0.59 over half of the view (0.37 to 0.59 at 13.74 km): more of its
+density is the sheet's own masses, which repeat, and less is the openings. Both are
+still repeats, so CLD-SHAPE-009 is not met for a storm deck, and the cloudy sky's
+repeat is stronger than it was; why is not isolated. Engine captures of the cloudy
+sky as chosen and forced to type 0 and 0.5, four headings each, are in
+`~/Downloads/cloud-types-7940/cliff-fix/`: a continuous mottled deck with crisp
+openings, no rings and no grain; the owner has not judged them.
+
+*Open from this:* CLD-WX-004 is due now that CLD-WX-003 holds (the bake's uniform
+overcast term, which dims the ground a second time under a deck that now has
+openings, is untouched); a type 1 deck does not respond to coverage above 0.80 (its
+opaque share is 84.7% from 0.80 to 1.00); the storm deck's 8.62 km repeat;
+no rain, snow or thunder capture in the engine (FNV has no rainy weather).
 
 **GPU time.** The `d2a248a7f` shaders and noise against Phase 1, alternating in
 one command buffer, 1280×720, 32 field positions per view, median of five, RTX

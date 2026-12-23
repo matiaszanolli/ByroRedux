@@ -290,8 +290,8 @@ vec3 cloud_field_origin(SkyDome dome) {
 
 // One column of the weather map: its local coverage, 0 to 1, and how far the
 // map stands above the host's threshold (negative below it). Coverage reaches
-// 1 a ramp above the threshold and says nothing past it; a fair-weather sheet
-// opens by the excess, which keeps changing across the whole map.
+// 1 a ramp above the threshold and says nothing past it; a sheet opens by the
+// excess, which keeps changing across the whole map.
 struct CloudColumn {
     float coverage;
     float excess;
@@ -310,9 +310,9 @@ struct CloudColumn {
 // outside, rising to one `CLOUD_COLUMN_RAMP` above the threshold: rising only
 // to the map's own maximum left all but the peaks too thin to form cloud.
 // Sheet weather rises over the wider `CLOUD_SHEET_RAMP`, because a coverage
-// step 100 m wide stood the edges of its breaks up as walls. A fair-weather
-// sheet does not read the coverage at all for its edges (`cloud_base_shape`):
-// through the ramp they were as steep.
+// step 100 m wide stood the edges of its breaks up as walls. A sheet does not
+// read the coverage at all for its edges (`cloud_base_shape`): through the ramp
+// they were as steep.
 CloudColumn cloud_column_coverage(
     vec3 position,
     float threshold,
@@ -389,12 +389,13 @@ float cloud_base_shape(
             cloud_field_xz(position, wind_offset, morphology) * CLOUD_SHEET_FREQUENCY,
             -evolution * CLOUD_SHEET_FREQUENCY));
         mass = mix(level.r, dot(level.gba, vec3(0.625, 0.25, 0.125)), 0.6);
-        // A column short of full coverage opens where the mass is small. The
-        // sheet thins toward an opening, so its edge tapers.
-        float gap = mix(
-            CLOUD_SHEET_OPENING - CLOUD_SHEET_OPENING_SLOPE * column.excess,
-            (1.0 - coverage) * CLOUD_SHEET_BREAK,
-            morphology.w);
+        // A column the weather map holds short of the host's threshold opens
+        // where the mass is small, and one above it stays shut, at every
+        // coverage. The sheet thins toward an opening, so its edge tapers. The
+        // opening does not follow the stratiform share: that is a function of
+        // coverage, and a sheet that went to a full deck by it jumped from 68%
+        // to 100% opaque between coverage 0.70 and 0.75.
+        float gap = CLOUD_SHEET_OPENING - CLOUD_SHEET_OPENING_SLOPE * column.excess;
         float edge = cloud_remap(mass, gap, gap + 0.3, 0.0, 1.0);
         float sheet = cloud_remap(edge, 0.0, 0.2, 0.0, 1.0)
             * mix(CLOUD_SHEET_THIN_DENSITY, 1.0, mass);

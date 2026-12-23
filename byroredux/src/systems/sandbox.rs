@@ -60,6 +60,8 @@ use byroredux_core::math::{Quat, Vec3};
 use super::locomotion::facing;
 
 use crate::components::{SandboxSitClip, SeatReservations, SleepEnterClips};
+use crate::inventory::ActorHolds;
+use byroredux_core::character::FurnitureOwnership;
 
 /// Fallback max distance (world units) an actor claims a seat from the
 /// centre of its search (its current position, or its `EditorPlacement` for
@@ -120,16 +122,18 @@ pub(crate) fn seat_world_transform(furn: &GlobalTransform, m: &FurnitureMarker) 
     GlobalTransform::compose(furn, seat_local, rotation, 1.0)
 }
 
-/// Pick the nearest unreserved seat to `actor_pos` within `radius`. Pure —
+/// Pick the nearest unreserved seat to `actor_pos` within `radius` that `usable` allows. Pure —
 /// the selection core, unit-tested. Generic over the seat key `K` so the
 /// same logic serves both a bare furniture-entity key (tests) and the
 /// production `(furniture, marker index)` key, which lets several markers on
-/// one multi-seat furniture reserve independently.
+/// one multi-seat furniture reserve independently. `usable` is asked last, of the seats already in
+/// range and free: it is the one test that reads the world (who owns the furniture, [`ActorHolds`]).
 pub(crate) fn pick_nearest_seat<K: Copy + Eq + std::hash::Hash>(
     actor_pos: Vec3,
     seats: &[(K, GlobalTransform)],
     reserved: &HashMap<K, EntityId>,
     radius: f32,
+    usable: impl Fn(&K) -> bool,
 ) -> Option<(K, GlobalTransform)> {
     let r2 = radius * radius;
     seats
@@ -137,8 +141,60 @@ pub(crate) fn pick_nearest_seat<K: Copy + Eq + std::hash::Hash>(
         .filter(|(e, _)| !reserved.contains_key(e))
         .map(|(e, seat)| (*e, *seat, (seat.translation - actor_pos).length_squared()))
         .filter(|(_, _, d2)| *d2 <= r2)
+        .filter(|(e, _, _)| usable(e))
         .min_by(|a, b| a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal))
         .map(|(e, seat, _)| (e, seat))
+}
+
+/// What one actor may take when it searches for furniture (#6660): who it is — its NPC_ base and the factions it
+/// holds — and the game's own rule for owned furniture ([`FurnitureOwnership`]). Built once per search, so the scan
+/// over a cell's seats reads only each piece's owner; a game whose profile is `Open` reads nothing about the actor.
+///
+/// A piece a package names outright never reaches it: the search is what ownership limits (CS *Sleep Package*, "as
+/// specific as the third bed from the left").
+pub(crate) struct FurnitureAccess {
+    rule: FurnitureOwnership,
+    /// `None` under an `Open` rule: nothing to compare the owner with.
+    holds: Option<ActorHolds>,
+    bed: bool,
+    responsibility: Option<f32>,
+}
+
+impl FurnitureAccess {
+    /// The access of `actor` to the furniture it searches, `bed` being whether it means to sleep.
+    pub(crate) fn of(world: &World, actor: EntityId, bed: bool) -> Self {
+        let index = world.try_resource::<crate::components::LoadedCellIndex>().map(|index| index.0.clone());
+        let rule = index.as_ref().map_or(FurnitureOwnership::Open, |index| index.character_rules.furniture_ownership());
+        // Only Oblivion's rule asks for a sleeper's Responsibility, its actor value the loader's own slot. A sitter
+        // never reads `ActorValues`: the sandbox pass holds `GlobalTransform`, and `ActorValues` is taken before it
+        // elsewhere (see the `CreatureActor` note there).
+        let responsibility = (bed && matches!(rule, FurnitureOwnership::BedsOfOtherNpcs { .. }))
+            .then(|| {
+                let avif = index.as_ref()?.actor_value_form_id("Responsibility")?;
+                world.get::<byroredux_core::ecs::components::ActorValues>(actor)?.get(avif).map(|value| value.current())
+            })
+            .flatten();
+        Self {
+            rule,
+            holds: (rule != FurnitureOwnership::Open).then(|| ActorHolds::of(world, actor)),
+            bed,
+            responsibility,
+        }
+    }
+
+    /// The owner that bars the actor from `furniture`, or `None` when its search may take it: nobody owns it, the
+    /// actor holds its owner, or the game's rule does not refuse what it does not hold.
+    pub(crate) fn refused_by(&self, world: &World, furniture: EntityId) -> Option<u32> {
+        let owner = self.holds.as_ref()?.foreign_owner(world, furniture)?;
+        self.rule
+            .refuses(self.bed, byroredux_scripting::is_faction(world, owner), self.responsibility)
+            .then_some(owner)
+    }
+
+    /// Whether the actor's search may take `furniture` (see [`Self::refused_by`]).
+    pub(crate) fn allows(&self, world: &World, furniture: EntityId) -> bool {
+        self.refused_by(world, furniture).is_none()
+    }
 }
 
 /// Reusable per-frame scratch for [`sandbox_seat_system_inner`] — captured
@@ -413,8 +469,17 @@ fn sandbox_seat_system_inner(world: &World, dt: f32, scratch: &mut SandboxScratc
             // Near Editor Location sandboxer displaced from its placement waits rather than teleport home.
             let within_reach =
                 |seat: &GlobalTransform| (seat.translation - npc_g.translation).length() <= radius;
-            if let Some((seat_id, seat)) = pick_nearest_seat(centre, &scratch.seats, &reservations.0, radius)
-                .filter(|(_, seat)| within_reach(seat))
+            // CK *Sandbox*: "A sandboxing actor will only use idle markers and furniture if they are not
+            // owned, or if they are owned by the NPC or its faction" (the game's rule: `FurnitureAccess`).
+            let access = FurnitureAccess::of(world, npc, false);
+            if let Some((seat_id, seat)) = pick_nearest_seat(
+                centre,
+                &scratch.seats,
+                &reservations.0,
+                radius,
+                |&(furniture, _)| access.allows(world, furniture),
+            )
+            .filter(|(_, seat)| within_reach(seat))
             {
                 // Record the claimant as well as the seat. Exterior streaming
                 // may despawn the actor while leaving cross-cell furniture
@@ -899,6 +964,72 @@ mod tests {
         }
     }
 
+    /// CK *Sandbox*: "A sandboxing actor will only use idle markers and furniture if they are not owned, or if
+    /// they are owned by the NPC or its faction." The nearer chair goes to the actor only when nobody, its own
+    /// base, or a faction it is in owns it; another NPC's chair is passed over for the farther free one.
+    #[test]
+    fn a_sandboxer_passes_over_a_chair_another_npc_owns() {
+        use crate::components::{SandboxSitClip, SeatReservations};
+        use byroredux_core::ecs::components::{FactionRanks, Furniture, GlobalTransform, Owned, Seated};
+        const ME: u32 = 0x0100_0A01;
+        const STRANGER: u32 = 0x0100_0A02;
+        const HOUSE: u32 = 0x0100_0F01;
+        let at = |x: f32| {
+            let mut pose = GlobalTransform::default();
+            pose.translation.x = x;
+            pose
+        };
+        // (the nearer chair's owner, the sandboxer's factions, does it sit in the nearer chair)
+        let cases: [(&str, Option<u32>, &[(u32, i8)], bool); 5] = [
+            ("nobody's", None, &[], true),
+            ("its own", Some(ME), &[], true),
+            ("another NPC's", Some(STRANGER), &[], false),
+            ("a faction it is in", Some(HOUSE), &[(HOUSE, 1)], true),
+            ("a faction it is not in", Some(HOUSE), &[], false),
+        ];
+        for (label, owner, ranks, sits_near) in cases {
+            let mut world = World::new();
+            world.register::<SandboxBehavior>();
+            world.register::<Seated>();
+            world.register::<Furniture>();
+            world.register::<GlobalTransform>();
+            world.register::<AnimationPlayer>();
+            world.register::<Owned>();
+            world.register::<FactionRanks>();
+            world.register::<byroredux_scripting::SceneAliasCandidate>();
+            world.insert_resource(SandboxSitClip(Some((7, 1.77))));
+            world.insert_resource(SeatReservations::default());
+            let mut index = byroredux_plugin::esm::records::EsmIndex::default();
+            index.character_rules = byroredux_core::character::CharacterRulesProfile::SKYRIM;
+            world.insert_resource(crate::components::LoadedCellIndex(std::sync::Arc::new(index)));
+
+            let near = world.spawn();
+            world.insert(near, at(100.0));
+            world.insert(near, Furniture { markers: vec![marker([0.0; 3], None, 0)] });
+            if let Some(owner_form_id) = owner {
+                world.insert(near, Owned { owner_form_id, faction_rank: None, global_var_form_id: None });
+            }
+            let far = world.spawn();
+            world.insert(far, at(300.0));
+            world.insert(far, Furniture { markers: vec![marker([0.0; 3], None, 0)] });
+
+            let actor = world.spawn();
+            world.insert(actor, at(0.0));
+            world.insert(
+                actor,
+                byroredux_scripting::SceneAliasCandidate { reference_form_id: 0x5EED, base_form_id: ME, ..Default::default() },
+            );
+            world.insert(actor, FactionRanks::from_pairs(ranks.iter().copied()));
+            world.insert(actor, SandboxBehavior { search_radius: Some(500.0), near_editor_location: false });
+
+            sandbox_seat_system_inner(&world, 0.0, &mut SandboxScratch::default());
+
+            let claimed: Vec<EntityId> =
+                world.resource::<SeatReservations>().0.keys().map(|(furniture, _)| *furniture).collect();
+            assert_eq!(claimed, vec![if sits_near { near } else { far }], "the nearer chair is {label}");
+        }
+    }
+
     /// Built through `furniture_component`, so these unit tests exercise
     /// `is_sit_marker` against the `kind` production markers carry.
     fn marker(offset: [f32; 3], heading: Option<f32>, anim: u16) -> FurnitureMarker {
@@ -1016,18 +1147,18 @@ mod tests {
         let mut reserved = HashMap::new();
         // Nearest free is entity 2.
         assert_eq!(
-            pick_nearest_seat(Vec3::ZERO, &seats, &reserved, SEAT_SEARCH_RADIUS).map(|(e, _)| e),
+            pick_nearest_seat(Vec3::ZERO, &seats, &reserved, SEAT_SEARCH_RADIUS, |_| true).map(|(e, _)| e),
             Some(2)
         );
         // Reserve 2 → next nearest is 1 (3 is out of radius).
         reserved.insert(2, 100);
         assert_eq!(
-            pick_nearest_seat(Vec3::ZERO, &seats, &reserved, SEAT_SEARCH_RADIUS).map(|(e, _)| e),
+            pick_nearest_seat(Vec3::ZERO, &seats, &reserved, SEAT_SEARCH_RADIUS, |_| true).map(|(e, _)| e),
             Some(1)
         );
         // Reserve 1 too → only the out-of-range seat 3 remains → None.
         reserved.insert(1, 101);
-        assert!(pick_nearest_seat(Vec3::ZERO, &seats, &reserved, SEAT_SEARCH_RADIUS).is_none());
+        assert!(pick_nearest_seat(Vec3::ZERO, &seats, &reserved, SEAT_SEARCH_RADIUS, |_| true).is_none());
     }
 
     #[test]
@@ -1038,11 +1169,35 @@ mod tests {
         )];
         let reserved = HashMap::new();
         // A small authored radius excludes a seat the default 512 would include.
-        assert!(pick_nearest_seat(Vec3::ZERO, &seats, &reserved, 128.0).is_none());
+        assert!(pick_nearest_seat(Vec3::ZERO, &seats, &reserved, 128.0, |_| true).is_none());
         assert_eq!(
-            pick_nearest_seat(Vec3::ZERO, &seats, &reserved, 512.0).map(|(e, _)| e),
+            pick_nearest_seat(Vec3::ZERO, &seats, &reserved, 512.0, |_| true).map(|(e, _)| e),
             Some(1)
         );
+    }
+
+    /// Ownership is asked last, of what is in range and free: the nearest seat the actor may not use
+    /// gives way to the next, and when none is usable there is no seat.
+    #[test]
+    fn pick_nearest_seat_skips_a_seat_the_actor_may_not_use() {
+        let seat = |x: f32| GlobalTransform { translation: Vec3::new(x, 0.0, 0.0), ..Default::default() };
+        let (near, mid, far) = (1u32, 2u32, 3u32);
+        let seats = [(near, seat(10.0)), (mid, seat(50.0)), (far, seat(90.0))];
+        let reserved: HashMap<u32, EntityId> = HashMap::new();
+        let pick = |usable: &dyn Fn(&u32) -> bool| {
+            pick_nearest_seat(Vec3::ZERO, &seats, &reserved, SEAT_SEARCH_RADIUS, usable).map(|(e, _)| e)
+        };
+        assert_eq!(pick(&|_| true), Some(near));
+        assert_eq!(pick(&|e| *e != near), Some(mid), "the nearest is refused: the next nearest");
+        assert_eq!(pick(&|e| *e == far), Some(far));
+        assert_eq!(pick(&|_| false), None, "nothing usable is no seat");
+        // A reservation and the radius still apply before the question is asked.
+        let asked = std::cell::Cell::new(0);
+        let _ = pick_nearest_seat(Vec3::ZERO, &seats, &reserved, 20.0, |_| {
+            asked.set(asked.get() + 1);
+            true
+        });
+        assert_eq!(asked.get(), 1, "only the seat in range is asked about");
     }
 
     #[test]
@@ -1051,7 +1206,8 @@ mod tests {
             Vec3::ZERO,
             &[] as &[((EntityId, u32), GlobalTransform)],
             &HashMap::new(),
-            SEAT_SEARCH_RADIUS
+            SEAT_SEARCH_RADIUS,
+            |_| true
         )
         .is_none());
     }
@@ -1074,15 +1230,15 @@ mod tests {
         ];
         let mut reserved: HashMap<(EntityId, u32), EntityId> = HashMap::new();
         // Actor A near marker 0 claims it.
-        let a = pick_nearest_seat(Vec3::ZERO, &seats, &reserved, SEAT_SEARCH_RADIUS);
+        let a = pick_nearest_seat(Vec3::ZERO, &seats, &reserved, SEAT_SEARCH_RADIUS, |_| true);
         assert_eq!(a.map(|(id, _)| id), Some((furn, 0)));
         reserved.insert((furn, 0), 100);
         // Actor B still finds marker 1 of the *same* furniture — pre-fix this
         // returned None because the whole furniture was reserved.
-        let b = pick_nearest_seat(Vec3::ZERO, &seats, &reserved, SEAT_SEARCH_RADIUS);
+        let b = pick_nearest_seat(Vec3::ZERO, &seats, &reserved, SEAT_SEARCH_RADIUS, |_| true);
         assert_eq!(b.map(|(id, _)| id), Some((furn, 1)));
         reserved.insert((furn, 1), 101);
         // Both markers taken → the furniture is full.
-        assert!(pick_nearest_seat(Vec3::ZERO, &seats, &reserved, SEAT_SEARCH_RADIUS).is_none());
+        assert!(pick_nearest_seat(Vec3::ZERO, &seats, &reserved, SEAT_SEARCH_RADIUS, |_| true).is_none());
     }
 }

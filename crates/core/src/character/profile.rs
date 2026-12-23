@@ -171,6 +171,46 @@ impl BedSleepRestore {
     }
 }
 
+/// Who may take a piece of furniture that carries an owner, when the actor finds it by searching (#6660): what
+/// the sleeper's, the sandboxer's and the Find package's search may pick. A piece a package names outright is
+/// taken whoever owns it (CS *Sleep Package*: the location "can be as specific as the third bed from the left"),
+/// so that case never reaches this rule. What the game's own text says is the whole table; a game with no text is
+/// [`Self::Open`] until one is found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FurnitureOwnership {
+    /// Nothing is sourced: owned furniture is open to every actor. Fallout 3 and New Vegas (the GECK *Sleep Package*,
+    /// *Sandbox Package* and *Furniture* pages say nothing of ownership; the shipped beds carry owners all the same,
+    /// see `docs/engine/npc-spawn-ai-packages.md`), Starfield and Fallout 76.
+    Open,
+    /// Oblivion. CS *Sleep Package*: an actor sleeps in "any bed in that location that is not owned by another NPC
+    /// (unless they have a low responsibility) and is not occupied". Only a bed another *NPC* owns is refused: the
+    /// page says nothing of a bed a faction owns, and nothing of a chair. `low_responsibility` is the Responsibility
+    /// below which the actor takes it anyway: CS *Responsibility* "Settings below 30 means the actor will commit a
+    /// crime".
+    BedsOfOtherNpcs { low_responsibility: u8 },
+    /// Skyrim and Fallout 4. CK *Find*: the procedure "will skip any owned furniture that the actor does not own";
+    /// CK *Sandbox*: an actor "will only use idle markers and furniture if they are not owned, or if they are owned
+    /// by the NPC or its faction". Any piece, bed or chair, whose owner is neither the actor's own base nor a
+    /// faction it holds is refused.
+    HeldOnly,
+}
+
+impl FurnitureOwnership {
+    /// Whether an actor that does not hold a piece's owner is refused it. `bed` is whether the actor means to sleep in
+    /// it; `owner_is_faction` whether the owner is a faction rather than an actor base; `responsibility` the actor's
+    /// own, where the game has one.
+    #[must_use]
+    pub fn refuses(self, bed: bool, owner_is_faction: bool, responsibility: Option<f32>) -> bool {
+        match self {
+            Self::Open => false,
+            Self::HeldOnly => true,
+            Self::BedsOfOtherNpcs { low_responsibility } => {
+                bed && !owner_is_faction && !responsibility.is_some_and(|r| r < f32::from(low_responsibility))
+            }
+        }
+    }
+}
+
 /// The perk entry-point numbering a game's `PERK` records author (#5921):
 /// which entry-point index is which hook, and which function ids exist.
 /// The value-math decode is wired for these two; every other game's
@@ -398,6 +438,8 @@ pub struct CharacterRulesProfile {
     kill_experience: bool,
     /// #7833 — what a completed bed sleep restores, where the game's own data says so.
     bed_sleep_restore: BedSleepRestore,
+    /// #6660 — which owned furniture an actor's own search may take, where the game's own text says so.
+    furniture_ownership: FurnitureOwnership,
     /// #5921 — the engine's `fEssentialDeathTime` default (seconds an
     /// essential actor stays down), read from each executable's setting
     /// table; `None` where the executable carries no such setting. That is
@@ -497,6 +539,7 @@ impl CharacterRulesProfile {
         over_encumbered: OverEncumberedRule::None,
         kill_experience: false,
         bed_sleep_restore: BedSleepRestore::None,
+        furniture_ownership: FurnitureOwnership::Open,
         essential_death_time_secs: None,
         combat_distance: None,
         barter: None,
@@ -529,6 +572,7 @@ impl CharacterRulesProfile {
         over_encumbered: OverEncumberedRule::None,
         kill_experience: false,
         bed_sleep_restore: BedSleepRestore::None,
+        furniture_ownership: FurnitureOwnership::BedsOfOtherNpcs { low_responsibility: 30 },
         // Oblivion.exe loads it as a constant beside the name.
         essential_death_time_secs: Some(10.0),
         combat_distance: Some(180.0),
@@ -573,6 +617,7 @@ impl CharacterRulesProfile {
         over_encumbered: OverEncumberedRule::SpeedMult,
         kill_experience: true,
         bed_sleep_restore: BedSleepRestore::Full,
+        furniture_ownership: FurnitureOwnership::Open,
         // Fallout3.exe's setting table; the GECK says 10 s.
         essential_death_time_secs: Some(10.0),
         combat_distance: Some(128.0),
@@ -615,6 +660,7 @@ impl CharacterRulesProfile {
         over_encumbered: OverEncumberedRule::SpeedMult,
         kill_experience: true,
         bed_sleep_restore: BedSleepRestore::FullOutsideHardcore,
+        furniture_ownership: FurnitureOwnership::Open,
         // FalloutNV.exe is encrypted on disk; New Vegas runs the Fallout 3
         // engine and the GECK page documents both.
         essential_death_time_secs: Some(10.0),
@@ -661,6 +707,7 @@ impl CharacterRulesProfile {
         over_encumbered: OverEncumberedRule::NoSprint,
         kill_experience: false,
         bed_sleep_restore: BedSleepRestore::None,
+        furniture_ownership: FurnitureOwnership::Open /* TEMP_AB */,
         // SkyrimSE.exe's setting table.
         essential_death_time_secs: Some(30.0),
         combat_distance: Some(141.0),
@@ -711,6 +758,7 @@ impl CharacterRulesProfile {
         over_encumbered: OverEncumberedRule::None,
         kill_experience: false,
         bed_sleep_restore: BedSleepRestore::None,
+        furniture_ownership: FurnitureOwnership::HeldOnly,
         // Fallout4.exe's setting table.
         essential_death_time_secs: Some(30.0),
         combat_distance: Some(141.0),
@@ -768,6 +816,7 @@ impl CharacterRulesProfile {
         over_encumbered: OverEncumberedRule::None,
         kill_experience: false,
         bed_sleep_restore: BedSleepRestore::None,
+        furniture_ownership: FurnitureOwnership::Open,
         // No executable capture for FO76.
         essential_death_time_secs: None,
         combat_distance: Some(141.0),
@@ -810,6 +859,7 @@ impl CharacterRulesProfile {
         over_encumbered: OverEncumberedRule::None,
         kill_experience: false,
         bed_sleep_restore: BedSleepRestore::None,
+        furniture_ownership: FurnitureOwnership::Open,
         // Starfield's executable carries no `fEssentialDeathTime`; its
         // recovery is data-driven (RACE `DAT2` / NPC `ONA2` bleedout data).
         // With no row here, bleedout takes the actor's authored time, an
@@ -898,6 +948,12 @@ impl CharacterRulesProfile {
     #[must_use]
     pub const fn bed_sleep_restore(self) -> BedSleepRestore {
         self.bed_sleep_restore
+    }
+
+    /// #6660 — which owned furniture an actor's search may take (see [`FurnitureOwnership`]).
+    #[must_use]
+    pub const fn furniture_ownership(self) -> FurnitureOwnership {
+        self.furniture_ownership
     }
 
     /// #5921 — the engine's `fEssentialDeathTime` default, `None` where the
@@ -1768,5 +1824,46 @@ mod tests {
             "Starfield vital pools must resolve against the AVIF scan \
              (Health = 0x2D4, Oxygen = 0x2D5, no O2 EDID)"
         );
+    }
+
+    /// #6660 — the furniture-ownership table is each game's own text and nothing more: Skyrim and Fallout 4 refuse
+    /// any piece the actor does not hold (CK *Find*, *Sandbox*); Oblivion refuses only a *bed* another *NPC* owns, unless
+    /// the sleeper's Responsibility is below 30 (CS *Sleep Package*, *Responsibility*); the rest are open until a
+    /// source is found.
+    #[test]
+    fn furniture_ownership_follows_each_games_own_text() {
+        use FurnitureOwnership::{BedsOfOtherNpcs, HeldOnly, Open};
+        for (profile, rule) in [
+            (CharacterRulesProfile::OBLIVION, BedsOfOtherNpcs { low_responsibility: 30 }),
+            (CharacterRulesProfile::FALLOUT3, Open),
+            (CharacterRulesProfile::FALLOUT_NEW_VEGAS, Open),
+            (CharacterRulesProfile::SKYRIM, HeldOnly),
+            (CharacterRulesProfile::FALLOUT4, HeldOnly),
+            (CharacterRulesProfile::FALLOUT76, Open),
+            (CharacterRulesProfile::STARFIELD, Open),
+            (CharacterRulesProfile::NONE, Open),
+        ] {
+            assert_eq!(profile.furniture_ownership(), rule, "{}", profile.name());
+        }
+        // (bed, owner is a faction, responsibility) -> refused, for each rule.
+        let cases = [(true, false, Some(50.0)), (true, true, Some(50.0)), (false, false, Some(50.0)), (true, false, Some(10.0)), (true, false, None)];
+        let held_only = cases.map(|(bed, faction, resp)| HeldOnly.refuses(bed, faction, resp));
+        assert_eq!(held_only, [true; 5], "held-only refuses any piece an actor does not hold, whoever owns it");
+        let open = cases.map(|(bed, faction, resp)| Open.refuses(bed, faction, resp));
+        assert_eq!(open, [false; 5]);
+        let oblivion = cases.map(|(bed, faction, resp)| BedsOfOtherNpcs { low_responsibility: 30 }.refuses(bed, faction, resp));
+        assert_eq!(
+            oblivion,
+            [
+                true,  // another NPC's bed, responsible
+                false, // a faction's bed: the page says nothing of one
+                false, // a chair: the page is about beds
+                false, // another NPC's bed, Responsibility 10 < 30: "unless they have a low responsibility"
+                true,  // another NPC's bed, no Responsibility known: not exempt
+            ]
+        );
+        // The bar is "below 30": 30 itself is responsible.
+        assert!(BedsOfOtherNpcs { low_responsibility: 30 }.refuses(true, false, Some(30.0)));
+        assert!(!BedsOfOtherNpcs { low_responsibility: 30 }.refuses(true, false, Some(29.0)));
     }
 }

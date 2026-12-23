@@ -58,14 +58,14 @@
 //! in one query pass instead of four `world.get` lock round-trips per actor.
 
 use byroredux_core::ecs::components::{
-    EatBehavior, EatSleepLocation, EatSleepState, EditorPlacement, FurnitureMarker,
+    EatBehavior, EatSleepLocation, EatSleepState, EditorPlacement, Furniture, FurnitureMarker,
     FurnitureMarkerKind, GlobalTransform, Seated, SleepBehavior, Transform,
 };
 use byroredux_core::ecs::storage::EntityId;
 use byroredux_core::ecs::World;
 use byroredux_core::math::{Quat, Vec3};
 
-use byroredux_scripting::condition::entity_global_form_id;
+use byroredux_scripting::condition::{entity_global_form_id, resolve_entity_by_global_form_id};
 use byroredux_scripting::PackageTargetRegistry;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -405,7 +405,8 @@ fn eat_sleep_system_inner(world: &World, dt: f32, scratch: &mut EatSleepScratch)
                 continue;
             }
         }
-        match seat_at_marker(world, npc, kind, Some(search_radius), None, &mut scratch.seats) {
+        let named = named_furniture(world, npc, location);
+        match seat_at_marker(world, npc, kind, Some(search_radius), None, named, &mut scratch.seats) {
             SeatAttempt::Seated => {
                 scratch.seat_retry.remove(&npc);
                 super::navmesh_path::clear_cached_path(world, npc);
@@ -492,6 +493,19 @@ pub(super) fn linked_package_reference(world: &World, actor: EntityId, keyword: 
     world.try_resource::<PackageTargetRegistry>()?.linked_reference(actor_form)
 }
 
+/// The piece of furniture a package's location itself names: a Near Reference or Near Linked Reference that
+/// points at a bed or chair, CS *Sleep Package* "as specific as the third bed from the left". `None` for a
+/// general location (a cell, the actor's own spot) and for a reference that is not furniture.
+fn named_furniture(world: &World, npc: EntityId, location: EatSleepLocation) -> Option<EntityId> {
+    let form = match location {
+        EatSleepLocation::NearReference(form) => form,
+        EatSleepLocation::NearLinkedReference(keyword) => linked_package_reference(world, npc, keyword)?,
+        _ => return None,
+    };
+    let piece = resolve_entity_by_global_form_id(world, form)?;
+    world.has::<Furniture>(piece).then_some(piece)
+}
+
 /// Whether `cell_form_id` is the interior currently loaded. Exterior
 /// `InCell` targets are not resolved (v0) and read as not resident.
 fn cell_is_resident(world: &World, cell_form_id: u32) -> bool {
@@ -519,12 +533,20 @@ fn cell_is_resident(world: &World, cell_form_id: u32) -> bool {
 /// beyond the arrival threshold becomes a walk goal; `Retry` means there is
 /// no usable seat yet. `furniture` limits the choice to that piece's markers
 /// (a Travel package's destination names the chair it sits on).
+///
+/// **Ownership.** A search by area takes only furniture the actor holds or nobody owns: CK *Find* "will skip
+/// any owned furniture that the actor does not own", CK *Sandbox* uses furniture "if they are not owned, or if
+/// they are owned by the NPC or its faction", CS *Sleep Package* takes any bed "not owned by another NPC". A
+/// piece the package itself names is the exception, "as specific as the third bed from the left": `furniture`
+/// (a Travel or Find destination) is never filtered, and `named` is the one piece a Sleep or Eat package's
+/// own location points at, which the search may take whoever owns it.
 pub(super) fn seat_at_marker(
     world: &World,
     npc: EntityId,
     kind: EatOrSleep,
     radius: Option<f32>,
     furniture: Option<EntityId>,
+    named: Option<EntityId>,
     frame_seats: &mut FrameSeats,
 ) -> SeatAttempt {
     // #5495 — creatures never take furniture: the per-cell sit clip's
@@ -574,6 +596,8 @@ pub(super) fn seat_at_marker(
     let Some(current) = world.get::<GlobalTransform>(npc).map(|t| t.translation) else {
         return SeatAttempt::Retry;
     };
+    // The actor's own reads come before the reservations guard: only the owner of each candidate is read inside it.
+    let access = furniture.is_none().then(|| super::sandbox::FurnitureAccess::of(world, npc, is_sleep));
     let seat = {
         let empty = std::collections::HashMap::new();
         // Bind the resource guard: `pick_nearest_seat` borrows the map,
@@ -589,8 +613,23 @@ pub(super) fn seat_at_marker(
             collected,
             reservations,
             radius.unwrap_or(super::sandbox::SEAT_SEARCH_RADIUS),
+            |&(piece, _)| {
+                access.as_ref().is_none_or(|access| Some(piece) == named || access.allows(world, piece))
+            },
         )
     };
+    // What ownership kept from this actor, for whoever asks why a sleeper idles or lies in the farther bed.
+    if let Some(access) = &access
+        && log::log_enabled!(log::Level::Debug)
+    {
+        let mut refused: Vec<(EntityId, u32)> =
+            collected.iter().filter_map(|&((piece, _), _)| Some((piece, access.refused_by(world, piece)?))).collect();
+        refused.dedup();
+        if !refused.is_empty() {
+            let refused: Vec<String> = refused.iter().map(|&(piece, owner)| format!("furn={piece} owner={owner:08X}")).collect();
+            log::debug!("[m42] {} npc={npc}: not open to it: {}", if is_sleep { "sleep" } else { "eat" }, refused.join(", "));
+        }
+    }
     let Some(((furn_e, marker_idx), seat)) = seat else {
         return SeatAttempt::Retry;
     };
@@ -1337,6 +1376,241 @@ mod tests {
         );
         let reservations = world.try_resource::<SeatReservations>().map(|r| r.0.len()).unwrap_or(0);
         assert_eq!(reservations, 0, "and the chair is left unreserved");
+    }
+
+    const SLEEPER_BASE: u32 = 0x0100_0A01;
+    const STRANGER: u32 = 0x0100_0A02;
+    const HOUSE: u32 = 0x0100_0F01;
+
+    /// A world under `profile`'s furniture-ownership rule (the game a cell loaded from): the index every system
+    /// reads the rule through.
+    fn game_index(profile: byroredux_core::character::CharacterRulesProfile) -> crate::components::LoadedCellIndex {
+        let mut index = byroredux_plugin::esm::records::EsmIndex::default();
+        index.character_rules = profile;
+        crate::components::LoadedCellIndex(std::sync::Arc::new(index))
+    }
+
+    /// A sleeper of NPC_ base [`SLEEPER_BASE`] at the origin on a Sleep package anchored where it stands, in a
+    /// world that reads ownership under Skyrim's rule (held-only).
+    fn owner_aware_sleeper() -> (World, EntityId) {
+        use byroredux_core::character::CharacterRulesProfile;
+        owner_aware_sleeper_under(CharacterRulesProfile::SKYRIM)
+    }
+
+    fn owner_aware_sleeper_under(profile: byroredux_core::character::CharacterRulesProfile) -> (World, EntityId) {
+        let (mut world, actor) = setup();
+        world.insert_resource(game_index(profile));
+        world.register::<byroredux_core::ecs::components::Owned>();
+        world.register::<byroredux_core::ecs::components::FactionRanks>();
+        world.register::<byroredux_scripting::SceneAliasCandidate>();
+        world.insert_resource(SandboxSitClip(Some((7, 0.5))));
+        world.insert(
+            actor,
+            byroredux_scripting::SceneAliasCandidate { reference_form_id: 0x5EED, base_form_id: SLEEPER_BASE, ..Default::default() },
+        );
+        world.insert(actor, SleepBehavior { radius: None, location: EatSleepLocation::NearCurrentLocation, form_id: 0xAB });
+        world.insert(actor, EatSleepState { destination: Vec3::ZERO });
+        (world, actor)
+    }
+
+    /// One sleep marker `x` units from the sleeper (inside the arrival threshold, so the seat is taken at once),
+    /// owned by `owner` when given.
+    fn bed_owned_by(world: &mut World, x: f32, owner: Option<(u32, Option<i32>)>) -> EntityId {
+        let bed = world.spawn();
+        world.insert(
+            bed,
+            Furniture {
+                markers: vec![FurnitureMarker {
+                    local_offset: [0.0, 0.0, 0.0],
+                    heading_z_radians: Some(0.0),
+                    animation_type: 2,
+                    kind: FurnitureMarkerKind::Sleep,
+                }],
+            },
+        );
+        world.insert(bed, GlobalTransform { translation: Vec3::new(x, 0.0, 0.0), ..Default::default() });
+        if let Some((owner_form_id, faction_rank)) = owner {
+            world.insert(
+                bed,
+                byroredux_core::ecs::components::Owned { owner_form_id, faction_rank, global_var_form_id: None },
+            );
+        }
+        bed
+    }
+
+    fn slept_on(world: &World, actor: EntityId) -> Option<EntityId> {
+        world.get::<Seated>(actor).map(|seated| seated.furniture)
+    }
+
+    /// CS *Sleep Package*: an actor sleeps in "any bed in that location that is not owned by another NPC"; CK
+    /// *Sandbox* / *Find*: furniture "not owned, or ... owned by the NPC or its faction". The nearer bed is
+    /// passed over when another NPC owns it, and taken when it is nobody's, the sleeper's own, or its faction's
+    /// (at the rank bar, when there is one).
+    #[test]
+    fn a_sleeper_takes_the_nearest_bed_it_may_use() {
+        use byroredux_core::ecs::components::FactionRanks;
+        // (nearer bed's owner, the sleeper's faction ranks, does it take the nearer bed)
+        let cases: [(&str, Option<(u32, Option<i32>)>, &[(u32, i8)], bool); 7] = [
+            ("nobody's", None, &[], true),
+            ("its own", Some((SLEEPER_BASE, None)), &[], true),
+            ("another NPC's", Some((STRANGER, None)), &[], false),
+            ("a faction it is in", Some((HOUSE, None)), &[(HOUSE, 0)], true),
+            ("a faction it is not in", Some((HOUSE, None)), &[], false),
+            ("a faction below the rank bar", Some((HOUSE, Some(2))), &[(HOUSE, 1)], false),
+            ("a faction at the rank bar", Some((HOUSE, Some(2))), &[(HOUSE, 2)], true),
+        ];
+        for (label, owner, ranks, takes_near) in cases {
+            let (mut world, actor) = owner_aware_sleeper();
+            world.insert(actor, FactionRanks::from_pairs(ranks.iter().copied()));
+            let near = bed_owned_by(&mut world, 10.0, owner);
+            let far = bed_owned_by(&mut world, 50.0, None);
+            eat_sleep_system(&world, 1.0);
+            let expected = if takes_near { near } else { far };
+            assert_eq!(slept_on(&world, actor), Some(expected), "the nearer bed is {label}");
+        }
+    }
+
+    /// With every bed in reach another NPC's, the sleeper idles at its Sleep location (CS: it "will go into a
+    /// wander state periodically checking for a bed") and reserves nothing.
+    #[test]
+    fn a_sleeper_whose_every_bed_belongs_to_another_idles_and_reserves_nothing() {
+        let (mut world, actor) = owner_aware_sleeper();
+        bed_owned_by(&mut world, 10.0, Some((STRANGER, None)));
+        bed_owned_by(&mut world, 50.0, Some((HOUSE, None)));
+        eat_sleep_system(&world, 1.0);
+        assert_eq!(slept_on(&world, actor), None);
+        assert_eq!(world.try_resource::<SeatReservations>().map(|r| r.0.len()), Some(0));
+    }
+
+    /// Oblivion's rule is its own text (CS *Sleep Package*): a bed *another NPC* owns is refused "unless they have a low
+    /// responsibility"; a bed a faction owns is not (the page says nothing of one), and neither is a chair. The sleeper's
+    /// Responsibility is the loader's actor value, below 30 being low (CS *Responsibility*).
+    #[test]
+    fn an_oblivion_sleeper_is_refused_only_a_bed_another_npc_owns_unless_it_is_irresponsible() {
+        use byroredux_core::character::CharacterRulesProfile;
+        use byroredux_core::ecs::components::ActorValues;
+        const RESPONSIBILITY: u32 = 0x0A5;
+        // (the nearer bed's owner, the sleeper's Responsibility, does it take the nearer bed)
+        let cases: [(&str, Option<(u32, Option<i32>)>, f32, bool); 5] = [
+            ("another NPC's, to a responsible sleeper", Some((STRANGER, None)), 50.0, false),
+            ("another NPC's, to an irresponsible sleeper (29)", Some((STRANGER, None)), 29.0, true),
+            ("another NPC's, at the bar (30)", Some((STRANGER, None)), 30.0, false),
+            ("a faction's it is not in", Some((HOUSE, None)), 50.0, true),
+            ("its own", Some((SLEEPER_BASE, None)), 50.0, true),
+        ];
+        for (label, owner, responsibility, takes_near) in cases {
+            let (mut world, actor) = owner_aware_sleeper_under(CharacterRulesProfile::OBLIVION);
+            let mut index = byroredux_plugin::esm::records::EsmIndex::default();
+            index.character_rules = CharacterRulesProfile::OBLIVION;
+            index.actor_values.insert(
+                RESPONSIBILITY,
+                byroredux_plugin::esm::records::AvifRecord { form_id: RESPONSIBILITY, editor_id: "Responsibility".into(), ..Default::default() },
+            );
+            world.insert_resource(crate::components::LoadedCellIndex(std::sync::Arc::new(index)));
+            world.register::<ActorValues>();
+            let mut values = ActorValues::new();
+            values.set_base(RESPONSIBILITY, responsibility);
+            world.insert(actor, values);
+            // A faction owner is told from an actor base by the load order's own forms.
+            let mut load_order = byroredux_plugin::esm::records::EsmIndex::default();
+            load_order.factions.insert(
+                HOUSE,
+                byroredux_plugin::esm::records::FactionRecord {
+                    form_id: HOUSE,
+                    editor_id: String::new(),
+                    full_name: String::new(),
+                    flags: 0,
+                    relations: Vec::new(),
+                    ranks: Vec::new(),
+                    reputation: None,
+                    vendor: None,
+                    crime: None,
+                },
+            );
+            byroredux_scripting::install_owner_kinds(&mut world, &load_order);
+            let near = bed_owned_by(&mut world, 10.0, owner);
+            let far = bed_owned_by(&mut world, 50.0, Some((0x0100_0A09, None)));
+            eat_sleep_system(&world, 1.0);
+            let expected = if takes_near { near } else { far };
+            // The farther bed is another NPC's too: a refused sleeper takes it only when it is irresponsible.
+            let slept = slept_on(&world, actor);
+            if takes_near || responsibility < 30.0 {
+                assert_eq!(slept, Some(expected), "the nearer bed is {label}");
+            } else {
+                assert_eq!(slept, None, "the nearer bed is {label}, and the other is another NPC's too");
+            }
+        }
+    }
+
+    /// A game whose text says nothing of ownership (Fallout 3 / New Vegas, Starfield, Fallout 76) leaves every bed open: the
+    /// nearer bed goes to the sleeper whoever owns it.
+    #[test]
+    fn a_game_with_no_sourced_rule_leaves_owned_beds_open() {
+        use byroredux_core::character::CharacterRulesProfile;
+        for profile in [CharacterRulesProfile::FALLOUT3, CharacterRulesProfile::FALLOUT_NEW_VEGAS, CharacterRulesProfile::STARFIELD] {
+            let (mut world, actor) = owner_aware_sleeper_under(profile);
+            let near = bed_owned_by(&mut world, 10.0, Some((STRANGER, None)));
+            bed_owned_by(&mut world, 50.0, None);
+            eat_sleep_system(&world, 1.0);
+            assert_eq!(slept_on(&world, actor), Some(near), "{}", profile.name());
+        }
+    }
+
+    /// CS *Sleep Package*: the location "can be as specific as the third bed from the left ... If it is a general
+    /// location then the actor will sleep any bed ... not owned by another NPC". A package whose own location
+    /// is a bed takes that bed whoever owns it; the same bed found by a general location is refused.
+    #[test]
+    fn a_bed_the_package_names_is_taken_whoever_owns_it() {
+        use byroredux_core::ecs::components::FormIdComponent;
+        use byroredux_core::form_id::{FormIdPair, LocalFormId, PluginId};
+        const BED_REF: u32 = 0x0100_0BED;
+        for (location, takes_it) in [
+            (EatSleepLocation::NearReference(BED_REF), true),
+            (EatSleepLocation::NearCurrentLocation, false),
+            // A named reference that is not furniture names no bed.
+            (EatSleepLocation::NearReference(0x0100_0BAD), false),
+        ] {
+            let (mut world, actor) = owner_aware_sleeper();
+            world.register::<FormIdComponent>();
+            let mut pool = byroredux_core::form_id::FormIdPool::default();
+            let bed = bed_owned_by(&mut world, 10.0, Some((STRANGER, None)));
+            let marker = world.spawn();
+            world.insert(marker, GlobalTransform { translation: Vec3::new(10.0, 0.0, 0.0), ..Default::default() });
+            for (entity, form) in [(bed, BED_REF), (marker, 0x0100_0BAD)] {
+                let id = pool.intern(FormIdPair { plugin: PluginId::from_filename("Skyrim.esm"), local: LocalFormId(form) });
+                world.insert(entity, FormIdComponent(id));
+            }
+            world.insert_resource(pool);
+            world.insert(actor, SleepBehavior { radius: None, location, form_id: 0xAB });
+            eat_sleep_system(&world, 1.0);
+            assert_eq!(slept_on(&world, actor), takes_it.then_some(bed), "{location:?}");
+        }
+    }
+
+    /// A Travel package names its furniture, and a Find package walked to its piece: `seat_at_marker` seats on
+    /// the named piece whoever owns it, where an open search refuses it.
+    #[test]
+    fn a_piece_a_travel_or_find_package_names_is_seated_whoever_owns_it() {
+        let (mut world, actor) = owner_aware_sleeper();
+        let chair = bed_owned_by(&mut world, 10.0, Some((STRANGER, None)));
+        world.insert(
+            chair,
+            Furniture {
+                markers: vec![FurnitureMarker {
+                    local_offset: [0.0, 0.0, 0.0],
+                    heading_z_radians: Some(0.0),
+                    animation_type: 1,
+                    kind: FurnitureMarkerKind::Sit,
+                }],
+            },
+        );
+        let mut seats = FrameSeats::default();
+        seats.begin_frame();
+        let open_search = seat_at_marker(&world, actor, EatOrSleep::Eat, Some(100.0), None, None, &mut seats);
+        assert!(matches!(open_search, SeatAttempt::Retry), "an open search refuses another NPC's chair");
+        let named = seat_at_marker(&world, actor, EatOrSleep::Eat, Some(100.0), Some(chair), None, &mut seats);
+        assert!(matches!(named, SeatAttempt::Seated), "the chair the package names is taken");
+        assert_eq!(slept_on(&world, actor), Some(chair));
     }
 
     /// #5391 — "near current location" (and every type without an

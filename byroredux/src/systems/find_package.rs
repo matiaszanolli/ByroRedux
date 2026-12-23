@@ -223,10 +223,17 @@ fn search(
             .map(|(entity, _)| entity)
             .collect()
     };
+    // CK *Find*: "It will skip any owned furniture that the actor does not own." Items and containers are the
+    // other half of that sentence: they stay candidates, flagged as stolen when taken (`Acquire`'s own rule).
+    let access = matches!(behavior.target, FindTarget::Kind(FindItemKind::Furniture))
+        .then(|| super::sandbox::FurnitureAccess::of(world, actor, false));
     candidates
         .into_iter()
         .filter_map(|entity| {
             if !still_valid(world, actor, entity, scratch) {
+                return None;
+            }
+            if access.as_ref().is_some_and(|access| !access.allows(world, entity)) {
                 return None;
             }
             // An item search is for loose items; a base search takes whatever the base is, and a flora or
@@ -440,6 +447,7 @@ fn drive_find_packages(
                 super::eat_sleep::EatOrSleep::Eat,
                 None,
                 Some(target),
+                None,
                 &mut scratch.seats,
             ) {
                 super::eat_sleep::SeatAttempt::Seated => {
@@ -975,6 +983,53 @@ mod tests {
         let seated_on = world.get::<Seated>(actor).map(|seated| seated.furniture);
         assert_eq!(seated_on, Some(free), "it sits on the free chair");
         assert_eq!(world.get::<FindProgress>(actor).and_then(|p| p.target), Some(free), "which is the piece it found");
+    }
+
+    /// CK *Find*: the procedure "will skip any owned furniture that the actor does not own". The nearer chair is
+    /// another NPC's, so the search takes the farther free one; owned by the finder's own base it is the nearer.
+    #[test]
+    fn a_furniture_search_skips_a_piece_another_npc_owns() {
+        use crate::components::{SandboxSitClip, SeatReservations};
+        use byroredux_core::ecs::components::{Furniture, FurnitureMarker, FurnitureMarkerKind, Owned, Seated};
+        use byroredux_plugin::RecordType;
+        const FINDER_BASE: u32 = 0x0100_0A01;
+        for (label, owner, takes_near) in [("another NPC's", 0x0100_0A02, false), ("its own", FINDER_BASE, true)] {
+            let mut world = world_with_statics(&[(0x8002, RecordType::FURN)]);
+            let mut idx = index();
+            idx.cells.statics.insert(0x8002, static_object(0x8002, RecordType::FURN));
+            idx.character_rules = byroredux_core::character::CharacterRulesProfile::SKYRIM;
+            world.insert_resource(crate::components::LoadedCellIndex(Arc::new(idx)));
+            world.register::<Seated>();
+            world.register::<Furniture>();
+            world.register::<Owned>();
+            world.register::<byroredux_core::animation::AnimationPlayer>();
+            world.insert_resource(SeatReservations::default());
+            world.insert_resource(SandboxSitClip(Some((3, 1.0))));
+            let sit = || Furniture {
+                markers: vec![FurnitureMarker { local_offset: [0.0, 0.0, 0.0], heading_z_radians: None, animation_type: 1, kind: FurnitureMarkerKind::Sit }],
+            };
+            let near = place(&mut world, 0x8002, 0x601, Vec3::new(0.0, 0.0, 300.0));
+            world.insert(near, sit());
+            world.insert(near, Owned { owner_form_id: owner, faction_rank: None, global_var_form_id: None });
+            let far = place(&mut world, 0x8002, 0x602, Vec3::new(0.0, 0.0, 600.0));
+            world.insert(far, sit());
+            let actor = finder(
+                &mut world,
+                FindPackageBehavior {
+                    target: FindTarget::Kind(FindItemKind::Furniture),
+                    count: 1,
+                    area: EatSleepLocation::NearCurrentLocation,
+                    area_radius: 1000.0,
+                },
+            );
+            world.insert(
+                actor,
+                byroredux_scripting::SceneAliasCandidate { reference_form_id: 0x5EED, base_form_id: FINDER_BASE, ..Default::default() },
+            );
+            run(&world, 400);
+            let seated_on = world.get::<Seated>(actor).map(|seated| seated.furniture);
+            assert_eq!(seated_on, Some(if takes_near { near } else { far }), "the nearer chair is {label}");
+        }
     }
 
     /// #7851 -- the last steps to a seat are a walk too: a piece whose marker the

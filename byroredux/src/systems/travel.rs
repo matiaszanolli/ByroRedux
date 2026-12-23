@@ -800,7 +800,7 @@ fn seat_arrived_travelers(world: &World, dt: f32, seats: &mut super::eat_sleep::
         if !crate::player_seat::is_seat(world, furniture) {
             continue;
         }
-        match super::eat_sleep::seat_at_marker(world, actor, super::eat_sleep::EatOrSleep::Eat, Some(TRAVEL_SEAT_RADIUS), Some(furniture), seats) {
+        match super::eat_sleep::seat_at_marker(world, actor, super::eat_sleep::EatOrSleep::Eat, Some(TRAVEL_SEAT_RADIUS), Some(furniture), None, seats) {
             super::eat_sleep::SeatAttempt::Seated => log::info!("Travel package: actor {actor} sat down at its destination {target:08X}"),
             super::eat_sleep::SeatAttempt::Approach(marker) => {
                 let Some((current, rotation)) = world.get::<Transform>(actor).map(|t| (t.translation, t.rotation)) else {

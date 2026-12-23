@@ -71,6 +71,43 @@ pub(crate) fn stamp_cell_ownership(
     world.insert_batch(targets.into_iter().map(|entity| (entity, owned)));
 }
 
+/// The ownership `source` carries: a script's `SetActorOwner` / `SetFactionOwner` (a cleared owner is
+/// `Some(0)`, so unowned), else the `XOWN` the cell loader stamped (#5866). One read for every rule that asks
+/// who owns a reference: the theft rule, the player's bed, an actor's seat.
+fn authored_ownership(
+    world: &World,
+    source: byroredux_core::ecs::EntityId,
+) -> Option<byroredux_core::ecs::components::Owned> {
+    match byroredux_scripting::owner_override(world, source) {
+        Some(0) => None,
+        Some(owner) => Some(byroredux_core::ecs::components::Owned {
+            owner_form_id: owner,
+            faction_rank: None,
+            global_var_form_id: None,
+        }),
+        None => world
+            .get::<byroredux_core::ecs::components::Owned>(source)
+            .map(|owned| *owned),
+    }
+}
+
+/// Whether an actor of NPC_ base `base`, holding `ranks`, is the owner `owned` names: that base itself, or a
+/// faction it is ranked in, at the `XRNK` bar when one is authored (any rank otherwise).
+fn holds_ownership(
+    owned: &byroredux_core::ecs::components::Owned,
+    base: Option<u32>,
+    ranks: Option<&byroredux_core::ecs::components::FactionRanks>,
+) -> bool {
+    base == Some(owned.owner_form_id)
+        || ranks
+            .and_then(|ranks| ranks.rank(owned.owner_form_id))
+            .is_some_and(|rank| {
+                owned
+                    .faction_rank
+                    .is_none_or(|required| i32::from(rank) >= required)
+            })
+}
+
 /// A reference has a foreign owner when it belongs to someone other than
 /// the player or a faction the player holds the required rank in. What theft costs the
 /// player is [`crate::crime::report_theft`]'s.
@@ -89,35 +126,43 @@ pub(crate) fn foreign_owner(
     player: byroredux_core::ecs::EntityId,
     source: byroredux_core::ecs::EntityId,
 ) -> Option<u32> {
-    // #5866 — one ownership read: a script's `SetActorOwner` / `SetFactionOwner`
-    // (a cleared owner is `Some(0)`) overrides the `XOWN` the cell loader
-    // stamped, for the theft rule exactly as for `GetActorOwner`.
-    let owned = match byroredux_scripting::owner_override(world, source) {
-        Some(0) => return None,
-        Some(owner) => byroredux_core::ecs::components::Owned {
-            owner_form_id: owner,
-            faction_rank: None,
-            global_var_form_id: None,
-        },
-        None => world
-            .get::<byroredux_core::ecs::components::Owned>(source)
-            .map(|owned| *owned)?,
-    };
+    let owned = authored_ownership(world, source)?;
     let player_base = world
         .try_resource::<InventoryCatalog>()
         .map(|catalog| catalog.player_base_form_id);
-    if player_base == Some(owned.owner_form_id) {
-        return None;
+    let ranks = world.get::<byroredux_core::ecs::components::FactionRanks>(player);
+    (!holds_ownership(&owned, player_base, ranks.as_deref())).then_some(owned.owner_form_id)
+}
+
+/// What an actor other than the player holds: the ownership rule of [`foreign_owner`], read against the
+/// NPC_ base the actor was placed from and its seeded `FactionRanks`. CK *Sandbox*: a sandboxing actor uses
+/// furniture "if they are not owned, or if they are owned by the NPC or its faction".
+pub(crate) struct ActorHolds {
+    base: Option<u32>,
+    ranks: Option<byroredux_core::ecs::components::FactionRanks>,
+}
+
+impl ActorHolds {
+    /// Read `actor`'s base and factions once, so a scan over many references holds no component lock.
+    pub(crate) fn of(world: &World, actor: byroredux_core::ecs::EntityId) -> Self {
+        Self {
+            base: byroredux_scripting::relationships::actor_base(world, actor),
+            ranks: world
+                .get::<byroredux_core::ecs::components::FactionRanks>(actor)
+                .map(|ranks| ranks.clone()),
+        }
     }
-    let member = world
-        .get::<byroredux_core::ecs::components::FactionRanks>(player)
-        .and_then(|ranks| ranks.rank(owned.owner_form_id))
-        .is_some_and(|rank| {
-            owned
-                .faction_rank
-                .is_none_or(|required| i32::from(rank) >= required)
-        });
-    (!member).then_some(owned.owner_form_id)
+
+    /// The owner of `source` when this actor does not hold it; `None` for an unowned reference or one the
+    /// actor holds.
+    pub(crate) fn foreign_owner(
+        &self,
+        world: &World,
+        source: byroredux_core::ecs::EntityId,
+    ) -> Option<u32> {
+        let owned = authored_ownership(world, source)?;
+        (!holds_ownership(&owned, self.base, self.ranks.as_ref())).then_some(owned.owner_form_id)
+    }
 }
 
 /// Which stacks a loot transfer moves out of a source inventory.

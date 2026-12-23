@@ -61,6 +61,9 @@ use ash::vk;
 
 const CLEAR: f32 = 0.1;
 const OPAQUE: f32 = 0.9;
+/// CLD-WX-003: how far a type 0 deck's opaque share may stand from its coverage, and how far its rise
+/// from one coverage to the next may stand from the coverage's own.
+const OPAQUE_SLACK: f64 = 0.1;
 const VIEW: [u32; 2] = [1280, 720];
 const HORIZONTAL_FOV_DEG: f32 = 75.0;
 /// High enough that no pixel falls in the march's horizon fade.
@@ -90,7 +93,7 @@ const CASES: [(&str, f32, f32, f32, f32); 6] = [
 /// weathers' coverages, with no precipitation, so only the type differs.
 /// The coverages run past the two weathers' own, to read the opaque fraction of a sheet across
 /// coverage (CLD-WX-003).
-const TYPE_SWEEP: [(f32, [f32; 3]); 7] = [
+const TYPE_SWEEP: [(f32, [f32; 3]); 11] = [
     (0.20, [0.0, 0.5, 1.0]),
     (0.40, [0.0, 0.5, 1.0]),
     (0.55, [0.0, 0.5, 1.0]),
@@ -98,6 +101,10 @@ const TYPE_SWEEP: [(f32, [f32; 3]); 7] = [
     (0.75, [0.0, 0.5, 1.0]),
     (0.80, [0.0, 0.5, 1.0]),
     (0.86, [0.0, 0.5, 1.0]),
+    (0.90, [0.0, 0.5, 1.0]),
+    (0.95, [0.0, 0.5, 1.0]),
+    (0.98, [0.0, 0.5, 1.0]),
+    (1.00, [0.0, 0.5, 1.0]),
 ];
 
 /// The cloud type `env_translate::cloud_type_from_weather` chooses for a sky:
@@ -162,7 +169,7 @@ struct Passes {
 
 /// What [`cost_table`] times besides `Passes::shadow`: the march as the engine pays it, and the
 /// bake, each as shipped (`march`, `shadow`), as before the #7940 opening fix, as before its shading
-/// fix, and as shipped again, for the noise floor.
+/// fix, as before its coverage cliff fix, and as shipped again, for the noise floor.
 struct Costs {
     march: Pass,
     march_before: Pass,
@@ -172,6 +179,9 @@ struct Costs {
     /// The march and the bake with the sheet's sky light as it was before the shading fix.
     march_unshaded: Pass,
     bake_unshaded: Pass,
+    /// The march and the bake with the sheet's opening as it was before the coverage cliff fix.
+    march_blended: Pass,
+    bake_blended: Pass,
 }
 
 /// The deck's density and its parts on a plan view and on a vertical section
@@ -182,17 +192,30 @@ struct Probe {
     section: Pass,
 }
 
-/// The opening a sheet had before #7940: the steep column coverage read through `CLOUD_SHEET_BREAK`.
+/// The opening a sheet had before #7940: the steep column coverage read through a break of 1.7.
 const BEFORE_THE_FIX: Patch = (
     "clouds.glsl",
-    "        float gap = mix(\n            CLOUD_SHEET_OPENING - CLOUD_SHEET_OPENING_SLOPE * column.excess,\n            (1.0 - coverage) * CLOUD_SHEET_BREAK,\n            morphology.w);",
-    "        float gap = (1.0 - coverage) * CLOUD_SHEET_BREAK;",
+    SHIPPED_OPENING,
+    "        float gap = (1.0 - coverage) * 1.7;",
+);
+
+/// The opening a sheet has as shipped: the weather map's excess over the host's threshold.
+const SHIPPED_OPENING: &str = "        float gap = CLOUD_SHEET_OPENING - CLOUD_SHEET_OPENING_SLOPE * column.excess;";
+
+/// The opening a sheet had before the coverage cliff was fixed (#7940): the weather map's, blended
+/// toward the steep column coverage by the stratiform share, a function of coverage. At full share
+/// the deck was whole, and the share is full from coverage 0.80.
+const BEFORE_THE_CLIFF_FIX: Patch = (
+    "clouds.glsl",
+    SHIPPED_OPENING,
+    "        float gap = mix(\n            CLOUD_SHEET_OPENING - CLOUD_SHEET_OPENING_SLOPE * column.excess,\n            (1.0 - coverage) * 1.7,\n            morphology.w);",
 );
 
 /// The probes, each a label and the patches that make its control: none for the deck as shipped.
-const PROBES: [(&str, &[Patch]); 5] = [
+const PROBES: [(&str, &[Patch]); 6] = [
     ("shipping", &[]),
     ("before the fix", &[BEFORE_THE_FIX]),
+    ("before the cliff fix", &[BEFORE_THE_CLIFF_FIX]),
     // Other openings tried: a higher opening and a gentler or a steeper slope.
     (
         "opening 0.65, slope 2",
@@ -592,6 +615,30 @@ fn view_push_at(azimuth: f32, pitch: f32) -> [f32; 12] {
 }
 
 /// The deck's own numbers (§8 of the PRD): one row per sky.
+/// CLD-WX-003: a type 0 deck renders opaque within `OPAQUE_SLACK` of its coverage and, down the rows
+/// in order of coverage, the opaque share rises with the coverage and does not step (the cliff of
+/// #7940: 68% at 0.70, 100% at 0.75). Rows are coverage, opaque share and a name.
+fn opaque_follows_coverage(rows: &[(f32, f64, String)]) -> Result<()> {
+    for (coverage, opaque, name) in rows {
+        ensure!(
+            (opaque - f64::from(*coverage)).abs() <= OPAQUE_SLACK,
+            "{name}: a type 0 deck is {opaque:.3} opaque at coverage {coverage}, not within {OPAQUE_SLACK}"
+        );
+    }
+    for pair in rows.windows(2) {
+        let (rise, coverage) = (pair[1].1 - pair[0].1, f64::from(pair[1].0 - pair[0].0));
+        ensure!(
+            (rise - coverage).abs() <= OPAQUE_SLACK,
+            "a type 0 deck's opaque share steps {rise:.3} from coverage {} ({}) to {} ({})",
+            pair[0].0,
+            pair[0].2,
+            pair[1].0,
+            pair[1].2
+        );
+    }
+    Ok(())
+}
+
 unsafe fn deck_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
     // SAFETY: the whole body of the `unsafe fn`, under the caller's contract.
     unsafe {
@@ -623,6 +670,8 @@ unsafe fn deck_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
                 rows.push((format!("{coverage:.2} forced"), coverage, 0.0, 0.0, 0.0, forced));
             }
         }
+        // The opaque share of every type 0 row, with its coverage: what CLD-WX-003 gates.
+        let mut sheets: Vec<(f32, f64, String)> = Vec::new();
         for (name, coverage, rain, snow, thunder, cloud_type) in rows {
             let overcast = (-CLOUD_OVERCAST_OPTICAL_DEPTH
                 * (coverage - CLOUD_OVERCAST_ONSET).max(0.0)
@@ -649,6 +698,9 @@ unsafe fn deck_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
             }
             edges.widths.sort_unstable();
             let percent = |n: u64, d: u64| 100.0 * n as f64 / d.max(1) as f64;
+            if cloud_type == 0.0 {
+                sheets.push((coverage, opaque as f64 / columns.max(1) as f64, name.clone()));
+            }
             println!(
                 "| {name} | {cloud_type:.3} | {coverage:.2} | {:.1}% | {:.1}% | {:.3} | {:.1}% | {:.1}% | {} | {} |",
                 percent(cloudy, columns),
@@ -663,6 +715,9 @@ unsafe fn deck_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
                 edges.widths.len(),
             );
         }
+        // CLD-WX-003, over every type 0 row, in order of coverage.
+        sheets.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        opaque_follows_coverage(&sheets)?;
     }
     Ok(())
 }
@@ -872,6 +927,9 @@ unsafe fn motion_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
 
 /// Columns per axis, every `CONSISTENCY_STRIDE` shadow texels either side of the map's centre.
 const CONSISTENCY_COLUMNS: usize = 32;
+/// Columns of the 1024 the bake at the engine's ten samples may miss by more than a quarter at a thin
+/// edge of a sheet's opening.
+const CONSISTENCY_EDGE_COLUMNS: usize = 2;
 const CONSISTENCY_STRIDE: usize = 8;
 /// The state both passes share: wind lean, drift, and the noise's rise, none of which is zero.
 const CONSISTENCY_WIND_SPEED: f32 = 0.5;
@@ -1000,7 +1058,7 @@ unsafe fn consistency_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
             ];
             for (label, change) in Change::ALL
                 .into_iter()
-                .chain(slanted.into_iter().filter(|_| sun_up < 90.0))
+                .chain(slanted.into_iter().filter(|(l, _)| sun_up < 90.0 || l.ends_with("samples")))
             {
                 if sun_up < 90.0 && !matches!(change, Change::None) {
                     continue;
@@ -1033,10 +1091,24 @@ unsafe fn consistency_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
                 // The gate when this is run: at the zenith, the same state agrees to a few thousandths
                 // (measured 0.002-0.003) and each lane that is changed in the bake only is seen
                 // (measured 0.018 and up). Lean is too weak a lane at the zenith to gate.
+                //
+                // A sheet's openings are crisp, and at one the bake's ten samples a column can
+                // miss a thin edge the march finds: the cloudy sky has one column of 1024 off by more
+                // than a quarter (view 0.703, bake 0.387), and the bake at 80 samples has none.
+                if sun_up == 90.0 && label.ends_with("samples") {
+                    ensure!(
+                        abs_diff / n < 0.005 && off == 0,
+                        "{name}: the bake at 80 samples and the march disagree on one state ({:.4}, {off} columns)",
+                        abs_diff / n
+                    );
+                }
                 if sun_up == 90.0 && std::ptr::eq(shadow, &passes.shadow) {
                     let mean = abs_diff / n;
                     match change {
-                        Change::None => ensure!(mean < 0.005 && off == 0, "{name}: the bake and the march disagree on one state ({mean:.4}, {off} columns)"),
+                        Change::None => ensure!(
+                            mean < 0.005 && off <= CONSISTENCY_EDGE_COLUMNS,
+                            "{name}: the bake and the march disagree on one state ({mean:.4}, {off} columns)"
+                        ),
                         Change::Lean => {}
                         _ => ensure!(mean > 0.010, "{name}, {label}: the measure no longer sees the change ({mean:.4})"),
                     }
@@ -1066,8 +1138,9 @@ unsafe fn consistency_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
 // edge, and how fast a column's depth does on a vertical section. A deck of
 // vertical walls keeps its footprint from the base to the top and rises in a
 // pixel or two; a taper loses footprint with height and rises over many.
-// `PROBES` holds the deck as shipped, the control that restores the opening a
-// sheet had before the fix, and the other openings tried.
+// `PROBES` holds the deck as shipped, the controls that restore the opening a
+// sheet had before the fix and before the coverage cliff fix, and the other
+// openings tried.
 // ---------------------------------------------------------------------------
 
 /// Skies read: a key for file names, a label, coverage and the type forced.
@@ -1292,10 +1365,10 @@ unsafe fn section_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
             }
         }
         // The sheet types' edges and footprint, on the deck as shipped (#7940): an edge that rises
-        // over a few tens of metres is the wall this was written to remove, and a fair sky's sheet
-        // fills about the coverage it was given.
+        // over a few tens of metres is the wall this was written to remove, and a sheet fills about
+        // the coverage it was given, in a fair sky and a cloudy one.
         for (name, key, coverage, footprint, wall) in &gates {
-            if *name != "shipping" || !matches!(*key, "pl0" | "pl5") {
+            if *name != "shipping" || !matches!(*key, "pl0" | "pl5" | "cl0" | "cl3") {
                 continue;
             }
             ensure!(
@@ -1307,16 +1380,17 @@ unsafe fn section_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
                 "{key}: the sheet's footprint {footprint:.3} is not within {SHEET_FOOTPRINT_SLACK} of coverage {coverage}"
             );
         }
-        // Cumulus does not read the sheet's opening, so the fix must leave it alone.
+        // Cumulus does not read the sheet's opening, so neither fix may touch it.
         let planes_of = |name: &str| cumulus.iter().find(|(n, _)| *n == name).map(|(_, p)| p);
-        let (fixed, before) = (planes_of("shipping"), planes_of("before the fix"));
-        if let (Some(fixed), Some(before)) = (fixed, before) {
-            let worst = fixed
-                .iter()
-                .zip(before)
-                .flat_map(|(a, b)| a.iter().zip(b).map(|(x, y)| (x - y).abs()))
-                .fold(0.0f32, f32::max);
-            ensure!(worst < 1.0e-3, "the fix changed the cumulus deck by {worst}");
+        for control in ["before the fix", "before the cliff fix"] {
+            if let (Some(fixed), Some(before)) = (planes_of("shipping"), planes_of(control)) {
+                let worst = fixed
+                    .iter()
+                    .zip(before)
+                    .flat_map(|(a, b)| a.iter().zip(b).map(|(x, y)| (x - y).abs()))
+                    .fold(0.0f32, f32::max);
+                ensure!(worst < 1.0e-3, "the fix changed the cumulus deck by {worst} against {control}");
+            }
         }
     }
     Ok(())
@@ -1401,6 +1475,7 @@ unsafe fn cost_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
         for (fix, march_before, bake_before) in [
             ("the sheet's opening", &costs.march_before, &costs.bake_before),
             ("the sheet's shading", &costs.march_unshaded, &costs.bake_unshaded),
+            ("the sheet's coverage cliff", &costs.march_blended, &costs.bake_blended),
         ] {
             println!(
                 "\nMilliseconds, before {fix} -> as shipped (shipped over before; the shipped shader again over it)\n"
@@ -1836,6 +1911,23 @@ fn decorrelation_is_zero_for_a_copy_one_for_noise_and_two_for_an_inversion() {
 }
 
 #[test]
+fn the_opaque_gate_passes_a_deck_that_follows_its_coverage_and_fails_the_cliff() {
+    let rows = |points: &[(f32, f64)]| -> Vec<(f32, f64, String)> {
+        points.iter().map(|&(c, o)| (c, o, format!("{c:.2}"))).collect()
+    };
+    // The sheet as shipped: opaque a little over coverage all the way to a full deck.
+    let followed = [(0.20, 0.248), (0.40, 0.460), (0.55, 0.599), (0.70, 0.744), (0.75, 0.775), (0.86, 0.877), (1.0, 1.0)];
+    assert!(opaque_follows_coverage(&rows(&followed)).is_ok());
+    // The sheet before the fix: 68% at 0.70, then a full deck from 0.75.
+    let cliff = [(0.55, 0.599), (0.70, 0.680), (0.75, 1.0), (0.86, 1.0)];
+    let error = opaque_follows_coverage(&rows(&cliff)).unwrap_err().to_string();
+    assert!(error.contains("0.75"), "{error}");
+    // A deck that is within 0.1 of every coverage but steps between two of them also fails.
+    let step = [(0.40, 0.31), (0.50, 0.59)];
+    assert!(opaque_follows_coverage(&rows(&step)).unwrap_err().to_string().contains("steps"));
+}
+
+#[test]
 fn a_crossing_is_measured_from_the_last_clear_to_the_first_opaque_pixel() {
     let mut widths = Vec::new();
     crossings(
@@ -2004,7 +2096,7 @@ unsafe fn measure(
             None,
         )?;
         // Five passes, two a probe, seven of the cost table, one a shading, then the empty texture set.
-        let set_layouts: Vec<_> = std::iter::repeat_n(set_layout, 5 + 2 * PROBES.len() + 7 + SHADES.len())
+        let set_layouts: Vec<_> = std::iter::repeat_n(set_layout, 5 + 2 * PROBES.len() + 9 + SHADES.len())
             .chain([texture_layout])
             .collect();
         let pipeline_sets = [set_layout, texture_layout];
@@ -2192,6 +2284,12 @@ unsafe fn measure(
             march_before_spv != march_spv && bake_before_spv != shipped_bake,
             "a cost control compiled to the shipped shader"
         );
+        let march_blended_spv = compile_patched("march-blended", &march_source, &[BEFORE_THE_CLIFF_FIX])?;
+        let bake_blended_spv = compile_patched("bake-blended", &shadow_source, &[BEFORE_THE_CLIFF_FIX])?;
+        ensure!(
+            march_blended_spv != march_spv && bake_blended_spv != shipped_bake,
+            "the cliff control compiled to the shipped shader"
+        );
         let march_unshaded_spv = compile_patched("march-unshaded", &march_source, &BEFORE_THE_SHADING_FIX)?;
         let bake_unshaded_spv = compile_patched("bake-unshaded", &shadow_source, &BEFORE_THE_SHADING_FIX)?;
         ensure!(
@@ -2222,6 +2320,18 @@ unsafe fn measure(
                 &bake_unshaded_spv,
                 [CLOUD_SHADOW_MAP_SIZE; 2],
             )?,
+            march_blended: make(
+                "march cost, before the cliff fix",
+                sets[first + 7],
+                &march_blended_spv,
+                VIEW,
+            )?,
+            bake_blended: make(
+                "cloud shadow, before the cliff fix",
+                sets[first + 8],
+                &bake_blended_spv,
+                [CLOUD_SHADOW_MAP_SIZE; 2],
+            )?,
         };
         // The shading table's views: the march with its colour written, as shipped and as each control.
         let shade_source = manifest.join("src/vulkan/cloud_noise/shade.comp");
@@ -2235,7 +2345,7 @@ unsafe fn measure(
                 ensure!(spv != shade_shipped, "the {name} control compiled to the shipped shading");
                 spv
             };
-            shades.push(make("shade", sets[first + 7 + i], &spv, VIEW)?);
+            shades.push(make("shade", sets[first + 9 + i], &spv, VIEW)?);
         }
         let mut passes = Passes {
             shadow,
@@ -2273,7 +2383,8 @@ unsafe fn measure(
         };
         ensure!(valid_bits > 0, "the queue family writes no timestamps");
 
-        table(&mut rig, &passes)?;
+        // A gate that fails still tears the rig down, so its message is the failure and not a leak.
+        let result = table(&mut rig, &passes);
 
         device.destroy_query_pool(rig.queries, None);
         device.destroy_fence(rig.fence, None);
@@ -2297,6 +2408,8 @@ unsafe fn measure(
             &mut passes.costs.bake_null,
             &mut passes.costs.march_unshaded,
             &mut passes.costs.bake_unshaded,
+            &mut passes.costs.march_blended,
+            &mut passes.costs.bake_blended,
         ]
         .into_iter()
         .chain(probe_passes)
@@ -2311,6 +2424,6 @@ unsafe fn measure(
         device.destroy_descriptor_set_layout(texture_layout, None);
         noise.destroy(device, allocator);
         device.destroy_command_pool(pool, None);
+        result
     }
-    Ok(())
 }

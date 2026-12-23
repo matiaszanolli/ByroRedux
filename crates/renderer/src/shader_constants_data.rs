@@ -1911,19 +1911,17 @@ pub const CLOUD_SHEET_TOP: f32 = 0.18;
 pub const CLOUD_SHEET_FREQUENCY: f32 = 0.0002;
 /// A sheet's density where its mass is thinnest, against 1 where thickest.
 pub const CLOUD_SHEET_THIN_DENSITY: f32 = 0.3;
-/// How large a mass a column short of full coverage opens: the shortfall times
-/// this. Sets how broken a stratiform sky is; full coverage never opens. A
-/// fair-weather sheet opens by `CLOUD_SHEET_OPENING` instead, and the two blend
-/// by the stratiform share.
-pub const CLOUD_SHEET_BREAK: f32 = 1.7;
-/// How a fair-weather sheet opens (`cloud_base_shape`): the sheet mass a column
-/// must beat where the weather map stands at the host's threshold, and how much
-/// that mass falls for each unit of map above it. An edge rises over 0.3 of
-/// mass, so the slope sets how wide an edge is. Read through
-/// `CLOUD_COLUMN_RAMP` and `CLOUD_SHEET_BREAK`, which are a step for a sheet,
-/// an edge rose to 600 m of depth in about 85 m and a small cloud stood as tall
-/// as a large one; at this slope it takes about 500 m (SKYAL §2.6.6, #7940).
-/// Engine choices, set against the section harness and the capture sheet.
+/// How a sheet opens (`cloud_base_shape`), at every coverage: the sheet mass a
+/// column must beat where the weather map stands at the host's threshold, and
+/// how much that mass falls for each unit of map above it. An edge rises over
+/// 0.3 of mass, so the slope sets how wide an edge is. Read through
+/// `CLOUD_COLUMN_RAMP` and a shortfall of coverage, which are a step for a
+/// sheet, an edge rose to 600 m of depth in about 85 m and a small cloud stood
+/// as tall as a large one; at this slope it takes about 500 m. That read also
+/// blended toward a full deck by the stratiform share, a function of coverage:
+/// a type 0 deck went from 68% to 100% opaque between coverage 0.70 and 0.75.
+/// Engine choices, set against the section harness and the capture sheet
+/// (SKYAL §2.6.6, #7940).
 pub const CLOUD_SHEET_OPENING: f32 = 0.5;
 pub const CLOUD_SHEET_OPENING_SLOPE: f32 = 3.0;
 /// `CLOUD_COLUMN_RAMP` for sheet weather.
@@ -3637,7 +3635,6 @@ pub const SHADER_DEFINES: &[HeaderLine] = &[
     shader_define!(Float CLOUD_SHEET_TOP),
     shader_define!(Float CLOUD_SHEET_FREQUENCY),
     shader_define!(Float CLOUD_SHEET_THIN_DENSITY),
-    shader_define!(Float CLOUD_SHEET_BREAK),
     shader_define!(Float CLOUD_SHEET_OPENING),
     shader_define!(Float CLOUD_SHEET_OPENING_SLOPE),
     shader_define!(Float CLOUD_SHEET_RAMP),

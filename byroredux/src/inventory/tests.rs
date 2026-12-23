@@ -1175,6 +1175,64 @@ fn theft_rule_reads_the_player_base_cell_ownership_and_the_rank_bar() {
     );
 }
 
+/// An actor holds what its own NPC_ base owns and what a faction it is ranked in owns (CK *Sandbox*: "owned
+/// by the NPC or its faction"), at the `XRNK` bar when one is authored; a script's `SetActorOwner` /
+/// `SetFactionOwner` replaces the stamped owner, and a cleared owner is nobody's. The rule is the player's
+/// ([`foreign_owner`]) read against the actor's own base and ranks instead of the player's.
+#[test]
+fn an_actor_holds_its_base_and_its_factions_and_nothing_else() {
+    use byroredux_core::ecs::components::{FactionRanks, FormIdComponent, Owned};
+    use byroredux_core::form_id::{FormIdPair, FormIdPool, LocalFormId, PluginId};
+    const BASE: u32 = 0x0100_0A01;
+    const HOUSE: u32 = 0x0100_0F01;
+    let mut world = World::new();
+    world.register::<Owned>();
+    world.register::<FactionRanks>();
+    world.register::<FormIdComponent>();
+    world.register::<byroredux_scripting::SceneAliasCandidate>();
+    world.init_resource::<FormIdPool>();
+    world.init_resource::<byroredux_scripting::OwnerOverrides>();
+    let actor = world.spawn();
+    world.insert(
+        actor,
+        byroredux_scripting::SceneAliasCandidate { reference_form_id: 0x5EED, base_form_id: BASE, ..Default::default() },
+    );
+    let bed = world.spawn();
+    let id = world.resource_mut::<FormIdPool>().intern(FormIdPair {
+        plugin: PluginId::from_filename("Skyrim.esm"),
+        local: LocalFormId(0xBED),
+    });
+    world.insert(bed, FormIdComponent(id));
+    let own = |world: &World| ActorHolds::of(world, actor).foreign_owner(world, bed);
+    let owned_by = |world: &mut World, owner_form_id, faction_rank| {
+        world.insert(bed, Owned { owner_form_id, faction_rank, global_var_form_id: None });
+    };
+
+    assert_eq!(own(&world), None, "a bed nobody owns is nobody's to be refused");
+    owned_by(&mut world, BASE, None);
+    assert_eq!(own(&world), None, "the actor's own base");
+    owned_by(&mut world, 0x0100_0A02, None);
+    assert_eq!(own(&world), Some(0x0100_0A02), "another NPC's");
+    owned_by(&mut world, HOUSE, None);
+    assert_eq!(own(&world), Some(HOUSE), "a faction the actor is not in");
+    world.insert(actor, FactionRanks::from_pairs([(HOUSE, 0)]));
+    assert_eq!(own(&world), None, "a faction it is in, at any rank");
+    owned_by(&mut world, HOUSE, Some(2));
+    assert_eq!(own(&world), Some(HOUSE), "below the XRNK bar");
+    world.insert(actor, FactionRanks::from_pairs([(HOUSE, 2)]));
+    assert_eq!(own(&world), None, "at the bar");
+
+    world.remove::<FactionRanks>(actor);
+    owned_by(&mut world, 0x0100_0A02, None);
+    let reassign = |world: &World, owner| world.resource_mut::<byroredux_scripting::OwnerOverrides>().set(0xBED, owner);
+    reassign(&world, 0);
+    assert_eq!(own(&world), None, "SetActorOwner(None) clears the stamped owner");
+    reassign(&world, BASE);
+    assert_eq!(own(&world), None, "handed to the actor");
+    reassign(&world, 0x0100_0A03);
+    assert_eq!(own(&world), Some(0x0100_0A03), "handed to someone else");
+}
+
 /// A theft of the merchants' chest (7 arrows, value 1 each) in a world
 /// with the Oblivion crime model: the faction flag is set whoever looks,
 /// the bounty (`7 × 0.5`, rounded up) only when an NPC can see the thief.
