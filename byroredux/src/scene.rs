@@ -1516,7 +1516,7 @@ pub(crate) mod mesh_entity;
 mod nif_loader;
 pub(crate) use character_spawn::{
     plan_character_spawn, CharacterSpawnPlan, character_spawn_center_y, floor_probe_lift,
-    min_walkable_normal_y, probe_walkable_floor_near, FLOOR_PROBE_CLEARANCE_BU,
+    min_walkable_normal_y, probe_walkable_floor_in, probe_walkable_floor_near, FLOOR_PROBE_CLEARANCE_BU,
     FLOOR_PROBE_REACH_BELOW_DOOR_BU, SPAWN_CENSUS_RADIUS_BU,
 };
 #[cfg(test)]

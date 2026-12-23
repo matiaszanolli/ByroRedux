@@ -424,8 +424,31 @@ the same actor value for 1 and for 2, so only one passes either way) and 122 Sta
 Fallout 4 664 of 723 (662 before). Live: in `CabotHouse01` at 03:00 Edward lies on his bed (`clip 1 ... (held)`); Jack, who sandboxed on a chair
 until then, now searches the whole cell and walks to a bed but stops 28 units short of door `0003D7A2`, locked with no
 key, because the nearest-bed choice ignores reachability. In Skyrim's `RiverwoodAlvorsHouse` Sigrid takes the bed
-(upright, the v0 sit pose, as Skyrim has no lying clip), while Alvor and Dorthe get a blocked first step from the
-walker's collision sweep and stand until something moves them: not caused by the leaf order, and not root-caused here.
+(upright, the v0 sit pose, as Skyrim has no lying clip); Alvor and Dorthe first stood still, blocked on their first
+step, which the leaf order did not cause: see "Standing up out of furniture" below.
+
+**Standing up out of furniture (2026-12-23).** A sandbox seat snaps the actor's root onto the furniture marker, which
+sits inside the furniture's own collision mesh, and the package handover (`clear_ambient_behavior`) removes `Seated`
+and puts the animation back but leaves the root where it is. Rapier's character sweep cannot walk an actor out of a
+collider it already overlaps (it meets the surface at time zero, every `toi` 0.00, and gains nothing), so a walker
+that handed over from a seat whose marker lies in that collision stalled on its first step: Skyrim's Alvor and Dorthe
+(`blocked=true` on 19,020 consecutive sweeps each, on a `TriMesh` at their own x and z) and Fallout 4's Jack after a
+chair. A nudge with `entity.move` (4 to 60 units) did not free them; `actor.walk`, which writes `Transform` directly,
+did.
+`step_toward_detailed`, the one step every walker takes, now stands such an actor up: when a step is blocked and the
+axis of the actor's capsule (thickened by the 4 BU contact offset, tested where the walk holds it) is inside solid
+geometry, `stand_up_point` takes the nearest clear, walkable spot, searched on rings of 16 to 96 BU in 16 directions,
+the way the actor is heading first, through the spawn ladder's floor probe (`probe_walkable_floor_in`, the
+`PhysicsWorld` core of `probe_walkable_floor_near`) so the capsule fits there and the support is within a step of its
+feet. The axis rule is what keeps it to actors actually inside something: the sweep leaves a walker pressed against a
+bed's edge with the capsule's shell up to 12 BU into the mesh, blocked, and standing that actor up only walked it back
+into the same edge (measured as a jitter of 12 to 15 BU, one pop a second); a seat's root overlaps even a 1 BU capsule.
+Nothing within reach means nothing is invented: the walker stays blocked for its caller's own stuck handling. Live,
+with the cell at 03:00: Alvor, Dorthe and Sigrid all reach a bed with no `actor.walk` kick (three stand-ups in the
+whole run: the two seat roots, and one at a bed edge; Sigrid and Alvor share one double bed, one marker each), and
+in `CabotHouse01` Jack, standing up out of his chair, walks about 540 units to (288, 516, 316) with no kick and stops
+there (the earlier stop at the locked door `0003D7A2` was not re-measured; the nearest-bed choice still ignores
+reachability).
 
 **Open:** a Stacked or Random branch picks one child by its own conditions, which the decode does not keep, so the
 Fallout 4 `Eat` template (`Stacked[Simultaneous[Find, Sandbox], Sequence[Sit, ...]]`) still resolves to its Sandbox;

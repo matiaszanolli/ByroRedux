@@ -134,6 +134,13 @@ pub(crate) const LOCOMOTION_MAX_DROP: f32 = 256.0;
 /// moved about a quarter of a step each time. Often enough one cleared the
 /// quarter to restart both stuck timers.
 pub(crate) const LOCOMOTION_BLOCKED_FRACTION: f32 = 0.25;
+/// How far from where it is embedded (BU, nearest first) a blocked walker looks for a place to stand
+/// when its capsule is inside solid geometry. Beds and benches are a body-length or two across, so the
+/// last ring clears any of them; a wider search would start to cross walls.
+pub(crate) const LOCOMOTION_STAND_UP_RADII: [f32; 5] = [16.0, 32.0, 48.0, 72.0, 96.0];
+/// Directions tried on each [`LOCOMOTION_STAND_UP_RADII`] ring: evenly spaced, the one the walker is
+/// heading in first, then alternating either side of it.
+pub(crate) const LOCOMOTION_STAND_UP_DIRECTIONS: usize = 16;
 /// M42.10 — how long (seconds) an oscillating walker (Wander/Patrol) may
 /// stay continuously blocked before it re-picks its target instead of
 /// grinding into the obstacle forever. Straight-line fallback legs (no
@@ -201,6 +208,10 @@ pub(crate) fn level_away(from: Vec3, to: Vec3) -> Vec3 {
 /// [`LOCOMOTION_BLOCKED_FRACTION`] of it toward the target. `step_toward` discards the flag;
 /// the oscillating walkers (Wander/Patrol) consume it to re-pick targets
 /// they are grinding against instead of pressing into a wall forever.
+///
+/// A blocked step of an actor whose capsule axis is inside solid geometry is not a wall to re-pick
+/// around but a start the sweep cannot leave (a seat's root left in the furniture's collision):
+/// [`stand_up_point`] sets it down on the nearest clear floor and the step reports `blocked = false`.
 pub(crate) fn step_toward_detailed(
     current: Vec3,
     current_rotation: Quat,
@@ -358,6 +369,18 @@ pub(crate) fn step_toward_detailed(
             let gained = moved_xz.dot(desired_xz) / desired_length;
             blocked = gained < requested * LOCOMOTION_BLOCKED_FRACTION;
         }
+        // A walker that cannot move because it starts inside solid geometry is not blocked by it: the
+        // sweep meets the surface it is already in at time zero and goes nowhere, for ever.
+        if blocked
+            && let Some(stood) = stand_up_point(pw, current, desired_xz / desired_length)
+        {
+            log::debug!(
+                "[locomotion] embedded in solid geometry at ({:.1},{:.1},{:.1}): stood up at ({:.1},{:.1},{:.1})",
+                current.x, current.y, current.z, stood.x, stood.y, stood.z,
+            );
+            new_pos = stood;
+            blocked = false;
+        }
     }
 
     let delta = Vec3::new(target_xz.x - current.x, 0.0, target_xz.z - current.z);
@@ -370,6 +393,71 @@ pub(crate) fn step_toward_detailed(
     };
 
     (new_pos, rotation, blocked)
+}
+
+/// The NPC walk capsule as the spawn probes take a body: the walker's dimensions on the human step and
+/// slope limits, so the stand-up search judges a floor walkable by the rule the sweep walks it by.
+fn npc_body() -> byroredux_physics::CharacterController {
+    byroredux_physics::CharacterController {
+        half_height: LOCOMOTION_NPC_CAPSULE_HALF_HEIGHT,
+        radius: LOCOMOTION_NPC_CAPSULE_RADIUS,
+        step_height: LOCOMOTION_NPC_STEP_HEIGHT,
+        step_min_width: LOCOMOTION_NPC_STEP_MIN_WIDTH,
+        max_slope_climb_deg: LOCOMOTION_NPC_MAX_SLOPE_DEG,
+        ..byroredux_physics::CharacterController::HUMAN
+    }
+}
+
+/// Where an actor standing at `feet` with its capsule's axis inside solid geometry can stand instead — the
+/// nearest clear, walkable spot, looked for ring by ring ([`LOCOMOTION_STAND_UP_RADII`]) with the way
+/// it is heading (`toward`, unit, level) tried first. `None` when the capsule is not embedded at all,
+/// or when nothing within reach is clear.
+///
+/// Rapier's character sweep cannot walk an actor out of a collider it already overlaps: it meets the
+/// surface at time zero and every step gains nothing. An actor gets there when something sets it
+/// down on a marker inside the furniture's own collision — a sandbox seat is exactly that, and the
+/// package handover that ends the seat leaves the root where the seat put it. Skyrim's Alvor and
+/// Dorthe stood in their beds' collision at boot and never moved. Standing up means getting out of
+/// the furniture; this is the one place every walker passes, so it does that for all of them.
+///
+/// Every candidate goes through the spawn ladder's floor probe ([`crate::scene::probe_walkable_floor_in`]:
+/// walkable support below, room for the capsule on it), so the stand-up never sets an actor inside
+/// something else. Support above a step's height from the feet is refused, so a bed's headboard rail
+/// or a table top is not somewhere to stand.
+pub(crate) fn stand_up_point(
+    pw: &byroredux_physics::PhysicsWorld,
+    feet: Vec3,
+    toward: Vec3,
+) -> Option<Vec3> {
+    let body = npc_body();
+    let kcc_offset = LOCOMOTION_NPC_KCC_OFFSET_BU.max(0.0);
+    // Embedded is the capsule's AXIS, thickened by the contact skin, inside geometry — not its shell. The
+    // sweep leaves a walker with the shell several units into a mesh's edge (measured against Skyrim's beds:
+    // up to 12 BU deep, then blocked there for good), and standing that actor up would only walk it back into
+    // the same edge; an actor set down on a marker inside the furniture overlaps even a 1 BU capsule.
+    // Tested where the walk holds the capsule, `kcc_offset` above its support, over the body's own height: an
+    // actor placed with its feet on the floor's surface (authored spawns, a seat's root) touches the floor,
+    // and that is not being inside anything.
+    let centre = Vec3::new(feet.x, feet.y + kcc_offset + body.half_height + body.radius, feet.z);
+    if !pw.capsule_overlaps_solid(centre, body.half_height + body.radius - kcc_offset, kcc_offset, None) {
+        return None;
+    }
+    let step = std::f32::consts::TAU / LOCOMOTION_STAND_UP_DIRECTIONS as f32;
+    for radius in LOCOMOTION_STAND_UP_RADII {
+        for k in 0..LOCOMOTION_STAND_UP_DIRECTIONS {
+            // 0, +1, -1, +2, -2 ... +8 steps off the heading: every direction once, nearest the heading first.
+            let steps = k.div_ceil(2) as f32 * if k % 2 == 1 { 1.0 } else { -1.0 };
+            let direction = Quat::from_rotation_y(steps * step) * toward;
+            let (x, z) = (feet.x + direction.x * radius, feet.z + direction.z * radius);
+            let Some(surface_y) = crate::scene::probe_walkable_floor_in(pw, x, z, feet.y, body, kcc_offset, None) else {
+                continue;
+            };
+            if surface_y <= feet.y + body.step_height {
+                return Some(Vec3::new(x, surface_y + kcc_offset, z));
+            }
+        }
+    }
+    None
 }
 
 /// M42.10 — accumulate a blocked-stuck timer and decide whether the
@@ -961,5 +1049,123 @@ mod stuck_tests {
                 }
             }
         }
+    }
+
+    /// A walker whose capsule starts inside a collider cannot walk out of it: the sweep meets the surface it
+    /// is already in at time zero and gains nothing, tick after tick. Skyrim's Alvor and Dorthe stood like
+    /// that in their beds' collision at boot (a sandbox seat sets the root on a marker inside the furniture,
+    /// and the handover to a walking package leaves it there), and never moved. The step stands the actor
+    /// up on the nearest clear floor on the side it is heading, and the walk goes on from there.
+    #[test]
+    fn a_walker_embedded_in_furniture_stands_up_on_the_side_it_is_heading_and_walks_on() {
+        use super::{step_toward_detailed, LOCOMOTION_NPC_KCC_OFFSET_BU as OFFSET};
+        use byroredux_core::math::{Quat, Vec3};
+        use byroredux_physics::world::PHYSICS_DT;
+
+        // A bed 80 long, 60 wide and 60 tall as a triangle mesh, its middle where the walker stands.
+        let mut pw = byroredux_physics::PhysicsWorld::new();
+        let _floor = pw.spawn_fixed_cuboid(Vec3::new(2000.0, 20.0, 2000.0), Vec3::new(0.0, -20.0, 0.0));
+        let _bed = pw.spawn_fixed_trimesh_box(Vec3::new(40.0, 30.0, 30.0), Vec3::new(0.0, 30.0, 0.0));
+        let start = Vec3::new(0.0, OFFSET, 0.0);
+
+        for heading in [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
+            let goal = start + heading * 1500.0;
+            let (stood, _, blocked) = step_toward_detailed(start, Quat::IDENTITY, goal, PHYSICS_DT, 100.0, Some(&pw));
+            assert!(!blocked, "heading {heading}: standing up is a move, not a stall");
+            assert!(
+                (stood - start).dot(heading) > 40.0,
+                "heading {heading}: stood at {stood:?}, on the other side of the bed from where it is going"
+            );
+            assert!(
+                !pw.capsule_overlaps_solid(stood + Vec3::Y * 52.0, 32.0, 20.0, None),
+                "heading {heading}: stood up at {stood:?}, still inside the bed"
+            );
+            assert!((stood.y - OFFSET).abs() < 1.0, "heading {heading}: stood on the floor, not at y = {}", stood.y);
+
+            // And from there it walks: the rest of the way past the bed.
+            let mut pos = stood;
+            for _ in 0..120 {
+                let aim = Vec3::new(goal.x, pos.y, goal.z);
+                pos = step_toward_detailed(pos, Quat::IDENTITY, aim, PHYSICS_DT, 100.0, Some(&pw)).0;
+            }
+            assert!(
+                (pos - start).dot(heading) > 150.0,
+                "heading {heading}: after the stand-up it walked to {pos:?} and no further"
+            );
+        }
+    }
+
+    /// The stand-up is for an actor INSIDE geometry only. One pressed against a wall is blocked, and stays
+    /// where the sweep left it: no step of the walk is longer than a step.
+    #[test]
+    fn a_walker_blocked_by_a_wall_it_is_not_inside_is_never_stood_up() {
+        use super::{stand_up_point, step_toward_detailed, LOCOMOTION_NPC_KCC_OFFSET_BU as OFFSET};
+        use byroredux_core::math::{Quat, Vec3};
+        use byroredux_physics::world::PHYSICS_DT;
+
+        let mut pw = byroredux_physics::PhysicsWorld::new();
+        let _floor = pw.spawn_fixed_cuboid(Vec3::new(2000.0, 20.0, 2000.0), Vec3::new(0.0, -20.0, 0.0));
+        let _wall = pw.spawn_fixed_cuboid(Vec3::new(10.0, 200.0, 500.0), Vec3::new(60.0, 200.0, 0.0));
+        let far = Vec3::new(1500.0, OFFSET, 0.0);
+        let mut pos = Vec3::new(0.0, OFFSET, 0.0);
+        let mut blocked = false;
+        for tick in 0..240 {
+            let (next, _, was_blocked) = step_toward_detailed(pos, Quat::IDENTITY, far, PHYSICS_DT, 100.0, Some(&pw));
+            assert!(
+                Vec3::new(next.x - pos.x, 0.0, next.z - pos.z).length() < 100.0 * PHYSICS_DT * 1.5,
+                "tick {tick}: jumped from {pos:?} to {next:?} — stood up out of a wall it was only touching"
+            );
+            pos = next;
+            blocked = was_blocked;
+        }
+        assert!(blocked, "pressed against the wall, the walker reads as blocked (at x = {})", pos.x);
+        assert!(stand_up_point(&pw, pos, Vec3::X).is_none(), "touching a wall is not being inside it");
+        // Nor is standing with the feet exactly on the floor (where authored spawns and seat roots put an actor).
+        assert!(
+            stand_up_point(&pw, Vec3::new(pos.x, 0.0, pos.z), Vec3::X).is_none(),
+            "touching the floor is not being inside it"
+        );
+    }
+
+    /// The sweep leaves a walker pressed against a mesh edge with the capsule's SHELL some units inside it
+    /// (Skyrim's beds, measured: up to 12 BU) and blocked there. That is a walker at an obstacle, not one set
+    /// down inside it: stood up, it would walk back into the same edge and be stood up again, a jitter at
+    /// every bed it cannot reach.
+    #[test]
+    fn a_walker_whose_shell_grazes_furniture_is_not_stood_up() {
+        use super::{stand_up_point, LOCOMOTION_NPC_KCC_OFFSET_BU as OFFSET};
+        use byroredux_core::math::Vec3;
+
+        let mut pw = byroredux_physics::PhysicsWorld::new();
+        let _floor = pw.spawn_fixed_cuboid(Vec3::new(2000.0, 20.0, 2000.0), Vec3::new(0.0, -20.0, 0.0));
+        let _bed = pw.spawn_fixed_trimesh_box(Vec3::new(40.0, 30.0, 30.0), Vec3::new(0.0, 30.0, 0.0));
+        // 10 BU into the bed's side by the shell (the capsule's radius is 20), its axis 10 BU outside it.
+        let grazing = Vec3::new(50.0, OFFSET, 0.0);
+        assert!(
+            pw.capsule_overlaps_solid(grazing + Vec3::Y * 52.0, 32.0, 20.0, None),
+            "the case under test: the capsule overlaps the bed"
+        );
+        assert!(stand_up_point(&pw, grazing, Vec3::NEG_X).is_none());
+        // Its axis inside the bed's volume, the same walker is embedded.
+        assert!(stand_up_point(&pw, Vec3::new(30.0, OFFSET, 0.0), Vec3::X).is_some());
+    }
+
+    /// Embedded with no clear floor within reach: nothing is invented. The walker stays where it is, blocked,
+    /// for the caller's own stuck handling (a re-pick, the pathgrid) to deal with.
+    #[test]
+    fn an_embedded_walker_with_no_clear_floor_nearby_stays_blocked() {
+        use super::{step_toward_detailed, LOCOMOTION_NPC_KCC_OFFSET_BU as OFFSET};
+        use byroredux_core::math::{Quat, Vec3};
+        use byroredux_physics::world::PHYSICS_DT;
+
+        let mut pw = byroredux_physics::PhysicsWorld::new();
+        let _floor = pw.spawn_fixed_cuboid(Vec3::new(2000.0, 20.0, 2000.0), Vec3::new(0.0, -20.0, 0.0));
+        // A solid block wider than the search reaches, and taller than a step.
+        let _block = pw.spawn_fixed_trimesh_box(Vec3::new(400.0, 40.0, 400.0), Vec3::new(0.0, 40.0, 0.0));
+        let start = Vec3::new(0.0, OFFSET, 0.0);
+        let (next, _, blocked) =
+            step_toward_detailed(start, Quat::IDENTITY, Vec3::new(1500.0, OFFSET, 0.0), PHYSICS_DT, 100.0, Some(&pw));
+        assert!(blocked, "no clear floor within reach: still blocked");
+        assert!((next - start).length() < 100.0 * PHYSICS_DT * 1.5, "and not moved to {next:?}");
     }
 }

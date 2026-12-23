@@ -518,6 +518,10 @@ read their stuck clock) and the single-actor movers behind `cached_walk_step`
 this way. NAVM tiles still come first: a tile that routes the walk wins, and
 a game whose cells carry no `PGRD` has no grid resident to take.
 
+Underneath every one of those walks, `step_toward_detailed` stands an actor up first when its step is blocked and the
+capsule's axis is inside solid geometry (a seat's root left in the furniture's collision, which the character sweep
+cannot walk out of): see "Standing up out of furniture" in `npc-spawn-ai-packages.md`.
+
 **Not decided here.**
 
 - **`PGRI` inter-cell links.** A route is found only when the actor and the goal

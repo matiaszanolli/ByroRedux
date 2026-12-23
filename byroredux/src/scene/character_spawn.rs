@@ -101,9 +101,34 @@ pub(crate) fn probe_walkable_floor_near(
             .query::<byroredux_physics::RapierHandles>()
             .and_then(|handles| handles.get(entity).map(|h| h.body))
     });
+    // The contact config is read BEFORE the `PhysicsWorld` guard is taken, as it always was.
+    let kcc_offset_bu = spawn_kcc_offset_bu(world);
+    probe_walkable_floor_in(
+        &world.resource::<byroredux_physics::PhysicsWorld>(),
+        x,
+        z,
+        reference_y,
+        cc,
+        kcc_offset_bu,
+        excluded_body,
+    )
+}
+
+/// [`probe_walkable_floor_near`] on a bare [`PhysicsWorld`](byroredux_physics::PhysicsWorld), for a
+/// caller that already holds one and has no `World` to read the contact config from (an actor's
+/// walk step, `systems::locomotion`). `kcc_offset_bu` is the contact band the capsule rests above
+/// the floor it stands on. The body is `cc`'s capsule, so an NPC passes its own.
+pub(crate) fn probe_walkable_floor_in(
+    pw: &byroredux_physics::PhysicsWorld,
+    x: f32,
+    z: f32,
+    reference_y: f32,
+    cc: byroredux_physics::CharacterController,
+    kcc_offset_bu: f32,
+    excluded_body: Option<byroredux_physics::RigidBodyHandle>,
+) -> Option<f32> {
     let probe_lift = floor_probe_lift(cc);
-    let center_offset = character_spawn_center_y(world, 0.0, cc);
-    let pw = world.resource::<byroredux_physics::PhysicsWorld>();
+    let center_offset = capsule_center_y_on_surface(0.0, cc.half_height, cc.radius, kcc_offset_bu);
     pw.cast_capsule_down_onto_walkable_surface(
         Vec3::new(x, reference_y + probe_lift, z),
         cc.half_height,
@@ -150,16 +175,21 @@ pub(crate) fn clear_spawn_near_door(
     None
 }
 
+/// The contact band a spawned character rests above its floor: the live contact config's, or its
+/// default before one is installed.
+fn spawn_kcc_offset_bu(world: &World) -> f32 {
+    world
+        .try_resource::<byroredux_physics::ContactConfig>()
+        .map(|config| config.kcc_offset_bu)
+        .unwrap_or(byroredux_physics::ContactConfig::DEFAULT.kcc_offset_bu)
+}
+
 pub(crate) fn character_spawn_center_y(
     world: &World,
     surface_y: f32,
     cc: byroredux_physics::CharacterController,
 ) -> f32 {
-    let kcc_offset_bu = world
-        .try_resource::<byroredux_physics::ContactConfig>()
-        .map(|config| config.kcc_offset_bu)
-        .unwrap_or(byroredux_physics::ContactConfig::DEFAULT.kcc_offset_bu);
-    capsule_center_y_on_surface(surface_y, cc.half_height, cc.radius, kcc_offset_bu)
+    capsule_center_y_on_surface(surface_y, cc.half_height, cc.radius, spawn_kcc_offset_bu(world))
 }
 
 /// Ground the character beneath the camera/terrain-center spawn column.

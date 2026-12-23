@@ -614,6 +614,41 @@ impl PhysicsWorld {
         body
     }
 
+    /// [`spawn_fixed_cuboid`](Self::spawn_fixed_cuboid) built as a closed triangle mesh instead of a convex
+    /// box: what furniture and architecture collision actually is. The two differ where it matters to an
+    /// actor — rapier pushes a character capsule that overlaps a convex box back out, but a capsule
+    /// inside a mesh meets its surface at time zero and the sweep goes nowhere.
+    pub fn spawn_fixed_trimesh_box(
+        &mut self,
+        half: byroredux_core::math::Vec3,
+        translation: byroredux_core::math::Vec3,
+    ) -> RigidBodyHandle {
+        use byroredux_core::ecs::components::collision::CollisionShape;
+        use byroredux_core::math::Vec3;
+        let corner = |i: u32| {
+            Vec3::new(
+                if i & 1 == 0 { -half.x } else { half.x },
+                if i & 2 == 0 { -half.y } else { half.y },
+                if i & 4 == 0 { -half.z } else { half.z },
+            )
+        };
+        let shape = CollisionShape::TriMesh {
+            vertices: (0..8).map(corner).collect::<Vec<_>>().into(),
+            // Two triangles a face, in the six faces' order: -x, +x, -y, +y, -z, +z.
+            indices: vec![
+                [0, 4, 6], [0, 6, 2], [1, 3, 7], [1, 7, 5], [0, 1, 5], [0, 5, 4],
+                [2, 6, 7], [2, 7, 3], [0, 2, 3], [0, 3, 1], [4, 5, 7], [4, 7, 6],
+            ]
+            .into(),
+        };
+        let body = self.bodies.insert(RigidBodyBuilder::fixed().translation(Vector::new(translation.x, translation.y, translation.z)).build());
+        for (pose, shape, _) in crate::convert::collision_shape_to_parts(&shape, 1.0, &crate::config::ContactConfig::DEFAULT, 0, &[]) {
+            self.colliders.insert_with_parent(ColliderBuilder::new(shape).position(pose).build(), body, &mut self.bodies);
+        }
+        self.update_query_pipeline();
+        body
+    }
+
     /// [`spawn_fixed_cuboid`](Self::spawn_fixed_cuboid) turned by `rotation`: the fixture for a ramp or a
     /// tilted slab (a character controller meets slopes the axis-aligned boxes cannot make).
     pub fn spawn_fixed_cuboid_rotated(
