@@ -6447,6 +6447,58 @@ fn dialogue_greeting_and_forcegreet_fo3_floor() {
     assert_eq!(quest_less, 0, "QSTI must be present on every FO3 INFO");
 }
 
+/// AIP-TREE-001 — the vanilla `Sleep` package template is `Sequence[Travel, LockDoors, Simultaneous[Find,
+/// Sandbox], Sleep]` on all three games, so its Sleep leaf is the only one that closes the sequence and the
+/// other four are lead-ins (`PackProcedure::lead_in`, read from the `PRCB` child counts). Fallout 4 `0x2F75`,
+/// Skyrim `0x19717` and Starfield's `Sleep`, each named by its editor id; 2026-12-23 census of the packages
+/// whose effective template is a Sleep template (leaf names, in tree order, with their lead-in marks).
+#[test]
+#[ignore = "needs installed Skyrim SE, Fallout 4 and Starfield data"]
+fn sleep_templates_end_their_sequence_in_the_sleep_leaf() {
+    let games: [(&str, &str, &str, &str, u32); 3] = [
+        ("Skyrim", test_paths::SKYRIM_SE_ENV, test_paths::SKYRIM_SE_DEFAULT, "Skyrim.esm", 0x0001_9717),
+        ("Fallout 4", test_paths::FO4_ENV, test_paths::FO4_DEFAULT, "Fallout4.esm", 0x0000_2F75),
+        ("Starfield", test_paths::STARFIELD_ENV, test_paths::STARFIELD_DEFAULT, "Starfield.esm", 0),
+    ];
+    let mut checked = 0;
+    for (game, env, default, master, form_id) in games {
+        let Some(data) = data_dir(env, default) else {
+            eprintln!("[{game} Sleep template] skipping: game data unavailable");
+            continue;
+        };
+        let bytes = std::fs::read(data.join(master)).expect("read the master");
+        let index = parse_esm(&bytes).expect("parse the master");
+        let template = index
+            .packages
+            .values()
+            .find(|pack| {
+                (form_id != 0 && pack.form_id == form_id)
+                    || (form_id == 0 && pack.editor_id == "Sleep" && pack.package_template_form_id.is_none())
+            })
+            .unwrap_or_else(|| panic!("[{game}] the Sleep template is in the master"));
+        let leaves: Vec<String> = template
+            .procedures
+            .iter()
+            .map(|leaf| format!("{}{}", leaf.procedure_type, if leaf.lead_in { "+" } else { "" }))
+            .collect();
+        assert_eq!(
+            leaves,
+            ["Travel+", "LockDoors+", "Find+", "Sandbox+", "Sleep"],
+            "[{game}] Sleep template {:08X}",
+            template.form_id
+        );
+        // Every package that instances a Sleep template resolves to the same ending leaf.
+        let instances = index
+            .packages
+            .values()
+            .filter(|pack| pack.package_template_form_id == Some(template.form_id))
+            .count();
+        assert!(instances >= 40, "[{game}] packages on the Sleep template (census 51-314): {instances}");
+        checked += 1;
+    }
+    assert!(checked > 0, "no game data found");
+}
+
 /// #5367 / #5511 — the Skyrim force-greet dialect, censused through
 /// `PackRecord::force_greet` with the `PKCU` template resolved.
 ///

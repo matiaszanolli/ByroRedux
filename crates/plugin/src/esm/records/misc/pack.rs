@@ -133,7 +133,8 @@ pub struct PackRecord {
     /// dense or positional numbering.
     pub data_inputs: Vec<PackDataInput>,
     /// Leaf procedures decoded from a Skyrim+ type-19 procedure tree.
-    /// Structural Sequence/Simultaneous/Stacked branches remain implicit;
+    /// Structural Sequence/Simultaneous/Stacked branches remain implicit,
+    /// but for the one fact of them each leaf keeps ([`PackProcedure::lead_in`]);
     /// the ordered leaves are sufficient for procedure capability surveys
     /// and the first scene-package executor.
     pub procedures: Vec<PackProcedure>,
@@ -341,6 +342,12 @@ pub struct PackProcedure {
     pub flags: u32,
     pub data_input_indexes: Vec<u8>,
     pub conditions: ConditionList,
+    /// The leaf is preparation for something the tree does after it: an enclosing `Sequence` branch has a
+    /// sibling after the child this leaf sits in, so the sequence finishes this leaf and moves on (the Find and
+    /// Sandbox of `Travel, LockDoors, Simultaneous[Find, Sandbox], Sleep`). `false` for a leaf that ends its
+    /// sequences, for a leaf outside any sequence, and wherever the tree's structure is not authored (the
+    /// `PRCB` child counts are what name it).
+    pub lead_in: bool,
 }
 
 impl PackProcedure {
@@ -1196,6 +1203,67 @@ fn parse_skyrim_package_data(
     inputs
 }
 
+/// Where each node of a Skyrim+ package tree sits among its siblings. The tree is stored in preorder, a branch
+/// (`ANAM` Sequence / Simultaneous / Stacked / Random) followed by a `PRCB` that gives its child count, so the
+/// shape needs no recursion: a stack of the branches still taking children is enough, and it grows by at most one
+/// frame per node, whatever the counts claim.
+#[derive(Default)]
+struct TreeShape {
+    open: Vec<ShapeFrame>,
+    /// A branch whose `PRCB` has not arrived yet.
+    awaiting_count: Option<ShapeFrame>,
+}
+
+struct ShapeFrame {
+    sequence: bool,
+    /// Everything under this branch is a lead-in.
+    inherited_lead_in: bool,
+    total: u32,
+    taken: u32,
+}
+
+impl TreeShape {
+    /// A node of `kind` begins: whether it is a lead-in (see [`PackProcedure::lead_in`]).
+    fn enter(&mut self, kind: &str) -> bool {
+        // A branch that never got its `PRCB` has no children.
+        if self.awaiting_count.take().is_some() {
+            self.complete_node();
+        }
+        let lead_in = self.open.last_mut().is_some_and(|parent| {
+            let index = parent.taken;
+            parent.taken += 1;
+            parent.inherited_lead_in || (parent.sequence && index + 1 < parent.total)
+        });
+        if kind == "Procedure" {
+            self.complete_node();
+        } else {
+            self.awaiting_count =
+                Some(ShapeFrame { sequence: kind == "Sequence", inherited_lead_in: lead_in, total: 0, taken: 0 });
+        }
+        lead_in
+    }
+
+    /// The `PRCB` of the branch just entered.
+    fn children(&mut self, count: u32) {
+        let Some(mut branch) = self.awaiting_count.take() else {
+            return;
+        };
+        if count == 0 {
+            self.complete_node();
+        } else {
+            branch.total = count;
+            self.open.push(branch);
+        }
+    }
+
+    /// A leaf or an empty branch is done: every branch it was the last child of is done with it.
+    fn complete_node(&mut self) {
+        while self.open.last().is_some_and(|branch| branch.taken >= branch.total) {
+            self.open.pop();
+        }
+    }
+}
+
 fn parse_skyrim_procedures(
     subs: &[SubRecord],
     remap: &Option<crate::esm::reader::FormIdRemap>,
@@ -1205,6 +1273,7 @@ fn parse_skyrim_procedures(
     };
     let mut procedures = Vec::new();
     let mut current: Option<PackProcedure> = None;
+    let mut shape = TreeShape::default();
     for sub in &subs[xnam + 1..] {
         match &sub.sub_type {
             b"ANAM" => {
@@ -1212,9 +1281,14 @@ fn parse_skyrim_procedures(
                     && !procedure.procedure_type.is_empty() {
                         procedures.push(procedure);
                     }
-                if read_zstring(&sub.data) == "Procedure" {
-                    current = Some(PackProcedure::default());
+                let kind = read_zstring(&sub.data);
+                let lead_in = shape.enter(&kind);
+                if kind == "Procedure" {
+                    current = Some(PackProcedure { lead_in, ..Default::default() });
                 }
+            }
+            b"PRCB" if sub.data.len() >= 4 => {
+                shape.children(u32::from_le_bytes(sub.data[..4].try_into().expect("four-byte slice")));
             }
             b"CTDA" | b"CIS1" | b"CIS2" => {
                 if let Some(procedure) = current.as_mut() {
@@ -1957,6 +2031,124 @@ mod tests {
         assert_eq!(p.procedures[0].procedure_type, "Travel");
         assert!(p.procedures[0].success_completes_package());
         assert_eq!(p.procedures[0].data_input_indexes, vec![0, 2, 4]);
+        assert!(!p.procedures[0].lead_in, "the only child of a sequence ends it");
+    }
+
+    /// The subrecords of a tree written as `Name(count)` branches and bare leaf names, in preorder.
+    fn tree_subs(nodes: &[&str]) -> Vec<SubRecord> {
+        let mut subs = vec![sub(b"XNAM", [1])];
+        for node in nodes {
+            match node.split_once('(') {
+                Some((kind, count)) => {
+                    let count: u32 = count.trim_end_matches(')').parse().expect("a child count");
+                    subs.push(sub(b"ANAM", format!("{kind}\0").into_bytes()));
+                    subs.push(sub(b"CITC", 0u32.to_le_bytes()));
+                    let mut prcb = count.to_le_bytes().to_vec();
+                    prcb.extend_from_slice(&0u32.to_le_bytes());
+                    subs.push(sub(b"PRCB", prcb));
+                }
+                None => {
+                    subs.push(sub(b"ANAM", b"Procedure\0"));
+                    subs.push(sub(b"CITC", 0u32.to_le_bytes()));
+                    subs.push(sub(b"PNAM", format!("{node}\0").into_bytes()));
+                    subs.push(sub(b"FNAM", 0u32.to_le_bytes()));
+                }
+            }
+        }
+        subs
+    }
+
+    /// `leaf:lead_in` for every leaf of the tree, in order.
+    fn lead_ins(nodes: &[&str]) -> Vec<String> {
+        parse_pack(0xA1, &tree_subs(nodes), &None, GameKind::Skyrim)
+            .procedures
+            .iter()
+            .map(|leaf| format!("{}:{}", leaf.procedure_type, leaf.lead_in))
+            .collect()
+    }
+
+    /// AIP-TREE-001 — the vanilla `Sleep` template (Fallout 4 `0x2F75`, Skyrim `0x19717`, Starfield's `Sleep`):
+    /// the sequence goes Travel, LockDoors, Find while Sandbox, then Sleep, so only Sleep ends it.
+    #[test]
+    fn a_sequence_marks_the_leaves_before_its_last_child_as_lead_ins() {
+        let leaves =
+            lead_ins(&["Sequence(4)", "Travel", "LockDoors", "Simultaneous(2)", "Find", "Sandbox", "Sleep"]);
+        assert_eq!(
+            leaves,
+            ["Travel:true", "LockDoors:true", "Find:true", "Sandbox:true", "Sleep:false"]
+        );
+    }
+
+    #[test]
+    fn a_simultaneous_branch_leads_nothing_in_by_itself() {
+        assert_eq!(lead_ins(&["Simultaneous(2)", "Sit", "Wait"]), ["Sit:false", "Wait:false"]);
+        // A random pick and a stacked pick choose one child: none is a step before another.
+        assert_eq!(lead_ins(&["Random(2)", "Sit", "Wait"]), ["Sit:false", "Wait:false"]);
+        assert_eq!(lead_ins(&["Stacked(2)", "Sit", "Wait"]), ["Sit:false", "Wait:false"]);
+    }
+
+    /// The Skyrim `Eat` template shape: a sequence whose middle child is itself a sequence and whose last is a
+    /// simultaneous pair. Everything inside a non-last child is a lead-in, even the last leaf of that child.
+    #[test]
+    fn a_lead_in_branch_leads_in_everything_under_it() {
+        let leaves = lead_ins(&[
+            "Sequence(3)",
+            "Travel",
+            "Sequence(2)",
+            "Find",
+            "Sit",
+            "Simultaneous(2)",
+            "Eat",
+            "Sit",
+        ]);
+        assert_eq!(leaves, ["Travel:true", "Find:true", "Sit:true", "Eat:false", "Sit:false"]);
+    }
+
+    /// Finishing a branch hands the walk back to its parent: the sibling after a completed subtree is still
+    /// counted against the parent's child count, whatever the subtree's depth.
+    #[test]
+    fn a_completed_subtree_returns_to_its_parents_count() {
+        let leaves = lead_ins(&[
+            "Sequence(3)",
+            "Simultaneous(2)",
+            "A",
+            "B",
+            "Sequence(2)",
+            "C",
+            "D",
+            "Simultaneous(2)",
+            "E",
+            "F",
+        ]);
+        assert_eq!(leaves, ["A:true", "B:true", "C:true", "D:true", "E:false", "F:false"]);
+    }
+
+    /// A last child that is a sequence of its own keeps its own lead-ins, and is not led in by its parent.
+    #[test]
+    fn a_nested_sequence_in_last_place_leads_in_only_its_own_earlier_children() {
+        let leaves = lead_ins(&["Sequence(2)", "A", "Sequence(2)", "B", "C"]);
+        assert_eq!(leaves, ["A:true", "B:true", "C:false"]);
+        let leaves = lead_ins(&["Simultaneous(2)", "Sequence(2)", "A", "B", "C"]);
+        assert_eq!(leaves, ["A:true", "B:false", "C:false"]);
+    }
+
+    /// Where the structure is not authored (no `PRCB`, a count that overstates the children, a leaf alone) no
+    /// leaf is a lead-in, which is the order the engine used before it read the structure.
+    #[test]
+    fn a_tree_without_structure_has_no_lead_ins() {
+        assert_eq!(lead_ins(&["Travel", "Sandbox"]), ["Travel:false", "Sandbox:false"]);
+        // A branch with no PRCB is an empty branch: the leaves after it are not its children.
+        let mut subs = vec![sub(b"XNAM", [1]), sub(b"ANAM", b"Sequence\0")];
+        for name in ["Travel", "Sleep"] {
+            subs.push(sub(b"ANAM", b"Procedure\0"));
+            subs.push(sub(b"PNAM", format!("{name}\0").into_bytes()));
+        }
+        let p = parse_pack(0xA1, &subs, &None, GameKind::Skyrim);
+        assert_eq!(p.procedures.iter().map(|leaf| leaf.lead_in).collect::<Vec<_>>(), [false, false]);
+        // A count of four over two children: the first is still a step before the second.
+        assert_eq!(lead_ins(&["Sequence(4)", "Travel", "Sleep"]), ["Travel:true", "Sleep:true"]);
+        // A count of zero is an empty branch.
+        assert_eq!(lead_ins(&["Sequence(0)", "Travel"]), ["Travel:false"]);
     }
 
     #[test]

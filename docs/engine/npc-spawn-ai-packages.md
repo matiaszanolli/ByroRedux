@@ -398,16 +398,38 @@ and the `posea_idle1` lying loop (`Fallout4 - Animations.ba2`); there are no wal
   the Eat/Sleep seat path and the streamed-cell restore: a sleeper takes its bed's clip, else the sit clip.
 - **Live check (2026-12-23).** In `CabotHouse01` a sleeper on a raised bed lies along the bed on the mattress,
   `anim.pose` `clip 1 ... time 8.333 (held)`; in `DmndPembrokesHouse01` one on a floor mattress lies along it on his
-  side, `clip 2 ... time 9.500 (held)`. Both were reached with a local, uncommitted patch that tries a tree's Sleep
-  leaf first, because of the gap below.
+  side, `clip 2 ... time 9.500 (held)`.
 
-**Open: ordinary night sleepers never reach a bed.** 63 Fallout 4 packages (130 `NPC_` records) use the `Sleep`
-template, whose leaves are Travel, LockDoors, Find, Sandbox and Sleep. `tree_decision` runs a tree's Sandbox leaf
-before any other, a rule verified for the `Travel -> UnlockDoors -> Sandbox` template, where Sandbox is the
-open-ended last leaf. Here the sequence ends in Sleep, so these packages install as Sandbox: at 03:00 in
-`CabotHouse01` Jack sat on a living-room chair and Edward stood where he was. The Fallout 4 trees that have a Sleep leaf and no Sandbox
-leaf (`FollowersCompanionSleepNearPlayer`, `MQ102CryoCorpseSleepLinkedRef`, `AmbushTemplate`) do install it.
-Sequencing the `Sleep` template is its own piece of work.
+**Which leaf of a tree runs: lead-ins (2026-12-23).** The `Sleep` template (Fallout 4 `0x2F75`, Skyrim `0x19717`,
+Starfield's `Sleep`) is `Sequence[Travel, LockDoors, Simultaneous[Find, Sandbox], Sleep]`. The CK says a Simultaneous
+branch ends when any child ends and that Find is paired with a "natural looking" procedure so the actor looks busy
+while it looks, so the Sandbox only fills the time the Find takes and the sequence goes on to Sleep. `tree_decision`
+used to run a tree's Sandbox leaf before every other, so these packages installed as Sandbox and an ordinary night
+sleeper never reached a bed (64 Fallout 4 packages, 133 placed-actor package references). The `PRCB` child counts that follow each branch
+`ANAM` give the tree's shape, and `parse_skyrim_procedures` keeps one fact of it on each leaf, `PackProcedure::lead_in`:
+an enclosing Sequence has a sibling after the child the leaf sits in. `leaf_order` tries the leaves that close their
+sequences first (Sandbox, then Patrol, then the rest, each in tree order, as before) and the lead-ins after them, so a
+lead-in is the fallback when no closing leaf installs. A tree whose shape is not authored has no lead-ins and keeps the
+old order, and so does the shared `Travel -> UnlockDoors -> Sandbox` template, which ends in its Sandbox.
+
+A Sleep or Eat leaf names what to use (an `ObjectList` the Find leaf filled, or the `TargetSelector` it looked for), not
+where to look, so it searches where that Find leaf does (`found_by_location`): the whole cell for the Sleep template's
+`In Cell` location, where the leaf alone left the default radius around the actor.
+
+Static census of the vanilla masters (leaf conditions ignored, so an upper bound): the chosen leaf changes for 852
+Skyrim packages (1,341 package references: Sandbox to Sleep 711, Sandbox to Eat 560 on the `Eat` template, Travel to Sit
+63), 107 Fallout 4 packages (187: Sandbox to Sleep 133; 46 more are `RECheckpointPackageAttacker`, whose two leaves test
+the same actor value for 1 and for 2, so only one passes either way) and 122 Starfield packages (64: Sandbox to Sleep
+58). The install census (`real_*_esm_package_install_counts`) holds: Skyrim 2,061 of 2,315, Starfield 792 of 847 and
+Fallout 4 664 of 723 (662 before). Live: in `CabotHouse01` at 03:00 Edward lies on his bed (`clip 1 ... (held)`); Jack, who sandboxed on a chair
+until then, now searches the whole cell and walks to a bed but stops 28 units short of door `0003D7A2`, locked with no
+key, because the nearest-bed choice ignores reachability. In Skyrim's `RiverwoodAlvorsHouse` Sigrid takes the bed
+(upright, the v0 sit pose, as Skyrim has no lying clip), while Alvor and Dorthe get a blocked first step from the
+walker's collision sweep and stand until something moves them: not caused by the leaf order, and not root-caused here.
+
+**Open:** a Stacked or Random branch picks one child by its own conditions, which the decode does not keep, so the
+Fallout 4 `Eat` template (`Stacked[Simultaneous[Find, Sandbox], Sequence[Sit, ...]]`) still resolves to its Sandbox;
+Starfield has no sit or lying clip, so its sleepers walk to their Sleep location and stand there.
 
 #### Fallout 4 and Starfield `FURN` positions
 

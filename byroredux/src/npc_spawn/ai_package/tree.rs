@@ -1,20 +1,29 @@
 //! Skyrim+ ambient package trees (M42, AIP-TREE-001..008): which leaf an actor runs, and what each leaf installs.
 //!
 //! A Skyrim+ package names its behaviour in a procedure tree (the template's ordered leaves) and carries the
-//! values the leaves read as data inputs. The tree's structural nodes (Sequence, Simultaneous, Stacked) stay
-//! implicit in the decode (PACKAL §5), so the ordered leaves are all there is to walk:
+//! values the leaves read as data inputs. The tree's branches (Sequence, Simultaneous, Stacked) stay implicit
+//! in the decode (PACKAL §5) but for one fact each leaf keeps of them, [`PackProcedure::lead_in`]: a Sequence
+//! goes on to something after it.
 //!
-//! 1. **Tree order, own conditions** (AIP-TREE-001). The first leaf, in tree order, whose own conditions pass
-//!    and whose behaviour the engine runs, is the package's behaviour. A leaf whose conditions the evaluator
-//!    does not fully model, or that cannot be answered because there is no actor to answer them for, is skipped
-//!    rather than passed (the #5376 rule: a fail-open pass must not arm a behaviour). 116 of the 1,627 leaves of
-//!    the vanilla Skyrim packages the driver declined before this carried conditions.
+//! 1. **Closing leaves, then lead-ins; own conditions** (AIP-TREE-001). The first leaf in [`leaf_order`] whose
+//!    own conditions pass and whose behaviour the engine runs is the package's behaviour. A leaf whose
+//!    conditions the evaluator does not fully model, or that cannot be answered because there is no actor to
+//!    answer them for, is skipped rather than passed (the #5376 rule: a fail-open pass must not arm a
+//!    behaviour). 116 of the 1,627 leaves of the vanilla Skyrim packages the driver declined before this
+//!    carried conditions.
 //!
-//!    The two leaves PACKAL verified against real data keep their precedence: a tree with a `Sandbox` leaf runs
-//!    it, else a `Patrol` leaf, before any other leaf is considered (each the first, in tree order, whose
-//!    conditions pass). The shared `Travel -> UnlockDoors -> Sandbox` template is a sequence that ends in the
-//!    open-ended leaf: taking its `Travel` first would stop 300+ vanilla sandboxers at their first waypoint.
-//!    The rest of the leaves are walked in tree order.
+//!    A lead-in only prepares what the sequence ends on: the `Travel`, `LockDoors` and `Find`-while-`Sandbox` of
+//!    the `Sleep` template (`Travel, LockDoors, Simultaneous[Find, Sandbox], Sleep`) get an actor to the bed,
+//!    and the engine's Sleep, Eat, Sit and Travel runtimes walk to their target themselves. So the leaves that
+//!    close their sequences come first and the lead-ins are the fallback when none of them installs: an actor
+//!    whose `Sleep` leaf finds no bed sandboxes there instead of standing.
+//!
+//!    Within each of those two groups the two leaves PACKAL verified against real data keep their precedence: a
+//!    `Sandbox` leaf, else a `Patrol` leaf, before any other leaf is considered (each the first, in tree order,
+//!    whose conditions pass). The shared `Travel -> UnlockDoors -> Sandbox` template is a sequence that ends in
+//!    the open-ended leaf: taking its `Travel` first would stop 300+ vanilla sandboxers at their first
+//!    waypoint. The rest of the leaves are walked in tree order. A tree whose structure is not authored (every
+//!    leaf a closing one) keeps exactly that order.
 //! 2. **Per leaf**, with the values read from the leaf's data inputs ([`procedure_inputs`]):
 //!    `Sandbox` / `Patrol` (PACKAL §4-5), `Travel` (AIP-TREE-002), `Sleep` / `Eat` (-003), `Sit` (-004),
 //!    `ForceGreet` (-005), `Follow` / `Escort` / `Guard` / `Flee`, and `Wander` when it is the whole tree (-006).
@@ -71,12 +80,7 @@ pub(super) fn tree_decision(
 ) -> Result<AmbientBehavior, Vec<(String, LeafDecline)>> {
     let whole_tree = template.procedures.len() == 1;
     let mut declines: Vec<(String, LeafDecline)> = Vec::new();
-    // Sandbox leaves, then Patrol leaves (PACKAL's verified pair), then the rest; each group in tree order.
-    let named = |name: &'static str| template.procedures.iter().filter(move |leaf| leaf.procedure_type == name);
-    let ordered = named("Sandbox").chain(named("Patrol")).chain(
-        template.procedures.iter().filter(|leaf| !matches!(leaf.procedure_type.as_str(), "Sandbox" | "Patrol")),
-    );
-    for leaf in ordered {
+    for leaf in leaf_order(&template.procedures) {
         let decided = leaf_conditions(leaf, actor, world)
             .and_then(|()| leaf_behavior(leaf, package, template, actor_form_id, whole_tree, world));
         match decided {
@@ -85,6 +89,21 @@ pub(super) fn tree_decision(
         }
     }
     Err(declines)
+}
+
+/// The order a tree's leaves are tried in: the leaves that close their sequences before the lead-ins
+/// ([`PackProcedure::lead_in`]), and in each of those groups Sandbox leaves, then Patrol leaves (PACKAL's
+/// verified pair), then the rest, every run in tree order.
+fn leaf_order(procedures: &[PackProcedure]) -> Vec<&PackProcedure> {
+    let precedence = |leaf: &PackProcedure| match leaf.procedure_type.as_str() {
+        "Sandbox" => 0,
+        "Patrol" => 1,
+        _ => 2,
+    };
+    let mut ordered: Vec<&PackProcedure> = procedures.iter().collect();
+    // A stable sort: leaves of one rank stay in tree order.
+    ordered.sort_by_key(|leaf| (leaf.lead_in, precedence(leaf)));
+    ordered
 }
 
 /// [`tree_decision`] as the installer uses it: the behaviour, or `None` with the one debug line.
@@ -183,6 +202,32 @@ fn target_distance(target: byroredux_plugin::esm::records::PackDataTarget) -> Op
     Some(target.count_or_distance as f32).filter(|distance| *distance > 0.0)
 }
 
+/// Where a Sleep or Eat leaf looks for what it acts on. The leaf names no place of its own: its inputs are an
+/// `ObjectList` (the beds or chairs a Find leaf put there) or a `TargetSelector` (the kind of food or bed a Find
+/// leaf looks for), and the Find leaf is the one that takes a Location to search (CK, *Package Templates*,
+/// "Package Data": the object list "is used by the find procedure to remember any chairs that were found", and a
+/// sit procedure uses it "as the piece of furniture to sit in"). So the leaf searches where the first Find leaf
+/// sharing one of those inputs does: the whole cell for the vanilla `Sleep` template's `In Cell` location, not
+/// the default radius around the actor.
+fn found_by_location(leaf: &PackProcedure, package: &PackRecord, template: &PackRecord) -> Option<PackLocation> {
+    let finds = |index: u8| {
+        package
+            .data_inputs
+            .iter()
+            .chain(&template.data_inputs)
+            .find(|input| input.index == index)
+            .is_some_and(|input| matches!(input.value_type.as_str(), "ObjectList" | "TargetSelector"))
+    };
+    let shared: Vec<u8> = leaf.data_input_indexes.iter().copied().filter(|&index| index != u8::MAX && finds(index)).collect();
+    template
+        .procedures
+        .iter()
+        .filter(|find| find.procedure_type == "Find" && find.data_input_indexes.iter().any(|index| shared.contains(index)))
+        .find_map(|find| {
+            location_input(&procedure_inputs(find, package)).or_else(|| location_input(&procedure_inputs(find, template)))
+        })
+}
+
 /// The sixth Sandbox procedure input controls chair use. Vanilla templates name
 /// it AllowSitting or AllowFurniture. Resolve its sparse index before dropping
 /// missing inputs, and use the template value when the instance omits it.
@@ -251,17 +296,24 @@ fn leaf_behavior(
                 _ => Err(LeafDecline::UnresolvedInput),
             }
         }
-        // AIP-TREE-003: the location from the leaf's Location input.
-        "Sleep" => Ok(AmbientBehavior::Sleep {
-            radius: location.and_then(radius_of),
-            location: location_anchor(location),
-            actor_form_id,
-        }),
-        "Eat" => Ok(AmbientBehavior::Eat {
-            radius: location.and_then(radius_of),
-            location: location_anchor(location),
-            actor_form_id,
-        }),
+        // AIP-TREE-003: the location from the leaf's Location input, or where the Find leaf it takes its bed or
+        // food from searches ([`found_by_location`]).
+        "Sleep" => {
+            let location = location.or_else(|| found_by_location(leaf, package, template));
+            Ok(AmbientBehavior::Sleep {
+                radius: location.and_then(radius_of),
+                location: location_anchor(location),
+                actor_form_id,
+            })
+        }
+        "Eat" => {
+            let location = location.or_else(|| found_by_location(leaf, package, template));
+            Ok(AmbientBehavior::Eat {
+                radius: location.and_then(radius_of),
+                location: location_anchor(location),
+                actor_form_id,
+            })
+        }
         // AIP-TREE-005: the #5376 rule - every condition of the package and the leaf modelled - and a target
         // that is the player or absent (a force-greet that addresses another reference speaks to it, not to
         // the player).
@@ -366,6 +418,16 @@ mod tests {
             conditions,
             ..Default::default()
         }
+    }
+
+    /// The leaf as a step the tree's sequence finishes before going on ([`PackProcedure::lead_in`]).
+    fn lead_in(mut leaf: PackProcedure) -> PackProcedure {
+        leaf.lead_in = true;
+        leaf
+    }
+
+    fn names(leaves: &[&PackProcedure]) -> Vec<String> {
+        leaves.iter().map(|leaf| format!("{}{}", leaf.procedure_type, if leaf.lead_in { "+" } else { "" })).collect()
     }
 
     fn location(index: u8, location_type: u32, target: PackLocationTarget, radius: i32) -> PackDataInput {
@@ -484,6 +546,137 @@ mod tests {
         assert!(matches!(decide(&package, &template, None, &world), Ok(AmbientBehavior::Travel { .. })), "tree order");
         let (package, template) = tree(vec![leaf("Sleep", &[0], vec![]), leaf("Travel", &[0], vec![])], inputs);
         assert!(matches!(decide(&package, &template, None, &world), Ok(AmbientBehavior::Sleep { .. })), "tree order");
+    }
+
+    /// AIP-TREE-001 -- the leaves that close their sequences are tried before the lead-ins, and each group keeps
+    /// the Sandbox, Patrol, rest order inside it.
+    #[test]
+    fn closing_leaves_are_tried_before_lead_ins() {
+        let leaves = vec![
+            lead_in(leaf("Travel", &[], vec![])),
+            lead_in(leaf("Sandbox", &[], vec![])),
+            leaf("Sleep", &[], vec![]),
+            leaf("Patrol", &[], vec![]),
+            leaf("Sandbox", &[], vec![]),
+            lead_in(leaf("Find", &[], vec![])),
+            leaf("Eat", &[], vec![]),
+        ];
+        assert_eq!(
+            names(&leaf_order(&leaves)),
+            ["Sandbox", "Patrol", "Sleep", "Eat", "Sandbox+", "Travel+", "Find+"],
+        );
+        // A tree with no authored structure has no lead-ins: the order the engine used before it read them.
+        let flat = vec![leaf("Travel", &[], vec![]), leaf("Patrol", &[], vec![]), leaf("Sandbox", &[], vec![])];
+        assert_eq!(names(&leaf_order(&flat)), ["Sandbox", "Patrol", "Travel"]);
+    }
+
+    /// The `Sleep` template (Fallout 4 `0x2F75`, Skyrim `0x19717`, Starfield `Sleep`): `Travel, LockDoors,
+    /// Simultaneous[Find, Sandbox], Sleep`. Its Sandbox leaf only fills the time the Find takes, so the actor
+    /// sleeps; where the Sleep leaf's own conditions fail the Sandbox is what is left.
+    #[test]
+    fn a_sleep_template_sleeps_and_sandboxes_only_when_the_sleep_leaf_declines() {
+        let mut world = world();
+        let actor = world.spawn();
+        let dead = |expected: f32| Condition {
+            function_index: 46, // GetDead
+            comparator: ComparisonOp::Eq,
+            comparand: ConditionValue::Literal(expected),
+            ..Default::default()
+        };
+        let inputs = vec![location(0, 0, near_ref(0x1234), 256)];
+        let template = |sleep_conditions: Vec<Condition>| {
+            vec![
+                lead_in(leaf("Travel", &[0], vec![])),
+                lead_in(leaf("LockDoors", &[0], vec![])),
+                lead_in(leaf("Find", &[0], vec![])),
+                lead_in(leaf("Sandbox", &[0], vec![])),
+                leaf("Sleep", &[0], sleep_conditions),
+            ]
+        };
+        let (package, tree_template) = tree(template(vec![]), inputs.clone());
+        assert_eq!(
+            decide(&package, &tree_template, None, &world),
+            Ok(AmbientBehavior::Sleep { radius: Some(256.0), location: EatSleepLocation::NearReference(0x1234), actor_form_id: 0xAA }),
+        );
+        let (package, tree_template) = tree(template(vec![dead(1.0)]), inputs);
+        assert_eq!(
+            decide(&package, &tree_template, Some(actor), &world),
+            Ok(AmbientBehavior::Sandbox { search_radius: Some(256.0), allow_sitting: true, location: EatSleepLocation::NearReference(0x1234) }),
+            "the Sleep leaf's own condition fails: the lead-in Sandbox is the fallback",
+        );
+    }
+
+    /// The Sleep leaf takes a bed from an ObjectList and names no place, so it searches where the Find leaf that
+    /// fills the list does: Fallout 4's `Sleep` template with a cell-wide `In Cell` location (`CabotHouse01`'s
+    /// sleepers) otherwise searched the default radius around wherever the actor stood.
+    #[test]
+    fn a_sleep_leaf_searches_where_the_find_leaf_that_fills_its_list_does() {
+        let world = world();
+        let typed = |index: u8, value_type: &str| PackDataInput {
+            index,
+            value_type: value_type.into(),
+            value: PackDataValue::Raw { sub_type: *b"CNAM", data: vec![0; 4] },
+        };
+        let in_cell = location(0, 1, PackLocationTarget::InCell(0x3A317), 0);
+        let inputs = vec![in_cell.clone(), typed(3, "TargetSelector"), typed(15, "ObjectList")];
+        let template = |find_list: u8| {
+            vec![
+                lead_in(leaf("Travel", &[0], vec![])),
+                lead_in(leaf("Find", &[0, 3, find_list], vec![])),
+                lead_in(leaf("Sandbox", &[0], vec![])),
+                leaf("Sleep", &[15], vec![]),
+            ]
+        };
+        let (package, tree_template) = tree(template(15), inputs.clone());
+        assert_eq!(
+            decide(&package, &tree_template, None, &world),
+            Ok(AmbientBehavior::Sleep { radius: None, location: EatSleepLocation::InCell(0x3A317), actor_form_id: 0xAA }),
+        );
+        // A Find that fills another list leaves the Sleep leaf without a place.
+        let (package, tree_template) = tree(template(16), inputs.clone());
+        assert_eq!(
+            decide(&package, &tree_template, None, &world),
+            Ok(AmbientBehavior::Sleep { radius: None, location: EatSleepLocation::NearCurrentLocation, actor_form_id: 0xAA }),
+        );
+        // A Location input of the leaf's own wins over the Find's.
+        let own = vec![
+            in_cell,
+            location(1, 0, near_ref(0x77), 128),
+            typed(3, "TargetSelector"),
+            typed(15, "ObjectList"),
+        ];
+        let (package, mut tree_template) = tree(template(15), own);
+        tree_template.procedures[3].data_input_indexes = vec![1, 15];
+        assert_eq!(
+            decide(&package, &tree_template, None, &world),
+            Ok(AmbientBehavior::Sleep { radius: Some(128.0), location: EatSleepLocation::NearReference(0x77), actor_form_id: 0xAA }),
+        );
+    }
+
+    /// The Skyrim `Eat` template ends in `Simultaneous[Eat, Sit]` after a Sandbox it sandboxes through while it
+    /// looks for the table: the Eat leaf is the behaviour. A `Sequence` that ends in the Sandbox keeps it.
+    #[test]
+    fn an_eat_template_eats_and_a_travel_template_that_ends_in_sandbox_still_sandboxes() {
+        let world = world();
+        let inputs = vec![location(0, 0, near_ref(0x1234), 256)];
+        let eat = vec![
+            lead_in(leaf("Travel", &[0], vec![])),
+            lead_in(leaf("UnlockDoors", &[0], vec![])),
+            lead_in(leaf("Find", &[0], vec![])),
+            lead_in(leaf("Sandbox", &[0], vec![])),
+            lead_in(leaf("Sit", &[], vec![])),
+            leaf("Eat", &[0], vec![]),
+            leaf("Sit", &[], vec![]),
+        ];
+        let (package, template) = tree(eat, inputs.clone());
+        assert!(matches!(decide(&package, &template, None, &world), Ok(AmbientBehavior::Eat { .. })));
+        let sandboxer = vec![
+            lead_in(leaf("Travel", &[0], vec![])),
+            lead_in(leaf("UnlockDoors", &[0], vec![])),
+            leaf("Sandbox", &[0], vec![]),
+        ];
+        let (package, template) = tree(sandboxer, inputs);
+        assert!(matches!(decide(&package, &template, None, &world), Ok(AmbientBehavior::Sandbox { .. })));
     }
 
     /// AIP-TREE-001 -- a leaf's own conditions decide it, and an unanswerable condition skips the leaf.
