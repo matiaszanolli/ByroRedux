@@ -1167,9 +1167,6 @@ mod tests {
         );
     }
 
-    /// The lightning byte is inverted (255 low, 15 high) and only counts on a
-    /// weather that authors a thunder sound. The vanilla values here are the
-    /// ones that motivated the decode (`lightning_frequency`).
     /// The type a classification translates to is what the deck derived in its
     /// shader before the type was a state: cumulus for scattered skies, a
     /// sheet from the stratiform ramp, stratus under precipitation or thunder.
@@ -1197,6 +1194,9 @@ mod tests {
         assert_eq!(cloud_type_from_weather(2.0, [3.0, 0.0], 5.0), 0.0);
     }
 
+    /// The lightning byte is inverted (255 low, 15 high) and only counts on a
+    /// weather that authors a thunder sound. The vanilla values here are the
+    /// ones that motivated the decode (`lightning_frequency`).
     #[test]
     fn lightning_frequency_decodes_the_inverted_byte_behind_a_thunder_sound() {
         let freq = |byte: u8, thunder_sound: bool| {

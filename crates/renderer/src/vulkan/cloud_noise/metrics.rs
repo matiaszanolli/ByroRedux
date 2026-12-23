@@ -614,7 +614,6 @@ fn view_push_at(azimuth: f32, pitch: f32) -> [f32; 12] {
     ]
 }
 
-/// The deck's own numbers (§8 of the PRD): one row per sky.
 /// CLD-WX-003: a type 0 deck renders opaque within `OPAQUE_SLACK` of its coverage and, down the rows
 /// in order of coverage, the opaque share rises with the coverage and does not step (the cliff of
 /// #7940: 68% at 0.70, 100% at 0.75). Rows are coverage, opaque share and a name.
@@ -639,6 +638,7 @@ fn opaque_follows_coverage(rows: &[(f32, f64, String)]) -> Result<()> {
     Ok(())
 }
 
+/// The deck's own numbers (§8 of the PRD): one row per sky.
 unsafe fn deck_table(rig: &mut Rig<'_>, passes: &Passes) -> Result<()> {
     // SAFETY: the whole body of the `unsafe fn`, under the caller's contract.
     unsafe {
