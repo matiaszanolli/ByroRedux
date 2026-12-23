@@ -187,7 +187,7 @@ using the generic `register_component::<T>()` helper, called from
 `byroredux-core`). The registry is owned by the `DebugDrainSystem`
 (`DebugDrainSystem.registry`), not stored as a World resource.
 
-### Currently registered (90 components)
+### Currently registered (91 components)
 
 | Component | Fields |
 |-----------|--------|
@@ -219,6 +219,7 @@ using the generic `register_component::<T>()` helper, called from
 | `Furniture` | markers — authored sit, sleep, and lean points |
 | `SandboxBehavior` | (state marker) — idle-in-area procedure |
 | `Seated` | furniture — active furniture reference |
+| `SleepSurface` | (enum) — `Bed` or `Floor`, picks the lying-down enter clip |
 | `WanderBehavior` | wander_radius, form_id |
 | `WanderState` | home, target, phase, pick_count |
 | `TravelBehavior` | radius, target_form_id, form_id |
@@ -1569,7 +1570,7 @@ byro> components
   TextureHandle
   Transform
   WorldBound
-(90 components)
+(91 components)
 
 byro> entities Inventory
   Entity 12 "saadia"
