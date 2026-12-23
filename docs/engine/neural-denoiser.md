@@ -526,11 +526,105 @@ Margin of KP-16 against the conservative budget, warm / cold:
   from +3 % to 0 % (−1 %).
 
 **What it does not cover.** The harness gathers from buffers, and the engine
-reads images through the texture cache. A cache small enough to keep TH = 16
-(at most about 3 bytes a pixel, so not the colour alone) was not tried, nor was
-a gather from a texture, nor any reduction of the pack's cost to pay for the
-cache. The marginal costs are differences of separately timed kernels and carry
-about 0.005 ms of noise.
+reads images through the texture cache. A gather from a texture was not tried,
+nor was any reduction of the pack's cost to pay for the cache; a cache small
+enough to keep TH = 16 is the next subsection. The marginal costs are
+differences of separately timed kernels and carry about 0.005 ms of noise.
+
+### The gather from a 3-byte cache, timed
+
+The shared cache above lost because 12 bytes a pixel forced a 12-row tile.
+At TH = 16 the device has room for about 3 bytes a pixel, which cannot hold a
+colour (8 bytes) and can hold a mesh id. This subsection times that cache: the
+mesh-id taps (the same-mesh mask and the background test) come from shared
+memory, and the 25 colour taps stay in global memory. Same harness, extent and
+method.
+
+**What the cache holds.** The low 24 bits of the mesh id, as a 16-bit plane
+and an 8-bit plane, `(TH + 4) × 32` pixels: 1 920 bytes at TH = 16, which puts
+the kernel at 49 024 of 49 152 bytes. The cache is filled during the pack by
+the thread that owns the pixel, out-of-image pixels clamped.
+
+**What it does not hold.** The engine's id is not a 24-bit value. The stable
+id is the entity id plus one, 31 bits, and bit 31 marks an alpha-blended
+surface with no history (`mesh_id.glsl`, `stableMeshIdsMatch`). The harness's
+ids are 0 to 3, so the truncation is lossless here and the CPU comparison cannot
+see it, but a cache that kept the engine's contract would hold more than 24
+bits or do extra work in the pack to label the ids. **The time below is
+therefore a lower bound for a 3-byte cache, not an estimate of a working
+one.**
+
+**Swept.** The same sweep as above with the shared taps replaced by this cache:
+four runs, each of the four switch settings (cache or none, contiguous logits
+or not) per variant, the best two re-measured fresh, the best also timed cut
+after the pack and cut before the gather. 1 232 validations against the CPU
+reference, largest error 5.2 × 10⁻⁴, none failed. The control and the 12-byte
+cache compile to the same SPIR-V as before this edit (compared for KP-16 at
+TH = 16, 4 subgroups). While busy, 203 of
+214 samples at 50 % utilisation or more read 2800–2865 MHz in P0 (memory 10 501
+MHz, at or under 61 °C and 208 W); the other 11 read 1830–2580 MHz at 41–93 W,
+six of them in P5 with the memory at 810 MHz.
+
+The controls read slightly lower than in the previous subsection's four runs
+(KP-16 0.1245 warm against 0.128, cold the same at 0.141), so figures are
+compared within this set of runs only.
+
+**KP-16** (ms, median of four runs, range in brackets; the middle two of four
+are averaged, hence 0.1245; the pack and gather columns are marginal costs):
+
+| Switches | Chain, warm | Chain, cold | Tile, shared | Pack only, warm / cold | Gather, warm / cold |
+|---|---|---|---|---|---|
+| Neither (the control) | 0.1245 (0.124–0.128) | 0.141 (0.141–0.142) | 26 × 16, 47 104 B | 0.013 / 0.046 | +0.025 / +0.028 |
+| 3-byte mesh-id cache | 0.1295 (0.125–0.131) | 0.146 (0.146–0.147) | 26 × 16, 49 024 B | 0.018 / 0.062 | +0.023 / +0.026 |
+| Contiguous logits | 0.1245 (0.122–0.133) | 0.143 (0.143–0.143) | 26 × 16, 47 104 B | 0.013 / 0.045 | +0.019 / +0.025 |
+| Both | 0.134 (0.128–0.138) | 0.151 (0.150–0.159) | 26 × 16 (once 26 × 14) | 0.018 / 0.061 | +0.021 / +0.025 |
+
+The other variants, chain time warm / cold, median of four runs:
+
+| Variant | Neither | 3-byte cache | Contiguous logits | Both |
+|---|---|---|---|---|
+| 2 layers, 5 × 5 output | 0.091 / 0.115 | 0.096 / 0.118 | 0.092 / 0.117 | 0.097 / 0.123 |
+| 3 layers, 3 × 3 output | 0.088 / 0.115 | 0.091 / 0.116 | 0.090 / 0.117 | 0.093 / 0.118 |
+| 2 layers, 3 × 3 output | 0.059 / 0.087 | 0.062 / 0.091 | 0.062 / 0.093 | 0.065 / 0.094 |
+
+Margin of KP-16 against the conservative budget, warm / cold (computed from the
+unrounded medians):
+
+| Switches | Cornell 0.162 | Prospector 0.173 | Whiterun 0.168 | MedTek 0.158 | Dugout Inn 0.120 |
+|---|---|---|---|---|---|
+| Neither | +23 % / +13 % | +28 % / +18 % | +26 % / +16 % | +21 % / +11 % | **−4 % / −17 %** |
+| 3-byte cache | +20 % / +10 % | +25 % / +16 % | +23 % / +13 % | +18 % / +8 % | **−8 % / −22 %** |
+| Contiguous logits | +23 % / +12 % | +28 % / +17 % | +26 % / +15 % | +21 % / +9 % | **−4 % / −19 %** |
+| Both | +17 % / +7 % | +23 % / +13 % | +20 % / +10 % | +15 % / +4 % | **−12 % / −26 %** |
+
+**Reading.**
+
+- **The 3-byte cache keeps the tile and still makes KP-16 slower: +0.005 ms
+  warm and +0.005 ms cold.** The cold ranges do not overlap (0.146–0.147
+  against 0.141–0.142); the warm ranges overlap (0.125–0.131 against
+  0.124–0.128), so the warm cost is the median's word, not a clear separation.
+  The shared 12-byte cache cost +0.009 in both regimes, so the smaller cache
+  cuts the penalty to about half, and it is still a penalty.
+- **The gather barely gets cheaper**, +0.025 to +0.023 warm and +0.028 to
+  +0.026 cold. The 25 colour taps, eight bytes each, stay in global memory, and
+  moving the mesh-id taps saved little, so the mesh-id reads were a small part
+  of the gather's cost. The pack-only time rises by +0.005 warm and +0.016
+  cold: one more global read of the mesh id per cache pixel and two small
+  shared stores.
+- **No form fits Dugout Inn**, as before: the control is 0.0045 ms short warm
+  in this set of runs, the cache 0.0095.
+- **The smaller variants lose 0.003–0.005 warm and 0.001–0.004 cold.** The two
+  borderline fits at Dugout Inn cold go from +4 % to +1 % (2 layers, 5 × 5) and
+  from +4 % to +3 % (3 layers, 3 × 3), and to −3 % and +2 % with the contiguous
+  logits as well.
+- **Against the 70 %-of-upper-bound budgets** (0.158–0.215 ms) KP-16 still fits
+  all five scenes in both regimes in every form, on the median; the thinnest
+  margin is 4 % (both switches, cold, Dugout Inn), and the slowest single run
+  of that form, 0.159 cold, is 0.001 ms over.
+
+**What it does not cover.** A gather from a texture, a cache that is lossless
+for the engine's ids, and any cheaper way to fill it were not tried. The colour
+taps cannot move into a cache at this size.
 
 **Status of NDN-MEAS-007: KP-16, the design's first candidate, fits four of the
 five bench scenes and misses Dugout Inn in every form timed; the best form,
@@ -551,8 +645,9 @@ design does not decide:
 Q4's own alternatives are the choices: a looser reading of the target
 (alternative B, a better but slower neural stage, which changes the ROADMAP
 promise and keeps à-trous the default in raster mode), or a smaller candidate,
-or tuning the kernel for the 0.008 ms (6 %) warm shortfall (the one rework
-timed, the gather from shared memory, made KP-16 slower). Alternative A (30 %
+or tuning the kernel for the 0.008 ms (6 %) warm shortfall (the two reworks
+timed, the gather from shared memory and from a 3-byte mesh-id cache, both made
+KP-16 slower). Alternative A (30 %
 of the à-trous time) is stricter and is read in the list above.
 
 ## 6. The budget (NDN-MEAS-011)
