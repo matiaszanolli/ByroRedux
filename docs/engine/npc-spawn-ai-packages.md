@@ -219,9 +219,10 @@ On Fallout 4's `AndrewStation01` the four Encounter Manager sleepers now install
 and walk to their link target (they were placed 45-246 units from it). With the `FURN` positions decoded (AIP-SEAT-007,
 [below](#fallout-4-and-starfield-furn-positions)) and a Fallout 4 sit-enter clip ([below](#fallout-4-sit-enter-clip)),
 each now takes a chair (`[m42] eat npc=… seated`, all four, 2026-12-22) and holds the seated pose; nothing lies down.
-What keeps them from sleeping is a sleep-enter clip (`SleepBed\Neutral`), the furniture state of the behaviour graph
-(AIP-SIT-003), and the package's `Eat` leaf, which tests 612 `GetNumericPackageData` and so needs the package's own data
-inputs.
+The lying-down clips now exist ([below](#fallout-4-lying-down-enter-clips)) but these four never reach one: the package's
+leaves are Sit, Sit, Wait and Eat, with no Sleep leaf, so what keeps them from sleeping is the furniture state of the
+behaviour graph (AIP-SIT-003) and the `Eat` leaf, which tests 612 `GetNumericPackageData` and so needs the package's own
+data inputs.
 
 Selection (`select_active_package`, `npc_spawn/ai_package.rs`) runs at spawn
 and again from `ambient_ai_package_system`, once per in-game minute and on
@@ -283,7 +284,8 @@ clip (`sandbox_sit_enter_kf_path`, `npc_spawn/anim_clips.rs` — FNV/FO3
 `chairskirt_leftenter.kf`, Oblivion `chair_leftenter.kf`, Skyrim `chair_leftenter.hkx` decoded by
 `asset_provider::load_skyrim_sit_clip`, FO4 `chair\neutral\enterfromstand.hkx` by `load_fallout4_sit_clip`; FO76 and
 Starfield none yet), parked at its **final frame**
-(`local_time = duration`, `playing = false`).
+(`local_time = duration`, `playing = false`). A sleeper on a Fallout 4 bed parks a lying-down enter clip instead
+([below](#fallout-4-lying-down-enter-clips)); every other sleeper keeps the sit clip.
 
 That last detail is the M42.1 fix worth calling out explicitly: the
 generic `dynamicidle_*` sit **loop** clips carry no `Bip01`/`Pelvis`/
@@ -368,8 +370,44 @@ seat now pauses the graph of an actor it holds (`pause_graph_for_seat`): the gra
 the lazy-clip restart and the `moveStart`/`moveStop` events of `graph_locomotion_system` leave it alone, and
 `object_graph_step_system` starts it again, from its state, when the seat lets go. Both of those paths had restarted the
 graph over the held pose in the first live run. This is AIP-SIT-002's "furniture-enter HKX clip"; the graph's own
-furniture state (AIP-SIT-003) stays open. The same clip seats a `Sleep` marker, as the Skyrim and legacy clips do, so a
-Fallout 4 sleeper would sit upright on a bed until there is a sleep-enter clip.
+furniture state (AIP-SIT-003) stays open. The same clip seats a `Sleep` marker, as the Skyrim and legacy clips do,
+unless the bed has a lying-down clip of its own (next section).
+
+#### Fallout 4 lying-down enter clips
+
+The human race's Furniture-role subgraph maps `AnimFurnBedAnims` to `Furniture\SleepBed\Neutral` and
+`AnimFurnFloorBedAnims` to `Furniture\FloorBed\Neutral` (`HumanRaceSubGraphData`, read from `Fallout4.esm`). 43 of
+Fallout 4's `FURN` records carry the first keyword and 10 the second, all 53 flagged `Is Sleep Furniture` and none
+both (measured 2026-12-23); the other 55 beds (cryo pods, hospital beds, ambush and creature sleeping places) name
+neither and keep the sit clip. Each directory ships `leftenterfromstand`, `rightenterfromstand`, the same pair of exits
+and the `posea_idle1` lying loop (`Fallout4 - Animations.ba2`); there are no walk-in variants, and
+`enterfromstand` is the take that starts where a placed actor stands.
+
+- **The held frame is the lying idle.** `NPC COM` drops 69.08 to 52.49 on a bed (8.33 s) and to 18.96 on a floor
+  mattress (9.50 s), the heights of the two `posea_idle1` loops, so the mattress height is in the clip and the root
+  stays on the marker. On the 73 body bones the last frame matches the idle's first frame within 0.06 degrees for
+  `SleepBed\rightenterfromstand` and `FloorBed\leftenterfromstand`, which are the two held
+  (`asset_provider::load_fallout4_sleep_clips`); the other side of each ends in the same pose (at most 3.8 and
+  5.3 degrees, in the arms and fingers), so the side only says where the actor starts. Like the chair take, the clip's Havok
+  reference frame (a 79- and 66-unit step onto the mattress) rides on `Root`, which `convert_hkx_clip` binds as the
+  accumulation root.
+- **The bed class is stamped, not read from the game.** `EsmIndex::authored_sleep_surface` resolves the keyword to a
+  `SleepSurface` (`Bed`, `Floor`) on the placed furniture, beside the markers `stamp_authored_furniture` already
+  stamps; `SleepEnterClips` (resolved by `load_sleep_clips` beside `load_sit_clip`, so the per-game lookup stays at the
+  asset boundary, AIP-SIT-004) holds one clip per surface. `systems::sandbox::seat_clip` is the one choice shared by
+  the Eat/Sleep seat path and the streamed-cell restore: a sleeper takes its bed's clip, else the sit clip.
+- **Live check (2026-12-23).** In `CabotHouse01` a sleeper on a raised bed lies along the bed on the mattress,
+  `anim.pose` `clip 1 ... time 8.333 (held)`; in `DmndPembrokesHouse01` one on a floor mattress lies along it on his
+  side, `clip 2 ... time 9.500 (held)`. Both were reached with a local, uncommitted patch that tries a tree's Sleep
+  leaf first, because of the gap below.
+
+**Open: ordinary night sleepers never reach a bed.** 63 Fallout 4 packages (130 `NPC_` records) use the `Sleep`
+template, whose leaves are Travel, LockDoors, Find, Sandbox and Sleep. `tree_decision` runs a tree's Sandbox leaf
+before any other, a rule verified for the `Travel -> UnlockDoors -> Sandbox` template, where Sandbox is the
+open-ended last leaf. Here the sequence ends in Sleep, so these packages install as Sandbox: at 03:00 in
+`CabotHouse01` Jack sat on a living-room chair and Edward stood where he was. The Fallout 4 trees that have a Sleep leaf and no Sandbox
+leaf (`FollowersCompanionSleepNearPlayer`, `MQ102CryoCorpseSleepLinkedRef`, `AmbushTemplate`) do install it.
+Sequencing the `Sleep` template is its own piece of work.
 
 #### Fallout 4 and Starfield `FURN` positions
 

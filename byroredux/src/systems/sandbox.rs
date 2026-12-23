@@ -52,14 +52,14 @@ use byroredux_core::animation::AnimationPlayer;
 use byroredux_core::ecs::components::{
     CreatureActor, Furniture, FurnitureMarker, FurnitureMarkerKind, GlobalTransform, SandboxBehavior,
     Seated,
-    SeatedAnimationRestore, Transform,
+    SeatedAnimationRestore, SleepSurface, Transform,
 };
 use byroredux_core::ecs::{EntityId, World};
 use byroredux_core::math::{Quat, Vec3};
 
 use super::locomotion::facing;
 
-use crate::components::{SandboxSitClip, SeatReservations};
+use crate::components::{SandboxSitClip, SeatReservations, SleepEnterClips};
 
 /// Fallback max distance (world units) an actor claims a seat from the
 /// centre of its search (its current position, or its `EditorPlacement` for
@@ -196,6 +196,23 @@ pub(crate) fn collect_marker_seats(
             out.push(((furn_e, idx as u32), seat_world_transform(furn_g, marker)));
         }
     }
+}
+
+/// The clip a seat parks on its actor: a sleeper on a bed whose mattress has a lying-down enter clip
+/// (`SleepEnterClips`, keyed by the furniture's [`SleepSurface`]) holds that clip's final frame, so it lies on
+/// the bed; every other seat — a diner, a sleeper on a bed with no such clip — holds the sit clip
+/// ([`SandboxSitClip`]), the v0 pose that a sleeper without a lying clip keeps. `None` when neither exists.
+/// The one choice shared by the live seat paths and the streamed-cell restore, so a restored sleeper lands on
+/// the clip it was parked on. Per-game knowledge stays in the loaders (AIP-SIT-004): nothing here reads the game.
+pub(crate) fn seat_clip(world: &World, furniture: EntityId, sleeping: bool) -> Option<(u32, f32)> {
+    let sit = || world.try_resource::<SandboxSitClip>().and_then(|r| r.0);
+    if !sleeping {
+        return sit();
+    }
+    let surface = world.get::<SleepSurface>(furniture).map(|surface| *surface);
+    surface
+        .and_then(|surface| world.try_resource::<SleepEnterClips>().and_then(|clips| clips.get(surface)))
+        .or_else(sit)
 }
 
 /// Apply one frame's seat assignments — the write half of the seating
@@ -727,6 +744,30 @@ mod tests {
         let kept = seated.get(animated).unwrap().animation_restore;
         assert!(!kept.player_was_inserted(), "an existing player is restored, not removed");
         assert_eq!((kept.clip_handle, kept.local_time, kept.playing), (3, 0.4, true));
+    }
+
+    /// `seat_clip` — a diner always holds the sit clip; a sleeper holds the lying clip of its bed's mattress
+    /// when there is one and falls back to the sit clip otherwise; with nothing to hold it is `None`.
+    #[test]
+    fn seat_clip_chooses_the_lying_clip_for_a_sleeper_only() {
+        use crate::components::{SandboxSitClip, SleepEnterClips};
+        let mut world = World::new();
+        world.register::<SleepSurface>();
+        let (plain, floor, raised) = (world.spawn(), world.spawn(), world.spawn());
+        world.insert(floor, SleepSurface::Floor);
+        world.insert(raised, SleepSurface::Bed);
+        assert_eq!(seat_clip(&world, raised, true), None, "no resource, no clip");
+
+        world.insert_resource(SleepEnterClips { bed: Some((11, 8.0)), floor: Some((12, 9.0)) });
+        assert_eq!(seat_clip(&world, raised, true), Some((11, 8.0)));
+        assert_eq!(seat_clip(&world, floor, true), Some((12, 9.0)));
+        assert_eq!(seat_clip(&world, plain, true), None, "a bed with no mattress and no sit clip has none");
+        assert_eq!(seat_clip(&world, raised, false), None, "a diner never holds a lying clip");
+
+        world.insert_resource(SandboxSitClip(Some((7, 0.5))));
+        assert_eq!(seat_clip(&world, plain, true), Some((7, 0.5)), "the sit pose is the fallback");
+        assert_eq!(seat_clip(&world, raised, false), Some((7, 0.5)));
+        assert_eq!(seat_clip(&world, raised, true), Some((11, 8.0)));
     }
 
     /// A graph-driven actor (Fallout 4's) is seated like any other, and its behaviour graph is paused with

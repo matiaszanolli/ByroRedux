@@ -988,13 +988,26 @@ impl EsmIndex {
     /// mesh carries.
     pub fn authored_furniture(&self, base: u32) -> Option<byroredux_core::ecs::components::Furniture> {
         let markers = self.furniture_markers.get(&base)?;
-        let keywords = self.placed_object_keywords.get(&base).map(Vec::as_slice).unwrap_or_default();
-        markers.furniture(
-            keywords
-                .iter()
-                .filter_map(|keyword| self.keywords.get(keyword))
-                .map(|record| record.editor_id.as_str()),
-        )
+        markers.furniture(self.furniture_keyword_editor_ids(base))
+    }
+
+    /// The mattress a Fallout 4 / Starfield bed's keywords name (`sleep_surface`): which lying-down animation
+    /// set its sleepers play. `None` for a base that authors no marker, is not flagged a bed, or names neither
+    /// the raised-bed nor the floor-mattress keyword.
+    pub fn authored_sleep_surface(&self, base: u32) -> Option<byroredux_core::ecs::components::SleepSurface> {
+        let markers = self.furniture_markers.get(&base)?;
+        markers.sleep_surface(self.furniture_keyword_editor_ids(base))
+    }
+
+    /// The editor ids of `base`'s `KWDA` keywords that resolve to a `KYWD` record.
+    fn furniture_keyword_editor_ids(&self, base: u32) -> impl Iterator<Item = &str> {
+        self.placed_object_keywords
+            .get(&base)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|keyword| self.keywords.get(keyword))
+            .map(|record| record.editor_id.as_str())
     }
 
     /// The base actor record a placed actor REFR points at — `NPC_` first,

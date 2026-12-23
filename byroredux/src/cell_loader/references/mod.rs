@@ -506,6 +506,11 @@ pub(super) fn load_references_budgeted(
         if let Some(mut r) = world.try_resource_mut::<crate::components::SandboxSitClip>() {
             r.0 = sit_clip;
         }
+        // AIP-SIT-002 — and the lying-down enter clips a sleeper on a bed holds instead of the sit pose.
+        let sleep_clips = crate::npc_spawn::load_sleep_clips(world, tex_provider, game);
+        if let Some(mut r) = world.try_resource_mut::<crate::components::SleepEnterClips>() {
+            *r = sleep_clips;
+        }
 
         // AIP-UW-006 — resolve the crouched reload clips (one per FO3/FNV weapon animation class) once per
         // cell into the `SneakReloadClips` resource, which `use_weapon_system` reads for Crouch To Reload.

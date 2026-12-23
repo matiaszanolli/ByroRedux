@@ -23,7 +23,7 @@
 use crate::esm::reader::{FormIdRemap, GameKind, SubRecord};
 use crate::esm::records::common::remap_fid;
 use crate::esm::sub_reader::SubReader;
-use byroredux_core::ecs::components::{Furniture, FurnitureMarker, FurnitureMarkerKind};
+use byroredux_core::ecs::components::{Furniture, FurnitureMarker, FurnitureMarkerKind, SleepSurface};
 use byroredux_core::math::coord::zup_to_yup_pos;
 
 /// `MNAM` flag `Is Sleep Furniture` (xEdit `wbMNAMFurnitureMarker`, bit 31): the furniture is a bed.
@@ -54,6 +54,16 @@ pub const SIT_KEYWORDS: &[&str] = &[
 
 /// The keywords whose animation set is a wall lean (`WallLean`, `WallLeanSpouse`, `WallLeanInstant`).
 pub const LEAN_KEYWORDS: &[&str] = &["AnimFurnWallLean", "AnimFurnWallLeanSpouse", "AnimFurnWallLeanInstant"];
+
+/// The keyword whose animation set is a raised bed: `HumanRaceSubGraphData` maps `AnimFurnBedAnims` to the
+/// `Furniture\SleepBed\Neutral` directory. 43 of Fallout 4's `FURN` records carry it, every one with the
+/// `Is Sleep Furniture` flag. Compared case-insensitively against the keyword's editor id.
+pub const BED_KEYWORDS: &[&str] = &["AnimFurnBedAnims"];
+
+/// The keyword whose animation set is a floor mattress: `AnimFurnFloorBedAnims` maps to
+/// `Furniture\FloorBed\Neutral`. 10 of Fallout 4's `FURN` records carry it, all flagged `Is Sleep Furniture`,
+/// and none also carries [`BED_KEYWORDS`].
+pub const FLOOR_BED_KEYWORDS: &[&str] = &["AnimFurnFloorBedAnims"];
 
 /// One `SNAM` marker entry, as authored. The offset and the angle are in Gamebryo's Z-up space.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -157,6 +167,29 @@ pub fn furniture_marker_kind<'a>(
     }
 }
 
+/// The mattress a bed's keywords name, when `sleep_furniture` says it is a bed at all (the module doc has the
+/// source). `None` for a bed whose keywords name neither set (a cryo pod, a hospital bed, an ambush or
+/// creature sleeping place): the seat path then has no lying clip for it. A bed that names both is a raised
+/// bed; no vanilla record does.
+pub fn sleep_surface<'a>(
+    sleep_furniture: bool,
+    keyword_editor_ids: impl IntoIterator<Item = &'a str>,
+) -> Option<SleepSurface> {
+    if !sleep_furniture {
+        return None;
+    }
+    let (mut bed, mut floor) = (false, false);
+    for editor_id in keyword_editor_ids {
+        bed |= BED_KEYWORDS.iter().any(|word| word.eq_ignore_ascii_case(editor_id));
+        floor |= FLOOR_BED_KEYWORDS.iter().any(|word| word.eq_ignore_ascii_case(editor_id));
+    }
+    match (bed, floor) {
+        (true, _) => Some(SleepSurface::Bed),
+        (false, true) => Some(SleepSurface::Floor),
+        (false, false) => None,
+    }
+}
+
 impl FurnitureMarkers {
     /// The `Furniture` component these markers resolve to, or `None` when the furniture is no seat, bed or
     /// lean (a work station, a power armor frame: [`FurnitureMarkerKind::Other`]) or authors no marker.
@@ -186,6 +219,15 @@ impl FurnitureMarkers {
                 })
                 .collect(),
         })
+    }
+
+    /// The [`SleepSurface`] of these markers' furniture: [`sleep_surface`] over the record's `MNAM` flag, `None`
+    /// when the record authors no marker (then [`Self::furniture`] attaches nothing for a lying actor either).
+    pub fn sleep_surface<'a>(&self, keyword_editor_ids: impl IntoIterator<Item = &'a str>) -> Option<SleepSurface> {
+        if self.markers.is_empty() {
+            return None;
+        }
+        sleep_surface(self.sleep_furniture, keyword_editor_ids)
     }
 }
 
@@ -335,5 +377,34 @@ mod tests {
         let decoded = parse_furniture_markers(&subs, 131, &None);
         assert_eq!(decoded.markers.len(), 2);
         assert!(decoded.furniture(["FurnitureTypePowerArmor", "FurnitureCantWait"]).is_none());
+    }
+
+    /// The two mattress keywords pick the surface of a bed (`WorkshopNpcBedVaultLay01DblNoEdit` names
+    /// `AnimFurnBedAnims`, `WorkshopNpcBedGroundSleep01NoEdit` `AnimFurnFloorBedAnims`); case does not matter.
+    #[test]
+    fn a_beds_mattress_keyword_picks_its_surface() {
+        assert_eq!(sleep_surface(true, ["IsSleepFurniture", "AnimFurnBedAnims"]), Some(SleepSurface::Bed));
+        assert_eq!(sleep_surface(true, ["animfurnfloorbedanims"]), Some(SleepSurface::Floor));
+        assert_eq!(sleep_surface(true, ["AnimFurnFloorBedAnims", "AnimFurnBedAnims"]), Some(SleepSurface::Bed));
+    }
+
+    /// A cryo pod or an ambush bed is flagged a bed but names neither mattress; a chair that happens to carry
+    /// the keyword (no vanilla one does) is no bed, so the flag gates the answer.
+    #[test]
+    fn a_bed_without_a_mattress_keyword_and_a_non_bed_have_no_surface() {
+        assert_eq!(sleep_surface(true, ["AnimFurnCryoPodFurniture"]), None);
+        assert_eq!(sleep_surface(true, []), None);
+        assert_eq!(sleep_surface(false, ["AnimFurnBedAnims"]), None);
+    }
+
+    /// A record that authors no marker has no bed to lie on, whatever its flag and keywords say.
+    #[test]
+    fn a_furn_with_no_marker_has_no_surface() {
+        let subs = [sub(b"MNAM", 0x8000_0000u32.to_le_bytes())];
+        assert_eq!(parse_furniture_markers(&subs, 131, &None).sleep_surface(["AnimFurnBedAnims"]), None);
+        let mut snam = entry(0.0, 0.0, 0.0, 0.0, 0);
+        snam.extend_from_slice(&[228, 255, 255, 255]);
+        let subs = [sub(b"MNAM", 0x8800_0003u32.to_le_bytes()), sub(b"SNAM", snam)];
+        assert_eq!(parse_furniture_markers(&subs, 131, &None).sleep_surface(["AnimFurnBedAnims"]), Some(SleepSurface::Bed));
     }
 }

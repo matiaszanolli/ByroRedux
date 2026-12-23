@@ -77,8 +77,8 @@ pub use equipment::{
     DEFAULT_BODY_PART_DATA, PLAYER_BODY_PART_DATA,
 };
 pub use furniture::{
-    authors_furniture_markers, furniture_marker_kind, parse_furniture_markers, FurnitureMarkerParams, FurnitureMarkers,
-    LEAN_KEYWORDS, MNAM_IS_SLEEP_FURNITURE, SIT_KEYWORDS,
+    authors_furniture_markers, furniture_marker_kind, parse_furniture_markers, sleep_surface, FurnitureMarkerParams,
+    FurnitureMarkers, BED_KEYWORDS, FLOOR_BED_KEYWORDS, LEAN_KEYWORDS, MNAM_IS_SLEEP_FURNITURE, SIT_KEYWORDS,
 };
 pub use imagespace::{parse_imad, ImadColorKey, ImadRecord, ImadScalarKey};
 pub use location::{carried as lctn_carried, parse_lctn, LctnRecord, LctnRefTables};

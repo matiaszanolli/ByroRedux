@@ -59,11 +59,39 @@ impl Component for IdleResume {
 /// at cell load where the archive provider is available and read by
 /// `sandbox_seat_system` (which has no provider). `hold_time` is the clip
 /// duration; the seat system parks the player at `local_time = hold_time` with
-/// `playing = false` to hold the final seated frame. `None` for FO4+ or when the
-/// clip isn't archived — those actors keep their idle and are not seated.
+/// `playing = false` to hold the final seated frame. Fallout 4's is the decoded
+/// `chair\neutral\enterfromstand.hkx`. `None` for Starfield and FO76, or when the clip isn't archived —
+/// those actors keep their idle and are not seated.
 #[derive(Default)]
 pub(crate) struct SandboxSitClip(pub(crate) Option<(u32, f32)>);
 impl Resource for SandboxSitClip {}
+
+/// AIP-SIT-002 — the per-cell lying-down **enter** clips, one per `SleepSurface`, each `(handle, duration)`:
+/// Fallout 4's `sleepbed\neutral\rightenterfromstand.hkx` and `floorbed\neutral\leftenterfromstand.hkx`. Resolved
+/// beside [`SandboxSitClip`] where the archive provider is in hand, and read by `systems::sandbox::seat_clip`,
+/// which parks the clip's final frame on a sleeper the way the sit clip is parked on a diner. A surface with no
+/// clip (every game but Fallout 4, a bed with no mattress keyword) leaves its sleepers on the sit clip.
+#[derive(Default)]
+pub(crate) struct SleepEnterClips {
+    pub(crate) bed: Option<(u32, f32)>,
+    pub(crate) floor: Option<(u32, f32)>,
+}
+impl Resource for SleepEnterClips {}
+
+impl SleepEnterClips {
+    /// The clip for a sleeper on `surface`.
+    pub(crate) fn get(&self, surface: byroredux_core::ecs::components::SleepSurface) -> Option<(u32, f32)> {
+        match surface {
+            byroredux_core::ecs::components::SleepSurface::Bed => self.bed,
+            byroredux_core::ecs::components::SleepSurface::Floor => self.floor,
+        }
+    }
+
+    /// Whether any surface has a clip.
+    pub(crate) fn any(&self) -> bool {
+        self.bed.is_some() || self.floor.is_some()
+    }
+}
 
 /// AIP-UW-006 — the crouched **reload** clips, one per FO3/FNV weapon animation class, resolved once per
 /// cell load where the archive provider is in hand (`use_weapon_system` has none). Keyed by the weapon's

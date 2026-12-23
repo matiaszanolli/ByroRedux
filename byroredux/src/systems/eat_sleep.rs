@@ -12,9 +12,12 @@
 //! sandbox seating path (`collect_marker_seats` + `pick_nearest_seat` +
 //! `apply_seat_assignments` — the same reservations, root snap, and
 //! sit-enter final-frame park). Eat seats at **sit** markers; Sleep at
-//! **sleep** markers only — parking the seated pose at the sleep marker's
-//! authored entry position is the documented v0 approximation for the
-//! lie-down clip no archive this engine reads carries. A sleeper with no
+//! **sleep** markers only. A sleeper parks on its bed's lying-down enter clip
+//! when the bed has one (`sandbox::seat_clip`: Fallout 4's `SleepBed` and
+//! `FloorBed` takes, picked by the bed's `SleepSurface`), else the seated pose
+//! at the sleep marker's authored entry position — the documented v0
+//! approximation for a bed no archive this engine reads carries a lie-down clip
+//! for. A sleeper with no
 //! bed marker in range idles at its Sleep location (AIP-SEAT-004, PRD
 //! decision Q3); it never takes a chair.
 //!
@@ -66,7 +69,7 @@ use byroredux_scripting::condition::entity_global_form_id;
 use byroredux_scripting::PackageTargetRegistry;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::components::{SandboxSitClip, SeatReservations};
+use crate::components::{SandboxSitClip, SeatReservations, SleepEnterClips};
 
 /// The one-shot walk destination's arrival threshold (world units) —
 /// inside this, the actor may seat at the selected marker. A farther
@@ -534,15 +537,16 @@ pub(super) fn seat_at_marker(
     {
         return SeatAttempt::Retry;
     }
-    // No sit-enter clip → no seating path (Skyrim+/Havok games, or the
-    // clip wasn't archived) — the actor has already walked to the
-    // authored location and simply stands there, the same posture as a
-    // sandbox actor in a clip-less cell.
-    let Some((sit_handle, hold_time)) = world.try_resource::<SandboxSitClip>().and_then(|r| r.0)
-    else {
-        return SeatAttempt::Retry;
-    };
     let is_sleep = matches!(kind, EatOrSleep::Sleep);
+    // No seat clip at all → no seating path (a game with neither a sit nor a lying-down enter clip, or the
+    // clips weren't archived) — the actor has already walked to the authored location and simply stands there,
+    // the same posture as a sandbox actor in a clip-less cell. A sleeper counts the lying-down clips too; which
+    // one a bed holds is decided below, once the bed is chosen (`seat_clip`).
+    let any_clip = world.try_resource::<SandboxSitClip>().is_some_and(|clip| clip.0.is_some())
+        || (is_sleep && world.try_resource::<SleepEnterClips>().is_some_and(|clips| clips.any()));
+    if !any_clip {
+        return SeatAttempt::Retry;
+    }
     // AIP-SEAT-004 (Q3): a sleeper takes a bed or nothing. #5390 resolves legacy beds (position ref 1..=10)
     // to Sleep at the importer; every other legacy marker is the v0 Sit default (see the module doc), and
     // the sit fallback that once seated a sleeper on a chair is retired. With no bed in range the actor has
@@ -599,13 +603,17 @@ pub(super) fn seat_at_marker(
     if to_marker.length() > ARRIVE_RADIUS {
         return SeatAttempt::Approach(seat.translation);
     }
+    // The bed's own lying-down clip when it has one, else the sit pose; a bed with neither is no seat.
+    let Some((clip_handle, hold_time)) = super::sandbox::seat_clip(world, furn_e, is_sleep) else {
+        return SeatAttempt::Retry;
+    };
     // Reserve through the shared resource so a sandboxing actor (or a
     // second diner) cannot take the same marker.
     if let Some(mut reservations) = world.try_resource_mut::<SeatReservations>() {
         reservations.0.insert((furn_e, marker_idx), npc);
     }
     let assignments = vec![(npc, furn_e, seat)];
-    super::sandbox::apply_seat_assignments(world, sit_handle, hold_time, &assignments);
+    super::sandbox::apply_seat_assignments(world, clip_handle, hold_time, &assignments);
     log::info!(
         "[m42] {} npc={} seated at furn={} marker world=({:.1},{:.1},{:.1})",
         if is_sleep { "sleep" } else { "eat" },
@@ -1143,8 +1151,9 @@ mod tests {
     }
 
     /// Sleep prefers sleep markers: with a sleep marker adjacent, the
-    /// sleeper seats at it (the sit-pose v0 approximation documented in
-    /// the module docs), even when a sit marker exists farther away.
+    /// sleeper seats at it (on the sit pose when its bed has no lying clip,
+    /// the v0 approximation documented in the module docs), even when a sit
+    /// marker exists farther away.
     #[test]
     fn sleep_actor_prefers_the_sleep_marker() {
         let (mut world, actor) = setup();
@@ -1187,6 +1196,95 @@ mod tests {
             .get::<Seated>(actor)
             .expect("the sleeper occupies the bed marker");
         assert_eq!(seated_at.furniture, bed);
+    }
+
+    /// A sleeper next to one bed marker at the origin, parked on an `AnimationPlayer` of the standing clip 3,
+    /// with the bed's mattress (if any) stamped. Returns the actor and the bed.
+    fn sleeper_at_a_bed(world: &mut World, actor: EntityId, surface: Option<byroredux_core::ecs::components::SleepSurface>) -> EntityId {
+        world.register::<byroredux_core::ecs::components::SleepSurface>();
+        let root = world.spawn();
+        world.insert(actor, byroredux_core::animation::AnimationPlayer::new(3).with_root(root));
+        world.insert(
+            actor,
+            SleepBehavior { radius: None, location: EatSleepLocation::NearCurrentLocation, form_id: 0xAB },
+        );
+        world.insert(actor, EatSleepState { destination: Vec3::ZERO });
+        let bed = world.spawn();
+        world.insert(
+            bed,
+            Furniture {
+                markers: vec![FurnitureMarker {
+                    local_offset: [10.0, 0.0, 0.0],
+                    heading_z_radians: Some(0.0),
+                    animation_type: 2,
+                    kind: FurnitureMarkerKind::Sleep,
+                }],
+            },
+        );
+        world.insert(bed, GlobalTransform { translation: Vec3::ZERO, ..Default::default() });
+        if let Some(surface) = surface {
+            world.insert(bed, surface);
+        }
+        bed
+    }
+
+    /// AIP-SIT-002 — a sleeper on a bed whose mattress has a lying-down enter clip is parked on that clip's
+    /// final frame, not the sit clip's: a raised bed on the bed clip, a floor mattress on the floor clip.
+    #[test]
+    fn a_sleeper_holds_the_lying_clip_of_the_mattress_its_bed_names() {
+        use byroredux_core::ecs::components::SleepSurface;
+        for (surface, handle, duration) in [(SleepSurface::Bed, 11, 8.5), (SleepSurface::Floor, 12, 9.5)] {
+            let (mut world, actor) = setup();
+            world.insert_resource(SandboxSitClip(Some((7, 0.5))));
+            world.insert_resource(SleepEnterClips { bed: Some((11, 8.5)), floor: Some((12, 9.5)) });
+            let bed = sleeper_at_a_bed(&mut world, actor, Some(surface));
+            eat_sleep_system(&world, 1.0);
+            assert_eq!(world.get::<Seated>(actor).expect("the sleeper took the bed").furniture, bed);
+            let player = world.get::<byroredux_core::animation::AnimationPlayer>(actor).expect("a player");
+            assert_eq!((player.clip_handle, player.local_time, player.playing), (handle, duration, false), "{surface:?}");
+        }
+    }
+
+    /// A bed that names no mattress (a cryo pod, an ambush bed) keeps the sit pose, as every sleeper did
+    /// before the lying clips; so does a game with no lying clip at all.
+    #[test]
+    fn a_sleeper_on_a_bed_with_no_lying_clip_keeps_the_sit_pose() {
+        use byroredux_core::ecs::components::SleepSurface;
+        for (surface, clips) in [
+            (None, SleepEnterClips { bed: Some((11, 8.5)), floor: Some((12, 9.5)) }),
+            (Some(SleepSurface::Bed), SleepEnterClips::default()),
+            (Some(SleepSurface::Floor), SleepEnterClips { bed: Some((11, 8.5)), floor: None }),
+        ] {
+            let (mut world, actor) = setup();
+            world.insert_resource(SandboxSitClip(Some((7, 0.5))));
+            world.insert_resource(clips);
+            sleeper_at_a_bed(&mut world, actor, surface);
+            eat_sleep_system(&world, 1.0);
+            assert!(world.has::<Seated>(actor), "{surface:?}");
+            let player = world.get::<byroredux_core::animation::AnimationPlayer>(actor).expect("a player");
+            assert_eq!((player.clip_handle, player.local_time), (7, 0.5), "{surface:?}");
+        }
+    }
+
+    /// A game with lying clips and no sit clip seats a sleeper on a bed that has one, and leaves the sleeper
+    /// idling at a bed that does not (the actor would hold no pose at all).
+    #[test]
+    fn lying_clips_alone_seat_only_the_beds_they_cover() {
+        use byroredux_core::ecs::components::SleepSurface;
+        let (mut world, actor) = setup();
+        world.insert_resource(SleepEnterClips { bed: Some((11, 8.5)), floor: None });
+        sleeper_at_a_bed(&mut world, actor, Some(SleepSurface::Bed));
+        eat_sleep_system(&world, 1.0);
+        let player = world.get::<byroredux_core::animation::AnimationPlayer>(actor).expect("a player");
+        assert_eq!(player.clip_handle, 11);
+        drop(player);
+
+        let (mut world, actor) = setup();
+        world.insert_resource(SleepEnterClips { bed: Some((11, 8.5)), floor: None });
+        sleeper_at_a_bed(&mut world, actor, Some(SleepSurface::Floor));
+        eat_sleep_system(&world, 1.0);
+        assert!(!world.has::<Seated>(actor), "no clip for this mattress: the sleeper idles, unreserved");
+        assert_eq!(world.try_resource::<SeatReservations>().map(|r| r.0.len()), Some(0));
     }
 
     /// AIP-SEAT-004 (decision Q3) — the legacy FO3/FNV shape where no marker

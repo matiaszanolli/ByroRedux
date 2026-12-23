@@ -486,6 +486,15 @@ fn fo4_and_starfield_furn_markers_resolve_to_seats_and_beds() {
         let bed = index.authored_furniture(0x0024_9040).expect("a bed");
         assert_eq!(bed.markers.len(), 2);
         assert!(bed.markers.iter().all(|marker| marker.kind == FurnitureMarkerKind::Sleep));
+        // AIP-SIT-002 — 43 raised beds (`AnimFurnBedAnims`) and 10 floor mattresses (`AnimFurnFloorBedAnims`) of
+        // the 108 beds name a mattress; the other 55 (cryo pods, ambush and creature sleeping places) name none.
+        // Measured 2026-12-23 on `Fallout4.esm`.
+        use byroredux_core::ecs::components::SleepSurface;
+        let surface_of = |surface: SleepSurface| {
+            index.furniture_markers.keys().filter(|base| index.authored_sleep_surface(**base) == Some(surface)).count()
+        };
+        assert_eq!((surface_of(SleepSurface::Bed), surface_of(SleepSurface::Floor)), (43, 10));
+        assert_eq!(index.authored_sleep_surface(0x0024_9040), Some(SleepSurface::Bed), "the vault double bed");
     } else {
         eprintln!("[FO4/FURN] skipping: game data unavailable");
     }

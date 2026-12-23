@@ -1,7 +1,7 @@
 //! Skyrim IDLE record → HKX clip installation.
 
 use super::TextureProvider;
-use crate::components::IdleClipCatalog;
+use crate::components::{IdleClipCatalog, SleepEnterClips};
 use byroredux_core::animation::{
     AnimationClip, AnimationClipRegistry, CycleType, KeyType, RotationKey, ScaleKey,
     TransformChannel, TranslationKey,
@@ -331,6 +331,38 @@ pub(crate) fn load_fallout4_sit_clip(world: &mut World, provider: &TextureProvid
     let handle = load_character_clip(world, provider, &FALLOUT4_RIG, FALLOUT4_SIT_ENTER_PATH, "enterfromstand", true, None)?;
     let duration = world.resource::<AnimationClipRegistry>().get(handle).map(|clip| clip.duration)?;
     Some((handle, duration))
+}
+
+/// The Fallout 4 humanoid lying-down **enter** clip for a raised bed (AIP-SIT-002): `sleepbed\neutral\
+/// rightenterfromstand.hkx`, the neutral take of the `AnimFurnBedAnims` subgraph the human race's Furniture
+/// role names. Archive and decode check (2026-12-23, `Fallout4 - Animations.ba2`): 8.33 s, 95 tracks over the
+/// 95-bone `characterassets\skeleton.hkx`; `NPC COM` drops 69.08 -> 52.49, the lying height of the loop
+/// `posea_idle1.hkx` (52.49), and on the 73 body bones the last frame matches that loop's first frame to within
+/// 0.06 degrees. The left take ends in the same pose (within 4 degrees), so the side is only where the actor
+/// starts: the held frame carries neither it nor the step onto the mattress (the clip's Havok reference frame,
+/// stripped as the sit clip's is), and the actor stays on the marker the seat system snapped it to. A one-shot.
+const FALLOUT4_SLEEPBED_ENTER_PATH: &str =
+    r"meshes\actors\character\animations\furniture\sleepbed\neutral\rightenterfromstand.hkx";
+
+/// The Fallout 4 lying-down enter clip for a floor mattress: `floorbed\neutral\leftenterfromstand.hkx` (the
+/// `AnimFurnFloorBedAnims` subgraph). 9.50 s; `NPC COM` drops 69.08 -> 18.96, the height of `posea_idle1.hkx`
+/// (18.96), and the body bones of the last frame match that loop's first frame to within 0.06 degrees. The
+/// right take is the one that differs (up to 5 degrees, in the fingers), which is why the left one is held.
+const FALLOUT4_FLOORBED_ENTER_PATH: &str =
+    r"meshes\actors\character\animations\furniture\floorbed\neutral\leftenterfromstand.hkx";
+
+/// Install the Fallout 4 lying-down enter clips for the `SleepEnterClips` resource. A clip that is missing
+/// or does not decode leaves its surface `None` (diagnosed at `warn`), and its sleepers keep the sit pose.
+pub(crate) fn load_fallout4_sleep_clips(world: &mut World, provider: &TextureProvider) -> SleepEnterClips {
+    let mut install = |path: &str, name: &str| {
+        let handle = load_character_clip(world, provider, &FALLOUT4_RIG, path, name, true, None)?;
+        let duration = world.resource::<AnimationClipRegistry>().get(handle).map(|clip| clip.duration)?;
+        Some((handle, duration))
+    };
+    SleepEnterClips {
+        bed: install(FALLOUT4_SLEEPBED_ENTER_PATH, "sleepbed_enterfromstand"),
+        floor: install(FALLOUT4_FLOORBED_ENTER_PATH, "floorbed_enterfromstand"),
+    }
 }
 
 /// Decode one humanoid take at `path` against `rig`'s skeleton into the clip registry:
@@ -1670,5 +1702,55 @@ mod tests {
         let com = named("COM").expect("the clip drives COM");
         let last = com.translation_keys.last().unwrap();
         assert!((last.value.y - 36.26).abs() < 0.1, "final COM height {:?}", last.value);
+    }
+
+    /// AIP-SIT-002 — the real FO4 bed takes install as one-shots that end lying: COM at the lying idles'
+    /// heights (52.49 on a bed, 18.96 on a floor mattress), the reference frame's step onto the mattress
+    /// riding the accumulated `Root` bone, so the held frame stays on the marker.
+    #[test]
+    #[ignore = "needs Fallout 4 game data on disk"]
+    fn fallout_4_bed_enter_clips_install_as_one_shots_that_end_lying() {
+        let animations_path = byroredux_plugin::esm::test_paths::fo4_data_dir().join("Fallout4 - Animations.ba2");
+        if !animations_path.is_file() {
+            byroredux_plugin::esm::test_paths::require_or_skip("Fallout4 - Animations.ba2");
+            return;
+        }
+        let provider = build_texture_provider(&["--bsa".to_owned(), animations_path.to_string_lossy().into_owned()]);
+        let mut world = World::new();
+        world.insert_resource(StringPool::new());
+        world.insert_resource(AnimationClipRegistry::new());
+
+        let clips = load_fallout4_sleep_clips(&mut world, &provider);
+        let again = load_fallout4_sleep_clips(&mut world, &provider);
+        assert_eq!((clips.bed, clips.floor), (again.bed, again.floor), "path-keyed and idempotent");
+        let (bed, bed_duration) = clips.bed.expect("the bed take installs");
+        let (floor, floor_duration) = clips.floor.expect("the floor take installs");
+        assert_ne!(bed, floor);
+        assert!((bed_duration - 8.33).abs() < 0.05, "archive scan: 8.33 s, got {bed_duration}");
+        assert!((floor_duration - 9.5).abs() < 0.05, "archive scan: 9.50 s, got {floor_duration}");
+
+        let registry = world.resource::<AnimationClipRegistry>();
+        let pool = world.resource::<StringPool>();
+        // (handle, final COM height, horizontal Root travel) — Z-up 52.49 / 18.96 are Y-up `y` after the swap;
+        // the travel is the extracted motion's last sample (12.34, 77.91) and (12.31, 65.20).
+        for (handle, lying_height, travel_length) in [(bed, 52.49, 78.88), (floor, 18.96, 66.35)] {
+            let clip = registry.get(handle).unwrap();
+            assert_eq!(clip.cycle_type, CycleType::Clamp, "handle {handle}");
+            let named = |name: &str| {
+                clip.channels
+                    .iter()
+                    .find(|(key, _)| pool.resolve(**key).is_some_and(|n| n.eq_ignore_ascii_case(name)))
+                    .map(|(_, channel)| channel)
+            };
+            assert_eq!(
+                clip.accum_root_name.and_then(|name| pool.resolve(name)).map(str::to_ascii_lowercase).as_deref(),
+                Some("root"),
+                "handle {handle}: the step onto the mattress rides on the root bone"
+            );
+            let travel = named("Root").expect("the clip drives Root").translation_keys.last().unwrap().value;
+            assert!((Vec3::new(travel.x, 0.0, travel.z).length() - travel_length).abs() < 0.5, "handle {handle}: root travel {travel:?}");
+            let last = named("COM").expect("the clip drives COM").translation_keys.last().unwrap();
+            assert!((last.value.y - lying_height).abs() < 0.1, "handle {handle}: final COM height {:?}", last.value);
+        }
     }
 }

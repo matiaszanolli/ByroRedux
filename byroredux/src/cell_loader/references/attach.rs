@@ -83,7 +83,7 @@ pub(crate) fn furniture_component(
 /// (resolved to kinds by `EsmIndex::authored_furniture`). The record is the authority on these two games, so its
 /// markers replace whatever the mesh's `BSFurnitureMarker` lifted into `stamp_attach_components` (19 Fallout 4
 /// meshes carry one, every position with `AnimationType` 0); a base that authors none, or is no seat, bed or lean,
-/// keeps the mesh's.
+/// keeps the mesh's. A bed whose keywords name a mattress also gets its [`SleepSurface`](byroredux_core::ecs::components::SleepSurface).
 pub(crate) fn stamp_authored_furniture(
     world: &mut World,
     entity: byroredux_core::ecs::storage::EntityId,
@@ -92,6 +92,10 @@ pub(crate) fn stamp_authored_furniture(
 ) {
     if let Some(furniture) = index.authored_furniture(base) {
         world.insert(entity, furniture);
+    }
+    // The bed's mattress, which picks the lying-down clip its sleepers play (`seat_clip`).
+    if let Some(surface) = index.authored_sleep_surface(base) {
+        world.insert(entity, surface);
     }
 }
 
@@ -1448,6 +1452,49 @@ mod furniture_component_tests {
         assert_eq!(furniture.markers[0].local_offset[0], -2.0, "the record's offset, not the mesh's origin");
         assert_eq!(furniture.markers[0].heading_z_radians, Some(1.5));
         assert!(crate::player_seat::is_seat(&world, chair));
+    }
+
+    /// A Fallout 4 index with a raised bed, a floor mattress and a cryo pod (flagged a bed, naming neither
+    /// mattress), each one `SNAM` marker.
+    fn bed_index() -> byroredux_plugin::esm::records::EsmIndex {
+        use byroredux_plugin::esm::records::{EsmIndex, FurnitureMarkerParams, FurnitureMarkers, KywdRecord};
+        let marker =
+            FurnitureMarkerParams { offset: [0.0; 3], rotation_z: 1.6, keyword: 0, entry_types: Some(0xFF), exit_types: None };
+        let mut index = EsmIndex::default();
+        for (base, keyword, editor_id) in [
+            (0x300, 0x400, "AnimFurnBedAnims"),
+            (0x301, 0x401, "AnimFurnFloorBedAnims"),
+            (0x302, 0x402, "AnimFurnCryoPodFurniture"),
+        ] {
+            index.furniture_markers.insert(base, FurnitureMarkers { sleep_furniture: true, markers: vec![marker] });
+            index.placed_object_keywords.insert(base, vec![keyword]);
+            index.keywords.insert(keyword, KywdRecord { form_id: keyword, editor_id: editor_id.into(), ..Default::default() });
+        }
+        index
+    }
+
+    /// AIP-SIT-002 — a bed's mattress keyword is stamped beside its markers, which is what picks the lying-down
+    /// clip its sleeper holds; a bed that names neither mattress keeps its markers and carries no surface.
+    #[test]
+    fn a_bed_record_stamps_the_mattress_its_keywords_name() {
+        use byroredux_core::ecs::components::{Furniture, FurnitureMarkerKind, SleepSurface};
+        let index = bed_index();
+        let mut world = byroredux_core::ecs::World::new();
+        let stamped: Vec<_> = [0x300, 0x301, 0x302]
+            .into_iter()
+            .map(|base| {
+                let entity = world.spawn();
+                stamp_authored_furniture(&mut world, entity, base, &index);
+                entity
+            })
+            .collect();
+        assert_eq!(world.get::<SleepSurface>(stamped[0]).map(|surface| *surface), Some(SleepSurface::Bed));
+        assert_eq!(world.get::<SleepSurface>(stamped[1]).map(|surface| *surface), Some(SleepSurface::Floor));
+        assert!(world.get::<SleepSurface>(stamped[2]).is_none(), "a cryo pod names no mattress");
+        for bed in stamped {
+            let furniture = world.get::<Furniture>(bed).expect("every bed keeps its markers");
+            assert_eq!(furniture.markers[0].kind, FurnitureMarkerKind::Sleep);
+        }
     }
 
     /// A work station is no seat: its record's markers attach nothing, and a base without a `FURN` entry

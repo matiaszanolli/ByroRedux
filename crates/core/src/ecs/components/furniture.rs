@@ -106,6 +106,28 @@ impl Furniture {
     }
 }
 
+/// How high a bed's mattress sits, which picks the lying-down animation set its sleepers play (Fallout 4:
+/// the human race's Furniture-role subgraph for the `AnimFurnBedAnims` keyword is `SleepBed`, for
+/// `AnimFurnFloorBedAnims` it is `FloorBed`). The clips carry the mattress height in the pelvis: the same
+/// lying pose sits 52.49 units above the sleeper's root on a bed and 18.96 on a floor mattress, so a sleeper
+/// needs the set its bed names. A bed whose keywords name neither carries no `SleepSurface`, and its sleepers
+/// fall back to the sit pose (the v0 approximation).
+///
+/// Stamped on a placed furniture by `stamp_authored_furniture` from the base record's keywords
+/// (`EsmIndex::authored_sleep_surface`); read by the seat path to choose the enter clip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "inspect", derive(serde::Serialize, serde::Deserialize))]
+pub enum SleepSurface {
+    /// A raised bed or cot (`AnimFurnBedAnims`).
+    Bed,
+    /// A mattress, sleeping bag or bedroll on the floor (`AnimFurnFloorBedAnims`).
+    Floor,
+}
+
+impl Component for SleepSurface {
+    type Storage = SparseSetStorage<Self>;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

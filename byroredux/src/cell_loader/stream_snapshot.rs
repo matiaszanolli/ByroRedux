@@ -587,10 +587,14 @@ pub(crate) fn restore_actor_snapshot(
         // standing inside its chair while a second actor could be snapped
         // onto the same marker. Without the marker the actor simply re-seats
         // through its own package when the furniture is resident.
+        //
+        // A sleeper's restore may rest on a lying-down clip alone (`seat_clip` below); the sit clip is the
+        // gate for everyone else, as before.
         let restorable = snapshot.seated_marker_idx.is_some()
-            && world
+            && (world
                 .try_resource::<crate::components::SandboxSitClip>()
-                .is_some_and(|clip| clip.0.is_some());
+                .is_some_and(|clip| clip.0.is_some())
+                || world.try_resource::<crate::components::SleepEnterClips>().is_some_and(|clips| clips.any()));
         if restorable
             && let Some(furniture) =
                 byroredux_scripting::condition::resolve_entity_by_global_form_id(
@@ -601,7 +605,7 @@ pub(crate) fn restore_actor_snapshot(
                 let marker_idx = snapshot
                     .seated_marker_idx
                     .unwrap_or_default();
-                let seat = {
+                let (seat, sleeping) = {
                     // #5535 — `GlobalTransform` before `Furniture`, the
                     // order `sandbox_seat_system`'s seat-table gather takes
                     // them in; holding `Furniture` across the
@@ -624,12 +628,17 @@ pub(crate) fn restore_actor_snapshot(
                     // #6717 — stays a call into `systems`: a restored seated actor must land on
                     // exactly the transform the live sandbox/eat-sleep systems give it, so the
                     // restore reuses their one implementation instead of a second copy.
-                    crate::systems::sandbox::seat_world_transform(furn_g, marker)
+                    (
+                        crate::systems::sandbox::seat_world_transform(furn_g, marker),
+                        marker.kind == byroredux_core::ecs::components::FurnitureMarkerKind::Sleep,
+                    )
                 };
-                let (sit_handle, hold_time) = world
-                    .try_resource::<crate::components::SandboxSitClip>()
-                    .and_then(|clip| clip.0)
-                    .unwrap_or_default();
+                // The clip the live seat path parked on this marker (a bed's lying-down clip, else the sit
+                // clip); a restore whose clip is gone since drops the seat rather than parking handle 0.
+                let Some((sit_handle, hold_time)) = crate::systems::sandbox::seat_clip(world, furniture, sleeping)
+                else {
+                    return restored;
+                };
                 // The full write half of the seating path: transform snap
                 // (position + furniture heading), sit pose parked at its
                 // final frame, `Seated` tagged. Runs on the fresh entity,
@@ -990,6 +999,68 @@ mod tests {
             world.get::<Transform>(respawned).map(|t| t.translation),
             Some(arrived_at),
         );
+    }
+
+    /// AIP-SIT-002 — a sleeper restored after its cell streamed back in lands on the clip the live seat path
+    /// parked: the lying-down clip of its bed's mattress (re-stamped on the respawned furniture), not the
+    /// per-cell sit clip, and a restore whose cell has only lying clips still seats it.
+    #[test]
+    fn a_restored_sleeper_is_parked_on_its_beds_lying_clip() {
+        use byroredux_core::ecs::components::SleepSurface;
+        const ACTOR: u32 = 0x0001_9012;
+        const BED: u32 = 0x0001_9013;
+        let bed_furniture = || Furniture {
+            markers: vec![FurnitureMarker {
+                local_offset: [2.0, 0.0, 0.0],
+                heading_z_radians: Some(1.0),
+                animation_type: 2,
+                kind: FurnitureMarkerKind::Sleep,
+            }],
+        };
+
+        let mut world = fixture();
+        world.insert_resource(crate::components::SleepEnterClips { bed: Some((8, 8.5)), floor: Some((9, 9.5)) });
+        world.insert_resource(crate::components::SeatReservations::default());
+        let bed = spawn_with_form_id(&mut world, BED);
+        world.insert(bed, GlobalTransform::default());
+        world.insert(bed, bed_furniture());
+        world.insert(bed, SleepSurface::Floor);
+        let actor = spawn_with_form_id(&mut world, ACTOR);
+        at(&mut world, actor, Vec3::new(10.0, 0.0, 0.0));
+        world.insert(actor, AnimationPlayer::new(7));
+        world.insert(
+            actor,
+            Seated {
+                furniture: bed,
+                animation_restore: SeatedAnimationRestore {
+                    clip_handle: 7,
+                    local_time: 0.5,
+                    prev_time: 0.4,
+                    playing: false,
+                    speed: 1.0,
+                },
+            },
+        );
+        world.resource_mut::<crate::components::SeatReservations>().0.insert((bed, 0), actor);
+        capture_actor_snapshots(&mut world, &[actor]);
+        world.despawn(actor);
+        world.despawn(bed);
+
+        let respawned_bed = spawn_with_form_id(&mut world, BED);
+        world.insert(respawned_bed, GlobalTransform::default());
+        world.insert(respawned_bed, bed_furniture());
+        world.insert(respawned_bed, SleepSurface::Floor);
+        let respawned_actor = spawn_with_form_id(&mut world, ACTOR);
+        world.insert(respawned_actor, AnimationPlayer::new(7));
+        at(&mut world, respawned_actor, Vec3::new(10.0, 0.0, 0.0));
+
+        assert!(restore_actor_snapshot(&mut world, respawned_actor, ACTOR, Vec3::new(10.0, 0.0, 0.0), Quat::IDENTITY));
+        assert_eq!(world.get::<Seated>(respawned_actor).map(|s| s.furniture), Some(respawned_bed));
+        let (clip_handle, local_time, playing) = {
+            let player = world.get::<AnimationPlayer>(respawned_actor).expect("player present");
+            (player.clip_handle, player.local_time, player.playing)
+        };
+        assert_eq!((clip_handle, local_time, playing), (9, 9.5, false), "parked on the floor mattress's lying clip");
     }
 
     /// Acceptance 2 — `Seated` survives, with the furniture re-resolved by

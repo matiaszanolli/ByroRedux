@@ -70,6 +70,21 @@ pub fn load_sit_clip(
     ))
 }
 
+/// Load the lying-down **enter** clips once per cell, beside [`load_sit_clip`], so the seat path — which has
+/// no archive provider — can park a sleeper on a bed's final (lying) frame. One per bed surface, see
+/// `SleepEnterClips`. Only Fallout 4 ships them as standalone takes today (AIP-SIT-002); every other game
+/// returns the empty set and its sleepers keep the sit pose (the v0 approximation).
+pub fn load_sleep_clips(
+    world: &mut World,
+    tex_provider: &TextureProvider,
+    game: GameKind,
+) -> crate::components::SleepEnterClips {
+    match game {
+        GameKind::Fallout4 => crate::asset_provider::load_fallout4_sleep_clips(world, tex_provider),
+        _ => crate::components::SleepEnterClips::default(),
+    }
+}
+
 /// The legacy left-enter KFs turn the body on `Bip01 NonAccum` while it sits.
 /// A parked actor is already placed at the seat's final heading, so cancel
 /// that turn on the parked copy and keep the authored lean and seat height.
