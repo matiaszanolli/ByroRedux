@@ -423,7 +423,7 @@ the same actor value for 1 and for 2, so only one passes either way) and 122 Sta
 58). The install census (`real_*_esm_package_install_counts`) holds: Skyrim 2,061 of 2,315, Starfield 792 of 847 and
 Fallout 4 664 of 723 (662 before). Live: in `CabotHouse01` at 03:00 Edward lies on his bed (`clip 1 ... (held)`); Jack, who sandboxed on a chair
 until then, now searches the whole cell and walks to a bed but stops 28 units short of door `0003D7A2`, locked with no
-key, because the nearest-bed choice ignores reachability. In Skyrim's `RiverwoodAlvorsHouse` Sigrid takes the bed
+key: see "A bed behind locked doors" below. In Skyrim's `RiverwoodAlvorsHouse` Sigrid takes the bed
 (upright, the v0 sit pose, as Skyrim has no lying clip); Alvor and Dorthe first stood still, blocked on their first
 step, which the leaf order did not cause: see "Standing up out of furniture" below.
 
@@ -447,8 +447,26 @@ Nothing within reach means nothing is invented: the walker stays blocked for its
 with the cell at 03:00: Alvor, Dorthe and Sigrid all reach a bed with no `actor.walk` kick (three stand-ups in the
 whole run: the two seat roots, and one at a bed edge; Sigrid and Alvor share one double bed, one marker each), and
 in `CabotHouse01` Jack, standing up out of his chair, walks about 540 units to (288, 516, 316) with no kick and stops
-there (the earlier stop at the locked door `0003D7A2` was not re-measured; the nearest-bed choice still ignores
-reachability).
+there, 28 units short of the locked door `0003D7A2` ("A bed behind locked doors", below).
+
+**A bed behind locked doors (2026-12-23, measured, nothing changed).** Jack's stop at `0003D7A2` is not a bed
+choice that reachability would mend. The four beds of `CabotHouse01` (three owned by bedroom factions, one by
+Edward himself) cannot be reached from Jack's spawn without passing one of three locked doors, `0003D79E`, `0003D7A1`
+and `0003D7A2`, all base `0001D92C`, lock level 255, no key (`0003D7A2` is `CabotHouseDoorLabToUpstairs`, owned by
+`GenericOwnershipFaction`, which Jack is not in). The navmesh does not know them: its only door triangle is `0x3C0F3`
+(`NVNM` door list, triangle 719), so the route to any bed runs straight through a locked door (67 waypoints from
+Jack's spawn to the bed he picks). With the three doors' triangles (189, 59, 506) taken out of the triangle search no
+within-tile route to any of the four beds exists; with only `0003D7A2` out, the route (81 waypoints) runs through the next locked door, and
+Jack, walking it, stood 28 units short of that one. So skipping the nearest unreachable bed finds no other,
+and what a door-aware search would change here is that Jack stays where he is instead of walking 540 units to a
+door. The vanilla rule is only sourced for load doors (CK *Locking and Unlocking Doors*: a non-player actor must own
+the door, be in the owning faction or carry the key, "otherwise their AI package will not start"); the in-cell rule is
+assumed the same (AIP-DOOR-005, still open), and what vanilla's Jack does about a door no one can open is not
+documented, so no change was made. Two things the measurement turned up, both outside this gap: the seat choice reads
+no ownership at all (the CK `Find` page: it "will skip any owned furniture that the actor does not own"; the CS *Sleep
+Package* page says a bed "not owned by another NPC"; here every bed is owned and Jack's nearest happens to be his
+faction's), and the sandbox seat is a snap, not a walk: Jack, placed at y = 256, was set on a chair at y = 512
+(distance 411 inside the 512 search radius) with no route.
 
 **Open:** a Stacked or Random branch picks one child by its own conditions, which the decode does not keep, so the
 Fallout 4 `Eat` template (`Stacked[Simultaneous[Find, Sandbox], Sequence[Sit, ...]]`) still resolves to its Sandbox;
