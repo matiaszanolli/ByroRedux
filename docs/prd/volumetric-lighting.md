@@ -898,7 +898,8 @@ The A9 matrix was then re-run on one commit since Q21 (`b36be2a8c`, clean tree, 
 scored 20 of 21 rows and the door route 16 of 16, the Skyrim gap stays open on both, and A10 passes. The one
 failure is the Skyrim sealed control `HillgrundsTomb01`: 0.19 % on its first pose and 0.24 % on a repeat against the
 0.1 % floor, 0.0069 % through the door, and the changed pixels of the two runs barely overlap (16 shared pixels between sets of 1,511 and 2,512),
-so it reads as noise in one band, cause not established ([record](../audits/M55_LIGHTING_GATES_2026-11-15.md#a9-interior-matrix-on-one-commit-since-q21-2026-12-24-6727)).
+and the band is the repeat noise of the cell's 42 flame and warp fog volumes: moving them away removes it, and the gate's
+p99 noise estimate does not bound it ([record](../audits/M55_LIGHTING_GATES_2026-11-15.md#what-draws-the-hillgrundstomb01-band-2026-12-24)).
 Phase 3's exit is still not met: the direct route fails a listed cell, and VLM-INT-006's full base and DLC
 ratios are open. How to treat the control is the owner's call.
 
@@ -1241,3 +1242,4 @@ as VLM-NG-006 instead of being reopened.
 | 72 | 2026-12-24 | Owner approved revision 71: the VLM-INT-002, VLM-INT-004 and A9 freeze-rule wording that Q21 needs. The Phase 3 status and §10 Q21 follow. No requirement or promise changed | owner: approved |
 | 73 | 2026-12-24 | #6727: VLM-INT-001 met. The last three FO4 cells are inventoried (94 volumes); the Institute rotunda has an exterior counterpart, DB Technical High School and Trinity Tower read none found. The probe is authored placements and CPU rays, with a displaced-point null control. The VLM-INT-001 table and the Phase 3 status follow. No requirement or promise changed | — |
 | 74 | 2026-12-24 | #6727: A9 re-run on one commit since Q21 (`b36be2a8c`, copied binaries, FNV from the vanilla view). Direct route 20 of 21 scored rows, door route 16 of 16, A10 passes. The Skyrim sealed control `HillgrundsTomb01` fails on the direct route twice (0.19 %, 0.24 %) and passes through the door. Phase 3 status follows; no requirement or promise changed | — |
+| 75 | 2026-12-24 | #6727: the `HillgrundsTomb01` band is traced. It is the repeat noise of the cell's 42 flame and warp fog volumes: moving them away makes the frame repeatable and the reading 0.0000 %, and the p99 noise estimate does not bound a tail under 1 % of the frame. Whether the flames also carry a small day-night response is unsettled. A coherent-blob count is tested on the matrix frames as a candidate gate; nothing is changed. The Phase 3 status follows; no requirement or promise changed | — |

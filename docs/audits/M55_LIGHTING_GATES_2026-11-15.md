@@ -1007,12 +1007,92 @@ sets. Both sets lie in the same vertical band, x 431 to 681 of 1280, and the
 noon-versus-noon-repeat difference of the first run also exceeds the threshold
 at 2,800 pixels across x 280 to 714. A sun-driven feature would change the same
 pixels each time; these read as speckle in one noisy band of the frame. The
-world was frozen, so fixture flicker is not the explanation, and the cause is not
-established. The gate's noise estimate, the p99 of one noon repeat, does not
-bound this band's noise on this pose.
+world was frozen, so fixture flicker is not the explanation. The probes in the
+next subsection trace the band to the cell's flame volumes.
 
 Consequence: the matrix is not clean on one commit. Every other row passes on both
 routes, and the control passes through the door, but the direct route fails one
 listed cell, so PRD §9's "every listed cell passing" is not met by this run. Whether
-the answer is a gate change (a second repeat, a noise threshold per region), a
-look at what draws this band, or a change to the cell's role is an owner decision.
+the answer is a gate change (a second repeat, a noise threshold per region, a
+coherent-blob count) or a change to the cell's role is an owner decision.
+
+### What draws the `HillgrundsTomb01` band, 2026-12-24
+
+Three throwaway probe engines took repeated noon and midnight captures at
+`cam.tp 2894` in the radiance view: each ran under its own `xvfb-run` on the
+matrix binary with the matrix's environment (world frozen, exposure fixed, cloud
+seed 0). Captures, the three probe scripts and the entity sets are under
+`/mnt/data/tmp/a9-6727-1224/hillgrunds-band`. The probes take the second noon
+0.5 s after the first, not about 25 s later after a midnight capture as
+`interior-shafts-content.sh` does, so their readings compare with each other, not
+with the matrix's.
+
+**The scene.** The pose looks at a brazier: `flames02grant05`, `l2_warp`,
+`l2_warp01` and a coal mesh lie 176 to 183 units from the camera. In the radiance
+view they make a bright vertical column with an L-shaped base. The changed and the
+noisy pixels lie along the edges of that column and base, in blocks.
+
+**The band is the flame volumes.** Of the cell's 86 fog volumes, 42 are named for
+flame, warp, coal, fire or smoke (`flames02grant01` to `05`, `l2_flames02grant06`,
+`l2_warp`, `l2_warp01`; the ids are in `probe2/sets.txt`). Moving all 42 up 5,000
+units with `entity.move` removed the band. A control that moved an equal number of
+other nearby volumes was planned, but its list came out empty (`near` shows 30
+entities), so the last arm below moved nothing and is a repeat baseline, not a
+control for the move.
+
+| Arm | Reading by the script's formula | Noon-pair excursions | Pixels with temporal std > 3 over six noons |
+|---|---|---|---|
+| Probe 1, nothing moved | 0.0528 % | 0.16 to 0.34 % | 4,296 |
+| Probe 2, baseline | 0.4319 % | 0.17 to 0.30 % | 3,971 |
+| Probe 2, 42 volumes moved away | 0.0000 % | 0 | 0 |
+| Probe 2, nothing moved again | 0.0728 % | 0.17 to 0.32 % | 3,523 |
+
+With the volumes away, no pixel varied between six noon captures. A noon-pair
+excursion is the share of pixels that differ between two noon captures by more
+than that pair's own threshold (3 levels or twice the pair's p99).
+
+**Why the gate cannot see the noise.** The gate's noise estimate is the p99 of one
+noon repeat, and the noisy pixels are under 1 % of the frame. In the probe 2
+baseline the p99 of the pair the script formula uses was 1.00 level (threshold 3),
+yet across all fifteen noon pairs 0.17 to 0.30 % of pixels exceeded the pair's own
+threshold. That tail beyond the p99 is two to three times the 0.1 % region floor, so
+which side of the floor the one-sided day-night count lands on varies from run to
+run. At this pose the script's cadence read 0.08 % (`de696fc96`, 12-14), 0.19 % and
+0.24 % (the two runs above); the probes' cadence read 0.05 %, 0.43 % and 0.07 %.
+
+**Whether the flames respond to the sun is not settled.** The sun term is live in
+this Show Sky off cell: `sky.dump` reads environment sun intensity 4.0 at 12:00,
+15:00 and 18:00, 3.0 at 09:00 and 0 at 00:00 and 06:00 (`show_sky=false`, portal
+palette). Probe 3 captured three frames at each hour. The two sun-off hours differ
+from each other by more than 4 levels on 438 pixels brighter and 405 darker. Against
+their mean, the sun-on hours read +420 / −535 pixels (09:00), +267 / −363 (12:00),
++4 / −774 (15:00), +67 / −94 (18:00) and +209 / −174 (a second 12:00 at the end),
+with no rise in step with the intensity. Equal-size comparisons of three noon frames
+against three midnight frames lean brighter at noon in probe 2 (+954 / −212 pixels
+above 4 levels, against +883 / −625 for the first three noons minus the last three;
++731 / −167 against +507 / −267 in the repeat baseline) and not in probe 1 (+404 /
+−468 against +83 / −71). In probe 2 the first noon captures are also brighter than
+the later ones. The data do not show a day-night response in the flames and do not
+exclude a small one.
+
+**A gate criterion tested on the matrix frames.** This is analysis only; nothing in
+the script changed. Count only pixels in a coherent blob: take the script's mask
+(the mean of the two noon captures minus midnight, above the larger of 3 levels and
+twice the noon-repeat p99, luma weights 0.2126, 0.7152 and 0.0722), open it with a
+3×3 element and take the largest 8-connected component as a share of the frame. A
+recount reproduces the script's region share to four decimals on every pose of both
+routes. At each cell's best pose by region, the largest blob of a sealed control is
+at most 0.031 % (`HillgrundsTomb01` direct; every other sealed control is at most
+0.022 %, `TestCave01`). Every shaft cell but one has a blob of at least 0.87 %
+(`CambridgePD01` through the door). `TrinityTower01` is the exception: its best pose
+by region on the direct route (0.575 %) has a blob of 0.067 % and its second
+(0.426 %) 0.117 %; through the door it reads 50.7 %. A threshold near 0.05 % would
+pass every scored row of this matrix, `HillgrundsTomb01` included, with margins of
+about 1.6 times below it and 2.3 times above it (`TrinityTower01` direct, 0.117 %).
+One matrix does not set that threshold, and Trinity's thin shaft is the cell that
+decides it.
+
+A shaft cell that misses the floor on its first four poses gets up to eight more,
+saved as `<tag>_additional_p<k>`. `TrinityTower01` passed only that way on both
+routes: its direct best pose is `_additional_p0` and its door best pose
+`_additional_p7`.
