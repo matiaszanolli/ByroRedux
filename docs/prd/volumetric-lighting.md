@@ -1,8 +1,9 @@
 # Volumetric Lighting — Product Requirements
 
-**Status**: ACTIVE (2026-12-16). The owner approved revision 63, which folds in review round 4 with
+**Status**: ACTIVE (2026-12-24). The owner approved revision 63, which folds in review round 4 with
 the owner's Q18 and Q19 decisions (revision 64); revision 65 records the fog-curve `env.health` key
-and record that follow from Q19. The revision history is §12. This document covers
+and record that follow from Q19. The owner approved revision 71, the Q21 rewording,
+on 2026-12-24 (revision 72). The revision history is §12. This document covers
 the remainder of ROADMAP milestone M55 after the froxel fog slice, the transported
 combustion solver and the interior godray vertical slice shipped. Statements about
 how an original engine, a record format, a paper or another engine behaves cite
@@ -885,7 +886,8 @@ repeat noise (8 to 21 levels, local-light drift) exceeds the shaft's 4 to 7 leve
 frozen read 3.5, 2.5 and 14.8 % at under 2 levels of noise ([record](../engine/interior-shaft-openings.md#a9-on-the-nellis-hangars-at-head-2026-12-16-6727)).
 The published FNV rows of the ROADMAP M55 row (8 of 8 on `090381767`) stand for that build only. A10 passes at HEAD.
 The owner decided Q21 (option B) the same day: the three hangars are measured frozen on the direct route from searched poses, with an inapplicable door row, and all three pass that ([record](../engine/interior-shaft-openings.md#a9-on-the-nellis-hangars-frozen-with-a-pose-search-prd-q21-2026-12-16-6727)). Phase 3's exit is not met: VLM-INT-001's three FO4 cells and VLM-INT-006's full
-base and DLC ratios are open as before, and the VLM-INT-002 and -004 wording that Q21 needs awaits approval (revision 71).
+base and DLC ratios are open as before. The owner approved the VLM-INT-002 and -004 wording that Q21 needs
+on 2026-12-24 (revision 72).
 
 **Phase 4 — Aerial perspective.** VLM-AP-001 to -003, in the form Q4
 decides. Exit: A6 and the VLM-AP-001 ridge sweep pass on the FNV and Skyrim
@@ -1118,7 +1120,7 @@ as VLM-NG-006 instead of being reopened.
     every shaft cell on it, which removes light drift on both routes and keeps the door row; it is renderer work (a
     debug view, a shader change, SPIR-V) and no measurement yet shows the view is quiet live.
     **Decided** (2026-12-16): Alternative B, the recommendation. VLM-INT-002, VLM-INT-004 and A9's freeze rule follow
-    (revision 71, awaiting approval of the reworded text); the three hangars pass it ([record](../engine/interior-shaft-openings.md#a9-on-the-nellis-hangars-frozen-with-a-pose-search-prd-q21-2026-12-16-6727)).
+    (revision 71, approved 2026-12-24); the three hangars pass it ([record](../engine/interior-shaft-openings.md#a9-on-the-nellis-hangars-frozen-with-a-pose-search-prd-q21-2026-12-16-6727)).
 
 ---
 
@@ -1223,3 +1225,4 @@ as VLM-NG-006 instead of being reopened.
 | 69 | 2026-12-14 | Phase 2 re-run at `c71d3d0d6` (#6726) with the Oblivion view the owner named on 2026-12-13: A8 passes all five views; A7's golden frame has a new, owner-approved reference for the reshaped clouds; inject and integrate are published against the Phase 0 baseline. VLM-SH-012's note, the Phase 2 status and the ROADMAP M55 row follow. No requirement or promise changed | — |
 | 70 | 2026-12-16 | #6727: A9 re-measured on the Nellis hangars at HEAD. They no longer pass (the marked planes were removed on 2026-12-08); the cause is the pose rule and live light drift, not an absent shaft (frozen, Hangar 1 reads 3.5, 2.5 and 14.8 % on three poses). VLM-INT-001's Nellis row and the Phase 3 status follow. A10 passes at HEAD. No requirement or promise changed; the ROADMAP M55 row gains a note | — |
 | 71 | 2026-12-16 | Owner decided Q21 (#6727): a daylight-backdrop cell, the three Nellis hangars, is measured on the direct route with the world frozen, from poses the script searches for, and its door row is inapplicable. `interior-shafts-content.sh` does that (`BACKDROP`, `screen_poses`) and all three hangars pass (6.40, 1.86 and 99.56 %; the Hangar 2 best pose faces the baked sky and its inward pose reads 58.0 %). VLM-INT-002, VLM-INT-004 and A9's freeze rule are reworded for it; the reworded text awaits the owner's approval. The Phase 3 status follows | claude: revise |
+| 72 | 2026-12-24 | Owner approved revision 71: the VLM-INT-002, VLM-INT-004 and A9 freeze-rule wording that Q21 needs. The Phase 3 status and §10 Q21 follow. No requirement or promise changed | owner: approved |
