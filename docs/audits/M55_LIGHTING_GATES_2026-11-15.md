@@ -921,3 +921,98 @@ continues to track physical openings.
 
 Frames, shader probe source, binary hashes, instance-to-REFR dumps and
 raw SSBO readbacks are in `/tmp/byro-sun-rays.h44qAd`.
+
+## A9 interior matrix on one commit since Q21, 2026-12-24 (#6727)
+
+The matrix ran from 11:47 to 14:06 on `b36be2a8cb8177919fdb2a8836b441fe8da86fd3`.
+The release binary was built at 11:04 and copied before the run, so a rebuild
+elsewhere could not change it. The last commit that touched code is
+`35d9cd477` (2026-12-23); the commits after it are documents, and the tree was
+clean when the binary was copied. The engine's SHA-256 is
+`5efe832a310e3a8224d3c5e75035107a327a76b1841557d39358b856cf85ce22` and
+`byro-dbg`'s is
+`5e19646cc9fa857c5fb547e8544565e7a774892a12080575f6163fa05ef1ffaa`.
+Every engine ran under its own `xvfb-run` with `DISPLAY`, `WAYLAND_DISPLAY` and
+`XDG_SESSION_TYPE` unset, cloud seed 0 and the VLM-INT-002 capture cadence. New
+Vegas read the vanilla view (`FalloutNV.esm`, the base and update archives only):
+the installed `Data` holds a loose `nellishangarinteriorlightbeam.nif`, the model
+the hangar converter claims. Per PRD Q21 the three Nellis hangars and every
+direct-route sealed control ran with the world frozen; the hangars' door rows
+are inapplicable. Captures, logs and per-cell `results.json` are under
+`/mnt/data/tmp/a9-6727-1224`.
+
+The direct route scored 20 of 21 rows and the door route 16 of 16. The Skyrim
+gap `AbandonedShackInterior` stays open on both routes. Five door rows are N/A:
+the three hangars (Q21) and the two Oblivion controls without an exterior door
+(Q17). A10 passed on the same binary: the interior shaft centre changed by 48.4
+RGB levels against 23.7 at the side, and the sky read 187.3 through the opening
+against 35.7 on the roof.
+
+| Game | Direct | Door |
+|---|---|---|
+| New Vegas | 8 / 8 | 5 / 5 (3 N/A) |
+| Fallout 3 | 1 / 1 | 1 / 1 |
+| Oblivion | 4 / 4 | 2 / 2 (2 N/A) |
+| Skyrim | 0 / 1 | 1 / 1 |
+| Fallout 4 | 7 / 7 | 7 / 7 |
+
+| Game | Cell | Role | Direct entry | Door return |
+|---|---|---|---|---|
+| New Vegas | `NellisHangar1` | shaft | PASS (11.1376%) | N/A |
+| New Vegas | `NellisHangar1b` | shaft | PASS (7.6275%) | N/A |
+| New Vegas | `NellisHangar2` | shaft | PASS (99.5574%) | N/A |
+| Fallout 4 | `ConcordMuseum01` | shaft | PASS (70.9144%) | PASS (74.2871%) |
+| Fallout 4 | `DBTechHighSchool01` | shaft | PASS (3.3288%) | PASS (3.4823%) |
+| Fallout 4 | `TrinityTower01` | shaft | PASS (0.5750%) | PASS (57.9891%) |
+| Fallout 4 | `zInstituteRotunda` | shaft | PASS (99.9957%) | PASS (99.9957%) |
+| Fallout 4 | `CambridgePD01` | shaft | PASS (44.0590%) | PASS (1.3423%) |
+| Fallout 4 | `UniversityPoint01` | shaft | PASS (15.1576%) | PASS (28.7326%) |
+| Skyrim | `AbandonedShackInterior` | gap | GAP-OPEN (0.0098%) | GAP-OPEN (0.0129%) |
+| New Vegas | `RocketLabTop` | sealed | PASS (0.0004%) | PASS (0.0000%) |
+| New Vegas | `NCRPrisonBlockB` | sealed | PASS (0.0016%) | PASS (0.0071%) |
+| New Vegas | `2EOVault21GiftShop` | sealed | PASS (0.0007%) | PASS (0.0123%) |
+| New Vegas | `HELIOSOneDeck` | sealed | PASS (0.0000%) | PASS (0.0000%) |
+| New Vegas | `HiddenValleyBunker1` | sealed | PASS (0.0000%) | PASS (0.0000%) |
+| Fallout 3 | `Tenpenny01` | sealed | PASS (0.0000%) | PASS (0.0000%) |
+| Oblivion | `AnvilCastleSmugglersCave` | sealed | PASS (0.0110%) | PASS (0.0028%) |
+| Oblivion | `TestCave01` | sealed | PASS (0.0272%) | N/A |
+| Oblivion | `WarehouseCaveGeneric` | sealed | PASS (0.0043%) | N/A |
+| Oblivion | `ImperialSewers03` | sealed | PASS (0.0184%) | PASS (0.0000%) |
+| Skyrim | `HillgrundsTomb01` | sealed | **FAIL (0.1948%)** | PASS (0.0069%) |
+| Fallout 4 | `Vault111Cryo` | sealed | PASS (0.0184%) | PASS (0.0000%) |
+
+Percentages are the qualifying pixel shares at each row's best pose. The hangars'
+direct readings (11.14, 7.63 and 99.56 %) differ from the 2026-12-16 record
+(6.40, 1.86 and 99.56 %).
+
+**The `HillgrundsTomb01` failure.** The sealed control failed on the direct
+route at its first pose, `cam.tp 2894`: 0.1948 % against the 0.1 % floor, with
+repeat-noon p99 of 2.21 levels (threshold 4.43), mean change 6.2 and maximum
+15.3. The frame mean did not move (32.24 at noon, 32.22 at midnight). The leg
+was repeated once, alone, on the same binary after the driver finished, and
+failed again at the same pose: 0.24 %, noise p99 1.72 (threshold 3.43), mean
+change 4.9, maximum 12.6 (`/mnt/data/tmp/a9-6727-1224/direct-sky-repeat1`). The
+door route passed the same cell at 0.0069 % from a different pose (`cam.tp 83881`).
+
+The cell's best pose read 0.0000 % on `090381767` (the 2026-11-29 matrix above;
+that table does not name the pose). On `de696fc96` (the 2026-12-14 matrix) the
+same pose, `cam.tp 2894`, read 0.08 % (noise p99 3.86, mean change 10.4) and
+passed. So the cell's reading has risen across three builds and has now crossed
+the floor twice in a row.
+
+A recount of the two runs' frames (mean of the RGB channels, the mean of the two
+noon captures minus midnight, my own threshold of 3 levels or twice the
+noon-repeat p99) found 1,511 and 2,512 pixels. Only 16 pixels appear in both
+sets. Both sets lie in the same vertical band, x 431 to 681 of 1280, and the
+noon-versus-noon-repeat difference of the first run also exceeds the threshold
+at 2,800 pixels across x 280 to 714. A sun-driven feature would change the same
+pixels each time; these read as speckle in one noisy band of the frame. The
+world was frozen, so fixture flicker is not the explanation, and the cause is not
+established. The gate's noise estimate, the p99 of one noon repeat, does not
+bound this band's noise on this pose.
+
+Consequence: the matrix is not clean on one commit. Every other row passes on both
+routes, and the control passes through the door, but the direct route fails one
+listed cell, so PRD §9's "every listed cell passing" is not met by this run. Whether
+the answer is a gate change (a second repeat, a noise threshold per region), a
+look at what draws this band, or a change to the cell's role is an owner decision.

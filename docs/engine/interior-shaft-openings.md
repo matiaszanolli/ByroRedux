@@ -836,6 +836,9 @@ as 0 for every Starfield interior, where that flag remains unverified.
 repeat. The matrix retains the initial failures and both routes' open
 Skyrim gap. [Complete A9 results](../audits/M55_LIGHTING_GATES_2026-11-15.md#a9-clean-build-interior-matrix-2026-11-29)
 
+**One-commit re-run, 2026-12-24.** Direct 20 of 21 and door 16 of 16 on `b36be2a8c`; the Skyrim sealed control
+`HillgrundsTomb01` fails the direct route and passes through the door. [Results](../audits/M55_LIGHTING_GATES_2026-11-15.md#a9-interior-matrix-on-one-commit-since-q21-2026-12-24-6727)
+
 **Current-build update, 2026-11-18.** All nine listed shaft cells pass
 both direct entry and a door round trip, FNV 3/3 and FO4 6/6. Trinity
 Tower exited to Commonwealth `(0,-6)` and returned through a door to

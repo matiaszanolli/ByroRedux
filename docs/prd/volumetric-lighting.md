@@ -893,8 +893,14 @@ on 2026-12-24 (revision 72).
 *Status, 2026-12-24 (#6727 open).* VLM-INT-001 is met: every A9 `shaft` cell now has its rows. The Nellis
 hangars have no volume to name, and Concord's boarded window (`000308EF`, counterpart unverified) counts as none
 found. The last three FO4 cells rest on an authored-placement probe, weaker than the 2026-11-29 ray probes
-([record](../engine/interior-shaft-openings.md#db-technical-high-school-trinity-tower-and-institute-rotunda-openings-2026-12-24-6727)). Phase 3's exit is still not met: VLM-INT-006's full base
-and DLC ratios are open, and the A9 matrix has not been re-run on one commit since Q21.
+([record](../engine/interior-shaft-openings.md#db-technical-high-school-trinity-tower-and-institute-rotunda-openings-2026-12-24-6727)).
+The A9 matrix was then re-run on one commit since Q21 (`b36be2a8c`, clean tree, copied binaries): the direct route
+scored 20 of 21 rows and the door route 16 of 16, the Skyrim gap stays open on both, and A10 passes. The one
+failure is the Skyrim sealed control `HillgrundsTomb01`: 0.19 % on its first pose and 0.24 % on a repeat against the
+0.1 % floor, 0.0069 % through the door, and the changed pixels of the two runs barely overlap (16 shared pixels between sets of 1,511 and 2,512),
+so it reads as noise in one band, cause not established ([record](../audits/M55_LIGHTING_GATES_2026-11-15.md#a9-interior-matrix-on-one-commit-since-q21-2026-12-24-6727)).
+Phase 3's exit is still not met: the direct route fails a listed cell, and VLM-INT-006's full base and DLC
+ratios are open. How to treat the control is the owner's call.
 
 **Phase 4 — Aerial perspective.** VLM-AP-001 to -003, in the form Q4
 decides. Exit: A6 and the VLM-AP-001 ridge sweep pass on the FNV and Skyrim
@@ -1234,3 +1240,4 @@ as VLM-NG-006 instead of being reopened.
 | 71 | 2026-12-16 | Owner decided Q21 (#6727): a daylight-backdrop cell, the three Nellis hangars, is measured on the direct route with the world frozen, from poses the script searches for, and its door row is inapplicable. `interior-shafts-content.sh` does that (`BACKDROP`, `screen_poses`) and all three hangars pass (6.40, 1.86 and 99.56 %; the Hangar 2 best pose faces the baked sky and its inward pose reads 58.0 %). VLM-INT-002, VLM-INT-004 and A9's freeze rule are reworded for it; the reworded text awaits the owner's approval. The Phase 3 status follows | claude: revise |
 | 72 | 2026-12-24 | Owner approved revision 71: the VLM-INT-002, VLM-INT-004 and A9 freeze-rule wording that Q21 needs. The Phase 3 status and §10 Q21 follow. No requirement or promise changed | owner: approved |
 | 73 | 2026-12-24 | #6727: VLM-INT-001 met. The last three FO4 cells are inventoried (94 volumes); the Institute rotunda has an exterior counterpart, DB Technical High School and Trinity Tower read none found. The probe is authored placements and CPU rays, with a displaced-point null control. The VLM-INT-001 table and the Phase 3 status follow. No requirement or promise changed | — |
+| 74 | 2026-12-24 | #6727: A9 re-run on one commit since Q21 (`b36be2a8c`, copied binaries, FNV from the vanilla view). Direct route 20 of 21 scored rows, door route 16 of 16, A10 passes. The Skyrim sealed control `HillgrundsTomb01` fails on the direct route twice (0.19 %, 0.24 %) and passes through the door. Phase 3 status follows; no requirement or promise changed | — |
