@@ -7,7 +7,8 @@ base-ESM census and the live engine disagree. The design and the findings behind
 [Interior Godrays Status](interior-godrays-status.md).
 
 The 2026-11-29 recheck adds [live converter ratios by placed reference](#live-beam-converter-fixture-coverage-2026-11-29)
-and the [Nellis aperture geometry inventory](#nellis-hangar-aperture-geometry-2026-11-29).
+and the [Nellis aperture geometry inventory](#nellis-hangar-aperture-geometry-2026-11-29). The 2026-12-24 pass adds
+[the last three FO4 cells](#db-technical-high-school-trinity-tower-and-institute-rotunda-openings-2026-12-24-6727).
 
 ## How an entry was made
 
@@ -654,6 +655,119 @@ hits within 24 BU of its plane. The four solid panes account for
 the authored shaft placements, and an exterior counterpart remains
 unverified. The mesh dumps, same-binary A/B captures and per-ray
 readbacks are in `/tmp/byro-university-opening.r74b62`.
+
+## DB Technical High School, Trinity Tower and Institute rotunda openings, 2026-12-24 (#6727)
+
+The three FO4 cells the 2026-11-29 records did not cover. All 94 volumes are `LightShaft` boxes from
+`effects\ambient\WindowLightBeam.nif` through `window_beam_volume_from_mesh` (DB Technical High School 76, Trinity
+Tower 12, Institute rotunda 6); every cell has Show Sky on and none has a marked plane. The boxes and their placed
+REFRs were read from the running engine (`inspect`, `mesh.info`, release build of 2026-12-24).
+
+**This probe is weaker than the 2026-11-29 ones.** Their diagnostic shaders are gone. This one reads authored REFR
+poses from `Fallout4.esm` and casts CPU rays at the base NIF meshes. It does not trace the renderer's acceleration
+structure, and it was a throwaway script that is not checked in.
+
+**Interior side: what each box hangs from.**
+
+| Cell | How the window piece was chosen | First hit along the box's +Y axis (27 rays per box) |
+|---|---|---|
+| `DBTechHighSchool01` | Window, board or glass piece whose origin is inside the box or nearest it (70 of 76 inside, the rest within 70 BU) | A board or transom-glass piece is the commonest first hit for 61 of 76 boxes; the others meet ceiling, roof or door pieces |
+| `zInstituteRotunda` | The same rule (all six within 3 BU) | Ceiling and trim pieces, ahead of the window wall |
+| `TrinityTower01` | The shutter or window-wall piece the +Y rays hit, because these wall modules' origins sit 180 to 1,200 BU from the pane | A shutter or window-wall piece for 9 of 12 boxes; in the other 3 most rays leave the 2,000 BU cast range and the next hit is such a piece |
+
+**Exterior counterpart probe.** For every window piece, two points (the piece's origin and the +Y end of one of
+its boxes) were carried to Commonwealth through each linked door pair, rotated by the doors' heading difference
+and by that plus 180°. At each point the probe took the nearest triangle, among the exterior statics within
+1,500 BU, whose material name contains `glass` or `window`. A dense facade puts such a triangle near almost any
+point, so the same run was repeated with every point displaced by (137, 211, 97), (−211, −137, −97) and
+(311, −173, 61) BU as a null control.
+
+| Cell (window pieces) | Door pairs | Pieces within 8 / 24 / 32 BU | Displaced points, range of three |
+|---|---:|---|---|
+| `DBTechHighSchool01` (38) | 3 | 4 / 7 / 10 | 0–7 / 1–10 / 1–11 |
+| `TrinityTower01` (11) | 2 | 0 / 0 / 1 | 0–1 / 0–1 / 1 |
+| `zInstituteRotunda` (6) | 8 | 4 / 6 / 6 | 0–1 / 0–1 / 1–2 |
+
+Only the Institute rotunda separates from the control. Its counterpart is the CIT building's static collections in
+Commonwealth (`CITRotundaChunk03` and `CITBuildingChunk11`, `14` and `15`): through the door pair at `000C305F`
+all six pieces fall within 16 BU of a `windowsheetdeco01.bgsm` sheet, under a transform that is a translation to
+within 0.6°. DB Technical High School and Trinity Tower score no better than displaced points, so their rows
+say none found; a near hit there is not evidence of a counterpart.
+
+The probe misses a window painted into a shell whose material name says neither word, and anything that is not a
+placed static.
+
+### Institute rotunda (6 volumes)
+
+The third column is the matched exterior collection and the distance in BU.
+
+| Shaft REFRs | Window piece (REFR, model) | Exterior counterpart |
+|---|---|---|
+| `001C75A1` | `000C7593` `debrisinteriorwoodwindowboards04` | `cm00139fd3` 10 |
+| `001C759E` | `0022DD61` `cit2x1wina01full01glass` | `cm00139ff7` 16 |
+| `001C759F` | `0022DD63` `cit2x1wina01full01glass` | `cm00139ffa` 16 |
+| `001C75B3` | `0022DD89` `debrisinteriorwoodwindowboards05` | `cm00139e4f` 2 |
+| `001C75B2` | `0022DE6C` `debrisinteriorwoodwindowboards04` | `cm00139e4f` 5 |
+| `001C75A2` | `0022DEBB` `debrisinteriorwoodwindowboards03` | `cm00139fd3` 11 |
+
+### Trinity Tower (12 volumes)
+
+| Shaft REFRs | Window piece (REFR, model) | Exterior counterpart |
+|---|---|---|
+| `000F62A9` | `00019AD8` `hitsmrmwallwinmid01` | none found |
+| `000F443C` | `00019ADC` `hitlgrmbotwallwinmid01` | none found |
+| `000F443D` | `00019ADE` `hitwinintshuttersmid01` | none found |
+| `000F443B` | `00019AEF` `hitlgrmmidcorinwincapr01` | none found |
+| `000F4439` | `00019EF2` `hitwinintshutterscapl01` | none found |
+| `000F62AA` | `00019F01` `hitwinintshuttersmid01` | none found |
+| `000F474E` `000F474F` | `00019F04` `hitwinintshuttersmid01` | none found |
+| `000F4438` | `00019F10` `hitwinintshutterscapr01` | none found |
+| `000F443A` | `00019F11` `hitwinintshutterscapl01` | none found |
+| `000F4750` | `00019F1D` `hitwinintshutterscapl01` | none found |
+| `000F4751` | `00019F1E` `hitwinintshuttersmid01` | none found |
+
+### DB Technical High School (76 volumes)
+
+| Shaft REFRs | Window piece (REFR, model) | Exterior counterpart |
+|---|---|---|
+| `000E2195` `000E2196` | `000E219F` `debrisinteriorwoodwindowboards05` | none found |
+| `000E21A6` `000E21A7` | `000E21A2` `bldglasstransext01opaque` | none found |
+| `000E21F1` `000E21F2` | `000E21F6` `bldglasstransext01opaque` | none found |
+| `000E21FA` `000E21FB` | `000E21FF` `bldglasstransext01opaque` | none found |
+| `000E22F7` `000E22F8` | `000E22F6` `debrisinteriorwoodwindowboards04` | none found |
+| `000E22FC` `000E22FD` | `000E22FB` `debrisinteriorwoodwindowboards05` | none found |
+| `000E2301` `000E2302` | `000E2300` `debrisinteriorwoodwindowboards01` | none found |
+| `000E2306` `000E2307` | `000E2305` `debrisinteriorwoodwindowboards05` | none found |
+| `000E230B` `000E230C` | `000E230A` `debrisinteriorwoodwindowboards01` | none found |
+| `000E230F` `000E2310` | `000E2311` `debrisinteriorwoodwindowboards01` | none found |
+| `000E2314` `000E2315` | `000E2316` `debrisinteriorwoodwindowboards05` | none found |
+| `000E2319` `000E231A` | `000E231B` `debrisinteriorwoodwindowboards02` | none found |
+| `000E2367` `000E2368` | `000E2369` `debrisinteriorwoodwindowboards05` | none found |
+| `000E236C` `000E236D` | `000E236E` `debrisinteriorwoodwindowboards04` | none found |
+| `000E2371` `000E2372` | `000E2373` `debrisinteriorwoodwindowboards01` | none found |
+| `000E2376` `000E2377` | `000E2378` `debrisinteriorwoodwindowboards04` | none found |
+| `000E237B` `000E237C` | `000E237D` `debrisinteriorwoodwindowboards05` | none found |
+| `000E2380` `000E2381` | `000E2382` `debrisinteriorwoodwindowboards01` | none found |
+| `000E2385` `000E2386` | `000E2387` `debrisinteriorwoodwindowboards01` | none found |
+| `000E238A` `000E238B` | `000E238C` `debrisinteriorwoodwindowboards05` | none found |
+| `000E238F` `000E2390` | `000E2391` `debrisinteriorwoodwindowboards02` | none found |
+| `000E2394` `000E2395` | `000E2396` `debrisinteriorwoodwindowboards03` | none found |
+| `000E2399` `000E239A` | `000E239B` `debrisinteriorwoodwindowboards01` | none found |
+| `000E239E` `000E239F` | `000E23A0` `debrisinteriorwoodwindowboards04` | none found |
+| `000E23A5` `000E23AE` | `000E23A4` `debrisinteriorwoodwindowboards05` | none found |
+| `000E23A6` `000E23A7` | `000E23A8` `debrisinteriorwoodwindowboards01` | none found |
+| `000E23A3` `000E23AB` | `000E23AC` `debrisinteriorwoodwindowboards02` | none found |
+| `000E23B3` `000E23BC` | `000E23B2` `debrisinteriorwoodwindowboards02` | none found |
+| `000E23B4` `000E23B5` | `000E23B6` `debrisinteriorwoodwindowboards01` | none found |
+| `000E23B9` `000E23BF` | `000E23BA` `debrisinteriorwoodwindowboards04` | none found |
+| `000E23D2` `000E23D3` | `000E23D4` `debrisinteriorwoodwindowboards01` | none found |
+| `000E23D7` `000E23D8` | `000E23D9` `debrisinteriorwoodwindowboards05` | none found |
+| `000E23DC` `000E23DD` | `000E23DE` `debrisinteriorwoodwindowboards04` | none found |
+| `000E23EC` `000E23ED` | `000E23F0` `debrisinteriorwoodwindowboards01` | none found |
+| `000E23F2` `000E23F3` | `000E23F6` `debrisinteriorwoodwindowboards04` | none found |
+| `000E23F8` `000E23F9` | `000E23FC` `debrisinteriorwoodwindowboards01` | none found |
+| `000E249E` `000E249F` | `000E24A0` `debrisinteriorwoodwindowboards01` | none found |
+| `000E24A3` `000E24A4` | `000E24A5` `debrisinteriorwoodwindowboards05` | none found |
 
 ## A9 day / night results (VLM-INT-001 to -003), measured 2026-11-08 and 09 (#6727)
 

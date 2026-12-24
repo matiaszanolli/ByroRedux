@@ -576,7 +576,7 @@ The RT visibility replaces cascades (VLM-NG-006).
   It is met when every A9 `shaft` cell has a checked-in row naming, per
   volume, the exterior counterpart found, or "none found" with the probe
   that looked. A "none found" row meets this requirement and does not stop
-  the cell's A9 pass counting (§10 Q18). **Partial, 2026-11-29** (records in
+  the cell's A9 pass counting (§10 Q18). *Met 2026-12-24* (records in
   [interior shaft openings](../engine/interior-shaft-openings.md) and the
   [Nellis noon-ray A/B](../audits/M55_LIGHTING_GATES_2026-11-15.md#nellis-noon-ray-provenance-2026-11-29)):
 
@@ -586,7 +586,8 @@ The RT visibility replaces cascades (VLM-NG-006).
   | `ConcordMuseum01` | 10 of 10 shaft boxes ([record](../engine/interior-shaft-openings.md#concord-museum-window-shaft-geometry-2026-11-29)) | Balcony panes found, with opaque backing ([record](../engine/interior-shaft-openings.md#commonwealth-facade-correspondence-2026-11-29)); boarded window open | Not recorded |
   | `CambridgePD01` | 6 of 6 shafts, 3 panes ([record](../engine/interior-shaft-openings.md#cambridge-police-station-shaft-and-facade-geometry-2026-11-29)) | None found by the door projections | Not recorded |
   | `UniversityPoint01` | 4 of 4 shafts, boarded and solid-backed ([record](../engine/interior-shaft-openings.md#university-point-shaft-geometry-and-noon-response-2026-11-29)) | None found by the door projections | Show Sky rays that miss the panes |
-  | `DBTechHighSchool01`, `zInstituteRotunda`, `TrinityTower01` | Not started | — | Not recorded |
+  | `zInstituteRotunda` | 6 of 6 shafts ([record](../engine/interior-shaft-openings.md#db-technical-high-school-trinity-tower-and-institute-rotunda-openings-2026-12-24-6727)) | CIT rotunda facade window sheets, by authored placement | Not recorded |
+  | `DBTechHighSchool01`, `TrinityTower01` | 76 of 76 and 12 of 12 shafts ([record](../engine/interior-shaft-openings.md#db-technical-high-school-trinity-tower-and-institute-rotunda-openings-2026-12-24-6727)) | None found: the placement probe does not separate from displaced points | Not recorded |
 - **VLM-INT-002.** Each listed `shaft` cell MUST pass the day / night
   procedure below through `--bench-hold` + `byro-dbg`, as
   `interior-shafts-content.sh` runs it. A cell with no fog volume or sky
@@ -888,6 +889,12 @@ The published FNV rows of the ROADMAP M55 row (8 of 8 on `090381767`) stand for 
 The owner decided Q21 (option B) the same day: the three hangars are measured frozen on the direct route from searched poses, with an inapplicable door row, and all three pass that ([record](../engine/interior-shaft-openings.md#a9-on-the-nellis-hangars-frozen-with-a-pose-search-prd-q21-2026-12-16-6727)). Phase 3's exit is not met: VLM-INT-001's three FO4 cells and VLM-INT-006's full
 base and DLC ratios are open as before. The owner approved the VLM-INT-002 and -004 wording that Q21 needs
 on 2026-12-24 (revision 72).
+
+*Status, 2026-12-24 (#6727 open).* VLM-INT-001 is met: every A9 `shaft` cell now has its rows. The Nellis
+hangars have no volume to name, and Concord's boarded window (`000308EF`, counterpart unverified) counts as none
+found. The last three FO4 cells rest on an authored-placement probe, weaker than the 2026-11-29 ray probes
+([record](../engine/interior-shaft-openings.md#db-technical-high-school-trinity-tower-and-institute-rotunda-openings-2026-12-24-6727)). Phase 3's exit is still not met: VLM-INT-006's full base
+and DLC ratios are open, and the A9 matrix has not been re-run on one commit since Q21.
 
 **Phase 4 — Aerial perspective.** VLM-AP-001 to -003, in the form Q4
 decides. Exit: A6 and the VLM-AP-001 ridge sweep pass on the FNV and Skyrim
@@ -1226,3 +1233,4 @@ as VLM-NG-006 instead of being reopened.
 | 70 | 2026-12-16 | #6727: A9 re-measured on the Nellis hangars at HEAD. They no longer pass (the marked planes were removed on 2026-12-08); the cause is the pose rule and live light drift, not an absent shaft (frozen, Hangar 1 reads 3.5, 2.5 and 14.8 % on three poses). VLM-INT-001's Nellis row and the Phase 3 status follow. A10 passes at HEAD. No requirement or promise changed; the ROADMAP M55 row gains a note | — |
 | 71 | 2026-12-16 | Owner decided Q21 (#6727): a daylight-backdrop cell, the three Nellis hangars, is measured on the direct route with the world frozen, from poses the script searches for, and its door row is inapplicable. `interior-shafts-content.sh` does that (`BACKDROP`, `screen_poses`) and all three hangars pass (6.40, 1.86 and 99.56 %; the Hangar 2 best pose faces the baked sky and its inward pose reads 58.0 %). VLM-INT-002, VLM-INT-004 and A9's freeze rule are reworded for it; the reworded text awaits the owner's approval. The Phase 3 status follows | claude: revise |
 | 72 | 2026-12-24 | Owner approved revision 71: the VLM-INT-002, VLM-INT-004 and A9 freeze-rule wording that Q21 needs. The Phase 3 status and §10 Q21 follow. No requirement or promise changed | owner: approved |
+| 73 | 2026-12-24 | #6727: VLM-INT-001 met. The last three FO4 cells are inventoried (94 volumes); the Institute rotunda has an exterior counterpart, DB Technical High School and Trinity Tower read none found. The probe is authored placements and CPU rays, with a displaced-point null control. The VLM-INT-001 table and the Phase 3 status follow. No requirement or promise changed | — |
