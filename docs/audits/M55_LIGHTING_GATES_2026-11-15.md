@@ -1075,8 +1075,8 @@ above 4 levels, against +883 / −625 for the first three noons minus the last t
 the later ones. The data do not show a day-night response in the flames and do not
 exclude a small one.
 
-**A gate criterion tested on the matrix frames.** This is analysis only; nothing in
-the script changed. Count only pixels in a coherent blob: take the script's mask
+**A gate criterion tested on the matrix frames.** This ran on the matrix frames; the
+script now carries it as an opt-in gate (next subsection). Count only pixels in a coherent blob: take the script's mask
 (the mean of the two noon captures minus midnight, above the larger of 3 levels and
 twice the noon-repeat p99, luma weights 0.2126, 0.7152 and 0.0722), open it with a
 3×3 element and take the largest 8-connected component as a share of the frame. A
@@ -1096,3 +1096,69 @@ A shaft cell that misses the floor on its first four poses gets up to eight more
 saved as `<tag>_additional_p<k>`. `TrinityTower01` passed only that way on both
 routes: its direct best pose is `_additional_p0` and its door best pose
 `_additional_p7`.
+
+### The coherent-blob gate as an opt-in prototype, 2026-12-24
+
+`2192ae8df` puts the criterion above into `interior-shafts-content.sh` as
+`BYRO_INTERIOR_GATE=blob`. The verdict then reads each pose's largest blob
+(`lib/coherent_blob.py`: a 3×3 opening, then the largest 8-connected component, as a
+share of the frame) against `BYRO_INTERIOR_BLOB_MIN`, default 0.05 %. The default
+stays the pixel count at 0.1 %, so no existing verdict moves, and `results.json`
+carries both `region_frac` and `blob_frac` on every pose in either mode. The pose
+search for the backdrop cells still ranks by pixel count.
+
+**Offline replay.** Over the 164 poses of the matrix above, the new code reproduces
+the recorded `region_frac` on every pose, its `blob_frac` equals `scipy.ndimage` on
+every pose, and exactly one verdict differs: `HillgrundsTomb01` direct, fail to pass.
+The helper also matches `scipy` on 336 random masks.
+
+**Live runs.** Matrix binary, direct route, headless, one engine at a time, with
+`BYRO_INTERIOR_GATE=blob`: two `HillgrundsTomb01` runs and one `TrinityTower01` run
+exited 0 and passed. `HillgrundsTomb01` has now been run four times on that binary
+and route (pose 0 is the best pose in all four):
+
+| Run | Pixel count (floor 0.1 %) | Largest blob (floor 0.05 %) |
+|---|---|---|
+| matrix, 12-24 | 0.195 % (fails) | 0.031 % |
+| repeat | 0.239 % (fails) | 0.038 % |
+| blob run 1 | 0.042 % (passes) | 0.008 % |
+| blob run 2 | 0.213 % (fails) | 0.0496 % |
+
+The pixel count fails three of four runs of one cell on one binary. The blob count
+passes all four, but run 2 sits 0.8 % under its floor.
+
+**`TrinityTower01` direct, matrix against the live run.** Both runs load the same 6,742
+entities and 59 volumes (12 `LightShaft`, 47 `Homogeneous`). Region share, largest
+blob and the noon-repeat p99, per pose:
+
+| Pose | Matrix | Live run |
+|---|---|---|
+| 4 (`cam.tp 7648`) | 0.575 % / 0.067 % / 5.07 | 0.000 % / 0.000 % / 10.07 |
+| 5 (`cam.tp 7684`) | 0.426 % / 0.117 % / 3.79 | 0.435 % / 0.123 % / 3.79 |
+| 9 (`cam.tp 7830`) | 0.000 % / 0.000 % / 18.00 | 0.131 % / 0.117 % / 3.72 |
+
+The other nine poses read a blob of at most 0.006 % in both runs.
+
+Pose 5 reproduces. Its mask has four components at the same rows (y 567 to 610) across
+x 551 to 737 in both runs, and 89 % to 91 % of each run's opened mask lies within 4
+pixels of the other's. Inside it noon reads about 17 and midnight about 8, and the two
+noon captures differ by 0.7 to 1.4 levels. Poses 4 and 9 do not reproduce: their
+noon-repeat p99, and so the threshold (twice it), differs between runs (pose 4 from
+5.07 to 10.07, pose 9 from 18.00 to 3.72), because a shaft cell runs with live systems.
+Pose 4's mask is a thin bright rail and speckle. Pose 9's blob is a 44×30 pixel patch
+on a banded volume (noon about 48, midnight about 40) that holds within a run; whether
+it is a volume's day-night response is not established. By pixel count the matrix's
+best pose for this cell was the unreliable pose 4; by blob count both runs choose pose
+5 (0.117 % and 0.123 %).
+
+**What the numbers leave open.** The sealed side reaches 0.050 % over the four
+`HillgrundsTomb01` runs (the 0.5 s probe replay reached 0.068 % at the same pose) and
+0.022 % or less on every other sealed control (one run each). The shaft side is 0.117 %
+and 0.123 % for `TrinityTower01` direct and at least 0.87 % for every other shaft cell
+(one run each). The default floor of 0.05 % leaves 1.01 times below it on the worst
+`HillgrundsTomb01` run and 2.3 to 2.5 times above it on `TrinityTower01`. A floor near
+0.08 % would leave about 1.5 to 1.6 times on both sides of the live readings, and 1.2
+times over the probe replay's 0.068 %. That rests on four runs of one sealed control
+and two of one thin shaft, on one commit and one machine, so it does not set a
+threshold. Whether to adopt the blob count, at which floor, or to change the cell's
+role is the owner's decision. PRD VLM-INT-002's wording is unchanged.

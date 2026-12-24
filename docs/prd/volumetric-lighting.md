@@ -900,8 +900,11 @@ failure is the Skyrim sealed control `HillgrundsTomb01`: 0.19 % on its first pos
 0.1 % floor, 0.0069 % through the door, and the changed pixels of the two runs barely overlap (16 shared pixels between sets of 1,511 and 2,512),
 and the band is the repeat noise of the cell's 42 flame and warp fog volumes: moving them away removes it, and the gate's
 p99 noise estimate does not bound it ([record](../audits/M55_LIGHTING_GATES_2026-11-15.md#what-draws-the-hillgrundstomb01-band-2026-12-24)).
-Phase 3's exit is still not met: the direct route fails a listed cell, and VLM-INT-006's full base and DLC
-ratios are open. How to treat the control is the owner's call.
+An opt-in coherent-blob gate (`BYRO_INTERIOR_GATE=blob`, `2192ae8df`; the default is unchanged) passes the cell on all four
+direct runs, at 0.008 % to 0.050 % against a 0.05 % floor, where the pixel count fails three of the four; `TrinityTower01`
+holds at 0.117 % and 0.123 % on one reproducible pose, and the floor is not settled ([record](../audits/M55_LIGHTING_GATES_2026-11-15.md#the-coherent-blob-gate-as-an-opt-in-prototype-2026-12-24)).
+Phase 3's exit is still not met: the direct route fails a listed cell under the default gate, and VLM-INT-006's full base and DLC
+ratios are open. How to treat the control, and which gate to use, is the owner's call.
 
 **Phase 4 — Aerial perspective.** VLM-AP-001 to -003, in the form Q4
 decides. Exit: A6 and the VLM-AP-001 ridge sweep pass on the FNV and Skyrim
@@ -1243,3 +1246,4 @@ as VLM-NG-006 instead of being reopened.
 | 73 | 2026-12-24 | #6727: VLM-INT-001 met. The last three FO4 cells are inventoried (94 volumes); the Institute rotunda has an exterior counterpart, DB Technical High School and Trinity Tower read none found. The probe is authored placements and CPU rays, with a displaced-point null control. The VLM-INT-001 table and the Phase 3 status follow. No requirement or promise changed | — |
 | 74 | 2026-12-24 | #6727: A9 re-run on one commit since Q21 (`b36be2a8c`, copied binaries, FNV from the vanilla view). Direct route 20 of 21 scored rows, door route 16 of 16, A10 passes. The Skyrim sealed control `HillgrundsTomb01` fails on the direct route twice (0.19 %, 0.24 %) and passes through the door. Phase 3 status follows; no requirement or promise changed | — |
 | 75 | 2026-12-24 | #6727: the `HillgrundsTomb01` band is traced. It is the repeat noise of the cell's 42 flame and warp fog volumes: moving them away makes the frame repeatable and the reading 0.0000 %, and the p99 noise estimate does not bound a tail under 1 % of the frame. Whether the flames also carry a small day-night response is unsettled. A coherent-blob count is tested on the matrix frames as a candidate gate; nothing is changed. The Phase 3 status follows; no requirement or promise changed | — |
+| 76 | 2026-12-24 | #6727: the coherent-blob count is built as an opt-in gate in the A9 script (`BYRO_INTERIOR_GATE=blob`, `2192ae8df`); the default gate and every existing verdict are unchanged. Four direct runs of `HillgrundsTomb01`: the pixel count reads 0.195 %, 0.239 %, 0.042 % and 0.213 % (three fail the 0.1 % floor), the largest blob 0.031 %, 0.038 %, 0.008 % and 0.0496 % (all pass a 0.05 % floor, the last by 0.8 %). `TrinityTower01` direct: one pose reproduces across the matrix and a live run (blob 0.117 % and 0.123 %); the matrix's best pose by pixel count did not reproduce. Which gate and floor to use is open. The Phase 3 status follows; no requirement or promise changed | — |
