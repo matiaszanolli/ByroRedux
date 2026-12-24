@@ -26,6 +26,14 @@
 #
 # MIN_REGION_FRAC keeps a handful of hot pixels from passing: 0.1 % of a 1280x720 frame is 921 pixels.
 #
+# Prototype (#6727), opt-in: `BYRO_INTERIOR_GATE=blob` judges the largest coherent blob of that mask instead of its
+# pixel count. Every pose records `blob_frac` either way: the mask opened with a 3x3 square, its largest 8-connected
+# component, as a share of the frame (lib/coherent_blob.py). Speckle from a noisy fire volume can put a few hundred
+# scattered pixels over the threshold on some runs, which the pixel count cannot tell from a shaft; a shaft is one
+# region. A cell passes the blob gate at MIN_BLOB_FRAC (0.05 % of the frame, 460 pixels). The default stays the
+# pixel count, and that threshold is one matrix's evidence (docs/audits/M55_LIGHTING_GATES_2026-11-15.md, "A9
+# interior matrix on one commit since Q21"): the Volumetric Lighting PRD, VLM-INT-002, still states the pixel count.
+#
 # A shaft cell that fails the initial four poses is also measured at its remaining shaft or aperture volumes.
 # Reading a FAIL means no sampled pose showed a sun-driven change in the medium. For a cell whose volumes
 # are all fixture-beam cones beside local lights (the inventory
@@ -55,6 +63,8 @@
 #   BYRO_INTERIOR_ONLY  comma-separated cell ids to run instead of the whole list.
 #   BYRO_INTERIOR_LOG   optional RUST_LOG filter; retain app_step=info for door transitions.
 #   BYRO_CLOUD_SEED     repeatable outdoor cloud field (default 0).
+#   BYRO_INTERIOR_GATE  region (default: the VLM-INT-002 pixel count) or blob (the coherent-blob prototype above);
+#   BYRO_INTERIOR_BLOB_MIN  the blob gate's floor as a fraction of the frame (default 0.0005), to try another one.
 #   BYRO_BENCH_HOLD_FREEZE_SIM=1 pauses world systems during direct-route captures. The script sets it itself for
 #   every direct-route `sealed` control and every BACKDROP cell (the controls are the negative control, a passing
 #   BACKDROP cell the positive one); a hand-set value applies to all cells. Door routes require live world systems.
@@ -101,6 +111,7 @@ from PIL import Image
 
 ROOT = Path(os.environ["BYRO_ROOT"])
 sys.path.insert(0, str(ROOT / "docs/smoke-tests/lib"))
+from coherent_blob import largest_blob_frac
 from engine_process import HELD_NOTICE, port_refusal
 BIN, DBG, OUT = os.environ["BYRO_BIN"], os.environ["BYRO_DBG"], Path(os.environ["BYRO_OUT"])
 PORT0 = int(os.environ["BYRO_PORT0"])
@@ -113,6 +124,11 @@ if ROUTE == "door" and os.environ.get("BYRO_BENCH_HOLD_FREEZE_SIM") == "1":
     sys.exit("door route requires live world systems; unset BYRO_BENCH_HOLD_FREEZE_SIM")
 
 MIN_REGION_FRAC = 0.001      # 0.1 % of the frame
+MIN_BLOB_FRAC = float(os.environ.get("BYRO_INTERIOR_BLOB_MIN", "0.0005"))  # 0.05 % of the frame: the blob gate's floor (prototype)
+GATE = os.environ.get("BYRO_INTERIOR_GATE", "region")
+if GATE not in ("region", "blob"):
+    sys.exit(f"BYRO_INTERIOR_GATE must be region or blob, not {GATE!r}")
+GATE_FIELD, GATE_MIN = ("blob_frac", MIN_BLOB_FRAC) if GATE == "blob" else ("region_frac", MIN_REGION_FRAC)
 MIN_THRESHOLD = 3.0          # luma levels
 NOISE_FACTOR = 2.0           # VLM-INT-002: "more than twice the noise of a repeated noon capture"
 TIME_SETTLE_S = 12           # the time-of-day change blends in over seconds
@@ -295,7 +311,7 @@ def measure(port, tag, targets):
         region = d > thr
         frozen = bool(np.array_equal(a, mid) and np.array_equal(a, c) and a.mean() > 1.0)
         res.append({"pose": pose_label(target), "noise_p99": round(noise, 2), "threshold": round(thr, 2),
-                    "region_frac": float(region.mean()),
+                    "region_frac": float(region.mean()), "blob_frac": float(largest_blob_frac(region)),
                     "region_mean_delta": float(d[region].mean()) if region.any() else 0.0,
                     "max_delta": float(d.max()), "noon_mean": float(a.mean()), "mid_mean": float(mid.mean()),
                     "camera_moved": moved, "frozen": frozen})
@@ -528,21 +544,22 @@ def run_cell(i, game, profile, cell, role, note):
         poses = targets
         res = measure(port, tag, poses)
         rec["poses"] = res
-        best = max(res, key=lambda r: r["region_frac"])
-        if role == "shaft" and best["region_frac"] < MIN_REGION_FRAC:
+        rec["gate"] = GATE
+        best = max(res, key=lambda r: r[GATE_FIELD])
+        if role == "shaft" and best[GATE_FIELD] < GATE_MIN:
             remaining = [target for target in pick_targets(inv, len(inv["volumes"])) if target not in targets]
             if remaining:
                 res.extend(measure(port, f"{tag}_additional", remaining))
-                best = max(res, key=lambda r: r["region_frac"])
+                best = max(res, key=lambda r: r[GATE_FIELD])
         rec["best"] = best
         if any(r["frozen"] for r in res) or any(r["camera_moved"] for r in res):
             rec["status"] = "invalid"
             rec["why"] = "frozen frame" if any(r["frozen"] for r in res) else "the camera moved between captures"
             return rec
         if role in ("shaft", "gap"):
-            ok = best["region_frac"] >= MIN_REGION_FRAC
+            ok = best[GATE_FIELD] >= GATE_MIN
         else:
-            ok = all(r["region_frac"] < MIN_REGION_FRAC for r in res)
+            ok = all(r[GATE_FIELD] < GATE_MIN for r in res)
         if role == "gap":
             # A known gap: reported, never failing the run. It closes when the engine gives the sun a medium.
             rec["status"] = "GAP-CLOSED" if ok else "GAP-OPEN"
@@ -599,12 +616,13 @@ for r in records:
               f"portal={inv['portal_radiance']} ext_max={inv['extinction_max']:.4f}")
 if not INVENTORY_ONLY:
     print()
-    print("VLM-INT-002 / -003 day-night (noon minus midnight, pixels above max(3, 2 x repeat p99))")
+    print("VLM-INT-002 / -003 day-night (noon minus midnight, pixels above max(3, 2 x repeat p99)); "
+          + ("verdict by the coherent-blob prototype (BYRO_INTERIOR_GATE=blob)" if GATE == "blob" else "verdict by the pixel count"))
     for r in records:
         b = r.get("best")
         if b:
             print(f"  {r['status']:4s} {r['game']:4s} {r['cell']:26s} {r['role']:6s} region {100*b['region_frac']:.2f}% "
-                  f"mean dL {b['region_mean_delta']:.1f} max dL {b['max_delta']:.1f} noise p99 {b['noise_p99']:.2f}  [{b['pose']}]")
+                  f"blob {100*b['blob_frac']:.3f}% mean dL {b['region_mean_delta']:.1f} max dL {b['max_delta']:.1f} noise p99 {b['noise_p99']:.2f}  [{b['pose']}]")
         else:
             print(f"  {r.get('status','?'):4s} {r['game']:4s} {r['cell']:26s} {r['role']:6s} {r.get('why','')}")
     print()

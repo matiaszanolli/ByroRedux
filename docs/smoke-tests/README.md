@@ -58,6 +58,7 @@ runs VLM-INT-004: each cell is left through its exit door and re-entered through
 loads slowly, so the wait for it is up to five minutes). `no-route` fails the run like any other unmeasured cell; the
 owner-approved direct-only controls report `N/A` and are not counted. The run also exits `77` when no counted cell got
 past boot.
+`BYRO_INTERIOR_GATE=blob` is an opt-in prototype (#6727) that judges the largest coherent blob of the day / night mask (opened with a 3×3 square, 8-connected, as a share of the frame; `lib/coherent_blob.py`) in place of its pixel count, with a floor of 0.05 % that `BYRO_INTERIOR_BLOB_MIN` overrides. Every run records `blob_frac` beside `region_frac`; the default verdict is still the pixel count.
 `--inventory-only` stops after the inventory;
 `BYRO_INTERIOR_ONLY=<cell,...>` runs chosen cells. Needs the games' data, a display or `xvfb-run`, a Vulkan device and
 Python with numpy and Pillow; it takes about half an hour. Captures, logs and `results.json` stay in the printed directory.
