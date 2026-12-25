@@ -2670,3 +2670,223 @@ fn no_production_source_redeclares_the_player_reference_or_currency_form() {
         found.join("\n")
     );
 }
+
+/// The `.rs` files `source` pulls into the build through `include!("x.rs")`,
+/// `#[path = "x.rs"]` and `mod x;` (also inside inline `mod x { … }` blocks),
+/// each with whether its own child modules sit beside it, as for `mod.rs`.
+/// `file_dir` is where `source` lives; `child_dir` is where its `mod x;` resolves.
+fn linked_sources(
+    source: &str,
+    file_dir: &std::path::Path,
+    child_dir: &std::path::Path,
+) -> Vec<(std::path::PathBuf, bool)> {
+    let mut found = Vec::new();
+    let mut mounted: Option<String> = None;
+    // Open inline modules as (indentation, name); rustfmt closes each with a
+    // `}` at the indentation of its `mod` line.
+    let mut inline: Vec<(usize, String)> = Vec::new();
+    for raw in source.lines() {
+        let mut line = raw.trim();
+        let indent = raw.len() - raw.trim_start().len();
+        if line.starts_with("//") {
+            continue;
+        }
+        if line == "}" && inline.last().is_some_and(|(open, _)| *open == indent) {
+            inline.pop();
+            continue;
+        }
+        if let Some((_, rest)) = line.split_once("include!(\"") {
+            if let Some((path, _)) = rest.split_once('"') {
+                found.push((file_dir.join(path), true));
+            }
+        }
+        // Attributes may share the line with the `mod` they apply to.
+        while line.starts_with("#[") {
+            if let Some(rest) = line.strip_prefix("#[path = \"") {
+                mounted = rest.split_once('"').map(|(path, _)| path.to_string());
+            }
+            line = line.split_once(']').map_or("", |(_, rest)| rest.trim_start());
+        }
+        if line.is_empty() {
+            continue;
+        }
+        let item = match line.strip_prefix("pub") {
+            Some(rest) if rest.starts_with('(') => {
+                rest.split_once(')').map_or("", |(_, item)| item)
+            }
+            Some(rest) => rest,
+            None => line,
+        };
+        let path = mounted.take();
+        let Some(rest) = item.trim_start().strip_prefix("mod ") else {
+            continue;
+        };
+        let dir = inline
+            .iter()
+            .fold(child_dir.to_path_buf(), |dir, (_, name)| dir.join(name));
+        if let Some((name, _)) = rest.split_once(';') {
+            let name = name.trim().trim_start_matches("r#");
+            match path {
+                // Outside an inline block a path is relative to the file's own directory.
+                Some(path) if inline.is_empty() => found.push((file_dir.join(path), true)),
+                Some(path) => found.push((dir.join(path), true)),
+                None => {
+                    found.push((dir.join(format!("{name}.rs")), false));
+                    found.push((dir.join(name).join("mod.rs"), true));
+                }
+            }
+        } else if let Some(name) = rest.strip_suffix('{') {
+            inline.push((indent, name.trim().to_string()));
+        }
+    }
+    found
+}
+
+/// The root files of a package's Cargo targets: the auto-discovered layout plus
+/// every `path = "….rs"` its manifest names.
+fn cargo_target_roots(package: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut roots: Vec<_> = ["build.rs", "src/lib.rs", "src/main.rs"]
+        .iter()
+        .map(|file| package.join(file))
+        .collect();
+    for dir in ["src/bin", "examples", "tests", "benches"] {
+        let Ok(entries) = std::fs::read_dir(package.join(dir)) else {
+            continue;
+        };
+        for path in entries.flatten().map(|entry| entry.path()) {
+            if path.is_dir() {
+                roots.push(path.join("main.rs"));
+            } else {
+                roots.push(path);
+            }
+        }
+    }
+    let manifest = std::fs::read_to_string(package.join("Cargo.toml")).unwrap_or_default();
+    roots.extend(manifest.lines().filter_map(|line| {
+        let value = line.trim().strip_prefix("path")?.trim_start().strip_prefix('=')?;
+        let path = value.trim().trim_matches('"');
+        path.ends_with(".rs").then(|| package.join(path))
+    }));
+    roots.retain(|root| root.extension().is_some_and(|ext| ext == "rs") && root.is_file());
+    roots
+}
+
+/// The `.rs` files under `package` that no Cargo target reaches.
+fn uncompiled_sources(package: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let canonical = |path: &std::path::Path| path.canonicalize().ok();
+    let mut reached = std::collections::HashSet::new();
+    // (file, whether its child modules sit beside it, as for `mod.rs`)
+    let mut open: Vec<_> = cargo_target_roots(package)
+        .iter()
+        .filter_map(|root| canonical(root))
+        .map(|root| (root, true))
+        .collect();
+    while let Some((file, beside)) = open.pop() {
+        if !reached.insert(file.clone()) {
+            continue;
+        }
+        let Ok(source) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        let file_dir = file.parent().expect("a source file has a directory");
+        let is_mod_rs = beside || file.file_name().is_some_and(|name| name == "mod.rs");
+        let child_dir = if is_mod_rs {
+            file_dir.to_path_buf()
+        } else {
+            file.with_extension("")
+        };
+        open.extend(
+            linked_sources(&source, file_dir, &child_dir)
+                .into_iter()
+                .filter_map(|(linked, beside)| Some((canonical(&linked)?, beside))),
+        );
+    }
+    let mut orphans = Vec::new();
+    visit_workspace_rs_files(package, &mut |path, _| {
+        if canonical(path).is_some_and(|path| !reached.contains(&path)) {
+            orphans.push(path.to_path_buf());
+        }
+    });
+    orphans.sort();
+    orphans
+}
+
+/// #8087 (second occurrence of #8002's class) — a `.rs` file no `mod` line
+/// reaches is never compiled, so it can cite requirement IDs and fail to build
+/// for weeks while reading as shipped code.
+#[test]
+fn every_rust_source_file_is_compiled() {
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut packages = vec![manifest.to_path_buf()];
+    for group in ["../crates", "../tools"] {
+        let entries = std::fs::read_dir(manifest.join(group)).expect("workspace member directory");
+        packages.extend(
+            entries
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| path.join("Cargo.toml").is_file()),
+        );
+    }
+    let orphans: Vec<String> = packages
+        .iter()
+        .flat_map(|package| uncompiled_sources(package))
+        .map(|path| path.display().to_string())
+        .collect();
+    assert!(
+        orphans.is_empty(),
+        "{} `.rs` file(s) no Cargo target reaches, so they are never compiled — \
+         declare each with a `mod` line or delete it (#8087):\n{}",
+        orphans.len(),
+        orphans.join("\n"),
+    );
+}
+
+#[test]
+fn the_uncompiled_source_scan_follows_every_mount_and_names_the_rest() {
+    let package = std::env::temp_dir().join(format!("byro-orphan-scan-{}", std::process::id()));
+    let write = |file: &str, lines: &[&str]| {
+        let path = package.join(file);
+        std::fs::create_dir_all(path.parent().expect("fixture dir")).expect("fixture dir");
+        std::fs::write(path, lines.join("\n")).expect("fixture file");
+    };
+    write("Cargo.toml", &["[[example]]", "path = \"examples/census/run.rs\""]);
+    write(
+        "src/lib.rs",
+        &["pub(crate) mod plain;", "#[cfg(test)] mod folder;", "// mod commented;"],
+    );
+    write(
+        "src/plain.rs",
+        &[
+            "mod child;",
+            "#[cfg(test)]",
+            "#[path = \"mounted.rs\"]",
+            "mod tests;",
+            "mod inline {",
+            "    mod nested;",
+            "}",
+            "mod after;",
+        ],
+    );
+    write("src/plain/inline/nested.rs", &[""]);
+    write("src/plain/after.rs", &[""]);
+    write("src/plain/child.rs", &[""]);
+    write("src/mounted.rs", &["mod beside;"]);
+    write("src/beside.rs", &[""]);
+    write("src/folder/mod.rs", &["include!(\"pasted.rs\");"]);
+    write("src/folder/pasted.rs", &[""]);
+    write("examples/census/run.rs", &[""]);
+    write("src/commented.rs", &[""]);
+    write("src/orphan.rs", &["mod only_from_the_orphan;"]);
+    write("src/orphan/only_from_the_orphan.rs", &[""]);
+
+    let found = uncompiled_sources(&package);
+    let found: Vec<_> = found
+        .iter()
+        .map(|path| path.strip_prefix(&package).expect("inside the fixture"))
+        .collect();
+    std::fs::remove_dir_all(&package).expect("fixture cleanup");
+
+    // Path order: the `orphan/` directory sorts before `orphan.rs`.
+    let expected = ["src/commented.rs", "src/orphan/only_from_the_orphan.rs", "src/orphan.rs"];
+    assert_eq!(found, expected.map(std::path::Path::new));
+}
