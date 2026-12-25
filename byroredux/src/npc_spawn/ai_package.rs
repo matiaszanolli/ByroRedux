@@ -991,7 +991,8 @@ pub(crate) fn clear_ambient_behavior(world: &World, actor: EntityId) {
     // package's when the package started it: a scripted `UseWeapon` volley
     // must survive an unrelated handover. Decided before the marker below goes.
     if world.has::<UseWeaponPackageStarted>(actor) {
-        remove_component::<crate::systems::script_requests::UseWeaponRun>(world, actor);
+        // #8109 — ending the run, not removing it, stands a reloading actor back up.
+        crate::systems::script_requests::end_run(world, actor);
     }
     for remove in AMBIENT_COMPONENT_REMOVERS {
         remove(world, actor);

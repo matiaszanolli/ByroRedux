@@ -63,7 +63,9 @@ pub(crate) fn use_weapon_system(world: &World, dt: f32) {
         if let Some(mut runs) = world.query_mut::<UseWeaponRun>() {
             for (actor, request) in asked {
                 log::info!("UseWeapon: actor {actor} uses {:08X} on {:08X} x{}", request.weapon, request.target, request.shots);
-                runs.insert(actor, UseWeaponRun { request, cooldown: 0.0, waited: 0.0, volley_fired: 0, crouch: None });
+                // #8109 — a volley paused mid-reload still owes the actor its animation.
+                let crouch = runs.get(actor).and_then(|run| run.crouch);
+                runs.insert(actor, UseWeaponRun { request, cooldown: 0.0, waited: 0.0, volley_fired: 0, crouch });
             }
         } else {
             log::warn!("UseWeapon: the volley storage is not registered");
@@ -240,7 +242,7 @@ pub(crate) fn use_weapon_system(world: &World, dt: f32) {
         };
         // AIP-UW-006: the pause is the reload, so the actor takes its crouched pose through it.
         let crouch = if volley_done && options.crouch_to_reload {
-            crouch_to_reload(world, actor, weapon)
+            crouch_to_reload(world, actor, weapon, run.crouch).or(run.crouch)
         } else {
             run.crouch
         };
@@ -253,8 +255,9 @@ pub(crate) fn use_weapon_system(world: &World, dt: f32) {
 
 /// AIP-UW-006 — park the actor on its crouched (sneak) reload pose for the pause between volleys. `None`
 /// when the weapon's animation class ships no reload clip, the archive provider resolved none for this cell,
-/// or the actor has no animation storage: the pose is presentation, never a gate on firing.
-fn crouch_to_reload(world: &World, actor: EntityId, weapon: Option<&ItemKind>) -> Option<CrouchReload> {
+/// or the actor has no animation storage: the pose is presentation, never a gate on firing. `held` is the
+/// pose still owed from an earlier pause: an actor back on that clip hands the same animation on (#8109).
+fn crouch_to_reload(world: &World, actor: EntityId, weapon: Option<&ItemKind>, held: Option<CrouchReload>) -> Option<CrouchReload> {
     let ItemKind::Weapon { anim_type, .. } = weapon? else {
         return None;
     };
@@ -267,7 +270,10 @@ fn crouch_to_reload(world: &World, actor: EntityId, weapon: Option<&ItemKind>) -
     if let Some(root) = current.and_then(|(_, _, _, root)| root) {
         pose = pose.with_root(root);
     }
-    let previous = current.map(|(clip, speed, local_time, _)| (clip, speed, local_time));
+    let previous = match held {
+        Some(held) if current.is_some_and(|(clip, ..)| clip == held.handle) => held.previous,
+        _ => current.map(|(clip, speed, local_time, _)| (clip, speed, local_time)),
+    };
     match players.get_mut(actor) {
         Some(player) => *player = pose,
         None => {
@@ -278,7 +284,8 @@ fn crouch_to_reload(world: &World, actor: EntityId, weapon: Option<&ItemKind>) -
 }
 
 /// Hand the actor back the animation it held before the crouched reload pose, if it still holds that pose. A
-/// player given something else meanwhile (a walk clip, a scripted idle) is left alone.
+/// player given something else meanwhile (a walk clip, a scripted idle) is left alone, and the record is kept:
+/// that writer hands back the reload pose it found (#8109).
 fn stand_from_reload(world: &World, actor: EntityId, crouch: Option<CrouchReload>) -> Option<CrouchReload> {
     let crouch = crouch?;
     let mut players = world.query_mut::<AnimationPlayer>()?;
@@ -286,7 +293,7 @@ fn stand_from_reload(world: &World, actor: EntityId, crouch: Option<CrouchReload
         .get(actor)
         .map(|player| (player.clip_handle, player.root_entity))?;
     if clip_handle != crouch.handle {
-        return None;
+        return Some(crouch);
     }
     match crouch.previous {
         Some((clip, speed, local_time)) => {
@@ -312,7 +319,8 @@ fn store_run(world: &World, actor: EntityId, run: UseWeaponRun) {
     }
 }
 
-fn end_run(world: &World, actor: EntityId) {
+/// Drop `actor`'s volley. Every removal goes through here (#8109).
+pub(crate) fn end_run(world: &World, actor: EntityId) {
     // AIP-UW-006: a volley that ends mid-pause gives the actor its animation back.
     let crouch = world.get::<UseWeaponRun>(actor).and_then(|run| run.crouch);
     stand_from_reload(world, actor, crouch);
@@ -763,6 +771,56 @@ mod tests {
             IDLE,
             "Crouch To Reload unauthored: no crouched pose"
         );
+    }
+
+    /// A shooter with `Crouch To Reload`, on its own idle, one volley into the pause.
+    fn paused_crouching_shooter() -> (World, EntityId) {
+        let crouching = UseWeaponOptions { volley_shots: 1, pause_secs: 5.0, crouch_to_reload: true, ..Default::default() };
+        let (mut world, actor) = volley_world(Vec3::new(10.0, 0.0, 0.0), 1, 6, crouching);
+        world.register::<AnimationPlayer>();
+        world.insert_resource(crate::components::SneakReloadClips([(0u8, (21, 1.0))].into_iter().collect()));
+        world.insert(actor, AnimationPlayer::new(7));
+        use_weapon_system(&world, 0.016);
+        assert_eq!(clip_of(&world, actor), 21, "the pause holds the crouched pose");
+        (world, actor)
+    }
+
+    fn clip_of(world: &World, actor: EntityId) -> u32 {
+        world.get::<AnimationPlayer>(actor).map(|player| player.clip_handle).unwrap()
+    }
+
+    /// #8109 -- a package handover in the pause stands the actor up with the run it drops.
+    #[test]
+    fn a_handover_in_the_reload_pause_hands_the_animation_back() {
+        let (mut world, actor) = paused_crouching_shooter();
+        world.register::<byroredux_core::ecs::components::UseWeaponPackageStarted>();
+        world.insert(actor, byroredux_core::ecs::components::UseWeaponPackageStarted);
+        crate::npc_spawn::ai_package::clear_ambient_behavior(&world, actor);
+        assert!(!world.has::<UseWeaponRun>(actor));
+        assert_eq!(clip_of(&world, actor), 7);
+    }
+
+    /// #8109 -- a new volley over a paused one, and a writer that borrows the player across the pause's end
+    /// and hands the pose back, both keep the animation the actor is owed.
+    #[test]
+    fn a_reload_pose_record_survives_a_new_volley_and_a_borrowed_player() {
+        let (mut world, actor) = paused_crouching_shooter();
+        let request = world.get::<UseWeaponRun>(actor).unwrap().request;
+        world.insert(actor, request);
+        use_weapon_system(&world, 0.016);
+        use_weapon_system(&world, 5.01);
+        world.resource_mut::<byroredux_scripting::PendingTrapHits>().0.clear();
+        let owed = world.get::<UseWeaponRun>(actor).unwrap().crouch.unwrap().previous.map(|(clip, ..)| clip);
+        assert_eq!(owed, Some(7), "never the reload pose itself");
+
+        // Another clip holds the player as the pause ends, then hands the reload pose back.
+        let (mut world, actor) = paused_crouching_shooter();
+        world.get_mut::<UseWeaponRun>(actor).unwrap().request.options.crouch_to_reload = false;
+        world.get_mut::<AnimationPlayer>(actor).unwrap().clip_handle = 9;
+        use_weapon_system(&world, 5.01);
+        world.get_mut::<AnimationPlayer>(actor).unwrap().clip_handle = 21;
+        use_weapon_system(&world, 5.01);
+        assert_eq!(clip_of(&world, actor), 7, "the record outlived the borrow");
     }
 
     /// #7234 -- a script's UseWeapon strike carries the fired weapon's Resist Normal Weapons flag, as a wielded weapon's
