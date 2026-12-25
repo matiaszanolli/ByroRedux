@@ -70,7 +70,7 @@ layout(std430, set = 2, binding = 0) coherent buffer RadianceCacheBuffer {
     //   vec4 normalDir;       // surface normal direction (oct-encoded, xyz) + confidence (w)
     //   uint key;             // hashed (level, quantized position); 0 = empty
     //   uint age;             // last-resolve frame; stale when cacheFrame - age > staleFrames
-    //   uint pad0, pad1;      // pad0 holds the key the resolved average belongs to (§8)
+    //   uint pad0, pad1;      // pad0: key of the resolved average (§8); pad1: this frame's update claim (§7)
     //   uvec4 pad2;           // spare, to the 64 B stride
 } radianceCache;
 ```
@@ -211,6 +211,11 @@ Each frame, the update pass traces paths from a **sparse subset** of visible sur
   shader](../audits/RCG_phase1_launch_order_fix_2026-12-17.md)); it costs the update pass 0.005 to 0.029 ms on the box rung and an FNV
   exterior ([cost](../audits/RCG_phase1_launch_order_cost_2026-12-17.md)). A CPU mirror in
   `vulkan/radiance_cache.rs` pins that every block is still traced once.
+- **One voxel per slot per frame**: before writing, the update swaps its key into the entry's
+  `pad1` if the word is 0, and gives up if another key holds it, so two voxels hashing to one slot
+  cannot leave one's key with the other's radiance (#8100). Writers for the same voxel all pass, so
+  which of its samples survives is unchanged. The resolve pass resets the word. The atomic's cost
+  has not been measured.
 - **Same scene as the main pass**: the update shader includes the same hit and coverage code as
   `triangle.frag`'s path walk — same TLAS masks, same alpha-coverage test, same glass handling
   (RCG-UPD-004). A contract test pins this.

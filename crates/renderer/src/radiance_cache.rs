@@ -97,7 +97,7 @@ pub fn voxel_edge_per_distance_band(near: f32, far: f32, level_count: u32, sampl
 // Mirrors the per-entry body of `radiance_cache_resolve.comp` (RCG-UPD-002).
 //
 // `radianceCacheUpdateHit` overwrites `radiance` with the raw sample and sets
-// `key` and `age = cacheFrame`; it writes nothing else. The resolved running
+// `key` and `age = cacheFrame`, after claiming `pad1` with its key; it writes nothing else. The resolved running
 // average therefore lives in the fields the update pass never touches:
 // `normal_dir[0..3]` is the average, `normal_dir[3]` the number of samples
 // folded into it (at most `RADIANCE_CACHE_HISTORY_CAP`), and `pad0` the key
@@ -128,12 +128,18 @@ pub enum ResolveOutcome {
     Evicted,
 }
 
-/// What `radianceCacheUpdateHit` does to a slot: the raw sample, the key and
-/// the frame, and nothing else.
-pub fn update_hit(entry: &mut CacheEntry, key: u32, radiance: [f32; 4], frame: u32) {
+/// What `radianceCacheUpdateHit` does to a slot: claim it for this frame, then
+/// write the raw sample, the key and the frame. Returns false, writing nothing,
+/// when another voxel already holds the claim.
+pub fn update_hit(entry: &mut CacheEntry, key: u32, radiance: [f32; 4], frame: u32) -> bool {
+    if entry.pad1 != 0 && entry.pad1 != key {
+        return false;
+    }
+    entry.pad1 = key;
     entry.radiance = radiance;
     entry.key = key;
     entry.age = frame;
+    true
 }
 
 fn is_finite_rgb(v: [f32; 4]) -> bool {
@@ -148,6 +154,7 @@ pub fn resolve_entry(entry: &mut CacheEntry, frame: u32, stale_frames: u32) -> R
     }
     let own_history = entry.pad0 == entry.key && entry.normal_dir[3] >= 1.0;
     let mut live = true;
+    entry.pad1 = 0;
     if entry.age == frame {
         let sample = entry.radiance;
         if is_finite_rgb(sample) {
@@ -405,6 +412,20 @@ mod tests {
 
     fn rgb(entry: &CacheEntry) -> [f32; 3] {
         [entry.radiance[0], entry.radiance[1], entry.radiance[2]]
+    }
+
+    /// #8100: one voxel owns a slot per frame, so a colliding voxel cannot pair
+    /// its key with the other's radiance; resolve releases the claim.
+    #[test]
+    fn a_second_voxel_cannot_write_a_claimed_slot_until_resolve() {
+        let mut e = CacheEntry::default();
+        assert!(update_hit(&mut e, KEY, [1.0; 4], 1));
+        assert!(!update_hit(&mut e, KEY ^ 1, [2.0; 4], 1));
+        assert_eq!((e.key, e.radiance), (KEY, [1.0; 4]));
+        assert!(update_hit(&mut e, KEY, [3.0; 4], 1), "same voxel: last writer still wins");
+        assert_eq!(e.radiance, [3.0; 4]);
+        resolve_entry(&mut e, 1, STALE);
+        assert!(update_hit(&mut e, KEY ^ 1, [2.0; 4], 2));
     }
 
     #[test]

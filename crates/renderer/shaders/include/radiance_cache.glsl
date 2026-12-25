@@ -147,6 +147,10 @@ void radianceCacheUpdateHit(vec3 worldPos, vec3 cameraPos, vec4 radiance) {
     ivec3 qpos = radianceCacheQuantize(worldPos, level);
     uint fullKey = radianceCacheHash(level, qpos);
     uint slot = fullKey & (radianceCache.cacheEntryCount - 1u);
+    // One voxel owns a slot per frame (pad1, reset by resolve): a second voxel
+    // hashing here would leave its key beside the other's radiance (#8100).
+    uint owner = atomicCompSwap(radianceCache.entries[slot].pad1, 0u, fullKey);
+    if (owner != 0u && owner != fullKey) return;
     radianceCache.entries[slot].radiance = radiance;
     radianceCache.entries[slot].key = fullKey;
     radianceCache.entries[slot].age = radianceCache.cacheFrame;

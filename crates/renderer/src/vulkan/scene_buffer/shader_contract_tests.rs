@@ -9155,6 +9155,23 @@ fn the_radiance_cache_update_pass_runs_the_main_pass_walk() {
     assert!(code("radiance_cache_update.comp").contains("radianceCacheUpdateHit(path.surfacePos"));
 }
 
+/// #8100 — the update's three stores are not atomic together, so it claims the slot
+/// for one voxel before them and the resolve pass releases the claim. Without the
+/// release, a slot would stay with its first voxel until the cache is recreated.
+#[test]
+fn the_radiance_cache_update_claims_a_slot_and_resolve_releases_it() {
+    let include = include_str!("../../../shaders/include/radiance_cache.glsl");
+    let claim = include
+        .find("atomicCompSwap(radianceCache.entries[slot].pad1, 0u, fullKey)")
+        .expect("the update no longer claims the slot");
+    let store = include
+        .find("radianceCache.entries[slot].radiance = radiance;")
+        .expect("the update no longer stores the sample");
+    assert!(claim < store, "the claim must precede the stores");
+    let resolve = include_str!("../../../shaders/radiance_cache_resolve.comp");
+    assert!(resolve.contains("radianceCache.entries[slot].pad1 = 0u;"));
+}
+
 /// #7767 — a ray treats a lit blended surface as stopping its coverage's share,
 /// not all of it: visibility walks multiply the rest through, the path tracer
 /// accepts the hit with that probability, and the single-surface rays stop at

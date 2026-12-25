@@ -37,8 +37,9 @@ layout(std430, set = 0, binding = 12) coherent buffer RadianceCacheBuffer {
 // for `gi.cache`. One invocation per entry.
 //
 // What the update pass leaves behind: `radianceCacheUpdateHit` overwrites
-// `radiance` with the raw sample, and sets `key` and `age = cacheFrame`. It
-// touches nothing else. So an entry with `age == cacheFrame` carries a fresh
+// `radiance` with the raw sample, and sets `key` and `age = cacheFrame`, after
+// claiming `pad1` with its key so that no second voxel writes the slot that frame
+// (this pass releases the claim). It touches nothing else. So an entry with `age == cacheFrame` carries a fresh
 // sample in `radiance.rgb`, and the resolved value it replaces is gone from
 // `radiance`. The resolve pass therefore keeps the running average in the two
 // fields the update pass never writes (the include's `normalDir` is not read or
@@ -93,6 +94,8 @@ void main() {
             // resolved under the same key.
             bool ownHistory = (e.pad0 == e.key) && (e.normalDir.w >= 1.0);
             bool live = true;
+            // Release this frame's update claim.
+            radianceCache.entries[slot].pad1 = 0u;
 
             if (e.age == frame) {
                 // Written this frame: fold the sample into the average.
