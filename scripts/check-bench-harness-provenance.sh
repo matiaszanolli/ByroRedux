@@ -28,6 +28,7 @@
 # the exit code and --strict are unchanged, because a recorded control for one
 # axis does not make a re-run byte-comparable.
 declare -A DISPOSITION=(
+  [6d740fb9c]="by inspection: the FNV scenes' directory becomes a vanilla view of official plugins and archives when the install has loose mods and BYROREDUX_FNV_DATA is unset (#8110). No run arguments, gates or arithmetic changed, but on a modded machine they load different content than an earlier record did"
   [8fdd9ae56]="by inspection: appends the camera_pos/camera_forward columns only (#5128); no run arguments, gates or arithmetic changed"
   [a4ede5fa0]="measurement-neutral by same-session A/B control (#5451): identical state_hash/entities/draws/lights/TLAS; wall_ms median 12.03 vs 12.06 over 5 interleaved runs each (docs/audits/CONTROL_prospector_update-bsa_a4ede5fa0.tsv)"
   [fc83608d3]="by inspection: appends the gpu_shadow_filter column only (#5959; a bracket nested inside gpu_svgf, which keeps its inclusive meaning); no run arguments, gates or arithmetic changed"
