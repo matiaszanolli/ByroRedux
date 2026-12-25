@@ -9,6 +9,7 @@ base-ESM census and the live engine disagree. The design and the findings behind
 The 2026-11-29 recheck adds [live converter ratios by placed reference](#live-beam-converter-fixture-coverage-2026-11-29)
 and the [Nellis aperture geometry inventory](#nellis-hangar-aperture-geometry-2026-11-29). The 2026-12-24 pass adds
 [the last three FO4 cells](#db-technical-high-school-trinity-tower-and-institute-rotunda-openings-2026-12-24-6727).
+The 2026-12-25 run publishes [full base and DLC converter coverage](#live-beam-converter-coverage-base-and-dlc-2026-12-25).
 
 ## How an entry was made
 
@@ -154,9 +155,53 @@ REFR `000145A2` and returned an empty `FogVolume` listing.
 
 The base and DLC columns sum the [published per-master census](#placed-beam-census-every-title-and-official-dlc-vlm-int-006-denominators-measured-2026-11-07)
 across interior and exterior placements. Each title's fraction applies to
-its named fixtures. Full per-game and DLC live coverage remains open. The
+its named fixtures. The [2026-12-25 run](#live-beam-converter-coverage-base-and-dlc-2026-12-25) covers every game and DLC. The
 per-master census parses each plugin separately, so DLC references to beam
 bases defined in another master also need a merged-load-order census.
+
+## Live beam converter coverage, base and DLC, 2026-12-25
+
+VLM-INT-006 in full. [`beam-converter-coverage.sh`](../smoke-tests/beam-converter-coverage.sh) `all`, release
+binaries copied at `bf9186083`, New Vegas read from a vanilla view. The denominator is every placed REFR whose
+base model path contains `lightbeam` or `godray` (`baked_beam_census --refs`, DLC placements of base-master
+models included). The numerator counts the placements that own at least one live `FogVolume` in a held engine on
+the cell, or on the 3x3 grid around it, under the owner plugin's own master chain. 1,298 boots, none failed.
+
+| Game | Base masters | DLC | Both | Both, without disabled or enable-parented |
+|---|---:|---:|---:|---:|
+| Oblivion | 1,174 / 1,267 (92.7 %) | 27 / 41 (65.9 %) | 1,201 / 1,308 (91.8 %) | 1,201 / 1,308 (91.8 %) |
+| Fallout 3 | 6,376 / 6,434 (99.1 %) | 2,129 / 2,272 (93.7 %) | 8,505 / 8,706 (97.7 %) | 8,437 / 8,446 (99.9 %) |
+| Fallout: New Vegas | 3,102 / 3,265 (95.0 %) | 818 / 877 (93.3 %) | 3,920 / 4,142 (94.6 %) | 3,902 / 4,008 (97.4 %) |
+| Skyrim SE | 0 / 1 (0.0 %) | 0 / 8 (0.0 %) | 0 / 9 (0.0 %) | 0 / 9 |
+| Fallout 4 | 1,786 / 1,963 (91.0 %) | 764 / 1,375 (55.6 %) | 2,550 / 3,338 (76.4 %) | 2,436 / 2,436 (100 %) |
+| Starfield | 0 / 1 (0.0 %) | — | 0 / 1 (0.0 %) | 0 / 1 |
+
+The script's definition keeps initially disabled and enable-parented placements in the denominator; the last
+column leaves them out. These ratios replace the fixture ratios of 2026-11-29 as the published figures. They count
+volumes, so they do not say a beam reads well, and a beam a converter claims without emitting a volume counts as
+unconverted.
+
+Models with unconverted placements (unconverted / placed):
+
+- **Oblivion**: `FXLightBeamDust01` 91 / 91 (a mesh-less emitter NIF), `FXLightBeamPink01` 16 / 16.
+- **Fallout 3**: `FXLightBeam01` 106 / 1,423, `FXLightBeamW03` 37 / 1,324, `FXLightBeam03` 26 / 148,
+  `FXLightBeamSuperWide01` 14 / 670, `LightBeamsFog` 8 / 8, `FXLightBeamBrt01` 5 / 1,777, `FXLightBeam04` 3 / 586,
+  `FXintroLightBeams` 1 / 1, `FXLightBeamBrtW02` 1 / 170.
+- **New Vegas**: `FXLightBeamNVStrip` 67 / 67 (deliberately left to the raster), `NVFXLightBeamStreetLight` 33 / 33
+  (an exterior street light), `NVNellisHangarInteriorLightBeam` 32 / 32 (painted cards, claimed with no medium since
+  `c119c39c8`), `FreesideLightBeam` 15 / 15, `NVDLC01FXLightBeamW01` 15 / 15, `FXHelios_Godray2` 12 / 12,
+  `FXHelios_Godray1` 6 / 6, and six each of `FXLightBeamW02` (/ 100), `FXLightBeamBrtW01` (/ 204),
+  `FXLightBeam05` (/ 283) and `FXLightBeam01` (/ 109), `FXLightBeamBrtW03` 4 / 143.
+- **Skyrim SE**: `DLC1WayShrineLightBeam01` 7 / 7, `FXDweCenterLightBeamObservatory` 1 / 1,
+  `DawnguardLightBeam01` 1 / 1.
+- **Fallout 4**: `LightBeamThinDusty01` 621 / 925, `EmergencyLightBeamShort` 80 / 260,
+  `LightBeamThinDustyShort02` 53 / 849, `FluorescentLightBeam` 16 / 333, `EmergencyLightBeam01` 10 / 372,
+  `EmergencyLightBeamSet` 5 / 342, `DLC03ProjectorLightBeam` 2 / 2, `FluorescentLightBeamThin` 1 / 109. All of
+  them are disabled or enable-parented placements.
+- **Starfield**: `Activator_LightBeamTall01` 1 / 1.
+
+Where no reason is given above, it has not been investigated. The per-plugin and per-placement records are the run's
+`results.jsonl` and `summary.md`, which are not committed.
 
 ## Sun-path census (VLM-INT-001), measured 2026-11-09 (#6727)
 

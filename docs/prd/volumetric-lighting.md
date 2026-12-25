@@ -625,8 +625,7 @@ The RT visibility replaces cascades (VLM-NG-006).
   `crates/plugin/examples/baked_beam_census.rs`, extended to the DLC masters
   and to FO4 and Starfield, which the handoff says are unsurveyed. The ratio MUST be read from a live cell,
   not from the unit tests: a converter that no loader path reaches measures 0 ÷ N however well its tests pass.
-  **Partial, 2026-11-29.** The ROADMAP publishes [live fixture ratios for all six titles](../engine/interior-shaft-openings.md#live-beam-converter-fixture-coverage-2026-11-29).
-  The full base and DLC live ratios remain open (§8).
+  **Published, 2026-12-25.** [Live ratios for all six titles, base and DLC](../engine/interior-shaft-openings.md#live-beam-converter-coverage-base-and-dlc-2026-12-25), in the ROADMAP M55 row.
 
 - **VLM-INT-007.** In an interior closed to the sky (its cell does not set Show Sky), where the sun's ray
   is accepted through an authored aperture (a marked `SkyAperture` plane, §2, or a `LightShaft` cone),
@@ -912,6 +911,10 @@ ratios are open. How to treat the control, and which gate to use, is the owner's
 gate. Replayed through it, the `b36be2a8c` captures score 21 of 21 rows on the direct route and 16 of 16 on the
 door route, `HillgrundsTomb01` included; the Skyrim gap stays open ([record](../audits/M55_LIGHTING_GATES_2026-11-15.md#the-blob-count-adopted-2026-12-25)).
 This is a replay of one commit's captures, not a new run. VLM-INT-006's full base and DLC ratios remain open.
+
+*Status, 2026-12-25, later (#6727 open).* VLM-INT-006 is met: the [full base and DLC live ratios](../engine/interior-shaft-openings.md#live-beam-converter-coverage-base-and-dlc-2026-12-25) are
+published, from 1,298 boots with none failed. VLM-INT-001 is met and A10 passes. What is not settled is A9 "with
+every listed cell passing": under the adopted gate it rests on a replay, and that gate's wording awaits approval.
 
 **Phase 4 — Aerial perspective.** VLM-AP-001 to -003, in the form Q4
 decides. Exit: A6 and the VLM-AP-001 ridge sweep pass on the FNV and Skyrim
@@ -1255,3 +1258,4 @@ as VLM-NG-006 instead of being reopened.
 | 75 | 2026-12-24 | #6727: the `HillgrundsTomb01` band is traced. It is the repeat noise of the cell's 42 flame and warp fog volumes: moving them away makes the frame repeatable and the reading 0.0000 %, and the p99 noise estimate does not bound a tail under 1 % of the frame. Whether the flames also carry a small day-night response is unsettled. A coherent-blob count is tested on the matrix frames as a candidate gate; nothing is changed. The Phase 3 status follows; no requirement or promise changed | — |
 | 76 | 2026-12-24 | #6727: the coherent-blob count is built as an opt-in gate in the A9 script (`BYRO_INTERIOR_GATE=blob`, `2192ae8df`); the default gate and every existing verdict are unchanged. Four direct runs of `HillgrundsTomb01`: the pixel count reads 0.195 %, 0.239 %, 0.042 % and 0.213 % (three fail the 0.1 % floor), the largest blob 0.031 %, 0.038 %, 0.008 % and 0.0496 % (all pass a 0.05 % floor, the last by 0.8 %). `TrinityTower01` direct: one pose reproduces across the matrix and a live run (blob 0.117 % and 0.123 %); the matrix's best pose by pixel count did not reproduce. Which gate and floor to use is open. The Phase 3 status follows; no requirement or promise changed | — |
 | 77 | 2026-12-25 | Owner decided the A9 gate (#6727): the largest coherent blob at 0.08 % of the frame replaces the pixel count at 0.1 %. VLM-INT-002 and -003 are reworded for it and `interior-shafts-content.sh` defaults to it; the reworded text awaits the owner's approval. The `b36be2a8c` captures replayed through it score 21 of 21 direct and 16 of 16 door rows. The Phase 3 status follows | — |
+| 78 | 2026-12-25 | #6727: VLM-INT-006 published: full base and DLC live converter coverage for all six titles. The VLM-INT-006 note and the Phase 3 status follow. No requirement or promise changed | — |
