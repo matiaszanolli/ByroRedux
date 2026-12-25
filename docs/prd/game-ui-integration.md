@@ -1,6 +1,6 @@
 # Game UI Integration — Product Requirements
 
-**Status**: ACTIVE (2026-12-14). Revision 19 records that Fallout 4's font classes now draw from its font libraries (§3.1 row 6); revision 18 folded in review round 7's findings on claims about HEAD; the history is §12. Statements about
+**Status**: ACTIVE (2026-12-25). Revision 20 corrects the New Vegas HUD colour key (GUI-HUD-006, not yet approved by the owner). Revision 19 records that Fallout 4's font classes now draw from its font libraries (§3.1 row 6); revision 18 folded in review round 7's findings on claims about HEAD; the history is §12. Statements about
 how an original engine, file format or tool behaves cite external sources
 (the Creation Kit / GECK / CS wikis, xEdit's record definitions, Autodesk's
 Scaleform documentation, the Ruffle project); a claim that could not be
@@ -135,7 +135,7 @@ What is not built yet, re-measured at HEAD on 2026-12-13:
 | 4 | UI frame cost | `--bench-frames` output has one combined `ui_ms` (`byroredux/src/app_events/harness.rs`), whose timer also covers video and loading-screen ticks. There is no per-menu figure and nothing is published (GUI-OPS-003, -004; Phase 3's exit) |
 | 5 | Race menu | `Game.ShowRaceMenu()` opens the native race and sex page (`Effect::ShowRaceMenu`, GUI-PAGE-002); Fallout 4's other modes lower to `Effect::ShowAppearanceMenu` (`crates/scripting/src/translate/effects/model.rs`), which opens no editor (GUI-PAGE-003). Phase 5's exit, scenario 9 on Skyrim SE and FNV, is open (#6667) |
 | 6 | Wave 2 | Fallout 4's AS3 extensions and font classes, and Fallout 3 and Oblivion beyond the menus already served (Phase 6, #6668). Fallout 4's text-field classes (`$MAIN_Font_Bold`) draw from its `fontconfig.txt` libraries (2026-12-14, GUI-FONT-001). Already running on Fallout 4: its menu open and close events (`crates/scripting/src/fragment/menu_events.rs`) and its installed ContainerMenu movie (`byroredux/src/scaleform_fo4_container.rs`) |
-| 7 | HUD colour | Nothing in `crates/menuxml` or `byroredux/src` applies the `iSystemColorHUDMain*` settings, so the FO3 / FNV HUD art renders art-native white (GUI-HUD-006; no §9 phase names it, #6665 carries it) |
+| 7 | HUD colour | The FO3 / FNV meters and compass take their game's HUD colour from the default INI. The player's choice in `FalloutPrefs.ini` is not read, and the authored `<systemcolor>` traits are not followed (GUI-HUD-006; no §9 phase names it, #6665 carries it) |
 | 8 | HUD drawn under a modal | The frame loop decides by menu type, not from the flags table as GUI-REG-003 requires; the tables have no draw column. The gameplay HUD is not drawn under item menus (the MenuXml inventory, container, barter, recipe, VATS and Oblivion item documents, Skyrim's item movies and Fallout 4's container movie) or under the Fallout pause and level-up documents. It is drawn under dialogue, message boxes, sleep/wait and native pages (`byroredux/src/app_frame.rs`, `app_frame/ui_overlay.rs`, `MenuState::is_items_menu`; #7430) |
 
 ### 3.2 Host-method behaviour classes
@@ -393,10 +393,10 @@ methods:
   ([ui.md](../engine/ui.md#menuxml-legacy-ui-m484-oblivion--m485-fo3)).
   Their feed paths are part of GUI-HUD-003's verify.
 - **GUI-HUD-006.** The FO3 / FNV HUD art SHOULD be tinted by the game's HUD
-  colour instead of rendering art-native white. Phase 0 found the default,
-  `[Interface] iSystemColorHUDMainRed` / `Green` / `Blue` = 26 / 255 / 128, in
-  both games' shipped `Fallout_default.ini` (§9.1); at HEAD on 2026-12-09 no
-  code applies it.
+  colour instead of rendering art-native white. The keys differ: Fallout 3's is
+  `[Interface] iSystemColorHUDMainRed` / `Green` / `Blue` = 26 / 255 / 128, New
+  Vegas's the packed `[Interface] uHUDColor`, amber by default (§9.1). The
+  meters and compass take it from the install's default INI (#8107, #8111).
 
 ### 5.5 Scaleform extensions (`GUI-GFX`)
 
@@ -841,7 +841,7 @@ statement that revision 10 carried and that the 2026-11-27 re-check refuted.
 |---|---|---|
 | GUI-EVT-006 block type | `Begin MenuMode` is compiled block type `0x0001` on Oblivion, FO3 and FNV. `0x0009` is `OnHitWith`. | `obscript_tools census <ESM>` "block names" |
 | GUI-EVT-006 menu codes (*corrected*) | Vanilla **does** use numeric codes. Source lines opening a block, `Begin MenuMode <code>`: Oblivion 10, FO3 3, FNV 36 (for example `VCG01SCRIPT` `00104C00`, code 1036). `MenuMode <code>` function calls: FNV 2 (`Lucky38VictorElevatorScript` `0015725D`, `vMojaveExpressBoxSCRIPT` `0014B062`), FO3 and Oblivion none. | A 2026-11-27 line search of every `SCTX` in `SCPT`, `QUST`, `INFO`, `PACK`, `TERM`, `PERK` and `IDLM` records (not checked in); the named records can be read in xEdit |
-| GUI-HUD-006 | `[Interface] iSystemColorHUDMainRed` / `Green` / `Blue` = **26 / 255 / 128** in the shipped `Fallout_default.ini` of FO3 and FNV. Siblings: `HUDAlt` 255 / 67 / 42, `Pipboy` and `System` 26 / 255 / 128, `Terminal` 33 / 231 / 121, `MainMenu` 199 / 255 / 165. | `Fallout_default.ini` of both installs |
+| GUI-HUD-006 (*corrected*) | **FO3:** `[Interface] iSystemColorHUDMainRed` / `Green` / `Blue` = **26 / 255 / 128** in the shipped `Fallout_default.ini`. Siblings: `HUDAlt` 255 / 67 / 42, `Pipboy` and `System` 26 / 255 / 128, `Terminal` 33 / 231 / 121, `MainMenu` 199 / 255 / 165. **FNV** ships the same lines and does not read them; its HUD colour is amber, the packed `[Interface] uHUDColor` = 4290134783, which the installed `FalloutPrefs.ini` sets and the default INI does not. The `0xRRGGBBAA` order is inferred: 4290134783 then gives 255 / 182 / 66, and 452952319, a published green, gives 26 / 255 / 128. | Both installs' `Fallout_default.ini`; GECK wiki [Unused INI Settings](https://geckwiki.com/index.php?title=Unused_INI_Settings) and [Color UI directives](https://geckwiki.com/index.php?title=Color_UI_directives) (system colour 1 is amber); [STEP default-settings list](https://stepmodifications.org/forum/topic/14866-fallout-new-vegas-default-values-for-all-valid-ini-settings) (`uHUDColor`); [SegmentNext guide](https://segmentnext.com/fallout-new-vegas-tweak-guide) (452952319) |
 | GUI-FONT-001 | Skyrim: `interface\fontconfig.txt` in `Skyrim - Interface.bsa`, with `_cn`, `_ja`, `_pl`, `_ru` variants. CRLF text: `fontlib "<swf>"` lines, then `map "$ConsoleFont" = "Consolas" Normal` lines (weight `Normal` / `Bold`). Fallout 4 ships the same name with `_cn`, `_ja`. | archive listing and extraction |
 | GUI-FONT-004 | Skyrim `interface\translate_<language>.txt` (language spelled out); Fallout 4 the same with short tags. UTF-16 LE with BOM, CRLF, `$KEY<TAB>value`. FO3 and FNV ship no translation or font file in `Fallout - Misc.bsa`. | the interface archive listings |
 | Scenario 8 fixture | `vaultexitelevatorscript`. The one small alternative, `audiocontainernoanimscript`, calls `Sound.PlayAndWait`, which the VM does not model. | `r5_extract_pex_ba2` and a string search of `Fallout4 - Misc.ba2` |
@@ -1098,3 +1098,4 @@ Each needs the project owner. The recommendation is the first option.
 | 17 | 2026-12-09 | Owner approved revision 16: the §3.1 driver list and English `-s` overrides, GUI-FONT-005's removal note, §6 rows 7 and 9 owned by #6826, the UI frame cost metric aligned with GUI-OPS-003 | owner: approved |
 | 18 | 2026-12-13 | Review round 7, findings on claims about HEAD folded in (its other findings are open): the engine does hide the gameplay HUD under some menus (GUI-REG-003, §3.1 row 8, §6 row 11, §9.1); §3.1 row 3 and GUI-FONT-005 add the VATS, level-up and sleep/wait drivers' labels; §3.1 gains the HUD colour row and Fallout 4's unmapped font classes (row 6) | claude: revise |
 | 19 | 2026-12-14 | §3.1 row 6: Fallout 4's text-field font classes are mapped from `fontconfig.txt` (GUI-FONT-001, #6668); no requirement changes | — |
+| 20 | 2026-12-25 | #8111: GUI-HUD-006, §6 row 7 and its §9.1 row give New Vegas its own HUD colour key (`uHUDColor`, amber) in place of Fallout 3's three, and record that the FO3 / FNV meters and compass are now tinted (#8107) | claude: revise |

@@ -35,61 +35,12 @@ use byroredux_menuxml::menu::MenuAssets;
 use byroredux_menuxml::profile::{FontArchive, MenuProfile};
 use byroredux_menuxml::tex::Rgba8;
 use byroredux_menuxml::{MenuRenderer, ScreenTraits};
+use byroredux_plugin::esm::reader::GameKind;
 
 use crate::asset_provider::{open_with_numeric_siblings, Archive};
+use crate::game_ini::{ini_f32, ini_value, read_default_ini};
 use crate::inventory::PlayerVitals;
 use crate::systems::PlayerEntity;
-
-/// Parse a game INI file for HUD colour settings (GUI-HUD-006).
-/// Returns (red, green, blue) as f32 in 0..255 range.
-fn parse_hud_color_ini(data_dir: &std::path::Path) -> (f32, f32, f32) {
-    let ini_path = data_dir.join("Fallout_default.ini");
-    if !ini_path.is_file() {
-        // Default from shipped Fallout_default.ini: [Interface] iSystemColorHUDMainRed=26, Green=255, Blue=128
-        return (26.0, 255.0, 128.0);
-    }
-    let Ok(bytes) = std::fs::read(&ini_path) else {
-        return (26.0, 255.0, 128.0);
-    };
-    let text = String::from_utf8_lossy(&bytes);
-    let mut red = 26.0;
-    let mut green = 255.0;
-    let mut blue = 128.0;
-    let mut in_interface = false;
-    for line in text.lines() {
-        let line = line.trim();
-        if line.starts_with('[') && line.ends_with(']') {
-            in_interface = line.eq_ignore_ascii_case("[Interface]");
-            continue;
-        }
-        if !in_interface {
-            continue;
-        }
-        if let Some((key, value)) = line.split_once('=') {
-            let key = key.trim();
-            let value = value.trim();
-            match key {
-                "iSystemColorHUDMainRed" => {
-                    if let Ok(v) = value.parse::<f32>() {
-                        red = v.clamp(0.0, 255.0);
-                    }
-                }
-                "iSystemColorHUDMainGreen" => {
-                    if let Ok(v) = value.parse::<f32>() {
-                        green = v.clamp(0.0, 255.0);
-                    }
-                }
-                "iSystemColorHUDMainBlue" => {
-                    if let Ok(v) = value.parse::<f32>() {
-                        blue = v.clamp(0.0, 255.0);
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-    (red, green, blue)
-}
 
 /// The HUD colour tint for FO3/FNV (GUI-HUD-006). Channels run 0..=255, as the menu colour traits do.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -100,13 +51,46 @@ pub(crate) struct HudColor {
 }
 
 impl HudColor {
-    /// Default from shipped Fallout_default.ini.
-    pub const DEFAULT: Self = Self { red: 26.0, green: 255.0, blue: 128.0 };
+    /// Fallout 3's `iSystemColorHUDMain*` as its `Fallout_default.ini` ships them.
+    const GREEN: Self = Self { red: 26.0, green: 255.0, blue: 128.0 };
+    /// New Vegas's amber, `uHUDColor=4290134783`, which no shipped default INI sets.
+    const AMBER: Self = Self { red: 255.0, green: 182.0, blue: 66.0 };
 }
 
-impl Default for HudColor {
-    fn default() -> Self {
-        Self::DEFAULT
+/// Where a Fallout game keeps its main HUD colour. The player's own choice lives in `FalloutPrefs.ini`, which
+/// the engine does not read: like every other setting here, the colour comes from the install's default INI and
+/// falls back to the game's own default ([`crate::game_ini`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum HudColorKey {
+    /// Fallout 3: `[Interface] iSystemColorHUDMainRed` / `Green` / `Blue`.
+    Channels,
+    /// New Vegas: `[Interface] uHUDColor`, packed `0xRRGGBBAA`. It never reads Fallout 3's three keys, though
+    /// its INI still carries them (GECK wiki, "Unused INI Settings").
+    Packed,
+}
+
+impl HudColorKey {
+    /// The colour `ini` (the default INI's text, if the install has one) gives the HUD.
+    fn read(self, ini: Option<&str>) -> HudColor {
+        match self {
+            Self::Channels => {
+                let channel = |key, default: f32| {
+                    ini.and_then(|text| ini_f32(text, "Interface", key)).map_or(default, |v| v.clamp(0.0, 255.0))
+                };
+                HudColor {
+                    red: channel("iSystemColorHUDMainRed", HudColor::GREEN.red),
+                    green: channel("iSystemColorHUDMainGreen", HudColor::GREEN.green),
+                    blue: channel("iSystemColorHUDMainBlue", HudColor::GREEN.blue),
+                }
+            }
+            Self::Packed => ini
+                .and_then(|text| ini_value(text, "Interface", "uHUDColor"))
+                .and_then(|value| value.trim().parse::<u32>().ok())
+                .map_or(HudColor::AMBER, |packed| {
+                    let [red, green, blue, _alpha] = packed.to_be_bytes().map(f32::from);
+                    HudColor { red, green, blue }
+                }),
+        }
     }
 }
 
@@ -155,6 +139,8 @@ pub(crate) enum HudStyle {
         /// Resolved archive path of the compass strip texture (its
         /// natural width maps the 360° heading to texels).
         compass_strip: &'static str,
+        /// The INI keys the HUD colour is read from.
+        color_key: HudColorKey,
     },
 }
 
@@ -252,14 +238,14 @@ impl HudGameProfile {
     }
 
     pub(crate) fn fallout3() -> Self {
-        Self::fallout("Fallout 3", MenuProfile::fallout3())
+        Self::fallout("Fallout 3", MenuProfile::fallout3(), HudColorKey::Channels)
     }
 
     pub(crate) fn fallout_nv() -> Self {
-        Self::fallout("Fallout: New Vegas", MenuProfile::fallout_nv())
+        Self::fallout("Fallout: New Vegas", MenuProfile::fallout_nv(), HudColorKey::Packed)
     }
 
-    fn fallout(label: &'static str, menu: MenuProfile) -> Self {
+    fn fallout(label: &'static str, menu: MenuProfile, color_key: HudColorKey) -> Self {
         Self {
             label,
             misc_bsa: "Fallout - Misc.bsa",
@@ -276,6 +262,7 @@ impl HudGameProfile {
                 meter_prefab: "menus\\prefabs\\meter.xml",
                 compass_template: "template_compass_window",
                 compass_strip: "textures\\interface\\hud\\glow_hud_comp_direction_strip.dds",
+                color_key,
             },
             bars: FALLOUT_BARS,
             sneak: HudSneak::Text { meter: "SneakMeter", text: "sneak_nif" },
@@ -651,10 +638,8 @@ pub(crate) fn launch_hud(
     let screen = ScreenTraits::new(w as f32, h as f32);
     match MenuRenderer::load_with_profile(&assets, profile.menu_path, screen, profile.menu) {
         Ok(mut renderer) => {
-            // Extract the data directory from misc_path (parent of the BSA file).
-            let data_dir = std::path::Path::new(&misc_path).parent().unwrap_or(std::path::Path::new("."));
-            let (red, green, blue) = parse_hud_color_ini(data_dir);
-            if let Err(error) = assemble_hud(&mut renderer, &assets, profile.style, HudColor { red, green, blue }) {
+            let ini = read_default_ini(args, GameKind::Fallout3NV);
+            if let Err(error) = assemble_hud(&mut renderer, &assets, profile.style, ini.as_deref()) {
                 log::error!("hud: {} {error}", profile.label);
                 return None;
             }
@@ -937,22 +922,23 @@ fn install_sneak_element(renderer: &mut MenuRenderer, assets: &HudAssets, sneak:
 }
 
 /// The tiles of an assembled (FO3/FNV) HUD that paint: the two images `meter.xml` puts under each grafted meter,
-/// and the compass strip. A `rect` is never painted and an image does not take its parent's colour, so the HUD
-/// colour goes on these tiles themselves (#8107).
+/// and the compass strip. A `rect` is never painted, and this renderer does not pass a parent's colour down to
+/// its images (the original inherits `<systemcolor>`), so the HUD colour goes on these tiles themselves (#8107).
 const ASSEMBLED_ART: [&str; 3] = ["MeterImage", "MeterBackground", "hud_compass"];
 
 /// The Fallout assembly the source engine performed in C++: a meter grafted under each named container and the
-/// compass instantiated from the hudtemplates prototype, both tinted with `color`. An authored (Oblivion) HUD
-/// needs none of it and is left alone.
+/// compass instantiated from the hudtemplates prototype, both tinted with the colour `ini` gives them. An
+/// authored (Oblivion) HUD needs none of it and is left alone.
 fn assemble_hud(
     renderer: &mut MenuRenderer,
     assets: &dyn MenuAssets,
     style: HudStyle,
-    color: HudColor,
+    ini: Option<&str>,
 ) -> Result<(), String> {
-    let HudStyle::Assembled { containers, meter_prefab, compass_template, .. } = style else {
+    let HudStyle::Assembled { containers, meter_prefab, compass_template, color_key, .. } = style else {
         return Ok(());
     };
+    let color = color_key.read(ini);
     for (name, container) in ASSEMBLED_METERS.iter().zip(containers) {
         renderer
             .graft_fragment(assets, meter_prefab, container, name)
@@ -1238,7 +1224,7 @@ mod tests {
         if let HudStyle::Authored { mode, .. } = profile.style {
             renderer.set_override(mode.0, mode.1, 1.0);
         }
-        assemble_hud(&mut renderer, &assets, profile.style, HudColor::DEFAULT).expect("the HUD assembles");
+        assemble_hud(&mut renderer, &assets, profile.style, None).expect("the HUD assembles");
         place_engine_anchored(&mut renderer, &profile, 1280.0, 720.0);
         let shown = BarReading { fraction: 0.5, shown: true };
         let hidden = BarReading { fraction: 0.5, shown: false };
@@ -1302,9 +1288,9 @@ mod tests {
             meter_prefab: "meter.xml",
             compass_template: "compass",
             compass_strip: "",
+            color_key: HudColorKey::Packed,
         };
-        let color = HudColor { red: 255.0, green: 182.0, blue: 66.0 };
-        assemble_hud(&mut renderer, &assets, style, color).expect("the inline HUD assembles");
+        assemble_hud(&mut renderer, &assets, style, None).expect("the inline HUD assembles");
         for tile in ASSEMBLED_ART {
             let channel = |name| renderer.value(tile, name);
             assert_eq!(
@@ -1315,33 +1301,70 @@ mod tests {
         }
     }
 
-    /// Render the assembled HUD from the installed corpus with full bars and check the meter and compass bands:
-    /// every solid pixel carries the default green, none is black or left white. `None` when the archives are
-    /// missing.
-    fn assert_the_installed_hud_is_tinted(profile: HudGameProfile, data: std::path::PathBuf) -> Option<()> {
+    #[test]
+    fn each_fallout_profile_reads_its_own_hud_colour_key() {
+        let key = |profile: HudGameProfile| match profile.style {
+            HudStyle::Assembled { color_key, .. } => Some(color_key),
+            HudStyle::Authored { .. } => None,
+        };
+        assert_eq!(key(HudGameProfile::fallout3()), Some(HudColorKey::Channels));
+        assert_eq!(key(HudGameProfile::fallout_nv()), Some(HudColorKey::Packed));
+
+        // #8111 — New Vegas's own INI still carries Fallout 3's three keys, which it does not read.
+        let shipped = "[Interface]\niSystemColorHUDMainRed=26\niSystemColorHUDMainGreen=255\n\
+                       iSystemColorHUDMainBlue=128\n";
+        assert_eq!(HudColorKey::Channels.read(Some(shipped)), HudColor::GREEN);
+        assert_eq!(HudColorKey::Packed.read(Some(shipped)), HudColor::AMBER);
+        assert_eq!(HudColorKey::Channels.read(None), HudColor::GREEN);
+        assert_eq!(HudColorKey::Packed.read(None), HudColor::AMBER);
+
+        // The packed form is 0xRRGGBBAA: this value is Fallout 3's green.
+        assert_eq!(HudColorKey::Packed.read(Some("[interface]\nUHUDCOLOR = 452952319\n")), HudColor::GREEN);
+        assert_eq!(HudColorKey::Packed.read(Some("[Interface]\nuHUDColor=amber\n")), HudColor::AMBER);
+        // #8061 — the shared reader: any case, clamped, and a NaN channel is not a setting.
+        let edited = "[INTERFACE]\nisystemcolorhudmainred=999\niSystemColorHUDMainGreen=NaN\n";
+        assert_eq!(
+            HudColorKey::Channels.read(Some(edited)),
+            HudColor { red: 255.0, ..HudColor::GREEN }
+        );
+    }
+
+    /// Render the assembled HUD from the installed corpus and default INI, with full bars, and check the meter
+    /// and compass bands: the tint bounds every solid pixel's channels, and enough of them reach it, so none of
+    /// black, white or another game's colour passes. `None` when the archives are missing.
+    fn assert_the_installed_hud_is_tinted(
+        profile: HudGameProfile,
+        data: std::path::PathBuf,
+        expected: HudColor,
+    ) -> Option<()> {
         let assets = installed_hud_assets(profile, &data)?;
         let mut renderer =
             MenuRenderer::load_with_profile(&assets, profile.menu_path, ScreenTraits::new(1280.0, 720.0), profile.menu)
                 .expect("the vanilla HUD loads");
-        assemble_hud(&mut renderer, &assets, profile.style, HudColor::DEFAULT).expect("the HUD assembles");
+        // Only the folder of `--esm` matters to the default-INI lookup, so the base plugin need not be named.
+        let args = ["--esm".to_owned(), data.join("Fallout.esm").display().to_string()];
+        let ini = read_default_ini(&args, GameKind::Fallout3NV).expect("the install ships Fallout_default.ini");
+        assemble_hud(&mut renderer, &assets, profile.style, Some(&ini)).expect("the HUD assembles");
         place_engine_anchored(&mut renderer, &profile, 1280.0, 720.0);
         drive_bars(&mut renderer, profile.style, &[BarReading { fraction: 1.0, shown: true }; 3]);
         let frame = renderer.render_frame(&assets).to_vec();
+        let tint = [expected.red, expected.green, expected.blue].map(|c| c as u16);
+        let strongest = (0..3).max_by_key(|&c| tint[c]).expect("three channels");
         // The HP ticks (x, y as the m48-5 smoke gates read them) and the compass window.
         for (name, x, y) in [("HP meter", 30..330, 620..646), ("compass", 20..365, 65..129)] {
             let (mut bright, mut wrong) = (0usize, 0usize);
             for row in y {
                 for column in x.clone() {
-                    let [r, g, _, a] = frame.as_chunks::<4>().0[row * 1280 + column];
-                    if a < 128 {
+                    let pixel = frame.as_chunks::<4>().0[row * 1280 + column];
+                    if pixel[3] < 128 {
                         continue;
                     }
-                    bright += usize::from(g > 180);
-                    wrong += usize::from(u16::from(r) * 2 > u16::from(g) + 8);
+                    bright += usize::from(pixel[strongest] > 180);
+                    wrong += usize::from((0..3).any(|c| u16::from(pixel[c]) > tint[c] + 8));
                 }
             }
-            eprintln!("{} {name}: {bright} bright green pixels, {wrong} off colour", profile.label);
-            assert!(bright > 100, "the {name} drew {bright} bright green pixels");
+            eprintln!("{} {name}: {bright} bright pixels, {wrong} off colour", profile.label);
+            assert!(bright > 100, "the {name} drew {bright} bright pixels");
             assert_eq!(wrong, 0, "the {name} has pixels that are not the HUD colour");
         }
         Some(())
@@ -1351,14 +1374,14 @@ mod tests {
     #[ignore = "needs FNV game data on disk"]
     fn the_fnv_hud_tints_its_meters_and_compass() {
         let data = byroredux_plugin::esm::test_paths::fnv_data_dir();
-        assert_the_installed_hud_is_tinted(HudGameProfile::fallout_nv(), data);
+        assert_the_installed_hud_is_tinted(HudGameProfile::fallout_nv(), data, HudColor::AMBER);
     }
 
     #[test]
     #[ignore = "needs FO3 game data on disk"]
     fn the_fo3_hud_tints_its_meters_and_compass() {
         let data = byroredux_plugin::esm::test_paths::fo3_data_dir();
-        assert_the_installed_hud_is_tinted(HudGameProfile::fallout3(), data);
+        assert_the_installed_hud_is_tinted(HudGameProfile::fallout3(), data, HudColor::GREEN);
     }
 
     #[test]

@@ -1774,12 +1774,15 @@ the graft/instantiate render are pinned env-gated in
 `crates/menuxml/tests/fo3_corpus.rs` (`BYROREDUX_FO3_DATA`).
 
 The FO3 / FNV HUD art is white, and the driver tints it with the HUD colour
-(GUI-HUD-006). It reads `iSystemColorHUDMain*` from `Fallout_default.ini`
-beside the archives, else uses the shipped 26 / 255 / 128
-([PRD §9.1](../prd/game-ui-integration.md#91-phase-0-results-2026-11-08-6643-corrected-2026-11-27)).
-Menu colour traits run 0..=255, and only image and text tiles paint: an image
-does not take its parent's colour, so the tint is set on the meter images and
-the compass strip themselves (#8107). The authored
+(GUI-HUD-006,
+[PRD §9.1](../prd/game-ui-integration.md#91-phase-0-results-2026-11-08-6643-corrected-2026-11-27)).
+The two games keep it under different keys, both read from the install's
+`Fallout_default.ini`: Fallout 3 from `iSystemColorHUDMain*` (else 26 / 255 /
+128), New Vegas from the packed `uHUDColor` (else amber, 255 / 182 / 66),
+never from Fallout 3's keys. The player's own `FalloutPrefs.ini` is not read.
+Menu colour traits run 0..=255, and only image and text tiles paint. This
+renderer does not pass a parent's colour down to its images, so the tint is set
+on the meter images and the compass strip themselves (#8107). The authored
 `<systemcolor>&hudmain;</systemcolor>` / `&hudalt;` traits are not yet
 followed. The smoke gates count bright, saturated columns, not near-white ones.
 
