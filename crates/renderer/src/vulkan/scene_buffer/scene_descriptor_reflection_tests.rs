@@ -93,6 +93,39 @@ fn scene_layout_matches_water_shaders() {
     .expect("scene descriptor layout must match triangle + water shaders");
 }
 
+/// #8102 — the radiance cache's update pass binds set 1 from compute, and its
+/// `COMPUTE` stage flags come from the hand list `PATH_WALK_BINDINGS`. Set 1 is
+/// not validated against that shader, and `validate_set_layout` compares no
+/// stage flags, so a binding newly reached by the shared walk would fail only at
+/// pipeline creation or under validation.
+#[test]
+fn scene_layout_is_compute_visible_where_the_cache_update_pass_binds_it() {
+    let bindings = build_scene_descriptor_bindings();
+    let declared: Vec<_> = super::super::reflect::reflect_bindings(
+        super::super::radiance_cache::RADIANCE_CACHE_UPDATE_COMP_SPV,
+    )
+    .expect("reflect radiance_cache_update.comp")
+    .into_iter()
+    .filter(|b| b.set == 1 && b.used)
+    .collect();
+    // Camera, instances, TLAS and the global geometry at the very least: an
+    // empty list would mean the use scan broke, not that the walk reads nothing.
+    assert!(declared.len() >= 4, "the update pass uses only {} set=1 binding(s)", declared.len());
+    for shader in declared {
+        let layout = bindings
+            .iter()
+            .find(|b| b.binding == shader.binding)
+            .unwrap_or_else(|| panic!("set=1 binding={} is not in the layout", shader.binding));
+        assert_eq!(layout.descriptor_type, shader.descriptor_type, "set=1 binding={}", shader.binding);
+        assert!(
+            layout.stage_flags.contains(ash::vk::ShaderStageFlags::COMPUTE),
+            "radiance_cache_update.comp uses set=1 binding={}, which has no COMPUTE stage: \
+             add it to PATH_WALK_BINDINGS in buffers.rs",
+            shader.binding,
+        );
+    }
+}
+
 /// Synthetic drift: dropping binding 4 (instance SSBO) from the
 /// layout must produce a descriptive failure. Pin the rejection
 /// path so a future shader change that *removes* a binding without

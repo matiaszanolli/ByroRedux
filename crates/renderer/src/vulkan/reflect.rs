@@ -44,6 +44,11 @@ pub struct ReflectedBinding {
     /// 0 = `OpTypeRuntimeArray` (bindless); otherwise the fixed array length
     /// (or 1 for scalar descriptors).
     pub count: u32,
+    /// Whether any function body refers to the variable. An included header
+    /// declares bindings a given stage never touches, and Vulkan asks for a
+    /// layout stage flag only where a binding is used. A function nothing calls
+    /// counts too, which errs towards requiring the flag.
+    pub used: bool,
 }
 
 /// One shader stage passed to [`validate_set_layout`].
@@ -165,6 +170,15 @@ pub fn reflect_bindings(spirv_bytes: &[u8]) -> Result<Vec<ReflectedBinding>> {
     // Pass 2: index every type / constant / global variable by id.
     let types = type_table(&module);
 
+    let referenced: std::collections::HashSet<u32> = module
+        .functions
+        .iter()
+        .flat_map(|f| &f.blocks)
+        .flat_map(|b| &b.instructions)
+        .flat_map(|i| &i.operands)
+        .filter_map(|op| op.id_ref_any())
+        .collect();
+
     // Pass 3: resolve each decorated OpVariable to a ReflectedBinding.
     let mut out = Vec::new();
     for inst in &module.types_global_values {
@@ -204,6 +218,7 @@ pub fn reflect_bindings(spirv_bytes: &[u8]) -> Result<Vec<ReflectedBinding>> {
             binding,
             descriptor_type,
             count,
+            used: referenced.contains(&var_id),
         });
     }
     Ok(out)
