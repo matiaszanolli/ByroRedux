@@ -293,7 +293,7 @@ jail — `ObScriptLedger.stolen_goods` / `evidence` / `jail`; v119 the `CrimeKno
 - **FormId handle vs pair**: `register_form_id_component` saves the stable `FormIdPair` (skips unresolvable
   handles with WARN, never panics); load re-interns to fresh handles and errors cleanly without a pool.
   `form_id_column()` is keyed by the explicit `is_form_id` flag, never "first `apply: None` entry".
-- `FnvHasher` uses canonical FNV-1a 64 constants and hashes only names/order/policy (no TypeId/address).
+- `byroredux_core::hash::Fnv1a64` uses canonical FNV-1a 64 constants and hashes only names/order/policy (no TypeId/address).
 **Output**: `/tmp/audit/save/dim_2.md`
 
 ### Dimension 3: Container & Disk Durability

@@ -8,11 +8,11 @@ A Rust + Vulkan rebuild of the Gamebryo/Creation engine lineage, targeting the f
 
 ## Status
 
-**Last session close:** Session 127, 2026-12-10. Workspace numbers (tests, LOC,
-files, issue dirs) live in [Project Stats](#project-stats) only. CI's clippy job fails at this close.
+**Last session close:** Session 128, 2026-12-25. Workspace numbers (tests, LOC,
+files, issue dirs) live in [Project Stats](#project-stats) only. CI's lock-order job fails at this close (last green `bbec28bfb`, 2026-12-15).
 
 **Gates.** `rust-toolchain.toml` pins rustc 1.100.0 (#5308; raised from 1.96.0 on 2026-11-14), above the 1.97 MSRV (wasmtime 51). The bench-of-record below (`6805b264b`, 2026-12-01) shows HEAD slower than the
-outgoing record `d9a201c71` under a same-machine control on four of five scenes: −3% to +19% TAA, +9% to +27% FSR Quality (R6a-regress-24). The older **R6a-regress-22** was the bench camera
+outgoing record `d9a201c71` (946 commits stale at this close) under a same-machine control on four of five scenes: −3% to +19% TAA, +9% to +27% FSR Quality (R6a-regress-24). The older **R6a-regress-22** was the bench camera
 moving with `b9e961eeb`'s spawn ladder, not renderer code (#5128); a small residual stays open — the top-of-frame
 all-slots fence wait that dominates GPU-bound frames (#5365, the throughput half of closed #4606/#5117).
 
@@ -255,7 +255,6 @@ evidence is in
 [`docs/engine/playable-vertical-slice.md`](docs/engine/playable-vertical-slice.md),
 and the one-liner is under [Completed Milestones](#completed-milestones).
 Open follow-ons, none of them a slice blocker:
-- #5155 (soak restores pinned `grounded=false`) fixed 2026-10-22: a blocked fall asks the walkable probe.
 - Skyrim `p2-melee-core.sh` passes end to end since #5161 (`5ae7f8ad4`) and
   #5246 contained the ragdoll solver explosion. #5352 closed the
   recovery-substep gap in that clamp (`1efdfda4a`), and rapier 0.36's BVH
@@ -687,6 +686,7 @@ performance finding. The measured knob table is in
 
 ### Infrastructure and tooling
 
+- [ ] **CI's lock-order detector job fails** (2026-12-25): taking `SeatReservations` while holding `Furniture` closes a cycle; 9 sandbox and travel tests panic. Reproduce with `BYRO_LOCK_ORDER_CHECK=1`.
 - [ ] **Offline texture-set upscale finalization.** `tools/texture-upscale`
   works end-to-end: set discovery, TOML manifests, an external ESRGAN-family
   pass, companion-map upsampling and provenance. Remaining: per-game/per-role
@@ -697,16 +697,16 @@ performance finding. The measured knob table is in
 
 ## Project Stats
 
-Workspace counts at the Session 127 close (2026-12-10, `ed2970307`). The NIF sweeps retain their measurement dates below.
+Workspace counts at the Session 128 close (2026-12-25, `938e10c0b`). The NIF sweeps retain their measurement dates below.
 
 | Metric                                  | Value                        |
 |-----------------------------------------|------------------------------|
-| Rust source lines (tracked `.rs` in `src/` dirs, excl. `third_party/`) | 1 107 791 |
-| Rust total lines (tracked `.rs`, excl. `third_party/`) | 1 181 337 |
-| Source files (tracked `.rs`, excl. `third_party/`) | 2146 total · 2004 outside `tests/` dirs |
+| Rust source lines (tracked `.rs` in `src/` dirs, excl. `third_party/`) | 1 121 708 |
+| Rust total lines (tracked `.rs`, excl. `third_party/`) | 1 195 803 |
+| Source files (tracked `.rs`, excl. `third_party/`) | 2181 total · 2038 outside `tests/` dirs |
 | Workspace members                       | 40 (count the `[workspace] members` block only; 35 crates — `video`, `bink2`, `binkaudio` joined in Session 111, `native-ui` with M48 GUI-PAGE-006, `xwma` with the xWMA PRD — + `byroredux` binary + 4 tools — `tools/nifskope` is on disk but not a member) |
-| Tests                                   | **14 533 passing, 0 failing, 589 ignored** (`cargo test --workspace --no-fail-fast` on rustc 1.100.0, 2026-12-10). Pass `--no-fail-fast` so the count includes suites scheduled after any failure. |
-| Open issue directories                  | 7669 (`.claude/issues/`)     |
+| Tests                                   | **14 738 passing, 0 failing, 608 ignored** (`cargo test --workspace --no-fail-fast` on rustc 1.100.0, 2026-12-25). Pass `--no-fail-fast` so the count includes suites scheduled after any failure. |
+| Open issue directories                  | 7762 (`.claude/issues/`)     |
 | NIFs in per-game integration sweeps     | **562 069** across eight games (Skyrim SE re-measured 2026-09-29 at 33 468 over 8 archives, #3712 added Animations; FO76's tail closed by #3461 and the 2026-10-03 re-measure (#4628) swept 102 980 over 5 of its 20 mesh-bearing archives; Skyrim LE 22 466 gated since fb8173fe0; earlier widenings #3369/#3466, Oblivion DLC #3925, Starfield #4440). Oblivion 9 612 · FO3 17 172 · FNV 20 746 · Skyrim SE 33 468 · Skyrim LE 22 466 · FO4 235 082 · FO76 102 980 · Starfield 120 543. |
 | Per-game NIF clean-parse rate           | See the [compatibility matrix](#compatibility-matrix) — it is the single home for per-game parse rates, sweep dates and residual truncation tails. Summary only: 100% clean on all eight titles (Starfield re-measured 2026-09-24 #4440; FO76's `GeneratedMeshes` truncation tail closed by #3461 and re-measured 2026-10-03, #4628). |
 | Supported archive formats               | BSA v103/v104/v105, BA2 v1/v2/v3/v7/v8 |

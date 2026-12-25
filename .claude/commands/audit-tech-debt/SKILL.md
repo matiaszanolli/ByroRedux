@@ -104,7 +104,7 @@ Tech-debt findings default to **LOW** (see `_audit-severity.md`). Promote only o
    - production >2000 LOC: **2** (5):
      - `crates/renderer/src/shader_constants_data.rs` 3832 (3659): a data table with the generator split out (#5808), about 1700 lines of
        it code and the rest comments or blank. Dim 1, not a split candidate.
-     - `byroredux/src/combat.rs` 2044 (1973): **newly crossed** (the #7803 / #7853 / #7809 / #6943 / #6259 combat fixes added to it),
+     - *combat.rs* (since split into `byroredux/src/combat/`) 2044 (1973): **newly crossed** (the #7803 / #7853 / #7809 / #6943 / #6259 combat fixes added to it),
        a live finding; read its structure and propose an axis, not a name.
      - The other three of the last snapshot are now children: #7915-#7918 (9e4e0f19f, f3cc4499c, aecabc5f4, ca274bf3f) split
        `crates/renderer/src/texture_registry/upload.rs` (2097 → 1164), `crates/renderer/src/texture_registry/mod.rs` (2027 → 1402),
@@ -250,7 +250,7 @@ it). STALE refs are auto-eligible findings (trivial). Guards that already police
   eight more splices back), the bin and every crate share `no_doc_block_is_spliced_onto_the_wrong_item`
   (`byroredux/src/workspace_hygiene_tests.rs`, over `byroredux_core::source_scan::spliced_doc_blocks`). It is deliberately narrow —
   it only sees a doc whose FIRST backticked name is a sibling declared just below (a looser rule flagged 126 sites of ordinary
-  prose), so a splice that does not open with a name still needs a reviewer (#7236's opened with "Install …", so it needed its own `every_rule_row_installer_documents_its_own_model` in `byroredux/src/combat.rs`): sweep the commits' hunks that add an item
+  prose), so a splice that does not open with a name still needs a reviewer (#7236's opened with "Install …", so it needed its own `every_rule_row_installer_documents_its_own_model` in `byroredux/src/combat/installer_doc_source_tests.rs`): sweep the commits' hunks that add an item
   directly below a doc block. Since #7501 (0c7a98b0a, which moved 71 blocks back) CI's `Text-source integrity` job also runs
   `scripts/check-rust-doc-owners.py` over the pushed or PR range: it fails a new item that took an existing item's doc
   heading, name or no name. It reads only modified `.rs` files outside `third_party/` and only unambiguous same-indent owners;

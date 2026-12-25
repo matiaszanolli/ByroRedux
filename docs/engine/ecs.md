@@ -667,7 +667,7 @@ cycle through `CharacterController → Transform → GlobalTransform` (#3260).
 
 The CHARAL pair has its own settled direction: **`CharacterRuleset` →
 `ActorValues`** (#3441). `pool_regen_tick_system` (`core/src/character/regen.rs`)
-and `melee_damage_charal_bonus` (`byroredux/src/combat.rs`) both take the
+and `melee_damage_charal_bonus` (`byroredux/src/combat/`) both take the
 ruleset resource first, and the former takes `ActorValues` for *write*, so the
 resource is the outer lock. `evaluate_function`'s `GetActorValue` arm
 (`crates/scripting/src/condition.rs`) reads `ActorValues` first because that is

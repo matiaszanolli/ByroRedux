@@ -376,7 +376,7 @@ recognizer family. `SCDA` disassembly deferred (filed).
 - [x] coverage metric reported — over fragments rather than REFRs: `fragment_coverage` lowers 58.2% of the 43,818 behavioral Skyrim + FO4 + Starfield fragments (2026-10-12)
 
 **Phase 4**
-- [x] `EquipmentEventBatch` / `OnTriggerEnterEvent` / `HitEvent` have real emit sites — `emit_equipment_changes`, `trigger_detection_system`, `byroredux/src/combat.rs`
+- [x] `EquipmentEventBatch` / `OnTriggerEnterEvent` / `HitEvent` have real emit sites — `emit_equipment_changes`, `trigger_detection_system`, `byroredux/src/combat/`
 - [x] `sys.accesses` reports 0 unknown / 0 conflicts after additions (`scheduler_access_tests.rs` pins both)
 
 **Phase 5**

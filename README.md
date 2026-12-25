@@ -179,8 +179,8 @@ from door traversal through dialogue, combat, loot and F5/F9 save/reload —
 closed on 2026-10-01 ([plan](docs/engine/playable-vertical-slice.md)); new-game
 routes run for Skyrim, FNV, Oblivion and FO3.
 
-Rendering: M-LIGHT has closed Phases 0–4; texture streaming (M39) is built but
-off by default until its gates close.
+Rendering: M-LIGHT has closed Phases 0–4; texture streaming (M39) is on by
+default for BA2 textures.
 
 The standalone launcher discovers Steam installs and checks game files and GPU
 requirements before launch. **[ROADMAP.md](ROADMAP.md)** is the

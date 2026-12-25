@@ -179,7 +179,7 @@ scroll or an ability is never a cast action. Row 16's routine `0x5fca20` is the 
 ## 4. The emitter contract (OSL-XP-007)
 
 - **One pending resource.** Emitters in the combat, magic, movement and detection systems append `(skill code, amount)` records to one
-  resource (`PendingSkillUse`; the amount is the `SKIL` use value of §1 times the multiplier, resolved at the emitter in Phase 2) (precedent: `PendingSkillAdvances`, `byroredux/src/combat.rs`, drained by the late stage). They do **not** lock the player's
+  resource (`PendingSkillUse`; the amount is the `SKIL` use value of §1 times the multiplier, resolved at the emitter in Phase 2) (precedent: `PendingSkillAdvances`, `byroredux/src/combat/`, drained by the late stage). They do **not** lock the player's
   `ActorValues`; invariants 3 and 4 of `CLAUDE.md` (interior mutability by `RwLock`, TypeId-sorted lock acquisition) stay with the one
   drain.
 - **One draining system** (`combat::skill_use_system`). It reads the records, resolves the player's class at each use (OSL-CLS-001,

@@ -283,7 +283,7 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `byroredux/src/save_io` | save | MEDIUM |
 | `byroredux/src/{barter,encumbrance}` | gameplay Dim 1, scripting Dim 5, character Dim 1, ecs | MEDIUM |
 | `byroredux/src/crime.rs` | gameplay, ai Dim 4, character, scripting Dim 5, save Dims 1-2; oblivion, skyrim | MEDIUM |
-| `byroredux/src/combat.rs` | gameplay, character, physics Dim 6 | MEDIUM |
+| `byroredux/src/combat/` | gameplay, character, physics Dim 6 | MEDIUM |
 | `byroredux/src/inventory` | gameplay, character Dim 4 | MEDIUM |
 | `byroredux/src/crafting` | gameplay, scripting Dim 6, save Dim 1; fnv, fo3, fo4, skyrim | MEDIUM |
 | `byroredux/src/{bow,player_cast}.rs` | gameplay, character, scripting Dim 5, save Dims 1-2, ecs; oblivion, skyrim | MEDIUM |

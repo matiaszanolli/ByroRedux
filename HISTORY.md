@@ -26,6 +26,21 @@ Commits hold that record.
 
 ---
 
+## Session 128 — "The Long Night": the radiance cache starts holding real radiance, Fallout 4 actors sit and sleep, and CI stays red from 2026-12-15  (2026-12-10 → 2026-12-25, `52b3bb4d8..938e10c0b`, 223 commits)
+
+This entry covers about two weeks that had no close of their own. Most of the work was the radiance cache's first phase, the denoiser's measurements and design, interior shaft coverage and Fallout 4 actor behaviour. Main stopped compiling more than once and was repaired in the window (`f6a0e6a82`, `bc3b4afd9`, `8fbd8ce06`). CI has not passed since `bbec28bfb` (2026-12-15); at the close its lock-order job fails on a `Furniture` / `SeatReservations` cycle (9 tests), which a plain local run does not see.
+
+- **Radiance cache** — the update and resolve passes compile and run (`c1c27b971`), keep a capped history (`35ad5fa2d`), launch in a random order so the surviving sample is no longer biased (`8f2fc9ac4`), use logarithmic levels (`10dbf012e`) and a debug view (`a06cc54c2`). Audit follow-ups: one voxel owns a slot per frame (#8100), the design shows the real hash (#8101), the update pass's stage flags are checked against its SPIR-V (#8102). It stays behind `--rt-test-lod-telemetry`.
+- **Denoiser (M54)** — the PRD went ACTIVE (`17d3a71aa`), Phase 0 has a design draft, and the KP-16 fit check found a one-dispatch pass fits four of five scenes warm and cold, not Dugout Inn (`4d583234a`, `cf5f521c8`).
+- **Sky, volumetrics and lighting** — the cloud type became a state of the deck (`ef4fb3429`). The A9 interior-shaft gate now judges the largest coherent blob (`55eec19aa`, Refs #6727); #6727 is still open. SVGF's a-trous pair is billed at its real size (#8099), a failed geometry build no longer leaves half a buffer pair published (#8103), and the unused `XATR` path is gone (#8098, #8104).
+- **Actors and AI** — Fallout 4 actors sit and lie down on decoded clips (`374607963`, `869d93f9f`), night sleepers reach a bed (`e2b78f79e`, `cbef57d38`), and linked-reference packages and conditions work (`9c4394621`, `af56d021d`). Tilted corpses compose correctly (`3adcb1ac7`); Skyrim's held-only furniture rule is back (#8094).
+- **Gameplay, plugins and memory** — Fallout 4 chemistry and cooking award experience (Refs #7761), a virtual legacy index serves OBSE / xNVSE lookups (`e7ae0d915`), and locations and quests merge under the default policy (Refs #6670). Memory residency closed Phases 6 and 7 (`61e7fa1dc`, #7723).
+- **Audits** — the 2026-12-14 to 12-24 findings landed in part (#8041, #8042, #8044, #8046–#8051, #8091–#8095). #8106 records that alternate textures are still not applied on FO3, FNV and Skyrim.
+
+Net: tests 14 533 → 14 738 passing, 0 failing, 608 ignored (+205); Rust source lines 1 107 791 → 1 121 708 (+13 917), 2181 tracked files (+35), 7762 issue directories (+93). No bench refresh: the record (`6805b264b`) is 946 commits old.
+
+---
+
 ## Session 127 — "Total Recall": released cell records are read back from their plugin, saves and scripts stop losing state across a load, and the helper consolidation that broke the build is repaired  (2026-12-08 → 2026-12-10, `712712632..ed2970307`, 190 commits)
 
 Several sessions shared one checkout again. Most of the window drained the 2026-12-07 audit suite and the performance and tech-debt audits of 2026-12-09, while memory residency ran from Phase 1 to the slices of Phase 6. A late consolidation commit left the default test run unable to compile; the close repaired it. CI's clippy job still fails, mostly on unfinished movement code, and CI has not passed since `aa8cc32bc` (2026-12-09).
