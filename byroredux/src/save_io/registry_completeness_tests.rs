@@ -1107,7 +1107,6 @@ fn every_component_or_resource_impl_is_saved_or_explicitly_allowlisted() {
         ("LocomotionSet", "resolved at actor spawn from the skeleton's authored clips via resolve_locomotion_set; re-derived identically on reload"),
         ("TransitionConfig", "built at import from HKX transition effects; re-read from game data on reload"),
         ("TransitionState", "per-frame transient crossfade state, NOT_SAVED_BY_DESIGN; re-derived each tick"),
-        ("TreeType", "tree type classification for billboard material flags; re-derived from TREE records on every load -- NOT_SAVED_BY_DESIGN"),
     ];
 
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
