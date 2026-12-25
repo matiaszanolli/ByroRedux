@@ -229,7 +229,8 @@ pub use havok_impulse::{
 };
 pub use bribe::{bribe_amount, install_bribe_rules, BribeRules};
 pub use encounter_level::{
-    calculate_encounter_level, install_encounter_level_rules, EncounterLevelRules, ExplicitEncounterZone,
+    calculate_encounter_level, difficulty_multiplier, install_encounter_level_rules, scaled_level, zone_level,
+    EncounterLevelRules, ExplicitEncounterZone,
 };
 pub use ownership::{
     actor_owner, actor_owner_with, owner_override, faction_owner, faction_owner_with, install_owner_kinds, is_faction, ExplicitOwner,
@@ -245,7 +246,9 @@ pub use trap_hit_requests::{pending_trap_hit_flush_system, PendingTrapHits, Trap
 pub use sound_requests::{install_sound_editor_ids, PendingSoundPlays, NON_LOCATIONAL_SOURCE, SoundEditorIds, SoundPlay};
 pub use reference_flags::{ReferenceFlag, ReferenceFlagChange, ReferenceFlags};
 pub use input_layers::{Control, InputLayers};
-pub use actor_base_traits::{install_actor_base_traits, voice_type, ActorBaseTrait, ActorBaseTraits};
+pub use actor_base_traits::{
+    generated_shell, install_actor_base_traits, voice_type, ActorBaseTrait, ActorBaseTraits, GeneratedActor,
+};
 pub use crime_faction::{crime_faction, install_crime_factions, CrimeFactionOverrides, CrimeFactions};
 pub use linked_refs::{linked_ref, linked_ref_children, LinkedRefOverrides};
 pub use loc_ref_types::{has_loc_ref_type, LocRefTypeOverrides};

@@ -15,7 +15,8 @@
 //! - **The difficulty** (CK *LeveledCharacter*, "Leveled Character
 //!   References"): Easy / Medium / Hard / Very Hard are the
 //!   `fLeveledActorMultEasy` / `Medium` / `Hard` / `VeryHard` game
-//!   settings (0.33, 0.67, 1.0, 1.25 in Skyrim.esm and Fallout4.esm) of
+//!   settings (`fLeveledActorMultBoss` is the fourth on Fallout 3 / New
+//!   Vegas; 0.33, 0.67, 1.0, 1.25 in Skyrim.esm and Fallout4.esm) of
 //!   the resolved level, "without exceeding" it; `None` is the resolved
 //!   level itself.
 //!
@@ -33,7 +34,7 @@ use byroredux_core::ecs::resource::Resource;
 use byroredux_core::ecs::sparse_set::SparseSetStorage;
 use byroredux_core::ecs::storage::{Component, EntityId};
 use byroredux_core::ecs::world::World;
-use byroredux_plugin::esm::records::EsmIndex;
+use byroredux_plugin::esm::records::{EcznRecord, EsmIndex};
 
 /// The `XEZN` a placed reference carries itself (it overrides its cell's zone).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,6 +49,41 @@ struct ZoneBounds {
     min: u8,
     max: u8,
     match_pc_below_minimum: bool,
+}
+
+impl ZoneBounds {
+    fn of(zone: &EcznRecord) -> Self {
+        Self { min: zone.min_level, max: zone.max_level, match_pc_below_minimum: zone.match_pc_below_minimum() }
+    }
+
+    fn clamp(self, player_level: u32) -> u32 {
+        let mut level = player_level;
+        if level < u32::from(self.min) && !self.match_pc_below_minimum {
+            level = u32::from(self.min);
+        }
+        if self.max > 0 && level > u32::from(self.max) {
+            level = u32::from(self.max);
+        }
+        level
+    }
+}
+
+/// The level `zone` resolves for a player of `player_level`, for a caller
+/// that runs before [`EncounterLevelRules`] is installed (the cell loader).
+pub fn zone_level(zone: &EcznRecord, player_level: u32) -> u32 {
+    ZoneBounds::of(zone).clamp(player_level)
+}
+
+/// The load order's multiplier for `difficulty` 0..=3. The fourth setting is
+/// `...VeryHard` in Skyrim and later and `...Boss` in Fallout 3 / New Vegas.
+pub fn difficulty_multiplier(index: &EsmIndex, difficulty: usize) -> Option<f32> {
+    let name = MULTIPLIER_SETTINGS.get(difficulty)?;
+    index.game_setting_float(name).or_else(|| (difficulty == 3).then(|| index.game_setting_float("fLeveledActorMultBoss")).flatten())
+}
+
+/// `resolved` times a difficulty multiplier: rounded down, never below 1.
+pub fn scaled_level(resolved: u32, multiplier: f32) -> u32 {
+    ((resolved as f32 * multiplier).floor() as u32).max(1)
 }
 
 /// The load order's encounter zones and difficulty multipliers.
@@ -78,16 +114,7 @@ impl EncounterLevelRules {
         let zones = index
             .encounter_zones
             .values()
-            .map(|zone| {
-                (
-                    zone.form_id,
-                    ZoneBounds {
-                        min: zone.min_level,
-                        max: zone.max_level,
-                        match_pc_below_minimum: zone.match_pc_below_minimum(),
-                    },
-                )
-            })
+            .map(|zone| (zone.form_id, ZoneBounds::of(zone)))
             .collect();
         let exterior = index.cells.exterior_cells.values().flat_map(|grid| grid.values());
         let cell_zones = index
@@ -100,23 +127,13 @@ impl EncounterLevelRules {
         Self {
             zones,
             cell_zones,
-            multipliers: MULTIPLIER_SETTINGS.map(|name| index.game_setting_float(name)),
+            multipliers: std::array::from_fn(|difficulty| difficulty_multiplier(index, difficulty)),
         }
     }
 
     /// The level `zone` resolves for a player of `player_level`.
     pub fn resolved_level(&self, zone: Option<u32>, player_level: u32) -> u32 {
-        let Some(bounds) = zone.and_then(|zone| self.zones.get(&zone)) else {
-            return player_level;
-        };
-        let mut level = player_level;
-        if level < u32::from(bounds.min) && !bounds.match_pc_below_minimum {
-            level = u32::from(bounds.min);
-        }
-        if bounds.max > 0 && level > u32::from(bounds.max) {
-            level = u32::from(bounds.max);
-        }
-        level
+        zone.and_then(|zone| self.zones.get(&zone)).map_or(player_level, |bounds| bounds.clamp(player_level))
     }
 
     /// `resolved` scaled for `difficulty`; `None` for a difficulty outside
@@ -126,7 +143,7 @@ impl EncounterLevelRules {
             return Some(resolved);
         }
         let multiplier = (*self.multipliers.get(usize::try_from(difficulty).ok()?)?)?;
-        Some(((resolved as f32 * multiplier).floor() as u32).max(1))
+        Some(scaled_level(resolved, multiplier))
     }
 
     fn zone_of(&self, world: &World, reference: EntityId) -> Option<u32> {

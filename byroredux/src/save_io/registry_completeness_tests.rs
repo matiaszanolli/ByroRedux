@@ -474,6 +474,7 @@ fn every_component_or_resource_impl_is_saved_or_explicitly_allowlisted() {
         ("InventoryItemForms", "the load order's inventory item base FormIDs (ALCH/AMMO/ARMO/BOOK/INGR/KEYM/MISC/NOTE/SLGM/WEAP); rebuilt from record_types at load-order install every boot. The created-object grants it gates are saved through QuestAliasInjectionState's inventory_grants ledger"),
         ("PendingScriptStoryEvents", "script-raised story events queued for the Story Manager dispatcher, drained the frame they are raised; a load discards a Late-raised one (SAVE-3)"),
         ("AuthoredMapMarkers", "map markers' REFR FNAM visibility / travel flags; rebuilt from the load order by install_map_markers every boot"),
+        ("GeneratedActor", "#8108 — the pick a placed actor's template list made, stamped at every spawn from the saved LeveledActorPicks; derived"),
         ("ActorBaseTraits", "Authored sex and voice come from the load order. SKSE voice overrides change live NPC bases for the session"),
         ("ScriptGame", "the load order's game kind, set by install_actor_value_names every boot"),
         ("ScriptExtender", "the load order's extender dialect, set by install_actor_value_names every boot"),

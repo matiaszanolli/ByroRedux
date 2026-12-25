@@ -122,7 +122,8 @@ fn rearm_ai(world: &World, actor: EntityId) -> bool {
         return false;
     };
     let Some(npc) = index.npcs.get(&base) else { return false };
-    let resolved = byroredux_plugin::equip::ResolvedNpc::resolve(npc, &index);
+    let npc = byroredux_scripting::generated_shell(world, actor, npc);
+    let resolved = byroredux_plugin::equip::ResolvedNpc::resolve(&npc, &index);
     let Some(mut runtimes) = world.query_mut::<AmbientPackageRuntime>() else { return false };
     runtimes.insert(
         actor,

@@ -294,6 +294,10 @@ impl PlacedRef {
 pub struct PlacedRefExtra {
     /// Fallout 3/New Vegas ACHR `XMRC`, the placed merchant container.
     pub merchant_container: Option<u32>,
+    /// #8108 — Fallout 3/New Vegas `XLCM`, the leveled actor setting of this
+    /// reference: 0 Easy, 1 Medium, 2 Hard, 3 Boss (GECK *Reference*). `None`
+    /// when absent, and on every other game.
+    pub level_modifier: Option<u8>,
     /// Enable-parent gating from the REFR's `XESP` sub-record. When
     /// `Some`, the REFR's spawn visibility is controlled by another
     /// REFR's enable state (and optionally inverted). `None` means the
@@ -445,6 +449,7 @@ static NO_EXTRA: PlacedRefExtra = PlacedRefExtra::NONE;
 impl PlacedRefExtra {
     const NONE: Self = Self {
         merchant_container: None,
+        level_modifier: None,
         enable_parent: None,
         reputation_ref: None,
         teleport: None,
@@ -475,6 +480,7 @@ impl PlacedRefExtra {
     pub fn is_empty(&self) -> bool {
         let Self {
             merchant_container,
+            level_modifier,
             enable_parent,
             reputation_ref,
             teleport,
@@ -500,6 +506,7 @@ impl PlacedRefExtra {
             encounter_zone_form,
         } = self;
         merchant_container.is_none()
+            && level_modifier.is_none()
             && enable_parent.is_none()
             && reputation_ref.is_none()
             && teleport.is_none()

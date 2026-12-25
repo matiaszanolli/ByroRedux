@@ -51,6 +51,7 @@
 //! bit 35, its helmet bit 36 and its backpack bit 37 (#6778's audit).
 
 use crate::esm::reader::GameKind;
+use crate::esm::records::actor::LeveledPick;
 use crate::esm::records::{EsmIndex, ItemKind, ItemRecord};
 
 /// Actor gender as recorded by the ACBS sub-record's flags field.
@@ -597,7 +598,7 @@ fn resolve_inherited_record<'a>(
     flag: u16,
     depth: u32,
 ) -> &'a crate::esm::records::actor::NpcRecord {
-    walk_inherited_records(npc, actor_level, index, flag, depth, &mut |_| {}, &mut None)
+    walk_inherited_records(npc, actor_level, index, flag, depth, &mut |_| {}, &mut None, npc.leveled_pick)
 }
 
 /// Resolve one *field* across the same `TPLT` chain, taking the deepest
@@ -640,6 +641,7 @@ pub fn resolve_inherited_field<'a, T>(
             }
         },
         &mut None,
+        npc.leveled_pick,
     );
     deepest
 }
@@ -655,6 +657,7 @@ pub fn resolve_inherited_field<'a, T>(
 /// resolver sees the intermediates without a second copy of the `LVLN`/`LVLC`
 /// pick and the depth cap — the two would drift, and the shape of this bug is
 /// exactly what drift here produces.
+#[allow(clippy::too_many_arguments)]
 fn walk_inherited_records<'a>(
     npc: &'a crate::esm::records::actor::NpcRecord,
     actor_level: i16,
@@ -663,6 +666,8 @@ fn walk_inherited_records<'a>(
     depth: u32,
     visit: &mut impl FnMut(&'a crate::esm::records::actor::NpcRecord),
     last_pick_level: &mut Option<u16>,
+    // #8108 — the placement's pick, carried from the shell down the chain.
+    leveled_pick: Option<LeveledPick>,
 ) -> &'a crate::esm::records::actor::NpcRecord {
     visit(npc);
     if depth >= TPLT_MAX_DEPTH {
@@ -717,6 +722,7 @@ fn walk_inherited_records<'a>(
                 target_depth,
                 visit,
                 last_pick_level,
+                leveled_pick,
             );
         }
         let Some(list) = index
@@ -726,7 +732,13 @@ fn walk_inherited_records<'a>(
         else {
             return npc;
         };
-        // Preserve the existing deterministic highest-eligible policy;
+        if let Some(pick) = leveled_pick.filter(|pick| pick.list == target) {
+            *last_pick_level = Some(pick.level);
+            target = pick.actor;
+            continue;
+        }
+        // With no placement pick (a reader that holds only the base form), the
+        // deterministic highest-eligible policy;
         // max_by_key, like the former stable sort + last, takes the last
         // authored entry on a level tie. Random/ChanceNone selection is
         // a separate unresolved policy, not changed by this traversal fix.
@@ -829,6 +841,7 @@ impl<'a> ResolvedNpc<'a> {
             0,
             &mut |record| stats_chain.push(record),
             &mut stats_pick_level,
+            shell.leveled_pick,
         );
         Self {
             shell,
@@ -1105,6 +1118,39 @@ pub fn leveled_actor_template(list: u32, actor: u32, index: &EsmIndex) -> Option
     walk(list, actor, index, 0).flatten()
 }
 
+/// #8108 — the first leveled actor list on `shell`'s `TPLT` chain: what a
+/// placement of `shell` rolls. `None` for a record that templates no list.
+pub fn template_leveled_list(shell: &crate::esm::records::actor::NpcRecord, index: &EsmIndex) -> Option<u32> {
+    let mut record = shell;
+    for _ in 0..TPLT_MAX_DEPTH {
+        if record.template_flags == 0 || record.template_form_id == 0 {
+            return None;
+        }
+        if is_leveled_actor_list(record.template_form_id, index) {
+            return Some(record.template_form_id);
+        }
+        record = index.actor(record.template_form_id)?;
+    }
+    None
+}
+
+/// The entry level `list`, or a list nested in it, authors for `actor`.
+pub fn leveled_entry_level(list: u32, actor: u32, index: &EsmIndex) -> Option<u16> {
+    fn walk(list: u32, actor: u32, index: &EsmIndex, depth: u32) -> Option<u16> {
+        let list = index.leveled_creatures.get(&list).or_else(|| index.leveled_npcs.get(&list))?;
+        list.entries.iter().find_map(|entry| {
+            if entry.form_id == actor {
+                Some(entry.level)
+            } else if depth + 1 < LVLI_MAX_DEPTH {
+                walk(entry.form_id, actor, index, depth + 1)
+            } else {
+                None
+            }
+        })
+    }
+    walk(list, actor, index, 0)
+}
+
 /// #7937 — the marker script attached to a leveled creature list (LVLC SCRI).
 /// This script runs on the marker reference BEFORE the marker generates a creature.
 /// If it calls SetDestroyed, the marker is destroyed and generates nothing.
@@ -1139,6 +1185,30 @@ pub fn pick_leveled_actor(
     roll: &mut impl FnMut() -> u64,
     globals: &dyn Fn(u32) -> Option<f32>,
 ) -> Option<(u32, u16)> {
+    pick_leveled_actor_by(form_id, player_level, LevelRule::ListFlags, index, roll, globals)
+}
+
+/// Which entry levels of a list a placement may draw from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LevelRule {
+    /// The list's own "calculate from all levels" flag decides.
+    ListFlags,
+    /// Every entry at or below the level (a Fallout *Easy* reference).
+    AllBelow,
+    /// Only the closest level not above it (*Medium*, *Hard*, *Boss*).
+    Closest,
+}
+
+/// [`pick_leveled_actor`] under a placement's own level rule (#8108): the GECK
+/// *Reference* page's "Leveled Actor" settings override the list's flag.
+pub fn pick_leveled_actor_by(
+    form_id: u32,
+    player_level: u16,
+    rule: LevelRule,
+    index: &EsmIndex,
+    roll: &mut impl FnMut() -> u64,
+    globals: &dyn Fn(u32) -> Option<f32>,
+) -> Option<(u32, u16)> {
     let mut current = form_id;
     let mut count = 1u16;
     for _ in 0..LVLI_MAX_DEPTH {
@@ -1150,12 +1220,13 @@ pub fn pick_leveled_actor(
             return None;
         }
         let top = list.entries.iter().map(|entry| entry.level).filter(|&level| level <= player_level).max()?;
-        let floor = if list.flags & 0x01 == 0 {
-            top
-        } else {
-            index
+        let floor = match rule {
+            LevelRule::AllBelow => 0,
+            LevelRule::Closest => top,
+            LevelRule::ListFlags if list.flags & 0x01 == 0 => top,
+            LevelRule::ListFlags => index
                 .game_setting_float("iLevCreaLevelDifferenceMax")
-                .map_or(0, |window| top.saturating_sub(window.max(0.0) as u16))
+                .map_or(0, |window| top.saturating_sub(window.max(0.0) as u16)),
         };
         let candidates: Vec<_> = list.entries.iter().filter(|entry| (floor..=top).contains(&entry.level)).collect();
         let picked = candidates[(roll() % candidates.len() as u64) as usize];

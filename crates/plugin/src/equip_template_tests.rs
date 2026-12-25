@@ -131,6 +131,7 @@ fn mixed_npc_list_cycles_share_one_budget() {
         0,
         &mut |_| visits += 1,
         &mut None,
+        None,
     );
     assert!(visits <= TPLT_MAX_DEPTH + 1);
 }
@@ -375,4 +376,53 @@ fn a_placed_leveled_actor_pick_reads_its_chance_none_global() {
     // A global the caller cannot resolve falls back to the authored chance.
     assert_eq!(pick(100, None), None);
     assert!(pick(10, None).is_some());
+}
+
+/// #8108 — a placement's pick replaces the shell-level choice in every
+/// category's walk, and hands a level-0 actor its list's entry level.
+#[test]
+fn a_placement_pick_replaces_the_shell_level_choice() {
+    use crate::esm::records::actor::LeveledPick;
+
+    let mut index = EsmIndex::default();
+    for id in [3, 4] {
+        index.npcs.insert(id, NpcRecord { form_id: id, ..Default::default() });
+    }
+    index.leveled_npcs.insert(2, list(2, &[(1, 3), (10, 4)]));
+    let shell = NpcRecord { level: 1, ..shell() };
+
+    assert_eq!(ResolvedNpc::resolve(&shell, &index).stats.form_id, 3);
+    assert_eq!(template_leveled_list(&shell, &index), Some(2));
+    assert_eq!(leveled_entry_level(2, 4, &index), Some(10));
+    let picked = NpcRecord { leveled_pick: Some(LeveledPick { list: 2, actor: 4, level: 10 }), ..shell };
+    let resolved = ResolvedNpc::resolve(&picked, &index);
+    for record in [resolved.stats, resolved.r#traits, resolved.inventory, resolved.factions, resolved.ai_packages] {
+        assert_eq!(record.form_id, 4);
+    }
+    assert_eq!(resolved.level(), 10);
+}
+
+/// #8108 — Easy draws any entry at or below the level and the other settings
+/// only the closest one, whatever the list's own flag says.
+#[test]
+fn a_level_rule_overrides_the_list_flag() {
+    use std::collections::BTreeSet;
+
+    let mut index = EsmIndex::default();
+    for id in [10, 11, 12] {
+        index.creatures.insert(id, NpcRecord { form_id: id, ..Default::default() });
+    }
+    index.leveled_creatures.insert(100, list(100, &[(1, 10), (8, 11), (18, 12)]));
+    let outcomes = |index: &EsmIndex, rule| -> BTreeSet<u32> {
+        (0..16)
+            .filter_map(|first| {
+                let mut next = first;
+                pick_leveled_actor_by(100, 20, rule, index, &mut || { next += 1; next }, &|_| None).map(|(actor, _)| actor)
+            })
+            .collect()
+    };
+    assert_eq!(outcomes(&index, LevelRule::ListFlags), BTreeSet::from([12]));
+    assert_eq!(outcomes(&index, LevelRule::AllBelow), BTreeSet::from([10, 11, 12]));
+    index.leveled_creatures.get_mut(&100).unwrap().flags = 0x01;
+    assert_eq!(outcomes(&index, LevelRule::Closest), BTreeSet::from([12]));
 }

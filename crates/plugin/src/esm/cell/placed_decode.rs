@@ -68,6 +68,7 @@ pub(crate) fn decode_placed_ref(
             let mut audio_marker: Option<AudioMarker> = None;
             let mut encounter_zone_form: Option<u32> = None;
             let mut level_offset = 0i32;
+            let mut level_modifier = None;
             // SCR-D7-01 / #1737 — the REFR's own `VMAD` (Skyrim+
             // objectReference override scripts), decoded so the cell loader
             // can attach them additively with the base record's scripts.
@@ -313,6 +314,9 @@ pub(crate) fn decode_placed_ref(
                     }
                     // #7935 — see `PlacedRef::level_offset`.
                     b"XLCM" if game == GameKind::Oblivion => level_offset = r.i32().unwrap_or(0),
+                    b"XLCM" if game == GameKind::Fallout3NV => {
+                        level_modifier = r.i32().ok().and_then(|value| u8::try_from(value).ok()).filter(|&value| value < 4);
+                    }
                     b"XEZN" => {
                         encounter_zone_form = r.u32().ok().map(|fid| reader.remap_form_id(fid));
                     }
@@ -351,6 +355,7 @@ pub(crate) fn decode_placed_ref(
                 });
                 let extra = PlacedRefExtra {
                     merchant_container,
+                    level_modifier,
                     enable_parent,
                     reputation_ref,
                     teleport,

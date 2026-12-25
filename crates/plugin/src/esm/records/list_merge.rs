@@ -353,7 +353,9 @@ list_record!(NpcRecord,
             script_form_id: "script", script_instance: "script properties", face_morphs: "face morphs",
             runtime_facegen: "face", template_form_id: "template", template_flags: "template flags",
             template_actors: "template actors", calculated_health: "calculated health",
-            calculated_action_points: "calculated action points"],
+            calculated_action_points: "calculated action points",
+            // Never parsed, so never in conflict (#8108).
+            leveled_pick: "leveled pick"],
     maps [Npc => npcs, Creature => creatures]);
 list_record!(RaceRecord, lists [spells: "spell", keywords: "keyword", race_reactions: "race relation"],
     fields [editor_id: "editor ID", full_name: "name", description: "description", skill_bonuses: "skill bonuses",

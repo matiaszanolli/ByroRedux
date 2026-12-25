@@ -1,13 +1,15 @@
 use byroredux_plugin::equip::ResolvedNpc;
-use byroredux_plugin::esm::records::{EsmIndex, ItemKind, ItemRecord};
+use byroredux_plugin::esm::records::actor::LeveledPick;
+use byroredux_plugin::esm::records::{EsmIndex, ItemKind, ItemRecord, NpcRecord};
 
-pub(super) fn services(index: &EsmIndex, actor: u32) -> Option<u32> {
+pub(super) fn services(index: &EsmIndex, actor: u32, pick: Option<LeveledPick>) -> Option<u32> {
     const AUTO_CALC_SERVICE: u32 = 1 << 23;
     let base = index
         .npcs
         .get(&actor)
         .or_else(|| index.creatures.get(&actor))?;
-    let npc = ResolvedNpc::resolve(base, index);
+    let base = NpcRecord { leveled_pick: pick, ..base.clone() };
+    let npc = ResolvedNpc::resolve(&base, index);
     if npc.ai_data.acbs_flags & AUTO_CALC_SERVICE != 0
         && let Some(services) = index
             .classes

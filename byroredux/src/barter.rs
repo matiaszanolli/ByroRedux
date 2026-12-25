@@ -440,7 +440,8 @@ pub(crate) fn snapshot(world: &World) -> Option<byroredux_native_ui::BarterSnaps
     let value = |form: u32| catalog.sdk_metadata(form).map(|item| item.value());
     let index = world.try_resource::<crate::components::LoadedCellIndex>().map(|index| index.0.clone());
     let vendor_base = byroredux_scripting::relationships::actor_base(world, session.vendor);
-    let services = vendor_base.and_then(|base| fallout::services(index.as_deref()?, base));
+    let vendor_pick = world.get::<byroredux_scripting::GeneratedActor>(session.vendor).map(|generated| generated.pick);
+    let services = vendor_base.and_then(|base| fallout::services(index.as_deref()?, base, vendor_pick));
     let fallout_rows = |legacy: &FalloutTrade, entity, buy: bool| {
         use byroredux_core::ecs::components::InventoryIndex;
         use byroredux_core::ecs::resources::ItemInstancePool;

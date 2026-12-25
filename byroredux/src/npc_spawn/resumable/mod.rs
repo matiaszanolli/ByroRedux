@@ -383,6 +383,10 @@ fn spawn_placement_root<'a>(
     // #7193 — the player's level at spawn: an Oblivion actor's leveled gear and spells resolve against it.
     let resolved = byroredux_plugin::equip::ResolvedNpc::resolve(npc, index)
         .with_player_level(crate::npc_spawn::stamps::player_level_for_spawn(world, index));
+    // #8108 — for the readers that only know this actor's base form.
+    if let Some(pick) = npc.leveled_pick {
+        world.insert(placement_root, byroredux_scripting::GeneratedActor { pick, traits: resolved.r#traits.form_id });
+    }
     if player_body {
         return (placement_root, resolved);
     }

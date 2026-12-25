@@ -176,6 +176,16 @@ pub struct OblivionActorPools {
     pub calc_max: u16,
 }
 
+/// #8108 — the actor one placement's leveled template list generated: `actor`
+/// stands for `list` in that placement's `TPLT` walks, and `level` is the entry
+/// level the list authored for it (#4232).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LeveledPick {
+    pub list: u32,
+    pub actor: u32,
+    pub level: u16,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct NpcRecord {
     pub form_id: u32,
@@ -512,6 +522,9 @@ pub struct NpcRecord {
     /// `KWDA` keywords (Skyrim+). An actor also has its race's
     /// ([`super::RaceRecord::keywords`]).
     pub keywords: Vec<u32>,
+    /// #8108 — runtime only, never parsed: set by the spawn on its own copy of
+    /// a templated shell, so every template walk follows the same pick.
+    pub leveled_pick: Option<LeveledPick>,
 }
 
 pub fn parse_npc(
@@ -594,6 +607,7 @@ pub fn parse_npc(
         template_form_id: 0,
         template_flags: 0,
         template_actors: [0; 13],
+        leveled_pick: None,
         actor_value_props: Vec::new(),
         calculated_health: 0,
         calculated_action_points: 0,

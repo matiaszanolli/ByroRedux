@@ -377,5 +377,5 @@ fn auto_calc_services_read_the_use_stats_class() {
         template_flags: TEMPLATE_FLAG_USE_STATS,
         ..Default::default()
     });
-    assert_eq!(fallout::services(&index, SHELL), Some(1 << 5));
+    assert_eq!(fallout::services(&index, SHELL, None), Some(1 << 5));
 }

@@ -101,6 +101,7 @@ fn status_bytes(field: &str) -> usize {
 fn optional_data(r: &PlacedRef) -> Vec<&'static str> {
     let PlacedRefExtra {
         merchant_container,
+        level_modifier,
         enable_parent,
         reputation_ref,
         teleport,
@@ -133,7 +134,7 @@ fn optional_data(r: &PlacedRef) -> Vec<&'static str> {
             })+
         };
     }
-    note!(is_some: merchant_container, enable_parent, reputation_ref, teleport, primitive,
+    note!(is_some: merchant_container, level_modifier, enable_parent, reputation_ref, teleport, primitive,
         radius_override, teleport_message_ref, emissive_light_ref,
         material_swap_ref, ownership, script_instance, lock, water_velocity, item_count,
         map_marker, audio_marker, encounter_zone_form);

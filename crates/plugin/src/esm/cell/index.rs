@@ -1211,6 +1211,19 @@ impl EsmCellIndex {
         }
     }
 
+    /// The record of the cell holding `refr_form_id`, under the same
+    /// assignment rules as [`Self::cell_for_refr_form_id`] (#8108).
+    pub fn cell_data_for_refr(&self, refr_form_id: u32) -> Option<&CellData> {
+        let entry = *self.locator().refs.get(&refr_form_id)?;
+        if !matches!(self.locator().cells.get(entry.cell as usize)?, CellLocator::WorldspacePersistent(_)) {
+            return self.cell_at(&entry).map(|(_, cell)| cell);
+        }
+        match self.locate_refr(refr_form_id)?.0 {
+            CellRef::Exterior { worldspace, grid } => self.exterior_cells.get(worldspace)?.get(&grid),
+            CellRef::Interior { .. } => None,
+        }
+    }
+
     /// The cell-map key of the interior holding `refr_form_id` (its lower-cased
     /// editor ID, or `cell_<FORMID>` for an unnamed cell); `None` for a
     /// reference in no interior. Read from the same locator as

@@ -81,6 +81,7 @@ impl fmt::Debug for RefView<'_> {
             self.0.extra(),
             PlacedRefExtra {
                 merchant_container,
+                level_modifier,
                 enable_parent,
                 reputation_ref,
                 teleport,
