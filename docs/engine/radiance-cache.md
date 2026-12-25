@@ -133,28 +133,33 @@ constants above, and the 400,000 BU far plane is in level 5 of 8.
 The entry key is a hash of `(level, quantizedPosition)`:
 
 ```glsl
-// Quantize world position to the level's voxel grid.
+// Quantize a world position to the level's voxel grid.
 ivec3 radianceCacheQuantize(vec3 worldPos, uint level) {
-    float voxelSize = RADIANCE_CACHE_SCENE_SCALE * pow(RADIANCE_CACHE_LOGARITHM_BASE, float(level));
+    float voxelSize = float(RADIANCE_CACHE_SCENE_SCALE) *
+                      pow(float(RADIANCE_CACHE_LOGARITHM_BASE), float(level));
     return ivec3(floor(worldPos / voxelSize));
 }
 
-// Hash (level, quantized position) -> slot index [0, cacheEntryCount).
+// Hash (level, quantized position) -> full 32-bit key.
+// The caller takes the slot as key & (cacheEntryCount - 1).
 uint radianceCacheHash(uint level, ivec3 qpos) {
-    uint h = level * 0x9E3779B9u;            // golden ratio mix
-    h ^= uint(qpos.x) + 0x9E3779B9u + (h << 6) + (h >> 2);
-    h ^= uint(qpos.y) + 0x9E3779B9u + (h << 6) + (h >> 2);
-    h ^= uint(qpos.z) + 0x9E3779B9u + (h << 6) + (h >> 2);
-    return h & (cacheEntryCount - 1u);       // entryCount is a power of two
+    uint h = level * 40503u;
+    h ^= uint(qpos.x) + 40503u + (h << 6u) + (h >> 2u);
+    h ^= uint(qpos.y) + 40503u + (h << 6u) + (h >> 2u);
+    h ^= uint(qpos.z) + 40503u + (h << 6u) + (h >> 2u);
+    return h;
 }
 ```
 
-- **Open addressing not used**: on collision the slot is overwritten; the entry carries its key so a
-  lookup can confirm a match and degrade to a miss (RCG-MEM-002) — a full table falls back to the
-  untraced share, never to wrong radiance.
+- **The function returns the key, not the slot**: the entry stores all 32 bits, and a lookup compares
+  them, so a slot holding another voxel's entry is a miss (RCG-MEM-002). The comparison cannot tell
+  apart two voxels whose 32-bit keys are equal (#8096, open).
+- **Open addressing not used**: two voxels that map to one slot take it in turn. Within one frame the
+  first to claim it keeps it (§7); in a later frame the other may overwrite it.
 - **CPU reference**: `radiance_cache_level` and `radiance_cache_hash` have a Rust mirror in
-  `crates/renderer/src/radiance_cache.rs` (unit-tested by `radiance_cache_unit_tests`), agreeing with
-  the GLSL on a fixed corpus of positions (RCG-CACHE-004).
+  `crates/renderer/src/radiance_cache.rs`, whose tests run a fixed corpus of positions through it
+  (RCG-CACHE-004). Nothing compares the mirror or this snippet with the GLSL, so a change to the hash
+  has to be made in all three.
 
 ---
 
@@ -163,7 +168,7 @@ uint radianceCacheHash(uint level, ivec3 qpos) {
 All entry points live in `crates/renderer/shaders/include/radiance_cache.glsl` and are shared by the
 main pass and the update pass.
 
-### 6.1 `radianceCacheInitSample` — initialise a sample at a surface point
+### 6.1 `radianceCacheQuery` — look up a resolved entry
 
 ```glsl
 // Call from the main pass at the first bounce hit (not at the primary surface).
@@ -174,20 +179,20 @@ bool radianceCacheQuery(vec3 worldPos, vec3 cameraPos, out vec4 outRadiance);
 ### 6.2 `radianceCacheUpdateHit` / `radianceCacheUpdateMiss` — update from an update path
 
 ```glsl
-// Update pass calls these after tracing an update path from a sparse surface point.
+// The update pass calls this after tracing an update path from a sparse surface point.
 // `radiance` is pathHitRadiance at the hit (including emission, RCG-CACHE-002).
 void radianceCacheUpdateHit(vec3 worldPos, vec3 cameraPos, vec4 radiance);
-void radianceCacheUpdateMiss(vec3 worldPos, vec3 cameraPos);  // entry stays, age refreshed
+// Refreshes the age of this voxel's entry, if it has one. No shader calls it today.
+void radianceCacheUpdateMiss(vec3 worldPos, vec3 cameraPos);
 ```
 
-### 6.3 `radianceCacheResolve` — resolve (compute shader, one dispatch per frame)
+### 6.3 Resolve — `radiance_cache_resolve.comp`, one dispatch per frame
 
-```glsl
-// Fold this frame's accumulation into resolved entries, evict stale ones,
-// and recompute occupancy/evictions. Runs after the update pass, before the
-// main pass samples resolved radiance.
-void radianceCacheResolve();
-```
+The resolve is its own compute shader, described in §8; it does not include
+`radiance_cache.glsl`. The include still declares an empty `radianceCacheResolve()` that nothing
+calls, and its comment describes an `age++` eviction the resolve pass does not do:
+`age` is the frame of the last write, and eviction compares it with `cacheFrame` (§8). The include is
+the owner's, so it is left as is.
 
 ---
 
