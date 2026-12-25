@@ -1886,7 +1886,9 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // names the new `PlacedRefExtra` field.
         // #7801 re-measure: +2 LOC, no new target — `probe_combat_fixture` prints
         // the Health AVIF key a fixture's `setav` takes.
-        ("plugin", 76, 12065),
+        // VLM-INT-006 (#6727) re-measure: +150 LOC, no new target — `baked_beam_census --refs`, the live
+        // coverage script's denominator. #8098 took 1 LOC back out of `esm_dim8_bench`.
+        ("plugin", 76, 12214),
         // M47.3 result scripts — `obscript_tools avcodes` aligns the Fallout
         // misc-stat codes and `live` names the quests a script advanced
         // (no new target; the existing triage tool grew).

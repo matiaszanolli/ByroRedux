@@ -1450,7 +1450,7 @@ fn texture_names_resolve_to_the_sources_the_generator_is_told() {
     // A frond quad on a leaf sheet that resolves is a frond source.
     // This requires fronds to be enabled so that frond_maps are included.
     // Create a TextureNames with fronds enabled and a frond quad.
-    let mut with_quad = TextureNames {
+    let with_quad = TextureNames {
         bark: "C:\\Trees\\Bark.tga".to_owned(),
         frond_maps: vec!["Frond.tga".to_owned()],
         frond_quads: 1,
