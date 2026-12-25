@@ -194,7 +194,7 @@ mod tests {
 
     #[test]
     fn the_canopy_is_above_the_eye_and_reaches_past_the_farthest_boundary() {
-        assert!(CANOPY_HEIGHT_M > RECEDE_LAB_EYE_HEIGHT_M);
+        const { assert!(CANOPY_HEIGHT_M > RECEDE_LAB_EYE_HEIGHT_M) };
         // Level 3 starts 22,400 world units from the camera (350 * 4^3), 320 m at 70 units per metre.
         let level_3_start_m = 22_400.0 / crate::fog::WORLD_UNITS_PER_METER;
         assert!(CANOPY_LENGTH_M - CANOPY_BEHIND_CAMERA_M > level_3_start_m);

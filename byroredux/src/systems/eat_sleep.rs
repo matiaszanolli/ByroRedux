@@ -596,28 +596,16 @@ pub(super) fn seat_at_marker(
     let Some(current) = world.get::<GlobalTransform>(npc).map(|t| t.translation) else {
         return SeatAttempt::Retry;
     };
-    // The actor's own reads come before the reservations guard: only the owner of each candidate is read inside it.
     let access = furniture.is_none().then(|| super::sandbox::FurnitureAccess::of(world, npc, is_sleep));
-    let seat = {
-        let empty = std::collections::HashMap::new();
-        // Bind the resource guard: `pick_nearest_seat` borrows the map,
-        // and a `.map(|r| &r.0)` on the guard's temporary would not
-        // outlive the expression.
-        let reservations_guard = world.try_resource::<SeatReservations>();
-        let reservations = reservations_guard
-            .as_deref()
-            .map(|reservations| &reservations.0)
-            .unwrap_or(&empty);
-        super::sandbox::pick_nearest_seat(
-            current,
-            collected,
-            reservations,
-            radius.unwrap_or(super::sandbox::SEAT_SEARCH_RADIUS),
-            |&(piece, _)| {
-                access.as_ref().is_none_or(|access| Some(piece) == named || access.allows(world, piece))
-            },
-        )
-    };
+    // A copy, not a guard: the owner check below reads other components.
+    let reserved = world.try_resource::<SeatReservations>().map(|r| r.0.clone()).unwrap_or_default();
+    let seat = super::sandbox::pick_nearest_seat(
+        current,
+        collected,
+        &reserved,
+        radius.unwrap_or(super::sandbox::SEAT_SEARCH_RADIUS),
+        |&(piece, _)| access.as_ref().is_none_or(|access| Some(piece) == named || access.allows(world, piece)),
+    );
     // What ownership kept from this actor, for whoever asks why a sleeper idles or lies in the farther bed.
     if let Some(access) = &access
         && log::log_enabled!(log::Level::Debug)
@@ -1385,8 +1373,7 @@ mod tests {
     /// A world under `profile`'s furniture-ownership rule (the game a cell loaded from): the index every system
     /// reads the rule through.
     fn game_index(profile: byroredux_core::character::CharacterRulesProfile) -> crate::components::LoadedCellIndex {
-        let mut index = byroredux_plugin::esm::records::EsmIndex::default();
-        index.character_rules = profile;
+        let index = byroredux_plugin::esm::records::EsmIndex { character_rules: profile, ..Default::default() };
         crate::components::LoadedCellIndex(std::sync::Arc::new(index))
     }
 
@@ -1442,6 +1429,11 @@ mod tests {
         world.get::<Seated>(actor).map(|seated| seated.furniture)
     }
 
+    /// An owned bed's owner and the rank bar it sets.
+    type BedOwner = Option<(u32, Option<i32>)>;
+    /// (label, the nearer bed's owner, the sleeper's faction ranks, does it take the nearer bed)
+    type SleeperCase = (&'static str, BedOwner, &'static [(u32, i8)], bool);
+
     /// CS *Sleep Package*: an actor sleeps in "any bed in that location that is not owned by another NPC"; CK
     /// *Sandbox* / *Find*: furniture "not owned, or ... owned by the NPC or its faction". The nearer bed is
     /// passed over when another NPC owns it, and taken when it is nobody's, the sleeper's own, or its faction's
@@ -1450,7 +1442,7 @@ mod tests {
     fn a_sleeper_takes_the_nearest_bed_it_may_use() {
         use byroredux_core::ecs::components::FactionRanks;
         // (nearer bed's owner, the sleeper's faction ranks, does it take the nearer bed)
-        let cases: [(&str, Option<(u32, Option<i32>)>, &[(u32, i8)], bool); 7] = [
+        let cases: [SleeperCase; 7] = [
             ("nobody's", None, &[], true),
             ("its own", Some((SLEEPER_BASE, None)), &[], true),
             ("another NPC's", Some((STRANGER, None)), &[], false),
@@ -1491,7 +1483,7 @@ mod tests {
         use byroredux_core::ecs::components::ActorValues;
         const RESPONSIBILITY: u32 = 0x0A5;
         // (the nearer bed's owner, the sleeper's Responsibility, does it take the nearer bed)
-        let cases: [(&str, Option<(u32, Option<i32>)>, f32, bool); 5] = [
+        let cases: [(&str, BedOwner, f32, bool); 5] = [
             ("another NPC's, to a responsible sleeper", Some((STRANGER, None)), 50.0, false),
             ("another NPC's, to an irresponsible sleeper (29)", Some((STRANGER, None)), 29.0, true),
             ("another NPC's, at the bar (30)", Some((STRANGER, None)), 30.0, false),
@@ -1500,8 +1492,10 @@ mod tests {
         ];
         for (label, owner, responsibility, takes_near) in cases {
             let (mut world, actor) = owner_aware_sleeper_under(CharacterRulesProfile::OBLIVION);
-            let mut index = byroredux_plugin::esm::records::EsmIndex::default();
-            index.character_rules = CharacterRulesProfile::OBLIVION;
+            let mut index = byroredux_plugin::esm::records::EsmIndex {
+                character_rules: CharacterRulesProfile::OBLIVION,
+                ..Default::default()
+            };
             index.actor_values.insert(
                 RESPONSIBILITY,
                 byroredux_plugin::esm::records::AvifRecord { form_id: RESPONSIBILITY, editor_id: "Responsibility".into(), ..Default::default() },

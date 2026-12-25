@@ -1569,7 +1569,7 @@ mod tests {
         let mut pool = FormIdPool::new();
         let furniture_fid = pool.intern(FormIdPair {
             plugin: PluginId::from_filename("FalloutNV.esm"),
-            local: LocalFormId(0x0105_5B8),
+            local: LocalFormId(0x0010_55B8),
         });
         world.insert_resource(pool);
 
@@ -1603,7 +1603,7 @@ mod tests {
             actor,
             TravelBehavior {
                 radius: None,
-                target_form_id: Some(0x0105_5B8),
+                target_form_id: Some(0x0010_55B8),
                 form_id: 0x0100_0042,
                 near_editor_location: false,
             },
@@ -1642,7 +1642,7 @@ mod tests {
         let mut pool = FormIdPool::new();
         let furniture_fid = pool.intern(FormIdPair {
             plugin: PluginId::from_filename("FalloutNV.esm"),
-            local: LocalFormId(0x0105_5B8),
+            local: LocalFormId(0x0010_55B8),
         });
         world.insert_resource(pool);
 
@@ -1672,7 +1672,7 @@ mod tests {
             actor,
             TravelBehavior {
                 radius: None,
-                target_form_id: Some(0x0105_5B8),
+                target_form_id: Some(0x0010_55B8),
                 form_id: 0x0100_0042,
                 near_editor_location: false,
             },

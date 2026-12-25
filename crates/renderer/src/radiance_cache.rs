@@ -389,7 +389,7 @@ mod tests {
     fn the_level_constants_agree_with_the_published_band() {
         assert!((RADIANCE_CACHE_SCENE_SCALE / RADIANCE_CACHE_LEVEL_BIAS - 0.05).abs() < 1e-6);
         assert_eq!(RADIANCE_CACHE_LOGARITHM_BASE, 4.0);
-        assert!(LEVEL_COUNT >= 6, "the far plane needs level 5, so six levels");
+        const { assert!(LEVEL_COUNT >= 6, "the far plane needs level 5, so six levels") };
     }
 
     // ── Resolve (RCG-UPD-002) ─────────────────────────────────────────
@@ -556,6 +556,6 @@ mod tests {
         assert!(header.contains(&format!(
             "#define RADIANCE_CACHE_STALE_FRAMES {RADIANCE_CACHE_STALE_FRAMES}u"
         )));
-        assert!(RADIANCE_CACHE_HISTORY_CAP >= 2, "a cap of 1 keeps no history");
+        const { assert!(RADIANCE_CACHE_HISTORY_CAP >= 2, "a cap of 1 keeps no history") };
     }
 }

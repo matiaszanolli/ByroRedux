@@ -165,9 +165,7 @@ impl FurnitureAccess {
     pub(crate) fn of(world: &World, actor: EntityId, bed: bool) -> Self {
         let index = world.try_resource::<crate::components::LoadedCellIndex>().map(|index| index.0.clone());
         let rule = index.as_ref().map_or(FurnitureOwnership::Open, |index| index.character_rules.furniture_ownership());
-        // Only Oblivion's rule asks for a sleeper's Responsibility, its actor value the loader's own slot. A sitter
-        // never reads `ActorValues`: the sandbox pass holds `GlobalTransform`, and `ActorValues` is taken before it
-        // elsewhere (see the `CreatureActor` note there).
+        // Only Oblivion's rule asks for a sleeper's Responsibility, its actor value the loader's own slot.
         let responsibility = (bed && matches!(rule, FurnitureOwnership::BedsOfOtherNpcs { .. }))
             .then(|| {
                 let avif = index.as_ref()?.actor_value_form_id("Responsibility")?;
@@ -213,6 +211,12 @@ impl FurnitureAccess {
 struct SandboxScratch {
     assignments: Vec<(EntityId, EntityId, GlobalTransform)>,
     seats: Vec<((EntityId, u32), GlobalTransform)>,
+    /// The seat each of `assignments` claims, in the same order.
+    claims: Vec<(EntityId, u32)>,
+    /// The actors that want a seat this frame, with their search radius and anchor choice.
+    wanting: Vec<(EntityId, Option<f32>, bool)>,
+    /// This pass's copy of [`SeatReservations`], so the seat scan holds no guard while it reads owners.
+    reserved: HashMap<(EntityId, u32), EntityId>,
     /// Seconds an actor that found no seat waits before it looks again (#7700), the retry clock
     /// Eat/Sleep has (#5449). Without it one sandboxer that cannot seat (no chair in reach, every chair
     /// taken) re-gathered every marker of the loaded set each frame for the life of the cell.
@@ -368,15 +372,11 @@ fn sandbox_seat_system_inner(world: &World, dt: f32, scratch: &mut SandboxScratc
     else {
         return;
     };
-    let Some(sandbox_q) = world.query::<SandboxBehavior>() else {
-        return;
-    };
-
     // ── Pass 1: gather assignments (reads + within-frame reservation). ──
-    // All held guards are distinct component/resource types, so the
-    // lock-tracker sees no conflict; writes happen in Pass 2 after these
-    // read guards drop.
+    // The scan reads who owns each candidate (`FurnitureAccess`), which takes further component locks, so
+    // nothing is held across it: the actors and the reservations are copied out first, writes come after.
     scratch.assignments.clear();
+    scratch.claims.clear();
     // #7700 — the retry clocks run down once per frame, and an expired one is dropped.
     scratch.retry.retain(|_, wait| {
         *wait -= dt;
@@ -398,17 +398,28 @@ fn sandbox_seat_system_inner(world: &World, dt: f32, scratch: &mut SandboxScratc
     // actor that has just failed to find one is waiting out its retry clock. Counting either kept the
     // early-out from ever holding in a cell with a sandboxing creature. `CreatureActor` is taken before
     // `Seated`, the order the main pass below documents.
+    scratch.wanting.clear();
     {
+        let Some(sandbox_q) = world.query::<SandboxBehavior>() else {
+            return;
+        };
+        // #5495 — creatures never take furniture (see CreatureActor's doc): they are dropped before any
+        // seat scan or reservation write.
         let creature_q = world.query::<CreatureActor>();
         let seated_q = world.query::<Seated>();
-        let any_wants_a_seat = sandbox_q.iter().any(|(npc, _)| {
-            !seated_q.as_ref().is_some_and(|s| s.contains(npc))
-                && !creature_q.as_ref().is_some_and(|c| c.contains(npc))
-                && !scratch.retry.contains_key(&npc)
-        });
-        if !any_wants_a_seat {
-            return;
-        }
+        scratch.wanting.extend(
+            sandbox_q
+                .iter()
+                .filter(|&(npc, _)| {
+                    !seated_q.as_ref().is_some_and(|s| s.contains(npc)) // one-shot guard
+                        && !creature_q.as_ref().is_some_and(|c| c.contains(npc))
+                        && !scratch.retry.contains_key(&npc) // #7700 — waits out its clock
+                })
+                .map(|(npc, behavior)| (npc, behavior.search_radius, behavior.near_editor_location)),
+        );
+    }
+    if scratch.wanting.is_empty() {
+        return;
     }
 
     // World-space seat transform for *every* sit marker on each
@@ -423,111 +434,91 @@ fn sandbox_seat_system_inner(world: &World, dt: f32, scratch: &mut SandboxScratc
         return; // no furniture in this cell (or no sit markers)
     }
 
-    {
-        // #5495 — creatures never take furniture (see CreatureActor's
-        // doc): skip them before any seat scan or reservation write.
-        // Taken first: elsewhere a `CreatureActor` read is held while
-        // `ActorValues` and then `GlobalTransform` are taken, so acquiring it
-        // after `GlobalTransform` / `Seated` closed a lock-order cycle the
-        // ABBA detector (BYRO_LOCK_ORDER_CHECK) aborts on.
-        let creature_q = world.query::<CreatureActor>();
-        let Some(gq) = world.query::<GlobalTransform>() else {
-            return;
+    match world.try_resource::<SeatReservations>() {
+        Some(reservations) => scratch.reserved.clone_from(&reservations.0),
+        None => scratch.reserved.clear(),
+    }
+    for &(npc, search_radius, near_editor_location) in &scratch.wanting {
+        let Some(npc_pos) = world.get::<GlobalTransform>(npc).map(|g| g.translation) else {
+            continue;
         };
-        let Some(furn_q) = world.query::<Furniture>() else {
-            return;
+        let radius = search_radius.unwrap_or(SEAT_SEARCH_RADIUS);
+        // #7262 — a Near Editor Location Sandbox searches around the actor's editor placement.
+        let Some(centre) = super::travel::package_home(world, npc, near_editor_location, npc_pos) else {
+            scratch.retry.insert(npc, SEAT_RETRY_SECS);
+            continue;
         };
-        let seated_q = world.query::<Seated>();
-        let mut reservations = world.resource_mut::<SeatReservations>();
-        for (npc, behavior) in sandbox_q.iter() {
-            if seated_q.as_ref().is_some_and(|s| s.contains(npc)) {
-                continue; // already seated (one-shot guard)
-            }
-            if creature_q.as_ref().is_some_and(|c| c.contains(npc)) {
-                continue; // creature — furniture is a humanoid activity
-            }
-            if scratch.retry.contains_key(&npc) {
-                continue; // #7700 — failed a moment ago; waits out its clock
-            }
-            let Some(npc_g) = gq.get(npc) else {
-                continue;
-            };
-            let radius = behavior.search_radius.unwrap_or(SEAT_SEARCH_RADIUS);
-            // #7262 — a Near Editor Location Sandbox searches around the actor's editor placement; its
-            // `EditorPlacement` read is the leaf of this pass's locks, as in Eat/Sleep's anchor.
-            let Some(centre) = super::travel::package_home(
-                world,
+        // #7339 — the seat is taken by a snap (no pathing, v0), so it must also lie within the search radius
+        // of where the actor stands: before #7262 the centre WAS the actor, and that bounded the snap. A
+        // Near Editor Location sandboxer displaced from its placement waits rather than teleport home.
+        let within_reach =
+            |seat: &GlobalTransform| (seat.translation - npc_pos).length() <= radius;
+        // CK *Sandbox*: "A sandboxing actor will only use idle markers and furniture if they are not
+        // owned, or if they are owned by the NPC or its faction" (the game's rule: `FurnitureAccess`).
+        let access = FurnitureAccess::of(world, npc, false);
+        if let Some((seat_id, seat)) = pick_nearest_seat(
+            centre,
+            &scratch.seats,
+            &scratch.reserved,
+            radius,
+            |&(furniture, _)| access.allows(world, furniture),
+        )
+        .filter(|(_, seat)| within_reach(seat))
+        {
+            // Record the claimant as well as the seat. Exterior streaming
+            // may despawn the actor while leaving cross-cell furniture
+            // resident; claimant ownership lets the next cell-load prune
+            // release that otherwise-stranded seat (#2392).
+            scratch.reserved.insert(seat_id, npc);
+            let (furn_e, marker_idx) = seat_id;
+            // One-shot per NPC (Seated is tagged in pass 2, skipping it
+            // next frame) — safe to log at info without spamming.
+            // #3354 — read the two diagnostic values straight off the
+            // furniture instead of from a map rebuilt every frame. This
+            // runs once per actual seat assignment, which is once per NPC
+            // for the life of the cell.
+            let offset = world
+                .get::<Furniture>(furn_e)
+                .as_ref()
+                .and_then(|f| f.markers.get(marker_idx as usize))
+                .map_or([0.0; 3], |m| m.local_offset);
+            let furn_world = world.get::<GlobalTransform>(furn_e).map_or(Vec3::ZERO, |g| g.translation);
+            log::info!(
+                "[sandbox] seat npc={} npc_pos=({:.1},{:.1},{:.1}) -> furn={} marker={} \
+                 furn_world=({:.1},{:.1},{:.1}) marker_offset=({:.1},{:.1},{:.1}) \
+                 seat_world=({:.1},{:.1},{:.1}) dist={:.1}",
                 npc,
-                behavior.near_editor_location,
-                npc_g.translation,
-            ) else {
-                scratch.retry.insert(npc, SEAT_RETRY_SECS);
-                continue;
-            };
-            // #7339 — the seat is taken by a snap (no pathing, v0), so it must also lie within the search radius
-            // of where the actor stands: before #7262 the centre WAS the actor, and that bounded the snap. A
-            // Near Editor Location sandboxer displaced from its placement waits rather than teleport home.
-            let within_reach =
-                |seat: &GlobalTransform| (seat.translation - npc_g.translation).length() <= radius;
-            // CK *Sandbox*: "A sandboxing actor will only use idle markers and furniture if they are not
-            // owned, or if they are owned by the NPC or its faction" (the game's rule: `FurnitureAccess`).
-            let access = FurnitureAccess::of(world, npc, false);
-            if let Some((seat_id, seat)) = pick_nearest_seat(
-                centre,
-                &scratch.seats,
-                &reservations.0,
-                radius,
-                |&(furniture, _)| access.allows(world, furniture),
-            )
-            .filter(|(_, seat)| within_reach(seat))
-            {
-                // Record the claimant as well as the seat. Exterior streaming
-                // may despawn the actor while leaving cross-cell furniture
-                // resident; claimant ownership lets the next cell-load prune
-                // release that otherwise-stranded seat (#2392).
-                reservations.0.insert(seat_id, npc);
-                let (furn_e, marker_idx) = seat_id;
-                // One-shot per NPC (Seated is tagged in pass 2, skipping it
-                // next frame) — safe to log at info without spamming.
-                // #3354 — read the two diagnostic values straight off the
-                // furniture instead of from a map rebuilt every frame. This
-                // runs once per actual seat assignment, which is once per NPC
-                // for the life of the cell.
-                let offset = furn_q
-                    .get(furn_e)
-                    .and_then(|f| f.markers.get(marker_idx as usize))
-                    .map_or([0.0; 3], |m| m.local_offset);
-                let furn_world = gq.get(furn_e).map_or(Vec3::ZERO, |g| g.translation);
-                log::info!(
-                    "[sandbox] seat npc={} npc_pos=({:.1},{:.1},{:.1}) -> furn={} marker={} \
-                     furn_world=({:.1},{:.1},{:.1}) marker_offset=({:.1},{:.1},{:.1}) \
-                     seat_world=({:.1},{:.1},{:.1}) dist={:.1}",
-                    npc,
-                    npc_g.translation.x,
-                    npc_g.translation.y,
-                    npc_g.translation.z,
-                    furn_e,
-                    marker_idx,
-                    furn_world.x,
-                    furn_world.y,
-                    furn_world.z,
-                    offset[0],
-                    offset[1],
-                    offset[2],
-                    seat.translation.x,
-                    seat.translation.y,
-                    seat.translation.z,
-                    (seat.translation - npc_g.translation).length(),
-                );
-                scratch.assignments.push((npc, furn_e, seat));
-            } else {
-                // #7700 — nothing free in reach: look again after the clock, not next frame.
-                scratch.retry.insert(npc, SEAT_RETRY_SECS);
-            }
+                npc_pos.x,
+                npc_pos.y,
+                npc_pos.z,
+                furn_e,
+                marker_idx,
+                furn_world.x,
+                furn_world.y,
+                furn_world.z,
+                offset[0],
+                offset[1],
+                offset[2],
+                seat.translation.x,
+                seat.translation.y,
+                seat.translation.z,
+                (seat.translation - npc_pos).length(),
+            );
+            scratch.assignments.push((npc, furn_e, seat));
+            scratch.claims.push(seat_id);
+        } else {
+            // #7700 — nothing free in reach: look again after the clock, not next frame.
+            scratch.retry.insert(npc, SEAT_RETRY_SECS);
         }
     }
     if scratch.assignments.is_empty() {
         return;
+    }
+    {
+        let mut reservations = world.resource_mut::<SeatReservations>();
+        for (&seat_id, &(npc, _, _)) in scratch.claims.iter().zip(&scratch.assignments) {
+            reservations.0.insert(seat_id, npc);
+        }
     }
 
     // ── Pass 2: apply writes (each a scoped single-type lock) — snap,
@@ -979,8 +970,9 @@ mod tests {
             pose.translation.x = x;
             pose
         };
-        // (the nearer chair's owner, the sandboxer's factions, does it sit in the nearer chair)
-        let cases: [(&str, Option<u32>, &[(u32, i8)], bool); 5] = [
+        // (label, the nearer chair's owner, the sandboxer's factions, does it sit in the nearer chair)
+        type ChairCase = (&'static str, Option<u32>, &'static [(u32, i8)], bool);
+        let cases: [ChairCase; 5] = [
             ("nobody's", None, &[], true),
             ("its own", Some(ME), &[], true),
             ("another NPC's", Some(STRANGER), &[], false),
@@ -999,8 +991,10 @@ mod tests {
             world.register::<byroredux_scripting::SceneAliasCandidate>();
             world.insert_resource(SandboxSitClip(Some((7, 1.77))));
             world.insert_resource(SeatReservations::default());
-            let mut index = byroredux_plugin::esm::records::EsmIndex::default();
-            index.character_rules = byroredux_core::character::CharacterRulesProfile::SKYRIM;
+            let index = byroredux_plugin::esm::records::EsmIndex {
+                character_rules: byroredux_core::character::CharacterRulesProfile::SKYRIM,
+                ..Default::default()
+            };
             world.insert_resource(crate::components::LoadedCellIndex(std::sync::Arc::new(index)));
 
             let near = world.spawn();

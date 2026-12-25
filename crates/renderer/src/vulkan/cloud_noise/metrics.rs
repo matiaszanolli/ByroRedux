@@ -530,7 +530,9 @@ impl Rig<'_> {
                 vk::QueryResultFlags::TYPE_64 | vk::QueryResultFlags::WAIT,
             )?;
             Ok(ticks
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|t| (t[1].wrapping_sub(t[0]) & self.tick_mask) as f64 * self.tick_ms)
                 .collect())
         }
@@ -1456,8 +1458,8 @@ unsafe fn cost_of(
                     total[*o] += t;
                 }
             }
-            for k in 0..3 {
-                means[k][repeat] = total[k] / (2 * COST_POSITIONS) as f64;
+            for (mean, total) in means.iter_mut().zip(total) {
+                mean[repeat] = total / (2 * COST_POSITIONS) as f64;
             }
         }
         Ok(means.map(|mut m| {
