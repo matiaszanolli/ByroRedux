@@ -25,6 +25,8 @@ const STABLE: &[&str] = &[
     "EventRegistrations", "DistanceWatches", "HitRegistrations", "AnimationEventRegistrations", "MenuEventRegistrations",
     "ScriptUpdates", "AliasScriptOwners", "CinematicPresentationState", "FormIdComponent", "FactionRelations",
     "PapyrusProviderContinuationQueue",
+    // Starfield research: project and item FormIDs.
+    "ResearchState",
     // LMC Q5 — keyed and valued by PapyrusUtil form text (`0x<local id>|<plugin file>`): stable by construction.
     "StorageUtilValues",
     // LMC Q5 — JContainers' heap holds forms as `FormRef` (plugin identity + local id).

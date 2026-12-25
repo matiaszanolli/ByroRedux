@@ -754,7 +754,10 @@ pub const FORMAT_MAGIC: &[u8; 8] = b"BYRSAVE\0";
 /// v161 -> v162 (#7857): a new resource column, `StreamStateSnapshots` (the package progress of evicted actors: a
 /// finished errand or escort, a pending scripted greeting; stable FormIDs). A v161 save never held it, so an actor
 /// evicted when it was taken would run its finished package again.
-pub const FORMAT_MAJOR: u16 = 162;
+///
+/// v162 -> v163 (#7659): a new resource column, `ResearchState` (what each Starfield research project has been
+/// given and which are complete; stable FormIDs). A v162 save never held it.
+pub const FORMAT_MAJOR: u16 = 163;
 /// Additive-format version. Bumped when fields are added compatibly.
 pub const FORMAT_MINOR: u16 = 0;
 

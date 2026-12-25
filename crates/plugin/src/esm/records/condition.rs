@@ -561,6 +561,8 @@ pub fn param1_is_form_id(function_index: u32) -> bool {
         | 74  // GetGlobalValue — GLOB FormID
         | 182 // GetEquipped — inventory object FormID
         | 448 | 449 // HasPerk — perk FormID (448 Skyrim, 449 FO3/FNV)
+        | 507 // GetPerkRank — perk FormID (Starfield)
+        | 874 // IsResearchComplete — research project FormID (Starfield)
         | 550 // IsSceneActionComplete — SCEN FormID (param_2 = action index)
         | 573 // GetReputation — REPU FormID (param_2 = axis, a literal)
         | 575 // GetReputationThreshold — REPU FormID (param_2 = axis)

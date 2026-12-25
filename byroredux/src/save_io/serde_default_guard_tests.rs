@@ -933,7 +933,8 @@ fn saved_type_shape_changes_require_format_major_bump() {
     // (now re-derived from SPECIAL) to its `stored` layer.
     // #7824 — refreshed WITH a major bump (v160 -> v161): `SavedReferenceState` gained the required `additions_only`.
     // #7857 — refreshed WITH a major bump (v161 -> v162): the new saved `StreamStateSnapshots`.
-    const BASELINE_MAJOR: u16 = 162;
+    // #7659 — refreshed WITH a major bump (v162 -> v163): the new saved `ResearchState`.
+    const BASELINE_MAJOR: u16 = 163;
     // #4465 — refreshed WITH a major bump (v24 -> v25). `ReferenceState`
     // gained the required `picked_up` tombstone field (the durable half of
     // the P3 `PickedUp` marker, carried through the registered
@@ -1443,7 +1444,7 @@ fn saved_type_shape_changes_require_format_major_bump() {
     // from the hashed text gives back the previous value exactly.
     // #7857 — v162: `StreamStateSnapshots` (and its `ActorStreamSnapshot` rows) joined the saved registry as a NEW
     // resource column, refreshed WITH the major bump above.
-    const BASELINE_SHAPE_FINGERPRINT: u64 = 0x434a_8e49_f5a9_fa90;
+    const BASELINE_SHAPE_FINGERPRINT: u64 = 0x7574_b886_13e5_0e05;
     // #6715 — refreshed WITHOUT a major bump: `CurrentCellContext` and
     // `CurrentExteriorContext` moved from `cell_loader/transition.rs` to
     // `components/indices.rs`, and each shape string is keyed by its file path.

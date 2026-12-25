@@ -338,6 +338,8 @@ fn bridged_script_getter_reads(access: Access) -> Access {
         .reads_resource::<byroredux_scripting::map_markers::MapMarkers>()
         .reads_resource::<byroredux_scripting::map_markers::AuthoredMapMarkers>()
         .reads_resource::<byroredux_scripting::ScriptGame>()
+        // `IsResearchComplete` (#7659).
+        .reads_resource::<byroredux_scripting::research::ResearchState>()
 }
 
 /// #6685 — the effect families `apply_effect` dispatches to, for

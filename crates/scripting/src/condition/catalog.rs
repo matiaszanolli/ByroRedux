@@ -139,6 +139,12 @@ pub enum ConditionFunction {
     /// item a modification is being judged for carries the keyword, read from [`crate::modded_item::ModdedItem`],
     /// which the modify action sets (crafting-support PRD CRFT-GATE-005).
     ModdedItemHasKeyword,
+    /// CTDA 507 `GetPerkRank(perk)` (xEdit `wbDefinitionsSF1.pas`): the Run-On actor's rank in `param_1`, 0
+    /// without the perk. Starfield only.
+    GetPerkRank,
+    /// CTDA 874 `IsResearchComplete(project)` (xEdit `wbDefinitionsSF1.pas`): 1.0 once the research project
+    /// `param_1` (`RSPJ`) is complete ([`crate::research::ResearchState`]). Starfield only.
+    IsResearchComplete,
     /// `GetReputation(reputation_form_id, axis) → f32`. The Run-On actor's
     /// raw Fame/Infamy with `param_1` (a FNV `REPU` FormID) from its
     /// `FactionReputation` component; `param_2` selects the axis
@@ -607,6 +613,8 @@ const ROWS: &[Row] = &[
     Row { func: ConditionFunction::IsHardcore, indices: &[586], name: "IsHardcore", first_param_form_id: false, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::EpTemperingItemIsEnchanted, indices: &[659], name: "EPTemperingItemIsEnchanted", first_param_form_id: false, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::ModdedItemHasKeyword, indices: &[749], name: "ModdedItemHasKeyword", first_param_form_id: true, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
+    Row { func: ConditionFunction::GetPerkRank, indices: &[507], name: "GetPerkRank", first_param_form_id: true, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
+    Row { func: ConditionFunction::IsResearchComplete, indices: &[874], name: "IsResearchComplete", first_param_form_id: true, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetXPForNextLevel, indices: &[533], name: "GetXPForNextLevel", first_param_form_id: false, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::IsSceneActionComplete, indices: &[550], name: "IsSceneActionComplete", first_param_form_id: true, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::HasLoaded3D, indices: &[555], name: "HasLoaded3D", first_param_form_id: false, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
@@ -838,6 +846,9 @@ const FOREIGN_INDICES: &[(u32, &[GameKind])] = &[
     // `GetVATSValue` is FO3 / FNV's; Skyrim, Fallout 4, Fallout 76 and Starfield author 408 as `IsKiller` (each
     // `wbDefinitions*.pas`).
     (408, &[GameKind::Skyrim, GameKind::Fallout4, GameKind::Fallout76, GameKind::Starfield]),
+    // `GetPerkRank` and `IsResearchComplete` are read from Starfield's definitions only, so no other game claims them.
+    (507, &[GameKind::Oblivion, GameKind::Fallout3NV, GameKind::Skyrim, GameKind::Fallout4, GameKind::Fallout76]),
+    (874, &[GameKind::Oblivion, GameKind::Fallout3NV, GameKind::Skyrim, GameKind::Fallout4, GameKind::Fallout76]),
 ];
 
 /// Whether CTDA function `index` is a different function in `game` than the
@@ -924,7 +935,7 @@ impl ConditionFunction {
     /// declined count: re-run the `--ignored` legs of
     /// `crates/scripting/tests/condition_catalog_real_data.rs` with the change and
     /// re-pin them (the FO3 leg drifted silently three times, #7879).
-    pub const CATALOG: [ConditionFunction; 121] = [
+    pub const CATALOG: [ConditionFunction; 123] = [
         Self::GetDistance,
         Self::GetQuestVariable,
         Self::GetActorValue,
@@ -944,6 +955,8 @@ impl ConditionFunction {
         Self::IsHardcore,
         Self::EpTemperingItemIsEnchanted,
         Self::ModdedItemHasKeyword,
+        Self::GetPerkRank,
+        Self::IsResearchComplete,
         Self::GetXPForNextLevel,
         Self::IsSceneActionComplete,
         Self::HasLoaded3D,
@@ -1261,6 +1274,8 @@ mod tests {
                 ConditionFunction::IsHardcore |
                 ConditionFunction::EpTemperingItemIsEnchanted |
                 ConditionFunction::ModdedItemHasKeyword |
+                ConditionFunction::GetPerkRank |
+                ConditionFunction::IsResearchComplete |
                 ConditionFunction::GetReputation |
                 ConditionFunction::GetReputationThreshold |
                 ConditionFunction::GetVMScriptVariable |

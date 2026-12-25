@@ -667,6 +667,8 @@ pub fn evaluate_function(
         ConditionFunction::EpTemperingItemIsEnchanted => truth(crate::tempering::item_is_enchanted(world)),
         ConditionFunction::ModdedItemHasKeyword => truth(crate::modded_item::modded_item_has_keyword(world, condition.param_1)),
         ConditionFunction::HasPerk => actor::has_perk(condition, entity, world),
+        ConditionFunction::GetPerkRank => actor::get_perk_rank(condition, entity, world),
+        ConditionFunction::IsResearchComplete => global::is_research_complete(condition, world),
         // FO3 / FNV: the ObScript getter's body (#6558). Fallout 4, Skyrim and Oblivion: the active effects, read directly.
         ConditionFunction::HasMagicEffect if native_has_magic_effect(world) => actor::has_magic_effect(condition, entity, world),
         ConditionFunction::HasMagicEffect => vm_getter_value(function, condition, entity, world),

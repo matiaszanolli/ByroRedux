@@ -204,3 +204,7 @@ pub(super) fn get_objective_flag(
     };
     if flag { 1.0 } else { 0.0 }
 }
+
+pub(super) fn is_research_complete(condition: &Condition, world: &World) -> f32 {
+    super::truth(world.try_resource::<crate::research::ResearchState>().is_some_and(|research| research.is_complete(condition.param_1)))
+}

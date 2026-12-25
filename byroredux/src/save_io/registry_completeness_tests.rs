@@ -1630,7 +1630,9 @@ fn the_schema_fingerprint_is_pinned() {
     // a new resource column, registered after `PersistentReferenceStates`.
     // #7857 — `StreamStateSnapshots` (evicted actors' package progress) joined the registry as a new resource
     // column, registered after `LeveledActorPicks`.
-    const BASELINE_SCHEMA_FINGERPRINT: u64 = 0xa024_72ca_19ab_39d1;
+    // #7659 — `ResearchState` (Starfield research progress) joined the registry as a new resource column, registered
+    // after `IgnoreCrime`.
+    const BASELINE_SCHEMA_FINGERPRINT: u64 = 0xb796_9451_cd52_2853;
     let actual = build_save_registry().schema_fingerprint();
     assert_eq!(
         actual, BASELINE_SCHEMA_FINGERPRINT,
