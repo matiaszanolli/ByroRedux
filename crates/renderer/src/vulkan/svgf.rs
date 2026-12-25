@@ -11,7 +11,7 @@
 //!
 //! ## Resource layout
 //!
-//! - **indirect_history[frame]** (B10G11R11_UFLOAT_PACK32, STORAGE|SAMPLED, per frame-in-flight):
+//! - **indirect_history[frame]** (RGBA16F, STORAGE|SAMPLED, per frame-in-flight):
 //!   the accumulated demodulated indirect light. Read as history by the
 //!   NEXT frame, written by the CURRENT frame, sampled by composite.
 //! - **moments_history[frame]** (RGBA16F, STORAGE|SAMPLED, per frame-in-flight):
@@ -124,10 +124,9 @@ struct AtrousPush {
 // `name_diverging_glsl_rust_mirrors_stay_in_lockstep`).
 unsafe impl super::buffer::NoUninit for AtrousPush {}
 
-/// Accumulated indirect light format. R11G11B10F saves 50% vs RGBA16F
-/// (4B vs 8B/pixel). Alpha is always 1.0 and never read. Storage image
-/// support for R11G11B10 is required on all desktop GPUs since 2014
-/// (Maxwell/GCN/Gen9). See #275.
+/// Accumulated indirect light format, shared by the history and the à-trous
+/// ping-pong pair. RGBA16F since #8014: B10G11R11 (the #275 choice) could not
+/// hold a 1/256 accumulation step and darkened a parked image.
 const INDIRECT_HIST_FORMAT: vk::Format = vk::Format::R16G16B16A16_SFLOAT;
 /// Moments format (μ1, μ2, history_length, unused). Kept as RGBA16F for
 /// precision — luminance² values up to 100+ need 10+ bit mantissa.
@@ -146,10 +145,21 @@ const ATROUS_PING_PONG_IMAGES: u32 = 2;
 /// the à-trous pair entirely, understating SVGF by 16 B/px since the pass
 /// landed. Derived here and pinned in a test so a new screen-sized image
 /// cannot be added without the ledger moving with it.
-pub(crate) const SVGF_BYTES_PER_PIXEL: u32 = (8 /* indirect_history, RGBA16F */
-    + 8 /* moments_history, RGBA16F */
-    + ATROUS_PING_PONG_IMAGES * 4)
+pub(crate) const SVGF_BYTES_PER_PIXEL: u32 = (format_bytes(INDIRECT_HIST_FORMAT) // indirect_history
+    + format_bytes(MOMENTS_HIST_FORMAT) // moments_history
+    + ATROUS_PING_PONG_IMAGES * format_bytes(INDIRECT_HIST_FORMAT)) // the à-trous pair
     * MAX_FRAMES_IN_FLIGHT as u32;
+
+/// Texel size of the formats this pipeline allocates. Billing reads it from the
+/// format constants, so a format change moves the ledger with it (#8099). A
+/// format with no arm fails the build.
+const fn format_bytes(format: vk::Format) -> u32 {
+    match format {
+        vk::Format::R16G16B16A16_SFLOAT => 8,
+        vk::Format::B10G11R11_UFLOAT_PACK32 => 4,
+        _ => panic!("SVGF image format has no byte size"),
+    }
+}
 
 /// Decimal MB (matching `memory-budget.md`) this pipeline's screen-sized
 /// images occupy at `width × height`.
@@ -1582,11 +1592,11 @@ mod tests {
     /// point: the doc is the authoritative input to every VRAM decision.
     #[test]
     fn bytes_per_pixel_matches_documented_memory_budget() {
-        assert_eq!(SVGF_BYTES_PER_PIXEL, 48);
+        assert_eq!(SVGF_BYTES_PER_PIXEL, 64);
         for (w, h, expected_mb) in [
-            (1920u32, 1080u32, 99.5),
-            (2560, 1440, 176.9),
-            (3840, 2160, 398.1),
+            (1920u32, 1080u32, 132.7),
+            (2560, 1440, 235.9),
+            (3840, 2160, 530.8),
         ] {
             let mb = svgf_megabytes(w, h);
             assert!(

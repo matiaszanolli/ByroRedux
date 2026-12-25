@@ -989,19 +989,20 @@ same per-FIF loop in `SvgfPipeline::new_inner`:
 |---|---|---|
 | `indirect_history` | RGBA16F | 8 |
 | `moments_history` | RGBA16F | 8 |
-| `atrous_color` ×2 (à-trous ping-pong, consumed by the `ATROUS_ITERATIONS` = 3 spatial pass) | B10G11R11_UFLOAT_PACK32 | 4 each |
+| `atrous_color` ×2 (à-trous ping-pong, consumed by the `ATROUS_ITERATIONS` = 3 spatial pass) | RGBA16F | 8 each |
 
-24 B/px/slot × 2 FIF = **48 B/px** total. The à-trous pair was missing from
-this ledger until #2679 (PERF-D3-03), which published 24 B/px. `svgf.rs`'s
+32 B/px/slot × 2 FIF = **64 B/px** total. The à-trous pair was missing from
+this ledger until #2679 (PERF-D3-03), and stayed billed at 4 B each after #8014
+widened it to RGBA16F, until #8099. `svgf.rs`'s
 `SVGF_BYTES_PER_PIXEL` derives the number from the live formats and
 `bytes_per_pixel_matches_documented_memory_budget` pins the table below
 against it; `SvgfPipeline::new_inner` / `recreate_on_resize` log it.
 
 | Resolution | Total (4 images, 2 FIF) |
 |---|---|
-| 1920×1080 | ~99.5 MB |
-| 2560×1440 | ~176.9 MB |
-| 3840×2160 | ~398.1 MB |
+| 1920×1080 | ~132.7 MB |
+| 2560×1440 | ~235.9 MB |
+| 3840×2160 | ~530.8 MB |
 
 ### Shadow filter
 
@@ -1135,8 +1136,7 @@ refused anything else since #3570.
 | 2560×1440 | ~147.5 MB |
 | 3840×2160 | ~331.8 MB |
 
-That is more than the SVGF row, which has a whole subsection, and more than the
-TAA, Bloom and SSAO rows combined. The 32 B/px colour half is published as
+That is more than the TAA, Bloom and SSAO rows combined. The 32 B/px colour half is published as
 `COMPOSITE_BYTES_PER_PIXEL` in `composite.rs` and pinned against this section by
 `composite_bytes_per_pixel_matches_the_memory_budget_ledger`, so a third image
 family fails a test rather than drifting off this page.
@@ -2457,7 +2457,7 @@ duplicate.
 | Scene SSBOs (see [Scene Buffers](#scene-buffers-per-frame-ssbos--ubos); instance pair at starting capacity, peak = grown to `MAX_INSTANCES`) | ~155 MB | ~243 MB |
 | ReSTIR reservoirs + claim + unshadowed tails (48 B/px, 2 FIF, #6035, #7968) | ~199 MB (1080p) | ~796 MB (4K) |
 | Shadow filter (3 × RGBA16F, 2 FIF, #6035) | ~100 MB (1080p) | ~398 MB (4K) |
-| SVGF history + à-trous pair (2 FIF) | ~83 MB (1080p) | ~332 MB (4K) |
+| SVGF history + à-trous pair (2 FIF) | ~133 MB (1080p) | ~531 MB (4K) |
 | TAA history (2 FIF) | ~33 MB (1080p) | ~133 MB (4K) |
 | Glass + water caustics (2 FIF) | ~66 MB (1080p) | ~265 MB (4K) |
 | SSAO (2 FIF) | ~4 MB (1080p) | ~17 MB (4K) |
@@ -2477,7 +2477,7 @@ duplicate.
 | BLAS structures | ~300 MB | ~1 GB (heavy scene) |
 | TLAS + scratch | ~50 MB | ~256 MB |
 | Pipeline cache blob | < 10 MB | — |
-| **Estimated total** | **~2.45 GB** | **~5.66 GB at native 4K** — #7968 re-summed both totals from the rows (from ~2.37 / ~5.35 GB). The ReSTIR row now bills its 48 B/px slot (+17 / +66 MB): #6250 grew the reservoir to 36 B and only the formula section followed. Three row changes had never reached the totals: `ea979a6f7` grew the G-buffer row (+29 / +116 MB) and added the far-field sun occlusion row (+33 / +133 MB), and `3592dd30c` grew the sky / cloud-noise / ground-cover row (+8 / +8 MB). #7894 added the radiance-cache row (+67 / +67 MB, from ~2.30 / ~5.28 GB): it was allocated with #7072 while this table still said it was not. #6837 added the local-grid row above (+117 / +316 MB, from ~2.18 / ~4.96 GB) and bills it to the BLAS reservation. #6035 corrected the ReSTIR row to its 44 B/px slot (+49 / +199 MB) and added the shadow-filter row (+100 / +398 MB). every resolution-scaled row at 4K, the fixed-size rows and the scene-SSBO peak, plus the content rows (vertex / index pools, textures, BLAS, TLAS) at their *typical* figures: a typical FNV interior rendered at 4K, not every cap at once. Neither total counts the geometry-rebuild transient or the Scaleform rows. So the pools row's cap correction (~1.66 GB → ~480 MB, #4961; later ~840 MB, below) moved neither total. Includes the fixed volumetric medium/aperture index budget (~6.5 MB). #4300 corrected the scene-SSBO row to its section's own sum (~155 / ~243 MB, from a flat ~223 MB) and added the ~20 MB fixed-size sky / ground-cover row. #3993 added the previously-unledgered composite/depth (~83 MB / ~332 MB) and cluster light-index (~14 MB) rows, and the 4K native peak crosses the < 4 GB target as a result. It was only ever inside that target here by omission; FSR Quality, the shipped default, brings it back well under — see the per-preset table in the Volumetrics section. The MenuXml HUD overlay row (~25 / ~100 MB, REN-D5-2026-09-20-04) was added 2026-09-20 and moved both totals by its own amount. #4892 then collapsed that overlay to one texture (−16.6 / −66.4 MB) and ledgered the dynamic-RGBA staging arenas (+16.6 / +66.4 MB), so neither total moved. #4413 corrected the fixed-size sky / ground-cover row from ~20 MB to its section's own sum (~79 MB): the blade arena had grown to 64 MiB in `7996edf61` without it, and the authored-model tier adds 8.3 MiB. While a worldspace has authored cover the scene-SSBO row also grows by the tier's 14 MiB instance tail |
+| **Estimated total** | **~2.50 GB** | **~5.86 GB at native 4K** — #8099 raised the SVGF row to its 64 B/px (+50 / +199 MB, from ~2.45 / ~5.66 GB); the row had still read 40 B/px. #7968 re-summed both totals from the rows (from ~2.37 / ~5.35 GB). The ReSTIR row now bills its 48 B/px slot (+17 / +66 MB): #6250 grew the reservoir to 36 B and only the formula section followed. Three row changes had never reached the totals: `ea979a6f7` grew the G-buffer row (+29 / +116 MB) and added the far-field sun occlusion row (+33 / +133 MB), and `3592dd30c` grew the sky / cloud-noise / ground-cover row (+8 / +8 MB). #7894 added the radiance-cache row (+67 / +67 MB, from ~2.30 / ~5.28 GB): it was allocated with #7072 while this table still said it was not. #6837 added the local-grid row above (+117 / +316 MB, from ~2.18 / ~4.96 GB) and bills it to the BLAS reservation. #6035 corrected the ReSTIR row to its 44 B/px slot (+49 / +199 MB) and added the shadow-filter row (+100 / +398 MB). every resolution-scaled row at 4K, the fixed-size rows and the scene-SSBO peak, plus the content rows (vertex / index pools, textures, BLAS, TLAS) at their *typical* figures: a typical FNV interior rendered at 4K, not every cap at once. Neither total counts the geometry-rebuild transient or the Scaleform rows. So the pools row's cap correction (~1.66 GB → ~480 MB, #4961; later ~840 MB, below) moved neither total. Includes the fixed volumetric medium/aperture index budget (~6.5 MB). #4300 corrected the scene-SSBO row to its section's own sum (~155 / ~243 MB, from a flat ~223 MB) and added the ~20 MB fixed-size sky / ground-cover row. #3993 added the previously-unledgered composite/depth (~83 MB / ~332 MB) and cluster light-index (~14 MB) rows, and the 4K native peak crosses the < 4 GB target as a result. It was only ever inside that target here by omission; FSR Quality, the shipped default, brings it back well under — see the per-preset table in the Volumetrics section. The MenuXml HUD overlay row (~25 / ~100 MB, REN-D5-2026-09-20-04) was added 2026-09-20 and moved both totals by its own amount. #4892 then collapsed that overlay to one texture (−16.6 / −66.4 MB) and ledgered the dynamic-RGBA staging arenas (+16.6 / +66.4 MB), so neither total moved. #4413 corrected the fixed-size sky / ground-cover row from ~20 MB to its section's own sum (~79 MB): the blade arena had grown to 64 MiB in `7996edf61` without it, and the authored-model tier adds 8.3 MiB. While a worldspace has authored cover the scene-SSBO row also grows by the tier's 14 MiB instance tail |
 
 The 6 GB RT-minimum and 4 GB whole-renderer target remain design targets.
 Static BLAS residency is separately enforced at 1 GiB, so a Vulkan driver
