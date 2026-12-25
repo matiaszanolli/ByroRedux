@@ -306,6 +306,9 @@ fn crafting_page_draws_only_game_and_listed_words() {
             recipes: Vec::new(),
             preview: Some(CraftingPreviewView {
                 token: 7,
+                recipe: 1,
+                quantity: 2,
+                max_quantity: 5,
                 name: "Iron Sword".into(),
                 consume: vec![("Iron Ingot".into(), 2, 3)],
                 receive: vec!["Iron Blade".into()],

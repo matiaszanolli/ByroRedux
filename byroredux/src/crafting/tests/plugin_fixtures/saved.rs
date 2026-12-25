@@ -69,7 +69,7 @@ fn crafted_results_follow_their_plugin_and_an_open_preview_expires_on_load() {
     let rack = place(&mut live, RACK);
     give(&mut live, player, HIDE, 2);
     begin_crafting(&live, Station::at(rack)).unwrap();
-    apply_action(&live, byroredux_native_ui::CraftingAction::Preview { recipe: STRIPS_RECIPE }).unwrap();
+    apply_action(&live, byroredux_native_ui::CraftingAction::Preview { recipe: STRIPS_RECIPE, quantity: 1 }).unwrap();
     assert!(snapshot(&live).unwrap().preview.is_some());
     let (_, ticket) = preview(&live, STRIPS_RECIPE, rack).unwrap();
 

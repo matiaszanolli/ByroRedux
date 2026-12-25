@@ -228,7 +228,7 @@ impl ConsoleCommand for CraftCommand {
     }
 
     fn description(&self) -> &str {
-        "Craft at the nearest workbench: craft [at <bench_reference_hex>] list | open | make <recipe_form_hex> [row <inventory_row>] | bench [samples]; craft benches"
+        "Craft at the nearest workbench: craft [at <bench_reference_hex>] list | open | make <recipe_form_hex> [row <inventory_row> | count <n>] | bench [samples]; craft benches"
     }
 
     fn execute(&self, world: &World, args: &str) -> CommandOutput {
@@ -290,11 +290,12 @@ impl ConsoleCommand for CraftCommand {
                     // A schematic is named by its script and button.
                     let branch = if recipe.branch != 0 { format!(":{}", recipe.branch) } else { String::new() };
                     lines.push(format!(
-                        "{:08X}{branch} {}{} [{}]{}",
+                        "{:08X}{branch} {}{} [{}]{}{}",
                         recipe.form_id,
                         recipe.name,
                         if recipe.output_count > 1 { format!(" x{}", recipe.output_count) } else { String::new() },
                         if recipe.craftable { "can craft" } else { "blocked" },
+                        if recipe.max_batch > 1 { format!(" up to {} at once", recipe.max_batch) } else { String::new() },
                         recipe.blocked.as_ref().map_or_else(String::new, |reason| format!(" {reason}")),
                     ));
                 }
@@ -333,21 +334,27 @@ impl ConsoleCommand for CraftCommand {
                 let Some(recipe) = named.and_then(parse_console_form_id) else {
                     return CommandOutput::error("usage: craft make <recipe_form_hex> [row <inventory_row>]");
                 };
-                // A modification is installed on the selected copy, the held row the player picked.
-                let row = match (parts.next(), parts.next()) {
-                    (None, _) => None,
+                // A modification is installed on the selected copy, the held row the player picked; a batch names
+                // how many to make.
+                let usage = "usage: craft make <recipe_form_hex> [row <inventory_row> | count <n>]";
+                let result = match (parts.next(), parts.next()) {
+                    (None, _) => crate::crafting::craft_for_copy(world, recipe, bench, None),
                     (Some("row"), Some(row)) => match row.parse::<usize>() {
-                        Ok(row) => Some(row),
+                        Ok(row) => crate::crafting::craft_for_copy(world, recipe, bench, Some(row)),
                         Err(_) => return CommandOutput::error("craft: the row is an inventory row number"),
                     },
-                    _ => return CommandOutput::error("usage: craft make <recipe_form_hex> [row <inventory_row>]"),
+                    (Some("count"), Some(count)) => match count.parse::<u32>() {
+                        Ok(count) => crate::crafting::craft_batch(world, recipe, bench, count),
+                        Err(_) => return CommandOutput::error("craft: the count is a whole number"),
+                    },
+                    _ => return CommandOutput::error(usage),
                 };
-                match crate::crafting::craft_for_copy(world, recipe, bench, row) {
+                match result {
                     Ok(line) => CommandOutput::line(line),
                     Err(reason) => CommandOutput::error(format!("craft: {reason}")),
                 }
             }
-            _ => CommandOutput::error("usage: craft [at <bench_reference_hex>] list | open | make <recipe_form_hex> [row <inventory_row>] | bench [samples]; craft benches"),
+            _ => CommandOutput::error("usage: craft [at <bench_reference_hex>] list | open | make <recipe_form_hex> [row <inventory_row> | count <n>] | bench [samples]; craft benches"),
         }
     }
 }

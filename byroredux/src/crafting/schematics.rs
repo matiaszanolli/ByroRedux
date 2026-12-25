@@ -80,6 +80,7 @@ pub(super) fn recipe(script: u32, schematic: &Schematic) -> Recipe {
         conditions: ConditionList::default(),
         gate: None,
         perks: Vec::new(),
+        batches: false,
         name: None,
         // The script raises its own stat.
         stat: None,

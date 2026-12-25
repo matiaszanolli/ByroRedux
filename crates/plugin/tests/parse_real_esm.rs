@@ -386,6 +386,7 @@ fn starfield_industrial_recipe_and_benches_decode() {
     for (form, _) in &frame.components {
         assert!(index.items.contains_key(form), "{form:08X} is an indexed resource");
     }
+    assert_eq!(index.keywords[&frame.workbench_form].editor_id, "WorkbenchIndustrialKeyword");
     assert_eq!(index.workbenches[&0x001F_50AD].bench_type, WorkbenchData::ALCHEMY);
     assert_eq!(index.workbenches[&0x0001_A21B].bench_type, WorkbenchData::RESEARCH);
 }

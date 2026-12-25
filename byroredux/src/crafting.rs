@@ -55,7 +55,7 @@ mod transaction;
 
 #[cfg(test)]
 pub(crate) use transaction::craft;
-pub(crate) use transaction::{craft_for_copy, CraftingSession};
+pub(crate) use transaction::{craft_batch, craft_for_copy, CraftingSession};
 
 use crate::inventory::InventoryCatalog;
 use crate::systems::PlayerEntity;
@@ -114,6 +114,9 @@ pub(crate) struct Recipe {
     /// New Vegas: the skill and level the craft needs.
     pub(crate) gate: Option<SkillGate>,
     pub(crate) perks: Vec<PerkGate>,
+    /// Whether the player chooses how many to make at once (CRFT-UI-002): a Starfield Industrial Workbench
+    /// recipe. No source confirms a quantity at any other station.
+    pub(crate) batches: bool,
     /// New Vegas: the recipe's own name in the menu (`FULL`); a `COBJ` is named for what it makes.
     pub(crate) name: Option<String>,
     /// The misc stat a committed craft raises: New Vegas's `Items Crafted` (corpus §6, interim rule).
@@ -290,6 +293,14 @@ fn item_stat(index: &EsmIndex, bench_keyword: u32) -> Option<&'static str> {
     }
 }
 
+/// Whether recipes at this bench keyword take a quantity: Starfield's Industrial Workbench, whose quantity slider
+/// Bethesda documents (help article 61003). The cooking and pharmaceutical stations share its bench type, so the
+/// keyword's name is the discriminator.
+fn is_batch_bench(index: &EsmIndex, bench_keyword: u32) -> bool {
+    index.game == GameKind::Starfield
+        && index.keywords.get(&bench_keyword).is_some_and(|keyword| keyword.editor_id == "WorkbenchIndustrialKeyword")
+}
+
 /// The experience a Fallout 4 chemistry or cooking craft awards: the cooking settings the master authors applied to
 /// the summed value of the recipe's ingredients, `floor(min(fCookingExpBase + fCookingExpMult × value,
 /// fCookingExpMax))` (corpus §6, #7761). A community table of the original's XP per craft fits it in 49 of 51 rows
@@ -381,6 +392,7 @@ fn recipe_from_rcpe(rcpe: &byroredux_plugin::esm::records::RcpeRecord) -> Option
         ingredients: rcpe.ingredients.iter().copied().filter(|&(item, _)| item != 0).collect(),
         station: rcpe.category,
         conditions: rcpe.conditions.clone(),
+        batches: false,
         // A skill of -1 (or a level of 0) asks for nothing.
         gate: u32::try_from(rcpe.skill).ok().filter(|_| rcpe.level > 0).map(|code| SkillGate { code, level: rcpe.level }),
         perks: Vec::new(),
@@ -468,6 +480,7 @@ impl CraftingBook {
                     conditions: cobj.conditions.clone(),
                     gate: None,
                     perks: perk_gates(index, &cobj.required_perks),
+                    batches: is_batch_bench(index, cobj.workbench_form),
                     name: None,
                     stat,
                     experience: if stat.is_some() { item_experience(index, &cobj.components) } else { 0 },
@@ -711,6 +724,8 @@ pub(crate) struct RecipeView {
     pub(crate) branch: i32,
     pub(crate) name: String,
     pub(crate) output_count: u32,
+    /// The most this station makes in one go; 1 where it takes no quantity.
+    pub(crate) max_batch: u32,
     /// `(ingredient name, needed, held)`.
     pub(crate) ingredients: Vec<(String, u32, u32)>,
     pub(crate) craftable: bool,
@@ -923,7 +938,8 @@ pub(crate) fn recipes_in(world: &World, station: Station) -> Vec<RecipeView> {
                     results,
                 )
             };
-            RecipeView { form_id: recipe.form_id, branch: recipe.branch(), name, output_count, craftable: blocked.is_none(), ingredients, blocked, results }
+            let max_batch = if blocked.is_none() { transaction::max_batch(world, player, recipe) } else { 1 };
+            RecipeView { form_id: recipe.form_id, branch: recipe.branch(), name, output_count, max_batch, craftable: blocked.is_none(), ingredients, blocked, results }
         })
         .collect()
 }
@@ -966,6 +982,7 @@ fn modification_views(world: &World, book: &CraftingBook, player: EntityId, stat
                 branch: 0,
                 name: format!("{} on {}", modification_name(world, recipe.output), item_name(world, base)),
                 output_count: 1,
+                max_batch: 1,
                 craftable: blocked.is_none(),
                 ingredients,
                 blocked,
@@ -1240,7 +1257,7 @@ pub(crate) fn apply_action(world: &World, action: byroredux_native_ui::CraftingA
         .and_then(|active| active.0)
         .ok_or("no bench is open")?;
     match action {
-        CraftingAction::Preview { recipe } => transaction::open_preview(world, recipe, station),
+        CraftingAction::Preview { recipe, quantity } => transaction::open_preview(world, recipe, station, quantity),
         CraftingAction::Confirm { token } => transaction::confirm_shown(world, token),
         CraftingAction::Cancel => {
             transaction::cancel_preview(world);
@@ -1443,10 +1460,10 @@ mod tests {
     fn the_page_previews_then_crafts_on_confirmation_only() {
         let (mut closed, _, _, _) = world_with_bench();
         closed.insert_resource(ActiveCrafting::default());
-        assert!(apply_action(&closed, CraftingAction::Preview { recipe: RECIPE }).is_err(), "no bench open");
+        assert!(apply_action(&closed, CraftingAction::Preview { recipe: RECIPE, quantity: 1 }).is_err(), "no bench open");
 
         let (world, player, _forge) = open_page(1);
-        apply_action(&world, CraftingAction::Preview { recipe: RECIPE }).unwrap();
+        apply_action(&world, CraftingAction::Preview { recipe: RECIPE, quantity: 1 }).unwrap();
         let preview = snapshot(&world).unwrap().preview.unwrap();
         assert_eq!(preview.consume.iter().map(|(_, need, have)| (*need, *have)).collect::<Vec<_>>(), vec![(1, 2), (1, 2)]);
         assert_eq!(preview.receive.len(), 1);
@@ -1456,7 +1473,7 @@ mod tests {
         assert!(snapshot(&world).unwrap().preview.is_none());
         assert!(apply_action(&world, CraftingAction::Confirm { token: preview.token }).is_err(), "cancelled");
 
-        apply_action(&world, CraftingAction::Preview { recipe: RECIPE }).unwrap();
+        apply_action(&world, CraftingAction::Preview { recipe: RECIPE, quantity: 1 }).unwrap();
         let fresh = token(&world);
         assert!(apply_action(&world, CraftingAction::Confirm { token: preview.token }).is_err(), "a stale click");
         apply_action(&world, CraftingAction::Confirm { token: fresh }).unwrap();
@@ -1473,7 +1490,7 @@ mod tests {
     #[test]
     fn an_inventory_change_redraws_or_withdraws_the_preview() {
         let (mut world, player, _forge) = open_page(0);
-        apply_action(&world, CraftingAction::Preview { recipe: RECIPE }).unwrap();
+        apply_action(&world, CraftingAction::Preview { recipe: RECIPE, quantity: 1 }).unwrap();
         let first = token(&world);
         give(&mut world, player, IRON_INGOT, 1);
         let redrawn = snapshot(&world).unwrap().preview.unwrap();
@@ -1502,7 +1519,7 @@ mod tests {
     #[test]
     fn a_lost_station_is_reported_and_drops_the_preview() {
         let (mut world, _player, _forge) = open_page(0);
-        apply_action(&world, CraftingAction::Preview { recipe: RECIPE }).unwrap();
+        apply_action(&world, CraftingAction::Preview { recipe: RECIPE, quantity: 1 }).unwrap();
         let shown = token(&world);
         assert_eq!(lost_station(&world), None);
         let mut authored = byroredux_scripting::AuthoredDisabledReferences::default();
@@ -1674,6 +1691,55 @@ mod tests {
         assert!(recipes_at(&world, station).is_empty());
     }
 
+    /// An Industrial Workbench recipe takes a quantity: every material and output scales, the range ends at
+    /// what the stock covers, and one commit spends it. A recipe at any other Starfield station is made once
+    /// (CRFT-UI-002).
+    #[test]
+    fn an_industrial_recipe_crafts_a_batch_in_one_commit() {
+        use byroredux_native_ui::CraftingAction;
+        const FRAME: u32 = 0x246B;
+        let bench = |keyword: &str| {
+            let mut index = EsmIndex { game: GameKind::Starfield, ..Default::default() };
+            index.keywords.insert(COOK_KW, byroredux_plugin::esm::records::KywdRecord { editor_id: keyword.to_owned(), ..Default::default() });
+            index.recipes.insert(
+                RECIPE,
+                CobjRecord { form_id: RECIPE, created_form: FRAME, workbench_form: COOK_KW, components: vec![(IRON_INGOT, 2)], created_count: 3, ..Default::default() },
+            );
+            index.items.insert(FRAME, byroredux_plugin::esm::records::ItemRecord { form_id: FRAME, common: Default::default(), kind: ItemKind::Misc });
+            furniture(&mut index, COOKPOT, COOK_KW, WorkbenchData::ALCHEMY, SKILL_NONE);
+            let (mut world, player) = crafting_world(&index);
+            let station = place(&mut world, COOKPOT);
+            give(&mut world, player, IRON_INGOT, 7);
+            (world, player, station)
+        };
+        let count = |world: &World, player, item| world.get::<Inventory>(player).unwrap().count_of(item);
+
+        let (world, player, station) = bench("WorkbenchCookingKeyword");
+        assert_eq!(recipes_at(&world, station)[0].max_batch, 1);
+        assert!(craft_batch(&world, RECIPE, station, 2).unwrap_err().contains("one at a time"));
+        assert_eq!(count(&world, player, IRON_INGOT), 7);
+
+        let (world, player, station) = bench("WorkbenchIndustrialKeyword");
+        assert_eq!(recipes_at(&world, station)[0].max_batch, 3);
+        assert!(craft_batch(&world, RECIPE, station, 0).is_err());
+        assert!(craft_batch(&world, RECIPE, station, 4).is_err(), "more than the stock covers");
+        assert!(craft_batch(&world, RECIPE, station, u32::MAX).is_err(), "an overflowing batch");
+        assert_eq!((count(&world, player, IRON_INGOT), count(&world, player, FRAME)), (7, 0));
+
+        // The page: preview one, change the quantity, confirm the second preview.
+        let mut world = world;
+        world.insert_resource(ActiveCrafting(Some(Station::at(station))));
+        apply_action(&world, CraftingAction::Preview { recipe: RECIPE, quantity: 1 }).unwrap();
+        let first = snapshot(&world).unwrap().preview.unwrap();
+        assert_eq!((first.quantity, first.max_quantity), (1, 3));
+        apply_action(&world, CraftingAction::Preview { recipe: RECIPE, quantity: 3 }).unwrap();
+        let shown = snapshot(&world).unwrap().preview.unwrap();
+        assert_eq!((shown.quantity, shown.consume[0].1), (3, 6));
+        assert!(apply_action(&world, CraftingAction::Confirm { token: first.token }).is_err(), "replaced");
+        apply_action(&world, CraftingAction::Confirm { token: shown.token }).unwrap();
+        assert_eq!((count(&world, player, IRON_INGOT), count(&world, player, FRAME)), (1, 9));
+    }
+
     /// A recipe with `conditions` over an empty ingredient list, at the forge of a `game` load order.
     fn free_recipe(game: GameKind, conditions: ConditionList) -> (World, EntityId, EntityId) {
         let (mut world, player, forge, _) = world_with_bench();
@@ -1695,7 +1761,7 @@ mod tests {
         // Fallout 4 reads its components (`FVPA`), so no rows there is a free recipe too (CRFT-DATA-010).
         let (world, _, forge) = free_recipe(GameKind::Fallout4, Vec::new());
         assert!(recipes_at(&world, forge)[0].craftable);
-        // Starfield's yield and components are another dialect and a later phase: its recipes are left out.
+        // Starfield lists a recipe only when its result is an indexed item, which this world has none of.
         let (world, _, forge) = free_recipe(GameKind::Starfield, Vec::new());
         assert!(recipes_at(&world, forge).is_empty());
     }

@@ -41,6 +41,8 @@ pub(crate) struct Plan {
     pub(crate) recipe: u32,
     /// See [`Recipe::branch`]: non-zero for a Fallout 3 schematic.
     pub(crate) branch: i32,
+    /// How many times the recipe runs in this one commit (CRFT-UI-002). The effects below are already scaled.
+    pub(crate) quantity: u32,
     /// The condition the outputs arrive in, as a fraction, where the recipe computes one.
     pub(crate) health: Option<f32>,
     pub(crate) station: Station,
@@ -166,18 +168,25 @@ fn bench_in_use(world: &World, bench: EntityId) -> Result<(), String> {
 
 /// Build the plan for `recipe_form` at `station` (CRFT-TXN-004). Reads only. The checks run in the order the
 /// player meets them: the station, visibility (conditions), then what only blocks (skill, materials, room).
+#[cfg(test)]
 pub(crate) fn plan(world: &World, recipe_form: u32, station: impl Into<Station>) -> Result<Plan, String> {
-    plan_branch(world, recipe_form, 0, station.into(), None)
+    plan_branch(world, recipe_form, 0, station.into(), None, 1)
+}
+
+/// [`plan`] for `quantity` runs of a recipe in one commit: one event and one reward (corpus §6, interim rule
+/// #7762).
+pub(crate) fn plan_batch(world: &World, recipe_form: u32, station: impl Into<Station>, quantity: u32) -> Result<Plan, String> {
+    plan_branch(world, recipe_form, 0, station.into(), None, quantity)
 }
 
 /// [`plan`] for a modification recipe on the held copy in inventory row `target` (CRFT-GATE-005): the recipe is
 /// judged and planned for that copy, whatever the other copies hold. `None` takes the first copy that qualifies.
 pub(crate) fn plan_for_copy(world: &World, recipe_form: u32, station: impl Into<Station>, target: Option<usize>) -> Result<Plan, String> {
-    plan_branch(world, recipe_form, 0, station.into(), target)
+    plan_branch(world, recipe_form, 0, station.into(), target, 1)
 }
 
 /// [`plan`] for the recipe `(form id, branch)`; `target` is the selected copy of a modification.
-fn plan_branch(world: &World, recipe_form: u32, branch: i32, station: Station, target: Option<usize>) -> Result<Plan, String> {
+fn plan_branch(world: &World, recipe_form: u32, branch: i32, station: Station, target: Option<usize>, quantity: u32) -> Result<Plan, String> {
     if !crate::systems::player_can_act(world) {
         return Err("you cannot craft now".to_owned());
     }
@@ -192,6 +201,9 @@ fn plan_branch(world: &World, recipe_form: u32, branch: i32, station: Station, t
         let copies = book.is_modification(&recipe).then(|| copies_for(world, &book, player, &recipe, workbench, target));
         (recipe, selectors, workbench, enchanted, notes, book.skill_names.clone(), book.junk.clone(), copies)
     };
+    if quantity != 1 && (!recipe.batches || copies.is_some()) {
+        return Err("this is made one at a time".to_owned());
+    }
     if let Some(copies) = copies {
         return plan_modification(world, player, &recipe, station, workbench, copies?, &junk);
     }
@@ -212,12 +224,14 @@ fn plan_branch(world: &World, recipe_form: u32, branch: i32, station: Station, t
         Offer::Unknown(reason) => return Err(reason),
     }
     let lookups = Lookups { notes: &notes, skill_names: &skill_names, junk: &junk };
+    let recipe = batched(recipe, quantity)?;
     let Effects { sourced: Sourced { spend, breakdown, returns }, outputs, improve, health } =
         executable(world, player, &recipe, improving, enchanted, &lookups)?;
     let label = recipe.name.clone().unwrap_or_else(|| item_name(world, recipe.output));
     Ok(Plan {
         recipe: recipe_form,
         branch,
+        quantity,
         health,
         station,
         player,
@@ -303,6 +317,7 @@ pub(super) fn plan_modification(
     Ok(Plan {
         recipe: recipe.form_id,
         branch: 0,
+        quantity: 1,
         health: None,
         station,
         player,
@@ -325,6 +340,38 @@ pub(super) fn plan_modification(
         },
         experience: 0,
     })
+}
+
+/// `recipe` run `quantity` times: every material and every output multiplied, in checked arithmetic.
+fn batched(mut recipe: Recipe, quantity: u32) -> Result<Recipe, String> {
+    if quantity == 0 {
+        return Err("choose how many to make".to_owned());
+    }
+    if quantity == 1 {
+        return Ok(recipe);
+    }
+    let times = |count: u32| count.checked_mul(quantity).ok_or("that is too many to make at once");
+    for (_, count) in recipe.ingredients.iter_mut().chain(recipe.extra_outputs.iter_mut()) {
+        *count = times(*count)?;
+    }
+    recipe.output_count = times(recipe.output_count)?;
+    Ok(recipe)
+}
+
+/// The most runs of `recipe` one commit can make: what the loose stock covers and the inventory can still count.
+/// 1 where the station takes no quantity. No batching title breaks junk down, so junk is not counted.
+pub(super) fn max_batch(world: &World, player: EntityId, recipe: &Recipe) -> u32 {
+    if !recipe.batches {
+        return 1;
+    }
+    let Ok(demand) = demand(world, recipe) else { return 1 };
+    let stocked = demand.iter().map(|&(item, need)| held(world, player, item) / need).min();
+    let room = recipe
+        .outputs()
+        .filter(|&(_, count)| count > 0)
+        .map(|(item, count)| (u32::MAX - held(world, player, item)) / count)
+        .min();
+    stocked.into_iter().chain(room).min().unwrap_or(1).max(1)
 }
 
 /// The materials a recipe asks for: repeated rows of one item are one demand, ascending by form; a zero or an
@@ -408,6 +455,7 @@ pub(super) fn executable(
 }
 
 /// Plan `recipe_form` at `station`, store it as the session's pending preview and return it with its ticket.
+#[cfg(test)]
 pub(crate) fn preview(world: &World, recipe_form: u32, station: impl Into<Station>) -> Result<(Plan, Ticket), String> {
     let plan = plan(world, recipe_form, station)?;
     let ticket = issue(world, &plan)?;
@@ -448,7 +496,7 @@ pub(crate) fn confirm_with(world: &World, ticket: Ticket, hooks: &Hooks) -> Resu
         return Err("the crafting actor changed".to_owned());
     }
     bench_in_use(world, previewed.station.bench)?;
-    let current = plan_for_copy(world, previewed.recipe, previewed.station, previewed.modify.map(|copy| copy.stack))?;
+    let current = plan_branch(world, previewed.recipe, 0, previewed.station, previewed.modify.map(|copy| copy.stack), previewed.quantity)?;
     if current != previewed {
         let ticket = issue(world, &current)?;
         return Ok(Confirmation::Changed(Box::new(current), ticket));
@@ -466,6 +514,16 @@ pub(crate) fn craft(world: &World, recipe_form: u32, station: impl Into<Station>
     craft_for_copy(world, recipe_form, station, None)
 }
 
+/// Preview and confirm `quantity` runs of a recipe in one step: the console's door to a batch.
+pub(crate) fn craft_batch(world: &World, recipe_form: u32, station: impl Into<Station>, quantity: u32) -> Result<String, String> {
+    let plan = plan_batch(world, recipe_form, station, quantity)?;
+    let ticket = issue(world, &plan)?;
+    match confirm(world, ticket)? {
+        Confirmation::Done(line) => Ok(line),
+        Confirmation::Changed(..) => Err("the crafting changed; try again".to_owned()),
+    }
+}
+
 /// [`craft`] for a modification on the held copy in inventory row `target` (`None`: the first that qualifies).
 pub(crate) fn craft_for_copy(world: &World, recipe_form: u32, station: impl Into<Station>, target: Option<usize>) -> Result<String, String> {
     let plan = plan_for_copy(world, recipe_form, station, target)?;
@@ -481,7 +539,7 @@ pub(crate) fn craft_for_copy(world: &World, recipe_form: u32, station: impl Into
 /// against the bench as it stands (CRFT-GATE-004). `station` names the script as its category.
 pub(super) fn craft_branch(world: &World, station: Station, button: i32) -> Result<String, String> {
     let script = station.category.ok_or("the workbench names no script")?;
-    let plan = plan_branch(world, script, button, station, None)?;
+    let plan = plan_branch(world, script, button, station, None, 1)?;
     bench_in_use(world, station.bench)?;
     apply(world, &plan, &Hooks::default())
 }
@@ -1042,7 +1100,19 @@ fn preview_view(world: &World, plan: &Plan, token: u64) -> byroredux_native_ui::
             .chain(plan.notes.iter().map(|&note| item_name(world, note)))
             .collect(),
     };
-    byroredux_native_ui::CraftingPreviewView { token, name: plan.label.clone(), consume, receive }
+    let max_quantity = world
+        .try_resource::<CraftingBook>()
+        .and_then(|book| book.branch(plan.recipe, plan.branch).cloned())
+        .map_or(1, |recipe| max_batch(world, plan.player, &recipe));
+    byroredux_native_ui::CraftingPreviewView {
+        token,
+        recipe: plan.recipe,
+        quantity: plan.quantity,
+        max_quantity,
+        name: plan.label.clone(),
+        consume,
+        receive,
+    }
 }
 
 fn show(world: &World, plan: &Plan, ticket: Ticket) {
@@ -1051,8 +1121,9 @@ fn show(world: &World, plan: &Plan, ticket: Ticket) {
 }
 
 /// Open a preview on the page: plan the recipe and wait for the player's confirmation.
-pub(super) fn open_preview(world: &World, recipe_form: u32, station: Station) -> Result<String, String> {
-    let (plan, ticket) = preview(world, recipe_form, station)?;
+pub(super) fn open_preview(world: &World, recipe_form: u32, station: Station, quantity: u32) -> Result<String, String> {
+    let plan = plan_batch(world, recipe_form, station, quantity)?;
+    let ticket = issue(world, &plan)?;
     show(world, &plan, ticket);
     Ok(plan.label)
 }
@@ -1093,7 +1164,7 @@ pub(super) fn refresh_preview(world: &World) {
     }) else {
         return;
     };
-    let current = bench_in_use(world, previewed.station.bench).and_then(|()| plan(world, previewed.recipe, previewed.station));
+    let current = bench_in_use(world, previewed.station.bench).and_then(|()| plan_batch(world, previewed.recipe, previewed.station, previewed.quantity));
     match current {
         // The same effect: the ticket stands, and the held counts are redrawn.
         Ok(current) if current == previewed => show(world, &current, ticket),

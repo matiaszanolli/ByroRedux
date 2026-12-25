@@ -129,6 +129,11 @@ pub struct CraftingRecipeView {
 pub struct CraftingPreviewView {
     /// Names this preview; a confirmation carries it back.
     pub token: u64,
+    /// The recipe previewed, to preview another quantity of it.
+    pub recipe: u32,
+    pub quantity: u32,
+    /// The most one confirmation can make; 1 shows no quantity control.
+    pub max_quantity: u32,
     pub name: String,
     /// `(material name, needed, held)`.
     pub consume: Vec<(String, u32, u32)>,
@@ -149,7 +154,7 @@ pub struct CraftingSnapshot {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CraftingAction {
     /// Show what a recipe would consume and give.
-    Preview { recipe: u32 },
+    Preview { recipe: u32, quantity: u32 },
     /// Craft the preview named by `token`.
     Confirm { token: u64 },
     /// Leave the preview.

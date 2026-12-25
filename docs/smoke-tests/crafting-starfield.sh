@@ -11,7 +11,7 @@
 # Expected outcomes (the recipes' COBJ / RSPJ data):
 #   1. Industrial workbench: `co_mfg_Tier01_AdaptiveFrame` (002457C1) turns 1 ResInorgCommonIron (000057C7)
 #      and 1 ResInorgCommonAluminum (000057D6) into 1 Mfg_Tier01_AdaptiveFrame (00246B6A); a batch of N
-#      spends N times the cost (the quantity verb Phase 4 adds to `craft make`).
+#      spends N times the cost (`craft make <recipe> count N`).
 #   2. Armor workbench: before `Equipment_Research_Backpack_01` (RSPJ 000C11A5) completes,
 #      `co_mod_Backpack_Slot02_Medic` (001CB593) is not offered.
 # Phase 4 adds the research contribution (a partial contribution survives save/load, completion unlocks
@@ -36,6 +36,9 @@ crafting_cmd "inv.add 0x000057D6 1" "$LOG_DIR/add-aluminum.log" || crafting_fail
 crafting_cmd "craft ${CRAFT_AT:+at $CRAFT_AT }list" "$LOG_DIR/industrial.log" || crafting_fail "craft unavailable"
 crafting_expect "$LOG_DIR/industrial.log" "002457C1 " "the industrial workbench does not list co_mfg_Tier01_AdaptiveFrame"
 crafting_make_expect 002457C1 "the adaptive frame" 000057C7:-1 000057D6:-1 00246B6A:1
+crafting_cmd "inv.add 0x000057C7 3" "$LOG_DIR/add-iron-batch.log" || crafting_fail "inv.add unavailable"
+crafting_cmd "inv.add 0x000057D6 3" "$LOG_DIR/add-aluminum-batch.log" || crafting_fail "inv.add unavailable"
+crafting_make_expect "002457C1 count 3" "a batch of three frames" 000057C7:-3 000057D6:-3 00246B6A:3
 
 # 2. The research gate: the backpack modification is locked until its project completes.
 crafting_goto_bench 00094957

@@ -241,7 +241,7 @@ fn draw_crafting_recipes(ui: &mut egui::Ui, labels: &UiLabels, recipes: &[Crafti
                         .add_enabled(recipe.craftable, egui::Button::new(labels.text("Craft")))
                         .clicked()
                     {
-                        outputs.crafting_actions.push(CraftingAction::Preview { recipe: recipe.form_id });
+                        outputs.crafting_actions.push(CraftingAction::Preview { recipe: recipe.form_id, quantity: 1 });
                     }
                 });
                 if let Some(reason) = &recipe.blocked {
@@ -258,6 +258,13 @@ fn draw_crafting_preview(ui: &mut egui::Ui, labels: &UiLabels, preview: &Craftin
     }
     for line in &preview.receive {
         ui.label(format!("-> {line}"));
+    }
+    if preview.max_quantity > 1 {
+        // A changed quantity is a new preview: what it shows is what the confirmation commits.
+        let mut quantity = preview.quantity;
+        if ui.add(egui::Slider::new(&mut quantity, 1..=preview.max_quantity)).changed() && quantity != preview.quantity {
+            outputs.crafting_actions.push(CraftingAction::Preview { recipe: preview.recipe, quantity });
+        }
     }
     ui.add_space(8.0);
     ui.horizontal(|ui| {

@@ -198,6 +198,16 @@ One transaction serves exchange, modify and research (CRFT-G-003).
 4. **At most once.** A confirmation carries a nonce that the commit consumes;
    a replay or a second submission finds it spent (CRFT-TXN-003).
 
+**Quantity (CRFT-UI-002).** A batch is the recipe with every material and
+output multiplied, planned and committed like any other: one commit, one event,
+one reward. Only Starfield's Industrial Workbench recipes take a quantity
+(bench keyword `WorkbenchIndustrialKeyword`), the one station a source confirms
+([Bethesda guide](https://help.bethesda.net/app/answers/detail/a_id/61003/));
+it states no maximum, so the range ends at what the loose materials and the
+inventory count allow. The page offers it on the preview, and the console as
+`craft make <recipe> count <n>`. New Vegas stays at one
+([corpus §7](crafting-corpus.md#7-verify-register)).
+
 Failure leaves state unchanged: an output that cannot be added, or a target
 that moved after the preview, aborts before the first removal (CRFT-TXN-002).
 The apply reuses the inventory primitives' unannounced halves

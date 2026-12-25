@@ -81,7 +81,7 @@ impl RecipeInput {
             (Input::Accept, None) => self
                 .recipe()
                 .filter(|recipe| recipe.craftable)
-                .map(|recipe| Step::Craft(CraftingAction::Preview { recipe: recipe.form_id })),
+                .map(|recipe| Step::Craft(CraftingAction::Preview { recipe: recipe.form_id, quantity: 1 })),
             (Input::Back, Some(_)) => Some(Step::Craft(CraftingAction::Cancel)),
             (Input::Back, None) => Some(Step::Close),
         }
@@ -387,7 +387,7 @@ mod tests {
             state.pending = Some(input);
             state.take_step()
         };
-        assert_eq!(step(&mut state, Input::Accept), Some(Step::Craft(CraftingAction::Preview { recipe: 1 })));
+        assert_eq!(step(&mut state, Input::Accept), Some(Step::Craft(CraftingAction::Preview { recipe: 1, quantity: 1 })));
         assert_eq!(step(&mut state, Input::Back), Some(Step::Close));
         state.step_selection(1);
         assert_eq!(step(&mut state, Input::Accept), None, "a blocked recipe is not previewed");
@@ -443,7 +443,7 @@ mod tests {
         click(&mut document, ACCEPT);
         assert_eq!(
             document.state.fallout_recipe_mut().unwrap().take_step(),
-            Some(Step::Craft(CraftingAction::Preview { recipe: 1 }))
+            Some(Step::Craft(CraftingAction::Preview { recipe: 1, quantity: 1 }))
         );
         click(&mut document, EXIT);
         assert_eq!(document.state.fallout_recipe_mut().unwrap().take_step(), Some(Step::Close));
