@@ -519,6 +519,34 @@ grep -Fq "smoke[mem-residency]: SKIP -- " <<<"$output" \
     || fail "mem-residency did not emit an explicit SKIP diagnostic"
 echo "playable-smoke-contracts: PASS -- mem-residency distinguishes SKIP from PASS"
 
+# VLM-INT-006 — beam-converter-coverage skips, never passes, with no engine binary and with no game data. The stand-in
+# binaries exist and exit 0, so the second run reaches the data check and would fail the contract by launching nothing.
+set +e
+output="$(env BYRO_BEAM_GAMES_ROOT="$MISSING_DATA" BYRO_BEAM_BIN="$MISSING_DATA/no-binary" BYRO_BEAM_DBG="$MISSING_DATA/no-binary" \
+    BYRO_BEAM_CENSUS="$MISSING_DATA/no-binary" BYRO_BEAM_OUT="$MISSING_DATA/beam-coverage" \
+    "$ROOT_DIR/docs/smoke-tests/beam-converter-coverage.sh" fo3 2>&1)"
+status=$?
+set -e
+[[ $status -eq 77 ]] \
+    || fail "beam-converter-coverage with no engine binary exited $status instead of SKIP=77"
+grep -Fq "SKIP: engine binary not found" <<<"$output" \
+    || fail "beam-converter-coverage did not emit an explicit SKIP diagnostic for a missing binary"
+set +e
+output="$(env BYRO_BEAM_GAMES_ROOT="$MISSING_DATA" BYRO_BEAM_BIN=/bin/true BYRO_BEAM_DBG=/bin/true \
+    BYRO_BEAM_CENSUS=/bin/true BYRO_BEAM_OUT="$MISSING_DATA/beam-coverage-data" \
+    "$ROOT_DIR/docs/smoke-tests/beam-converter-coverage.sh" fo3 2>&1)"
+status=$?
+set -e
+if grep -Fq "SKIP: no xvfb-run" <<<"$output"; then
+    [[ $status -eq 77 ]] || fail "beam-converter-coverage without xvfb-run exited $status instead of SKIP=77"
+else
+    [[ $status -eq 77 ]] \
+        || fail "beam-converter-coverage with no game data exited $status instead of SKIP=77"
+    grep -Fq "SKIP: fo3 data not found" <<<"$output" \
+        || fail "beam-converter-coverage did not emit an explicit SKIP diagnostic for missing game data"
+fi
+echo "playable-smoke-contracts: PASS -- beam-converter-coverage distinguishes SKIP from PASS"
+
 # #6461 — a gate script that is in neither the loops above nor this list has an unenforced
 # SKIP != PASS contract: the class recurred three times (#5427, #6057, #6461) because the loops
 # were hand-kept. A new docs/smoke-tests/*.sh must join a loop (it exits 77 on missing data) or,

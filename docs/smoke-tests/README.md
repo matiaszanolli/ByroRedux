@@ -63,6 +63,16 @@ past boot.
 `BYRO_INTERIOR_ONLY=<cell,...>` runs chosen cells. Needs the games' data, a display or `xvfb-run`, a Vulkan device and
 Python with numpy and Pillow; it takes about half an hour. Captures, logs and `results.json` stay in the printed directory.
 
+`beam-converter-coverage.sh` is the VLM-INT-006 live converter coverage, per game, base and DLC (#6727). The denominator is
+`baked_beam_census --refs` (every REFR whose base model path holds `lightbeam` or `godray`, each plugin parsed on its own and
+its FormIDs read through its own `MAST` list); the numerator is a held engine per cell, or per 3×3 exterior grid, on the
+placement's own owner chain: `entities FogVolume`, then `mesh.info`, whose `REFR FormID` names the placement that made each
+volume. A placement is converted when at least one live volume carries its (plugin, local id). It prints a per-game table (base
+and DLC, interior and exterior), the models whose placements stay unconverted, and any target that did not boot; reusing
+`BYRO_BEAM_OUT` resumes a run. It runs one engine at a time under its own `xvfb-run`, exits `77` when a binary or the games' data
+is missing, and for Fallout: New Vegas needs `BYRO_BEAM_FNV_ROOT`, a vanilla view without the install's loose meshes. A full run
+is about 1,300 boots and takes a few hours.
+
 Manual / scripted smoke checks that need a Vulkan device and a windowed
 engine instance. Most also need out-of-tree BSA / ESM game data; the controlled
 `interior-godrays.sh` scene does not.

@@ -1,8 +1,154 @@
 //! Count placed light-beam effect models by interior/exterior cell.
 //!
 //! `cargo run -p byroredux-plugin --example baked_beam_census -- <game.esm> [sample-model-filter] [sample-cell-filter]`
+//!
+//! `--refs --data <Data dir> <plugin>...` instead prints one TSV row per beam placement a plugin adds, for the live
+//! coverage run (VLM-INT-006, `docs/smoke-tests/beam-converter-coverage.sh`): the REFR's defining plugin and 24-bit
+//! local id, its cell, and the base it places. Each plugin is parsed on its own and every raw FormID is resolved
+//! through that plugin's own `MAST` list, so a DLC placement of a base-master beam model is counted and an override
+//! of a master's placement is not (it keeps the master's row). Positional `MAST` addressing only: Oblivion through
+//! Fallout 4 and Skyrim; a Starfield plugin's small and medium masters are not decoded.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+/// A plugin parsed on its own: its `MAST` list, the beam base models it defines (24-bit local id to model path) and
+/// the cell index its placements are read from.
+struct Plugin {
+    name: String,
+    masters: Vec<String>,
+    beam_bases: HashMap<u32, String>,
+    index: byroredux_plugin::esm::records::EsmIndex,
+}
+
+fn is_beam_model(path: &str) -> bool {
+    let path = path.to_ascii_lowercase();
+    path.contains("lightbeam") || path.contains("godray")
+}
+
+/// The file named `name` in `dir`, matched without regard to case.
+fn find_plugin(dir: &Path, name: &str) -> anyhow::Result<PathBuf> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_name().to_string_lossy().eq_ignore_ascii_case(name) {
+            return Ok(entry.path());
+        }
+    }
+    anyhow::bail!("{name} not found in {}", dir.display())
+}
+
+fn load_plugin(dir: &Path, name: &str) -> anyhow::Result<Plugin> {
+    let bytes = std::fs::read(find_plugin(dir, name)?)?;
+    let masters = byroredux_plugin::esm::EsmReader::new(&bytes).read_file_header()?.master_files;
+    let index = byroredux_plugin::esm::parse_esm(&bytes)?;
+    let own = masters.len() as u32;
+    let beam_bases = index
+        .cells
+        .statics
+        .iter()
+        .filter(|(fid, base)| **fid >> 24 == own && is_beam_model(&base.model_path))
+        .map(|(fid, base)| (*fid & 0x00FF_FFFF, base.model_path.clone()))
+        .collect();
+    Ok(Plugin { name: name.to_string(), masters, beam_bases, index })
+}
+
+/// `refs_mode`'s plugin cache: a master is parsed once however many plugins list it.
+struct Plugins<'a> {
+    dir: &'a Path,
+    loaded: HashMap<String, std::rc::Rc<Plugin>>,
+}
+
+impl Plugins<'_> {
+    fn get(&mut self, name: &str) -> anyhow::Result<std::rc::Rc<Plugin>> {
+        let key = name.to_ascii_lowercase();
+        if let Some(plugin) = self.loaded.get(&key) {
+            return Ok(plugin.clone());
+        }
+        let plugin = std::rc::Rc::new(load_plugin(self.dir, name)?);
+        self.loaded.insert(key, plugin.clone());
+        Ok(plugin)
+    }
+}
+
+/// The plugin that defines `raw` (a FormID as `plugin` stores it) and its 24-bit local id.
+fn owner_of(plugin: &Plugin, raw: u32) -> (String, u32) {
+    let slot = (raw >> 24) as usize;
+    let owner = plugin.masters.get(slot).cloned().unwrap_or_else(|| plugin.name.clone());
+    (owner, raw & 0x00FF_FFFF)
+}
+
+fn refs_mode(args: &[String]) -> anyhow::Result<()> {
+    let mut data = None;
+    let mut names = Vec::new();
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--data" => data = rest.next().cloned(),
+            other => names.push(other.to_string()),
+        }
+    }
+    let data = PathBuf::from(data.ok_or_else(|| anyhow::anyhow!("--refs needs --data <Data dir>"))?);
+    anyhow::ensure!(!names.is_empty(), "--refs needs at least one plugin name");
+    let mut plugins = Plugins { dir: &data, loaded: HashMap::new() };
+    println!("# columns: REF plugin kind worldspace cell gridx gridy refr_local base_owner base_local model disabled enable_parent x y z");
+    for name in &names {
+        let plugin = plugins.get(name)?;
+        println!("# plugin {} masters {:?} own beam bases {}", plugin.name, plugin.masters, plugin.beam_bases.len());
+        // A base defined in another plugin is a beam when that plugin's own parse says so.
+        let mut owners: HashMap<String, std::rc::Rc<Plugin>> = HashMap::new();
+        for master in &plugin.masters {
+            owners.insert(master.to_ascii_lowercase(), plugins.get(master)?);
+        }
+        owners.insert(plugin.name.to_ascii_lowercase(), plugin.clone());
+        let mut rows = 0usize;
+        let mut emit = |kind: &str, worldspace: &str, grid: Option<(i32, i32)>, cell: &byroredux_plugin::esm::CellData| {
+            for reference in &cell.references {
+                let (refr_owner, refr_local) = owner_of(&plugin, reference.form_id);
+                if !refr_owner.eq_ignore_ascii_case(&plugin.name) {
+                    continue; // an override of a master's placement: the master's row counts it
+                }
+                let (base_owner, base_local) = owner_of(&plugin, reference.base_form_id);
+                let Some(model) = owners
+                    .get(&base_owner.to_ascii_lowercase())
+                    .and_then(|owner| owner.beam_bases.get(&base_local))
+                else {
+                    continue;
+                };
+                let (gx, gy) = grid.map_or((String::new(), String::new()), |(x, y)| (x.to_string(), y.to_string()));
+                let xesp = reference.enable_parent.as_ref().map_or_else(
+                    || "-".to_string(),
+                    |parent| {
+                        let (owner, local) = owner_of(&plugin, parent.form_id);
+                        format!("{owner}:{local:06X}:{}", u8::from(parent.inverted))
+                    },
+                );
+                println!(
+                    "REF\t{}\t{kind}\t{worldspace}\t{}\t{gx}\t{gy}\t{refr_local:06X}\t{base_owner}\t{base_local:06X}\t{model}\t{}\t{xesp}\t{:.1}\t{:.1}\t{:.1}",
+                    plugin.name,
+                    cell.editor_id,
+                    u8::from(reference.initially_disabled),
+                    reference.position[0],
+                    reference.position[1],
+                    reference.position[2],
+                );
+                rows += 1;
+            }
+        };
+        for cell in plugin.index.cells.cells.values() {
+            emit("interior", "", None, cell);
+        }
+        for (worldspace, cells) in &plugin.index.cells.exterior_cells {
+            for (&grid, cell) in cells {
+                emit("exterior", worldspace, Some(grid), cell);
+            }
+        }
+        for (worldspace, cell) in &plugin.index.cells.worldspace_persistent_cells {
+            emit("persistent", worldspace, None, cell);
+        }
+        eprintln!("{}: {rows} new beam placements", plugin.name);
+    }
+    Ok(())
+}
 
 #[derive(Default)]
 struct Counts {
@@ -13,6 +159,10 @@ struct Counts {
 }
 
 fn main() -> anyhow::Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("--refs") {
+        return refs_mode(&args[1..]);
+    }
     let path = std::env::args()
         .nth(1)
         .expect("usage: baked_beam_census <game.esm>");
