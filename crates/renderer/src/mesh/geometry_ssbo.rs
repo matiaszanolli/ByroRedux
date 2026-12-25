@@ -161,6 +161,26 @@ fn chunk_ranges(len: usize, chunk: usize) -> impl Iterator<Item = Range<usize>> 
         .map(move |start| start..(start + chunk).min(len))
 }
 
+/// Make two resources or neither: if `second` fails, `first`'s result is
+/// released. The global vertex and index buffers are only meaningful as a pair
+/// (#8103), since the RT shutdown on a failed build tests the vertex buffer
+/// alone. `shared` is what both makers borrow, one after the other.
+fn create_pair<S, T>(
+    shared: &mut S,
+    first: impl FnOnce(&mut S) -> Result<T>,
+    second: impl FnOnce(&mut S) -> Result<T>,
+    release: impl FnOnce(T),
+) -> Result<(T, T)> {
+    let made = first(shared)?;
+    match second(shared) {
+        Ok(other) => Ok((made, other)),
+        Err(error) => {
+            release(made);
+            Err(error)
+        }
+    }
+}
+
 /// The ordered work of one rebuild. Pure — no Vulkan/`self` access — so the
 /// resumable rebuild's sequencing is unit-testable without a live device
 /// (#3298), mirroring the `acceleration/predicates.rs` pattern.
@@ -559,26 +579,36 @@ impl MeshRegistry {
         } else {
             vk::BufferUsageFlags::empty()
         };
-        self.global_vertex_buffer = Some(GpuBuffer::create_device_local_buffer(
-            ctx,
-            vertex_size,
-            vk::BufferUsageFlags::STORAGE_BUFFER
-                | vk::BufferUsageFlags::VERTEX_BUFFER
-                | vk::BufferUsageFlags::TRANSFER_SRC
-                | rt_usage,
-            &self.tail_vertices,
-            self.geometry_staging_pool.as_mut(),
-        )?);
-        self.global_index_buffer = Some(GpuBuffer::create_device_local_buffer(
-            ctx,
-            index_size,
-            vk::BufferUsageFlags::STORAGE_BUFFER
-                | vk::BufferUsageFlags::INDEX_BUFFER
-                | vk::BufferUsageFlags::TRANSFER_SRC
-                | rt_usage,
-            &self.tail_indices,
-            self.geometry_staging_pool.as_mut(),
-        )?);
+        let (vertex_buffer, index_buffer) = create_pair(
+            &mut self.geometry_staging_pool,
+            |pool| {
+                GpuBuffer::create_device_local_buffer(
+                    ctx,
+                    vertex_size,
+                    vk::BufferUsageFlags::STORAGE_BUFFER
+                        | vk::BufferUsageFlags::VERTEX_BUFFER
+                        | vk::BufferUsageFlags::TRANSFER_SRC
+                        | rt_usage,
+                    &self.tail_vertices,
+                    pool.as_mut(),
+                )
+            },
+            |pool| {
+                GpuBuffer::create_device_local_buffer(
+                    ctx,
+                    index_size,
+                    vk::BufferUsageFlags::STORAGE_BUFFER
+                        | vk::BufferUsageFlags::INDEX_BUFFER
+                        | vk::BufferUsageFlags::TRANSFER_SRC
+                        | rt_usage,
+                    &self.tail_indices,
+                    pool.as_mut(),
+                )
+            },
+            |mut vertex_buffer| vertex_buffer.destroy(device, allocator),
+        )?;
+        self.global_vertex_buffer = Some(vertex_buffer);
+        self.global_index_buffer = Some(index_buffer);
         // #2743 — a fresh vk::Buffer handle pair now backs the global
         // vertex/index SSBO (either this is the first build, or
         // `rebuild_geometry_ssbo` destroyed the old pair above). Bump so
@@ -886,32 +916,32 @@ impl MeshRegistry {
         index_size: vk::DeviceSize,
         rt_usage: vk::BufferUsageFlags,
     ) -> Result<(GpuBuffer, GpuBuffer)> {
-        let new_vertex_buffer = GpuBuffer::create_empty_device_local_buffer(
-            device,
-            allocator,
-            vertex_size,
-            vk::BufferUsageFlags::STORAGE_BUFFER
-                | vk::BufferUsageFlags::VERTEX_BUFFER
-                | vk::BufferUsageFlags::TRANSFER_SRC
-                | rt_usage,
-        )?;
-        let new_index_buffer = match GpuBuffer::create_empty_device_local_buffer(
-            device,
-            allocator,
-            index_size,
-            vk::BufferUsageFlags::STORAGE_BUFFER
-                | vk::BufferUsageFlags::INDEX_BUFFER
-                | vk::BufferUsageFlags::TRANSFER_SRC
-                | rt_usage,
-        ) {
-            Ok(ib) => ib,
-            Err(e) => {
-                let mut vb = new_vertex_buffer;
-                vb.destroy(device, allocator);
-                return Err(e);
-            }
-        };
-        Ok((new_vertex_buffer, new_index_buffer))
+        create_pair(
+            &mut (),
+            |()| {
+                GpuBuffer::create_empty_device_local_buffer(
+                    device,
+                    allocator,
+                    vertex_size,
+                    vk::BufferUsageFlags::STORAGE_BUFFER
+                        | vk::BufferUsageFlags::VERTEX_BUFFER
+                        | vk::BufferUsageFlags::TRANSFER_SRC
+                        | rt_usage,
+                )
+            },
+            |()| {
+                GpuBuffer::create_empty_device_local_buffer(
+                    device,
+                    allocator,
+                    index_size,
+                    vk::BufferUsageFlags::STORAGE_BUFFER
+                        | vk::BufferUsageFlags::INDEX_BUFFER
+                        | vk::BufferUsageFlags::TRANSFER_SRC
+                        | rt_usage,
+                )
+            },
+            |mut vertex_buffer| vertex_buffer.destroy(device, allocator),
+        )
     }
 
     /// Run the next bounded step of the in-flight rebuild — one buffer-to-buffer
@@ -2271,5 +2301,51 @@ mod abandoned_group_tests {
         reg.mesh_ref_counts[b as usize] = 1;
         reg.drop_meshes(&[a]);
         assert!(!reg.abandon_scene_geometry_group(group), "a slot dropped mid-group already left a hole");
+    }
+}
+
+#[cfg(test)]
+mod buffer_pair_tests {
+    use super::*;
+
+    /// #8103 — a failed second allocation releases the first and returns
+    /// nothing to publish; a failed first one never tries the second.
+    #[test]
+    fn a_pair_is_made_whole_or_released() {
+        let mut released = Vec::new();
+        let mut made = 0;
+        let pair = create_pair(
+            &mut made,
+            |made| {
+                *made += 1;
+                Ok("vertex")
+            },
+            |_| anyhow::bail!("out of device memory"),
+            |first| released.push(first),
+        );
+        assert!(pair.is_err());
+        assert_eq!((made, released), (1, vec!["vertex"]));
+
+        let pair = create_pair(
+            &mut (),
+            |()| anyhow::bail!("out of device memory"),
+            |()| -> Result<&str> { unreachable!("the first allocation failed") },
+            |_| unreachable!("nothing was made"),
+        );
+        assert!(pair.is_err());
+    }
+
+    /// The build publishes only what the pair returned: assigning either field
+    /// before both buffers exist is the #8103 defect.
+    #[test]
+    fn the_build_publishes_after_both_buffers_exist() {
+        let source = crate::source_scan::production_text(include_str!("geometry_ssbo.rs"));
+        let body = &source[source.find("pub fn build_geometry_ssbo(").expect("build fn")..];
+        let body = &body[..body.find("\n    }\n").expect("build fn end")];
+        let pair = body.find("create_pair(").expect("the build makes the two as a pair");
+        for field in ["self.global_vertex_buffer = ", "self.global_index_buffer = "] {
+            assert_eq!(body.matches(field).count(), 1, "one publication of `{field}`");
+            assert!(body.find(field).unwrap() > pair, "`{field}` precedes the pair");
+        }
     }
 }
