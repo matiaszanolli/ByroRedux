@@ -12,10 +12,11 @@
 #   1. Industrial workbench: `co_mfg_Tier01_AdaptiveFrame` (002457C1) turns 1 ResInorgCommonIron (000057C7)
 #      and 1 ResInorgCommonAluminum (000057D6) into 1 Mfg_Tier01_AdaptiveFrame (00246B6A); a batch of N
 #      spends N times the cost (`craft make <recipe> count N`).
-#   2. Armor workbench: before `Equipment_Research_Backpack_01` (RSPJ 000C11A5) completes,
+#   2. Research bench: `Ammunition 1` (RSPJ 002C0D72) takes a partial contribution, completes and leaves
+#      the list; its follow-on stops waiting for it.
+#   3. Armor workbench: before `Equipment_Research_Backpack_01` (RSPJ 000C11A5) completes,
 #      `co_mod_Backpack_Slot02_Medic` (001CB593) is not offered.
-# Phase 4 adds the research contribution (a partial contribution survives save/load, completion unlocks
-# the recipe once) and the modification on the selected backpack; those steps join this gate then.
+# The modification on the selected backpack joins this gate when Phase 4 builds it.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 source docs/smoke-tests/lib/crafting.sh
@@ -40,7 +41,24 @@ crafting_cmd "inv.add 0x000057C7 3" "$LOG_DIR/add-iron-batch.log" || crafting_fa
 crafting_cmd "inv.add 0x000057D6 3" "$LOG_DIR/add-aluminum-batch.log" || crafting_fail "inv.add unavailable"
 crafting_make_expect "002457C1 count 3" "a batch of three frames" 000057C7:-3 000057D6:-3 00246B6A:3
 
-# 2. The research gate: the backpack modification is locked until its project completes.
+# 2. Research: a partial contribution, then completion, which opens the follow-on project. Ammunition 1
+#    (RSPJ 002C0D72) needs no perk; it asks for 7 of 000057CF, 7 of 000057C1 and 5 of 002BC040.
+crafting_goto_bench 000E2243
+crafting_add() {
+    crafting_cmd "inv.add 0x$1 $2" "$LOG_DIR/add-$1.log" || crafting_fail "inv.add unavailable"
+}
+crafting_add 000057CF 3
+crafting_add 000057C1 7
+crafting_add 002BC040 5
+CRAFT_DONE="Contributed to" crafting_make_expect 002C0D72 "a partial contribution" 000057CF:-3 000057C1:-7 002BC040:-5
+crafting_add 000057CF 6
+CRAFT_DONE="Completed research" crafting_make_expect 002C0D72 "the completing contribution" 000057CF:-4
+crafting_cmd "craft ${CRAFT_AT:+at $CRAFT_AT }list" "$LOG_DIR/research.log" || crafting_fail "craft unavailable"
+if grep -Eq '002C0D72 |requires Ammunition 1 first' "$LOG_DIR/research.log"; then
+    crafting_fail "Ammunition 1 is still listed, or its follow-on still waits for it"
+fi
+
+# 3. The research gate: the backpack modification is locked until its project completes.
 crafting_goto_bench 00094957
 crafting_cmd "craft ${CRAFT_AT:+at $CRAFT_AT }list" "$LOG_DIR/armor.log" || crafting_fail "craft unavailable"
 if grep -Eq '^001CB593 ' "$LOG_DIR/armor.log"; then

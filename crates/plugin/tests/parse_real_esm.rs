@@ -365,6 +365,8 @@ fn starfield_research_projects_decode() {
         assert_eq!(project.workbench_keyword, backpack.workbench_keyword, "{}", project.editor_id);
         assert!(!project.required_items.is_empty(), "{}", project.editor_id);
     }
+    // Ammunition 1, the perk-free project the Starfield crafting smoke contributes to.
+    assert_eq!(index.research_projects[&0x002C_0D72].required_items, vec![(0x57CF, 7), (0x57C1, 7), (0x002B_C040, 5)]);
 }
 
 /// CRFT-DATA-009 (#7659) -- the pinned Starfield industrial recipe (crafting corpus §5): `co_mfg_Tier01_AdaptiveFrame`

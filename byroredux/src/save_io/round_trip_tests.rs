@@ -905,6 +905,10 @@ fn the_obscript_runtime_state_survives_save_load_round_trip() {
     src.insert(actor, effects.clone());
     src.insert(actor, WeaponDrawn);
     src.insert(actor, IgnoreCrime);
+    let mut research = byroredux_scripting::research::ResearchState::default();
+    research.contribute(0x000C_11A5, 0x0000_57C7, 3);
+    research.complete(0x000C_11A6);
+    src.insert_resource(research.clone());
     let mut notes = PipBoyNotes::default();
     notes.add(0x10);
     notes.add(0x11);
@@ -925,6 +929,7 @@ fn the_obscript_runtime_state_survives_save_load_round_trip() {
     let mut dst = World::new();
     install_fixture_identity(&mut dst);
     dst.insert_resource(FormIdPool::new());
+    dst.insert_resource(byroredux_scripting::research::ResearchState::default());
     dst.insert_resource(PipBoyNotes::default());
     dst.insert_resource(KillRecords::default());
     dst.insert_resource(ForcedWeather::default());
@@ -933,6 +938,7 @@ fn the_obscript_runtime_state_survives_save_load_round_trip() {
     assert_eq!(dst.get::<ActiveMagicEffects>(actor).map(|e| e.clone()), Some(effects));
     assert!(dst.has::<WeaponDrawn>(actor) && dst.has::<IgnoreCrime>(actor));
     assert_eq!(*dst.resource::<PipBoyNotes>(), notes);
+    assert_eq!(*dst.resource::<byroredux_scripting::research::ResearchState>(), research);
     assert_eq!(*dst.resource::<KillRecords>(), kills);
     assert_eq!(*dst.resource::<ForcedWeather>(), forced);
     assert_eq!(*dst.resource::<CellVisits>(), visits);

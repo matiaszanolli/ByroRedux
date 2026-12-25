@@ -380,7 +380,17 @@ becomes reachable at the stations carrying its workbench keyword. A
 contribution is a transaction: it spends items, advances the project's
 progress, and on completion unlocks what the project names, all in one commit
 (CRFT-TXN-002, CRFT-TXN-003). Progress and completion are saved state
-(CRFT-SAVE-001). Phase 4 builds it.
+(CRFT-SAVE-001).
+
+Each project is a catalog entry at its bench keyword, so visibility, perk
+gates, preview and confirm are the recipes' own. It asks for what it has not
+been given, is blocked until its required research is complete, and leaves the
+list once complete. One confirm gives everything held that is still needed
+(interim rule, #7765: no retail trace). A contribution raises no crafting
+event, stat or experience. Progress is `ResearchState` (saved, stable
+FormIDs); `IsResearchComplete` reads it, and `GetPerkRank` the perks. The
+console door is `craft list` / `craft make <project>` at a research bench.
+Preflight does not yet report projects.
 
 ## 10. Consequences and rewards
 

@@ -43,6 +43,8 @@ pub(crate) struct Plan {
     pub(crate) branch: i32,
     /// How many times the recipe runs in this one commit (CRFT-UI-002). The effects below are already scaled.
     pub(crate) quantity: u32,
+    /// A research contribution: `spend` is given to the project `recipe`, and `true` completes it.
+    pub(crate) research: Option<bool>,
     /// The condition the outputs arrive in, as a fraction, where the recipe computes one.
     pub(crate) health: Option<f32>,
     pub(crate) station: Station,
@@ -212,7 +214,11 @@ fn plan_branch(world: &World, recipe_form: u32, branch: i32, station: Station, t
         return Err("this bench does not make that".to_owned());
     }
     count_evaluations(world, 1);
-    let recipe = super::schematics::unlocked(world, &recipe).ok_or("you do not have the schematic")?.into_owned();
+    let unavailable = if recipe.research.is_some() { "that research is complete" } else { "you do not have the schematic" };
+    if recipe.research.is_some() != workbench.researches {
+        return Err("this bench does not make that".to_owned());
+    }
+    let recipe = super::research::current(world, &recipe).ok_or(unavailable)?.into_owned();
     let offered = byroredux_scripting::tempering::with_item_enchanted(world, improving && enchanted, || {
         offer(world, player, &recipe.conditions)
     });
@@ -228,10 +234,15 @@ fn plan_branch(world: &World, recipe_form: u32, branch: i32, station: Station, t
     let Effects { sourced: Sourced { spend, breakdown, returns }, outputs, improve, health } =
         executable(world, player, &recipe, improving, enchanted, &lookups)?;
     let label = recipe.name.clone().unwrap_or_else(|| item_name(world, recipe.output));
+    let research = match recipe.research {
+        Some(_) => Some(demand(world, &recipe)? == spend),
+        None => None,
+    };
     Ok(Plan {
         recipe: recipe_form,
         branch,
         quantity,
+        research,
         health,
         station,
         player,
@@ -318,6 +329,7 @@ pub(super) fn plan_modification(
         recipe: recipe.form_id,
         branch: 0,
         quantity: 1,
+        research: None,
         health: None,
         station,
         player,
@@ -427,6 +439,11 @@ pub(super) fn executable(
     }
     skill_met(world, player, recipe.gate, skill_names)?;
     perks_met(world, player, &recipe.perks)?;
+    if let Some(project) = &recipe.research {
+        let spend = super::research::contribution(world, player, recipe, project)?;
+        let sourced = Sourced { spend, breakdown: Vec::new(), returns: Vec::new() };
+        return Ok(Effects { sourced, outputs: Vec::new(), improve: None, health: None });
+    }
     let health = super::schematics::health(world, player, recipe)?;
     let sourced = sourcing::source(world, player, &demand(world, recipe)?, junk)?;
     if improving {
@@ -874,6 +891,13 @@ fn apply(world: &World, plan: &Plan, hooks: &Hooks) -> Result<String, String> {
         }
     }
     publish_transfers(world, plan, removals);
+    if let Some(complete) = plan.research {
+        super::research::record(world, plan.recipe, &plan.spend, complete);
+        // Research is not crafting: no crafting event, stat or experience.
+        let line = if complete { format!("Completed research: {}", plan.label) } else { format!("Contributed to {}", plan.label) };
+        crate::notifications::push(world, line.clone());
+        return Ok(line);
+    }
     if let Some(health) = plan.health {
         // What `AddItemHealthPercent` records, and `GetWeaponHealthPerc` reads.
         for &(item, _) in &plan.outputs {
@@ -1029,6 +1053,9 @@ fn digest(world: &World, player: EntityId, referenced: &Referenced) -> u64 {
             total = total.wrapping_add(one((id, value.to_bits())));
         }
     }
+    if let Some(research) = world.try_resource::<byroredux_scripting::research::ResearchState>() {
+        total = total.wrapping_add(one((9u8, &*research)));
+    }
     if let Some(notes) = world.try_resource::<PipBoyNotes>() {
         total = total.wrapping_add(one((5u8, notes.notes())));
     }
@@ -1091,6 +1118,7 @@ fn preview_view(world: &World, plan: &Plan, token: u64) -> byroredux_native_ui::
         .map(|&(item, need)| (item_name(world, item), need, held(world, plan.player, item)))
         .collect();
     let receive = match plan.improve {
+        _ if plan.research == Some(true) => vec![format!("Completes {}", plan.label)],
         Some(improve) => vec![improvement_label(&item_name(world, plan.item), improve)],
         None => plan
             .outputs

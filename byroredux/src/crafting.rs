@@ -49,6 +49,7 @@
 
 pub(crate) mod modify;
 pub(crate) mod report;
+mod research;
 mod schematics;
 pub(crate) mod sourcing;
 mod transaction;
@@ -117,6 +118,8 @@ pub(crate) struct Recipe {
     /// Whether the player chooses how many to make at once (CRFT-UI-002): a Starfield Industrial Workbench
     /// recipe. No source confirms a quantity at any other station.
     pub(crate) batches: bool,
+    /// Starfield: this is a research project, and making it contributes to it ([`research`]).
+    pub(crate) research: Option<Arc<research::Project>>,
     /// New Vegas: the recipe's own name in the menu (`FULL`); a `COBJ` is named for what it makes.
     pub(crate) name: Option<String>,
     /// The misc stat a committed craft raises: New Vegas's `Items Crafted` (corpus §6, interim rule).
@@ -224,6 +227,8 @@ pub(crate) struct Workbench {
     /// A recipe here improves a held copy of its item instead of making one.
     pub(crate) improves: bool,
     pub(crate) skill: Option<&'static str>,
+    /// Starfield: this bench lists research projects rather than item recipes.
+    pub(crate) researches: bool,
     /// Fallout 4: the record type of the held items this bench installs modifications on (`WEAP` at a weapons
     /// bench, `ARMO` at an armor bench), instead of listing item recipes. The interim bench-to-class rule
     /// (design §8, #7665).
@@ -232,7 +237,7 @@ pub(crate) struct Workbench {
 
 impl Workbench {
     /// A station with no workbench data: it makes things and uses no skill.
-    const PLAIN: Self = Self { improves: false, skill: None, modifies: None };
+    const PLAIN: Self = Self { improves: false, skill: None, modifies: None, researches: false };
 
     /// The recipe menu a furniture opens, or `None` when its Bench Type opens none of the menus this title lists
     /// `COBJ` in. Skyrim lists them at the create-object and the two smithing benches (the enchanting and alchemy
@@ -247,15 +252,19 @@ impl Workbench {
             (GameKind::Fallout4, WorkbenchData::SMITHING_ARMOR) => (false, Some(*b"ARMO")),
             (GameKind::Fallout4, _) => return None,
             // Starfield's industrial, cooking and chemistry benches are the alchemy type. Its weapon and armor
-            // benches list the item recipes at their keywords; their modifications are a later slice, and so are
-            // the research stations.
-            (GameKind::Starfield, WorkbenchData::ALCHEMY | WorkbenchData::SMITHING_WEAPON | WorkbenchData::SMITHING_ARMOR) => (false, None),
+            // benches list the item recipes at their keywords; their modifications are a later slice. Its research
+            // benches list research projects and nothing else.
+            (
+                GameKind::Starfield,
+                WorkbenchData::ALCHEMY | WorkbenchData::SMITHING_WEAPON | WorkbenchData::SMITHING_ARMOR | WorkbenchData::RESEARCH,
+            ) => (false, None),
             (GameKind::Starfield, _) => return None,
             (_, WorkbenchData::CREATE_OBJECT) => (false, None),
             (_, WorkbenchData::SMITHING_WEAPON | WorkbenchData::SMITHING_ARMOR) => (true, None),
             _ => return None,
         };
-        Some(Self { improves, skill: data.skill_name(), modifies })
+        let researches = game == GameKind::Starfield && data.bench_type == WorkbenchData::RESEARCH;
+        Some(Self { improves, skill: data.skill_name(), modifies, researches })
     }
 }
 
@@ -393,6 +402,7 @@ fn recipe_from_rcpe(rcpe: &byroredux_plugin::esm::records::RcpeRecord) -> Option
         station: rcpe.category,
         conditions: rcpe.conditions.clone(),
         batches: false,
+        research: None,
         // A skill of -1 (or a level of 0) asks for nothing.
         gate: u32::try_from(rcpe.skill).ok().filter(|_| rcpe.level > 0).map(|code| SkillGate { code, level: rcpe.level }),
         perks: Vec::new(),
@@ -481,6 +491,7 @@ impl CraftingBook {
                     gate: None,
                     perks: perk_gates(index, &cobj.required_perks),
                     batches: is_batch_bench(index, cobj.workbench_form),
+                    research: None,
                     name: None,
                     stat,
                     experience: if stat.is_some() { item_experience(index, &cobj.components) } else { 0 },
@@ -496,6 +507,10 @@ impl CraftingBook {
         // Fallout 3: each recognized branch of a schematic workbench's script (CRFT-DATA-007).
         let workbench_scripts = schematics::workbenches(index);
         recipes.extend(workbench_scripts.recognized().map(|(script, schematic)| schematics::recipe(script, schematic)));
+        // Starfield: each research project that names a bench keyword.
+        recipes.extend(
+            index.research_projects.values().filter(|project| project.workbench_keyword != 0).map(|project| research::recipe(index, project)),
+        );
         recipes.sort_by_key(|recipe| (recipe.form_id, recipe.branch()));
         let mut by_keyword: HashMap<u32, Vec<u32>> = HashMap::new();
         let mut modifications: HashMap<u32, Vec<u32>> = HashMap::new();
@@ -644,6 +659,9 @@ fn source_digest(index: &EsmIndex) -> u64 {
     }
     for (base, category) in category_benches(index) {
         total = total.wrapping_add(one((base, category)));
+    }
+    for project in index.research_projects.values() {
+        total = total.wrapping_add(one((format!("{project:?}"), perk_gates(index, &project.required_perks).iter().map(|gate| gate.name.clone()).collect::<Vec<_>>())));
     }
     for category in index.recipe_categories.values() {
         total = total.wrapping_add(one((category.form_id, &category.full_name, &category.editor_id)));
@@ -896,8 +914,9 @@ pub(crate) fn recipes_in(world: &World, station: Station) -> Vec<RecipeView> {
         // An improving recipe is offered only for an item the player holds, and is gated with that item's
         // enchantment in context (`EPTemperingItemIsEnchanted`).
         .filter(|recipe| !improving || held(recipe.output) > 0)
+        .filter(|recipe| recipe.research.is_some() == workbench.researches)
         // A schematic whose note the player does not hold is locked; a held tier sets what it makes.
-        .filter_map(|recipe| schematics::unlocked(world, recipe))
+        .filter_map(|recipe| research::current(world, recipe))
         .filter_map(|recipe| {
             let enchanted = book.enchanted_items.contains(&recipe.output);
             match byroredux_scripting::tempering::with_item_enchanted(world, enchanted, || offer(world, player, &recipe.conditions)) {
@@ -1738,6 +1757,81 @@ mod tests {
         assert!(apply_action(&world, CraftingAction::Confirm { token: first.token }).is_err(), "replaced");
         apply_action(&world, CraftingAction::Confirm { token: shown.token }).unwrap();
         assert_eq!((count(&world, player, IRON_INGOT), count(&world, player, FRAME)), (1, 9));
+    }
+
+    /// A research project is listed at its bench with what it still needs, takes what the player holds, completes
+    /// when nothing is left and unlocks the recipe that asks for it; a follow-on waits for it (crafting design §9).
+    #[test]
+    fn research_takes_partial_contributions_and_unlocks_on_completion() {
+        use byroredux_native_ui::CraftingAction;
+        use byroredux_plugin::esm::records::condition::{ComparisonOp, Condition, ConditionValue};
+        use byroredux_plugin::esm::records::misc::RspjRecord;
+        use byroredux_scripting::research::ResearchState;
+        const PROJECT: u32 = 0x000C_11A5;
+        const FOLLOW_ON: u32 = 0x000C_11A6;
+        const FRAME: u32 = 0x246B;
+        const LAB_KW: u32 = 0x5100;
+        const LAB: u32 = 0x5101;
+
+        let mut index = EsmIndex { game: GameKind::Starfield, ..Default::default() };
+        for (id, name, requires) in [(PROJECT, "Backpack Research", Vec::new()), (FOLLOW_ON, "Better Backpacks", vec![PROJECT])] {
+            index.research_projects.insert(
+                id,
+                RspjRecord {
+                    form_id: id,
+                    full_name: name.to_owned(),
+                    workbench_keyword: LAB_KW,
+                    required_items: vec![(IRON_INGOT, 3), (LEATHER, 2)],
+                    required_research: requires,
+                    ..Default::default()
+                },
+            );
+        }
+        let researched = Condition { function_index: 874, comparator: ComparisonOp::Eq, comparand: ConditionValue::Literal(1.0), param_1: PROJECT, ..Default::default() };
+        index.recipes.insert(
+            RECIPE,
+            CobjRecord { form_id: RECIPE, created_form: FRAME, workbench_form: COOK_KW, components: vec![(IRON_INGOT, 1)], created_count: 1, conditions: vec![researched], ..Default::default() },
+        );
+        index.items.insert(FRAME, byroredux_plugin::esm::records::ItemRecord { form_id: FRAME, common: Default::default(), kind: ItemKind::Misc });
+        furniture(&mut index, COOKPOT, COOK_KW, WorkbenchData::ALCHEMY, SKILL_NONE);
+        furniture(&mut index, LAB, LAB_KW, WorkbenchData::RESEARCH, SKILL_NONE);
+
+        let (mut world, player) = crafting_world(&index);
+        world.insert_resource(byroredux_scripting::ScriptGame(GameKind::Starfield));
+        let lab = place(&mut world, LAB);
+        let cookpot = place(&mut world, COOKPOT);
+        let count = |world: &World, item| world.get::<Inventory>(player).unwrap().count_of(item);
+        let view = |world: &World, id| recipes_at(world, lab).into_iter().find(|view| view.form_id == id);
+
+        assert!(recipes_at(&world, cookpot).is_empty(), "locked behind its research");
+        assert!(view(&world, PROJECT).unwrap().blocked.unwrap().contains("none of the materials"));
+        assert!(view(&world, FOLLOW_ON).unwrap().blocked.unwrap().contains("requires Backpack Research"));
+
+        // A partial contribution takes what is held, up to the need, and completes nothing.
+        give(&mut world, player, IRON_INGOT, 5);
+        give(&mut world, player, LEATHER, 1);
+        craft(&world, PROJECT, lab).unwrap();
+        assert_eq!((count(&world, IRON_INGOT), count(&world, LEATHER)), (2, 0));
+        assert!(!world.resource::<ResearchState>().is_complete(PROJECT));
+        let remaining = view(&world, PROJECT).unwrap().ingredients;
+        assert_eq!(remaining.iter().map(|&(_, need, _)| need).collect::<Vec<_>>(), vec![1], "only the leather is left");
+
+        // The page: the preview says it completes, and a second confirm of it spends nothing.
+        give(&mut world, player, LEATHER, 4);
+        world.insert_resource(ActiveCrafting(Some(Station::at(lab))));
+        apply_action(&world, CraftingAction::Preview { recipe: PROJECT, quantity: 1 }).unwrap();
+        let shown = snapshot(&world).unwrap().preview.unwrap();
+        assert_eq!(shown.receive, vec!["Completes Backpack Research".to_owned()]);
+        apply_action(&world, CraftingAction::Confirm { token: shown.token }).unwrap();
+        assert!(apply_action(&world, CraftingAction::Confirm { token: shown.token }).is_err());
+        assert_eq!(count(&world, LEATHER), 3);
+        assert!(world.resource::<ResearchState>().is_complete(PROJECT));
+
+        assert!(view(&world, PROJECT).is_none(), "a completed project leaves the list");
+        assert!(craft(&world, PROJECT, lab).unwrap_err().contains("complete"));
+        assert!(view(&world, FOLLOW_ON).unwrap().craftable);
+        assert_eq!(recipes_at(&world, cookpot).iter().map(|view| view.form_id).collect::<Vec<_>>(), vec![RECIPE]);
+        assert!(craft(&world, PROJECT, cookpot).is_err(), "not at this bench");
     }
 
     /// A recipe with `conditions` over an empty ingredient list, at the forge of a `game` load order.

@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use byroredux_core::ecs::{Resource, World};
 
 /// The player's research. A project is named by its `RSPJ` FormID.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "save", derive(serde::Serialize, serde::Deserialize))]
 pub struct ResearchState {
     /// `(project, item)` to how many of the item the project has been given.
