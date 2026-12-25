@@ -25,8 +25,10 @@ every skill and attribute 90, Health 999, spell points 777, Fatigue 888. Levels 
 | C | `Byro7022C` | PC level offset | +2 |
 | D | `Byro7022D` | both | +2 |
 
-Copy the `.esp` into the game's `Data` folder and tick it in the launcher's Data Files. Remove it afterwards;
-nothing else is changed. Record the executable (`sha256sum Oblivion.exe`, the local one is
+Copy the `.esp` into the game's `Data` folder and tick it in the launcher's Data Files, with **every other
+`.esp` unticked** (the DLC plugins too). The first two digits of the form ids above are the plugin's load index:
+they are `01` only when it is the one plugin after `Oblivion.esm`. Remove it afterwards; nothing else is
+changed. Record the executable (`sha256sum Oblivion.exe`, the local one is
 `a8f313845c1545e9a60e1e995961eef4c033115da9443f6d756341df3c2b7dc6`), the plugin's hash and the load order.
 
 ## 2. What the decode predicts
@@ -48,7 +50,9 @@ character's level, so the first-load row differs between the two ways of startin
 
 For each of A to D, with the console (`~`): `player.placeatme <form id>`, click the new NPC, then read
 `getlevel`, `getav Health`, `getav Magicka`, `getav Fatigue`, `getav Strength`, `getav Endurance`,
-`getav Blade` and `getav Armorer`. Fill one row per event:
+`getav Blade` and `getav Armorer`. To type that list once, put the eight commands, one per line, in
+`byro7022.txt` in the game's main folder (beside `Oblivion.exe`), click the NPC and run `bat byro7022.txt`
+([CS: Console Functions](https://cs.uesp.net/wiki/Category:Console_Functions)). Fill one row per event:
 
 | Event | How | NPC | level | Health | Fatigue | Magicka | Str | End | Blade | Armorer |
 |---|---|---|---|---|---|---|---|---|---|---|
