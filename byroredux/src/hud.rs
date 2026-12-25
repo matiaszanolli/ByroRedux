@@ -32,7 +32,7 @@
 use byroredux_core::ecs::components::ActorValues;
 use byroredux_core::ecs::World;
 use byroredux_menuxml::menu::MenuAssets;
-use byroredux_menuxml::profile::{FontArchive, MenuProfile, MenuFamily};
+use byroredux_menuxml::profile::{FontArchive, MenuProfile};
 use byroredux_menuxml::tex::Rgba8;
 use byroredux_menuxml::{MenuRenderer, ScreenTraits};
 
@@ -91,7 +91,7 @@ fn parse_hud_color_ini(data_dir: &std::path::Path) -> (f32, f32, f32) {
     (red, green, blue)
 }
 
-/// The HUD colour tint for FO3/FNV (GUI-HUD-006).
+/// The HUD colour tint for FO3/FNV (GUI-HUD-006). Channels run 0..=255, as the menu colour traits do.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct HudColor {
     pub red: f32,
@@ -102,11 +102,6 @@ pub(crate) struct HudColor {
 impl HudColor {
     /// Default from shipped Fallout_default.ini.
     pub const DEFAULT: Self = Self { red: 26.0, green: 255.0, blue: 128.0 };
-
-    /// Normalize to 0..1 range for the renderer's tint.
-    pub fn normalized(&self) -> [f32; 3] {
-        [self.red / 255.0, self.green / 255.0, self.blue / 255.0]
-    }
 }
 
 impl Default for HudColor {
@@ -656,46 +651,15 @@ pub(crate) fn launch_hud(
     let screen = ScreenTraits::new(w as f32, h as f32);
     match MenuRenderer::load_with_profile(&assets, profile.menu_path, screen, profile.menu) {
         Ok(mut renderer) => {
-            // The Fallout assembly the source engine performed in C++:
-            // meters grafted under the named containers, compass
-            // instantiated from the hudtemplates prototype. Engine-side
-            // placement anchors the meters to the bottom screen corners
-            // (the authored container rects carry no x/y).
+            // Extract the data directory from misc_path (parent of the BSA file).
+            let data_dir = std::path::Path::new(&misc_path).parent().unwrap_or(std::path::Path::new("."));
+            let (red, green, blue) = parse_hud_color_ini(data_dir);
+            if let Err(error) = assemble_hud(&mut renderer, &assets, profile.style, HudColor { red, green, blue }) {
+                log::error!("hud: {} {error}", profile.label);
+                return None;
+            }
             let mut px_per_degree = 0.0f32;
-            if let HudStyle::Assembled {
-                containers,
-                meter_prefab,
-                compass_template,
-                compass_strip,
-            } = profile.style
-            {
-                for (i, name) in ASSEMBLED_METERS.iter().enumerate() {
-                    match renderer.graft_fragment(&assets, meter_prefab, containers[i], name) {
-                        Ok(_) => {
-                            renderer.set_override(name, "width", 300.0);
-                            renderer.set_override(name, "visible", 2.0);
-                            renderer.set_override(name, "alpha", 255.0);
-                        }
-                        Err(error) => {
-                            log::error!("hud: {} meter graft failed: {error}", profile.label);
-                            return None;
-                        }
-                    }
-                }
-                match renderer.instantiate_template(compass_template, "HUDMainMenu", "hud_compass")
-                {
-                    Ok(_) => {
-                        // Tile mode makes the strip wrap seamlessly as
-                        // cropx scrolls past the texture edge.
-                        renderer.set_override("hud_compass", "tile", 2.0);
-                        renderer.set_override("hud_compass", "visible", 2.0);
-                        renderer.set_override("hud_compass", "alpha", 255.0);
-                    }
-                    Err(error) => {
-                        log::error!("hud: compass instantiation failed: {error}");
-                        return None;
-                    }
-                }
+            if let HudStyle::Assembled { compass_strip, .. } = profile.style {
                 px_per_degree = assets
                     .texture(compass_strip)
                     .and_then(|b| Rgba8::decode_dds(&b))
@@ -703,39 +667,6 @@ pub(crate) fn launch_hud(
                     .unwrap_or(0.0);
                 if px_per_degree == 0.0 {
                     log::warn!("hud: compass strip '{compass_strip}' unavailable — compass fixed at north");
-                }
-            }
-
-            // Apply HUD colour tint for FO3/FNV (GUI-HUD-006).
-            // The Fallout_default.ini [Interface] iSystemColorHUDMain* settings
-            // tint the HUD art instead of rendering art-native white.
-            let hud_color = if matches!(profile.menu.family, MenuFamily::Fallout) {
-                // Extract data directory from misc_path (parent of the BSA file).
-                let data_dir = std::path::Path::new(&misc_path).parent().unwrap_or(std::path::Path::new("."));
-                let (r, g, b) = parse_hud_color_ini(data_dir);
-                Some(HudColor { red: r, green: g, blue: b })
-            } else {
-                None
-            };
-            if let Some(color) = hud_color {
-                let [r, g, b] = color.normalized();
-                // Apply to the assembled meters and compass.
-                for name in ASSEMBLED_METERS {
-                    renderer.set_override(name, "red", r);
-                    renderer.set_override(name, "green", g);
-                    renderer.set_override(name, "blue", b);
-                }
-                renderer.set_override("hud_compass", "red", r);
-                renderer.set_override("hud_compass", "green", g);
-                renderer.set_override("hud_compass", "blue", b);
-                // Also apply to the HUD root and common art containers.
-                renderer.set_override("HUDMainMenu", "red", r);
-                renderer.set_override("HUDMainMenu", "green", g);
-                renderer.set_override("HUDMainMenu", "blue", b);
-                for container in ["HitPoints", "ActionPoints"] {
-                    renderer.set_override(container, "red", r);
-                    renderer.set_override(container, "green", g);
-                    renderer.set_override(container, "blue", b);
                 }
             }
 
@@ -1005,6 +936,46 @@ fn install_sneak_element(renderer: &mut MenuRenderer, assets: &HudAssets, sneak:
     }
 }
 
+/// The tiles of an assembled (FO3/FNV) HUD that paint: the two images `meter.xml` puts under each grafted meter,
+/// and the compass strip. A `rect` is never painted and an image does not take its parent's colour, so the HUD
+/// colour goes on these tiles themselves (#8107).
+const ASSEMBLED_ART: [&str; 3] = ["MeterImage", "MeterBackground", "hud_compass"];
+
+/// The Fallout assembly the source engine performed in C++: a meter grafted under each named container and the
+/// compass instantiated from the hudtemplates prototype, both tinted with `color`. An authored (Oblivion) HUD
+/// needs none of it and is left alone.
+fn assemble_hud(
+    renderer: &mut MenuRenderer,
+    assets: &dyn MenuAssets,
+    style: HudStyle,
+    color: HudColor,
+) -> Result<(), String> {
+    let HudStyle::Assembled { containers, meter_prefab, compass_template, .. } = style else {
+        return Ok(());
+    };
+    for (name, container) in ASSEMBLED_METERS.iter().zip(containers) {
+        renderer
+            .graft_fragment(assets, meter_prefab, container, name)
+            .map_err(|error| format!("{name} meter graft failed: {error}"))?;
+        renderer.set_override(name, "width", 300.0);
+        renderer.set_override(name, "visible", 2.0);
+        renderer.set_override(name, "alpha", 255.0);
+    }
+    renderer
+        .instantiate_template(compass_template, "HUDMainMenu", "hud_compass")
+        .map_err(|error| format!("compass instantiation failed: {error}"))?;
+    // Tile mode makes the strip wrap seamlessly as cropx scrolls past the texture edge.
+    renderer.set_override("hud_compass", "tile", 2.0);
+    renderer.set_override("hud_compass", "visible", 2.0);
+    renderer.set_override("hud_compass", "alpha", 255.0);
+    for tile in ASSEMBLED_ART {
+        renderer.set_override(tile, "red", color.red);
+        renderer.set_override(tile, "green", color.green);
+        renderer.set_override(tile, "blue", color.blue);
+    }
+    Ok(())
+}
+
 /// The two Fallout meters `--hud` grafts under the named containers (the authored container rects
 /// carry no x/y, so the engine places them, [`place_engine_anchored`]).
 const ASSEMBLED_METERS: [&str; 2] = ["hp_meter", "ap_meter"];
@@ -1264,17 +1235,10 @@ mod tests {
         let mut renderer =
             MenuRenderer::load_with_profile(&assets, profile.menu_path, ScreenTraits::new(1280.0, 720.0), profile.menu)
                 .expect("the vanilla HUD loads");
-        match profile.style {
-            HudStyle::Authored { mode, .. } => renderer.set_override(mode.0, mode.1, 1.0),
-            HudStyle::Assembled { containers, meter_prefab, .. } => {
-                for (name, container) in ASSEMBLED_METERS.iter().zip(containers) {
-                    renderer.graft_fragment(&assets, meter_prefab, container, name).expect("the meter grafts");
-                    renderer.set_override(name, "width", 300.0);
-                    renderer.set_override(name, "visible", 2.0);
-                    renderer.set_override(name, "alpha", 255.0);
-                }
-            }
+        if let HudStyle::Authored { mode, .. } = profile.style {
+            renderer.set_override(mode.0, mode.1, 1.0);
         }
+        assemble_hud(&mut renderer, &assets, profile.style, HudColor::DEFAULT).expect("the HUD assembles");
         place_engine_anchored(&mut renderer, &profile, 1280.0, 720.0);
         let shown = BarReading { fraction: 0.5, shown: true };
         let hidden = BarReading { fraction: 0.5, shown: false };
@@ -1293,6 +1257,108 @@ mod tests {
         let removed = changed_pixels(&drawn, &gone);
         assert!(removed > 500, "hiding the bar changed only {removed} pixels");
         assert_eq!(changed_pixels(&drawn, &restored), 0, "showing the bar must restore the frame exactly");
+    }
+
+    /// Menu documents held in the test; no textures or fonts.
+    struct InlineMenus(&'static [(&'static str, &'static str)]);
+
+    impl MenuAssets for InlineMenus {
+        fn menu_xml(&self, path: &str) -> Option<Vec<u8>> {
+            self.0.iter().find(|(name, _)| *name == path).map(|(_, xml)| xml.as_bytes().to_vec())
+        }
+        fn texture(&self, _: &str) -> Option<Vec<u8>> {
+            None
+        }
+        fn font(&self, _: u8) -> Option<Vec<u8>> {
+            None
+        }
+        fn font_texture(&self, _: &str) -> Option<Vec<u8>> {
+            None
+        }
+    }
+
+    /// #8107 — every painted tile of the assembled HUD reads the colour on the menu's 0..=255 scale. A 0..1
+    /// value truncates to `[0, 1, 0]` at draw time: a black compass.
+    #[test]
+    fn the_assembled_hud_art_reads_the_colour_on_the_menu_scale() {
+        use byroredux_menuxml::Scalar;
+
+        let assets = InlineMenus(&[
+            (
+                "hud.xml",
+                r#"<menu name="HUDMainMenu">
+                     <rect name="HitPoints"/><rect name="ActionPoints"/>
+                     <template name="compass"><image name="compass_window"/></template>
+                   </menu>"#,
+            ),
+            ("meter.xml", r#"<image name="MeterBackground"/><image name="MeterImage"/>"#),
+        ]);
+        let profile = HudGameProfile::fallout_nv();
+        let mut renderer =
+            MenuRenderer::load_with_profile(&assets, "hud.xml", ScreenTraits::new(1280.0, 720.0), profile.menu)
+                .expect("the inline HUD loads");
+        let style = HudStyle::Assembled {
+            containers: ["HitPoints", "ActionPoints"],
+            meter_prefab: "meter.xml",
+            compass_template: "compass",
+            compass_strip: "",
+        };
+        let color = HudColor { red: 255.0, green: 182.0, blue: 66.0 };
+        assemble_hud(&mut renderer, &assets, style, color).expect("the inline HUD assembles");
+        for tile in ASSEMBLED_ART {
+            let channel = |name| renderer.value(tile, name);
+            assert_eq!(
+                [channel("red"), channel("green"), channel("blue")],
+                [Some(Scalar::Num(255.0)), Some(Scalar::Num(182.0)), Some(Scalar::Num(66.0))],
+                "{tile}"
+            );
+        }
+    }
+
+    /// Render the assembled HUD from the installed corpus with full bars and check the meter and compass bands:
+    /// every solid pixel carries the default green, none is black or left white. `None` when the archives are
+    /// missing.
+    fn assert_the_installed_hud_is_tinted(profile: HudGameProfile, data: std::path::PathBuf) -> Option<()> {
+        let assets = installed_hud_assets(profile, &data)?;
+        let mut renderer =
+            MenuRenderer::load_with_profile(&assets, profile.menu_path, ScreenTraits::new(1280.0, 720.0), profile.menu)
+                .expect("the vanilla HUD loads");
+        assemble_hud(&mut renderer, &assets, profile.style, HudColor::DEFAULT).expect("the HUD assembles");
+        place_engine_anchored(&mut renderer, &profile, 1280.0, 720.0);
+        drive_bars(&mut renderer, profile.style, &[BarReading { fraction: 1.0, shown: true }; 3]);
+        let frame = renderer.render_frame(&assets).to_vec();
+        // The HP ticks (x, y as the m48-5 smoke gates read them) and the compass window.
+        for (name, x, y) in [("HP meter", 30..330, 620..646), ("compass", 20..365, 65..129)] {
+            let (mut bright, mut wrong) = (0usize, 0usize);
+            for row in y {
+                for column in x.clone() {
+                    let [r, g, _, a] = frame.as_chunks::<4>().0[row * 1280 + column];
+                    if a < 128 {
+                        continue;
+                    }
+                    bright += usize::from(g > 180);
+                    wrong += usize::from(u16::from(r) * 2 > u16::from(g) + 8);
+                }
+            }
+            eprintln!("{} {name}: {bright} bright green pixels, {wrong} off colour", profile.label);
+            assert!(bright > 100, "the {name} drew {bright} bright green pixels");
+            assert_eq!(wrong, 0, "the {name} has pixels that are not the HUD colour");
+        }
+        Some(())
+    }
+
+    #[test]
+    #[ignore = "needs FNV game data on disk"]
+    fn the_fnv_hud_tints_its_meters_and_compass() {
+        let data = byroredux_plugin::esm::test_paths::fnv_data_dir();
+        assert_the_installed_hud_is_tinted(HudGameProfile::fallout_nv(), data);
+    }
+
+    #[test]
+    #[ignore = "needs FO3 game data on disk"]
+    fn the_fo3_hud_tints_its_meters_and_compass() {
+        let data = byroredux_plugin::esm::test_paths::fo3_data_dir();
+        assert_the_installed_hud_is_tinted(HudGameProfile::fallout3(), data);
     }
 
     #[test]

@@ -1771,11 +1771,17 @@ the HUD is dark) and counts near-white tick columns
 (`min(r,g,b) > 180`) in the HP band: 226 → 68 columns after a 30%
 pin, plus a compass-band ink check (327 columns). Corpus facts and
 the graft/instantiate render are pinned env-gated in
-`crates/menuxml/tests/fo3_corpus.rs` (`BYROREDUX_FO3_DATA`). The
-FO3 HUD art ships untinted (white ticks/strip) — the engine tints
-via `systemcolor &hudmain;`. M48 Phase 0 found the default in the shipped
-`Fallout_default.ini` ([PRD §9.1](../prd/game-ui-integration.md#91-phase-0-results-2026-11-08-6643-corrected-2026-11-27)),
-but no code applies it yet (GUI-HUD-006), so M48.5 renders art-native colors.
+`crates/menuxml/tests/fo3_corpus.rs` (`BYROREDUX_FO3_DATA`).
+
+The FO3 / FNV HUD art is white, and the driver tints it with the HUD colour
+(GUI-HUD-006). It reads `iSystemColorHUDMain*` from `Fallout_default.ini`
+beside the archives, else uses the shipped 26 / 255 / 128
+([PRD §9.1](../prd/game-ui-integration.md#91-phase-0-results-2026-11-08-6643-corrected-2026-11-27)).
+Menu colour traits run 0..=255, and only image and text tiles paint: an image
+does not take its parent's colour, so the tint is set on the meter images and
+the compass strip themselves (#8107). The authored
+`<systemcolor>&hudmain;</systemcolor>` / `&hudalt;` traits are not yet
+followed. The smoke gates count bright, saturated columns, not near-white ones.
 
 ## Scaleform HUD (M48.6 Skyrim / M48.7 Fallout 4)
 

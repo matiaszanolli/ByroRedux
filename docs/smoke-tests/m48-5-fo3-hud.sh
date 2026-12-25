@@ -10,7 +10,7 @@
 #   2. Gate on the `hud: loaded` boot line.
 #   3. byro-dbg: `hud.status`, pin the two FO3 bars (`hud.values <hp> <ap>`
 #      — FO3 drives 2 bars, not Oblivion's 3), capture screenshots.
-#   4. Verify the HP tick-meter band carries near-white tick ink at full
+#   4. Verify the HP tick-meter band carries HUD-coloured tick ink at full
 #      and measurably less after a 30% pin, and that the compass strip
 #      band is inked.
 #
@@ -125,12 +125,13 @@ echo "PASS: hud.status"
 
 # Gate 3 — pixel gates over the composited captures.
 #
-# The FO3 meters are tick rows (repeated 8x20 `hud_tick_mark.dds`, drawn
-# near-white — the corpus art ships untinted), anchored bottom-left/bottom-
-# right by the driver at 1280x720: HP band x 30..330, y 620..646; compass
-# strip x 20..365, y 65..129. The classifier counts NEAR-WHITE columns
-# (min(r,g,b) > 180 — safe over the dark interior; any constant bright
-# background appears in both captures and cancels in the ratio).
+# The FO3 meters are tick rows (repeated 8x20 `hud_tick_mark.dds`, tinted
+# with the HUD colour, #8107), anchored bottom-left/bottom-right by the driver
+# at 1280x720: HP band x 30..330, y 620..646; compass strip x 20..365,
+# y 65..129. The classifier counts TINTED columns: a bright channel well above
+# the weakest one, so a black strip (the colour written on a 0..1 scale) and
+# untinted white art both count nothing. Any constant bright background appears
+# in both captures and cancels in the ratio.
 #
 # The PNG decode implements all five scanline filters (see m48-4's note:
 # reading filtered bytes as pixels once passed gates on artifacts).
@@ -177,13 +178,14 @@ def rgba(png):
         prev = row
     return out, w, h
 
-def white_cols(buf, w, x0, x1, y0, y1):
-    """Columns in [x0,x1) with a near-white pixel in the row band."""
+def tinted_cols(buf, w, x0, x1, y0, y1):
+    """Columns in [x0,x1) with a bright, saturated pixel in the row band."""
     n = 0
     for x in range(x0, x1):
         for y in range(y0, y1):
             i = (y*w + x) * 4
-            if min(buf[i], buf[i+1], buf[i+2]) > 180:
+            rgb = buf[i:i+3]
+            if max(rgb) > 180 and max(rgb) - min(rgb) > 100:
                 n += 1
                 break
     return n
@@ -192,15 +194,15 @@ full, W, H = rgba(f"{sys.argv[1]}/full.png")
 pinned, _, _ = rgba(f"{sys.argv[1]}/pinned.png")
 
 # HP tick meter band (driver layout: x=30, y=h-100, width 300, height 24).
-hp_full = white_cols(full, W, 30, 330, 620, 646)
-hp_pinned = white_cols(pinned, W, 30, 330, 620, 646)
-assert hp_full > 150, f"FAIL: full HP tick band missing ({hp_full} white cols)"
+hp_full = tinted_cols(full, W, 30, 330, 620, 646)
+hp_pinned = tinted_cols(pinned, W, 30, 330, 620, 646)
+assert hp_full > 150, f"FAIL: full HP tick band missing ({hp_full} tinted cols)"
 assert hp_pinned < hp_full * 0.6, \
     f"FAIL: 30% pin did not shrink the HP meter ({hp_pinned} vs {hp_full})"
 
 # Compass strip band (template-authored x20 y65, 345x64 window).
-compass = white_cols(full, W, 20, 365, 65, 129)
-assert compass > 50, f"FAIL: compass strip band empty ({compass} white cols)"
+compass = tinted_cols(full, W, 20, 365, 65, 129)
+assert compass > 50, f"FAIL: compass strip band empty ({compass} tinted cols)"
 
 print(f"PASS: HP tick cols {hp_full} -> {hp_pinned} after 30% pin; "
       f"compass {compass} cols")
