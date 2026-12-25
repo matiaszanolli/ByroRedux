@@ -10,10 +10,10 @@
 # (light flicker, animated props, temporal accumulation). It is not small: fixture lights flicker, so a pose with
 # a flickering light in view needs a correspondingly larger day / night difference to count.
 #
-# A `shaft` cell passes when, at its best pose, the pixels where the mean noon frame is brighter than midnight by
-# more than max(3 levels, 2 x p99 |noon - noon repeat|) cover at least MIN_REGION_FRAC of the frame; a `sealed`
-# control passes when no pose does (VLM-INT-003). A `gap` cell is a known open gap (an authored sun with no medium
-# to carry it): it is measured and reported as GAP-OPEN or GAP-CLOSED and never fails the run. The poses are
+# A `shaft` cell passes when, at its best pose, the largest coherent blob of the pixels where the mean noon frame
+# is brighter than midnight by more than max(3 levels, 2 x p99 |noon - noon repeat|) covers at least MIN_BLOB_FRAC
+# of the frame; a `sealed` control passes when no pose does (VLM-INT-003).
+# A `gap` cell is a known open gap (an authored sun with no medium to carry it): it is measured and reported as GAP-OPEN or GAP-CLOSED and never fails the run. The poses are
 # `cam.tp` onto the cell's volumes: marked sky apertures first, then light-shaft volumes, then any (a `sealed`
 # control with no volume at all uses the entities nearest its spawn). A pose whose
 # three frames are identical and not empty is a frozen frame (a held menu), not a measurement: the cell is
@@ -24,15 +24,12 @@
 # frame: a window or roof hole shows the sky, which differs between noon and midnight whether or not a shaft
 # exists, and a lit surface differs too. The in-scatter view holds only the medium, so only a shaft can count.
 #
-# MIN_REGION_FRAC keeps a handful of hot pixels from passing: 0.1 % of a 1280x720 frame is 921 pixels.
-#
-# Prototype (#6727), opt-in: `BYRO_INTERIOR_GATE=blob` judges the largest coherent blob of that mask instead of its
-# pixel count. Every pose records `blob_frac` either way: the mask opened with a 3x3 square, its largest 8-connected
-# component, as a share of the frame (lib/coherent_blob.py). Speckle from a noisy fire volume can put a few hundred
-# scattered pixels over the threshold on some runs, which the pixel count cannot tell from a shaft; a shaft is one
-# region. A cell passes the blob gate at MIN_BLOB_FRAC (0.05 % of the frame, 460 pixels). The default stays the
-# pixel count, and that threshold is one matrix's evidence (docs/audits/M55_LIGHTING_GATES_2026-11-15.md, "A9
-# interior matrix on one commit since Q21"): the Volumetric Lighting PRD, VLM-INT-002, still states the pixel count.
+# The blob (lib/coherent_blob.py) is that mask opened with a 3x3 square, its largest 8-connected component, as a
+# share of the frame; MIN_BLOB_FRAC is 0.08 % (737 pixels of 1280x720). Speckle from a noisy fire volume can put a
+# few hundred scattered pixels over the threshold on some runs, which a pixel count cannot tell from a shaft; a
+# shaft is one region. The owner adopted the gate on 2026-12-25 (#6727; evidence:
+# docs/audits/M55_LIGHTING_GATES_2026-11-15.md, "The blob count adopted"). Every pose also records `region_frac`,
+# the pixel count used before; `BYRO_INTERIOR_GATE=region` judges it at its old 0.1 % floor, for comparison only.
 #
 # A shaft cell that fails the initial four poses is also measured at its remaining shaft or aperture volumes.
 # Reading a FAIL means no sampled pose showed a sun-driven change in the medium. For a cell whose volumes
@@ -63,8 +60,8 @@
 #   BYRO_INTERIOR_ONLY  comma-separated cell ids to run instead of the whole list.
 #   BYRO_INTERIOR_LOG   optional RUST_LOG filter; retain app_step=info for door transitions.
 #   BYRO_CLOUD_SEED     repeatable outdoor cloud field (default 0).
-#   BYRO_INTERIOR_GATE  region (default: the VLM-INT-002 pixel count) or blob (the coherent-blob prototype above);
-#   BYRO_INTERIOR_BLOB_MIN  the blob gate's floor as a fraction of the frame (default 0.0005), to try another one.
+#   BYRO_INTERIOR_GATE  blob (default: the VLM-INT-002 gate above) or region (the earlier pixel count);
+#   BYRO_INTERIOR_BLOB_MIN  the blob gate's floor as a fraction of the frame (default 0.0008), to try another one.
 #   BYRO_BENCH_HOLD_FREEZE_SIM=1 pauses world systems during direct-route captures. The script sets it itself for
 #   every direct-route `sealed` control and every BACKDROP cell (the controls are the negative control, a passing
 #   BACKDROP cell the positive one); a hand-set value applies to all cells. Door routes require live world systems.
@@ -123,9 +120,9 @@ if ROUTE not in ("direct", "door"):
 if ROUTE == "door" and os.environ.get("BYRO_BENCH_HOLD_FREEZE_SIM") == "1":
     sys.exit("door route requires live world systems; unset BYRO_BENCH_HOLD_FREEZE_SIM")
 
-MIN_REGION_FRAC = 0.001      # 0.1 % of the frame
-MIN_BLOB_FRAC = float(os.environ.get("BYRO_INTERIOR_BLOB_MIN", "0.0005"))  # 0.05 % of the frame: the blob gate's floor (prototype)
-GATE = os.environ.get("BYRO_INTERIOR_GATE", "region")
+MIN_REGION_FRAC = 0.001      # 0.1 % of the frame: the pixel count's floor (BYRO_INTERIOR_GATE=region)
+MIN_BLOB_FRAC = float(os.environ.get("BYRO_INTERIOR_BLOB_MIN", "0.0008"))  # 0.08 % of the frame: the VLM-INT-002 floor
+GATE = os.environ.get("BYRO_INTERIOR_GATE", "blob")
 if GATE not in ("region", "blob"):
     sys.exit(f"BYRO_INTERIOR_GATE must be region or blob, not {GATE!r}")
 GATE_FIELD, GATE_MIN = ("blob_frac", MIN_BLOB_FRAC) if GATE == "blob" else ("region_frac", MIN_REGION_FRAC)
@@ -617,7 +614,7 @@ for r in records:
 if not INVENTORY_ONLY:
     print()
     print("VLM-INT-002 / -003 day-night (noon minus midnight, pixels above max(3, 2 x repeat p99)); "
-          + ("verdict by the coherent-blob prototype (BYRO_INTERIOR_GATE=blob)" if GATE == "blob" else "verdict by the pixel count"))
+          + ("verdict by the largest coherent blob" if GATE == "blob" else "verdict by the pixel count (BYRO_INTERIOR_GATE=region)"))
     for r in records:
         b = r.get("best")
         if b:

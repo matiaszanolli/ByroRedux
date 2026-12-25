@@ -1,7 +1,7 @@
-"""Coherent-blob count for the A9 day / night mask (#6727, prototype).
+"""Coherent-blob count for the A9 day / night mask (#6727; the VLM-INT-002 / -003 gate).
 
-`interior-shafts-content.sh` counts every pixel where noon beats midnight by more than the repeat noise.
-That count cannot tell a shaft from speckle: a noisy edge of a fire volume puts a few hundred isolated
+`interior-shafts-content.sh` masks every pixel where noon beats midnight by more than the repeat noise.
+A count of that mask cannot tell a shaft from speckle: a noisy edge of a fire volume puts a few hundred isolated
 pixels over the threshold on some runs and none on others, around the 0.1 % floor. A sun shaft is one
 connected region. `largest_blob_frac` counts that instead: open the mask with a 3x3 square (so lone pixels
 and one-pixel lines go), then take the largest 8-connected component as a share of the frame.

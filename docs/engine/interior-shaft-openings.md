@@ -780,6 +780,10 @@ best pose's region is at least 0.1 % of the frame, a `sealed` control when no po
 is used, not the finished frame, because a window or roof hole shows a sky that differs between noon and midnight
 whether or not any shaft exists. The repeat noise is large on many cells (p99 up to 39 levels): fixture lights flicker.
 
+That is the rule these results were scored by. Since 2026-12-25 (PRD rev 77) the gate reads the largest coherent blob
+of the region against 0.08 % of the frame; see the
+[replay record](../audits/M55_LIGHTING_GATES_2026-11-15.md#the-blob-count-adopted-2026-12-25).
+
 The first A9 list (the handoff's candidates) failed on cells the census shows have no sun-capable volume (HELIOS One,
 REPCONN HQ, Tenpenny, an Oblivion cave of passive cones). The list is now the census's: a `shaft` cell is one the census
 predicts can show a shaft (a marked aperture, or `LightShaft` volumes in a Show Sky cell), a `sealed` control has no such

@@ -1162,3 +1162,24 @@ times over the probe replay's 0.068 %. That rests on four runs of one sealed con
 and two of one thin shaft, on one commit and one machine, so it does not set a
 threshold. Whether to adopt the blob count, at which floor, or to change the cell's
 role is the owner's decision. PRD VLM-INT-002's wording is unchanged.
+
+## The blob count adopted, 2026-12-25
+
+The owner adopted the coherent-blob count with a floor of 0.08 % of the frame (737 pixels).
+It is now the default of `interior-shafts-content.sh`; `BYRO_INTERIOR_GATE=region` still
+judges the old pixel count.
+
+The captures under `/mnt/data/tmp/a9-6727-1224` (commit `b36be2a8c`) were replayed through
+`lib/coherent_blob.py` with the script's mask, extension poses included. This is a replay,
+not a new engine run.
+
+| Replayed rows | Result at 0.08 % |
+|---|---|
+| Direct route, scored | 21 of 21 pass |
+| Door route, scored | 16 of 16 pass |
+| Sealed controls, largest blob | at most 0.031 % (`HillgrundsTomb01`); its later runs on the same binary 0.038 %, 0.008 % and 0.050 % |
+| Shaft cells, best pose | at least 0.117 % (`TrinityTower01` direct); every other one at least 0.868 % |
+| `AbandonedShackInterior` (gap) | 0.009 % direct, 0.013 % door: still `GAP-OPEN` |
+
+The margins are those of the prototype section: about 1.5 to 1.6 times on both sides of the
+live readings, from few runs of the two limiting cells.

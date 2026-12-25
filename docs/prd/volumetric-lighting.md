@@ -1,9 +1,10 @@
 # Volumetric Lighting — Product Requirements
 
-**Status**: ACTIVE (2026-12-24). The owner approved revision 63, which folds in review round 4 with
+**Status**: ACTIVE (2026-12-25). The owner approved revision 63, which folds in review round 4 with
 the owner's Q18 and Q19 decisions (revision 64); revision 65 records the fog-curve `env.health` key
 and record that follow from Q19. The owner approved revision 71, the Q21 rewording,
-on 2026-12-24 (revision 72). The revision history is §12. This document covers
+on 2026-12-24 (revision 72). Revision 77 records the owner's A9 gate decision;
+its wording awaits approval. The revision history is §12. This document covers
 the remainder of ROADMAP milestone M55 after the froxel fog slice, the transported
 combustion solver and the interior godray vertical slice shipped. Statements about
 how an original engine, a record format, a paper or another engine behaves cite
@@ -602,12 +603,13 @@ The RT visibility replaces cascades (VLM-NG-006).
   | Frames per pose | Camera unmoved: noon, midnight, noon again, each after the harness's 12 s time settle |
   | Counted pixel | Rec. 709 luma of the 8-bit capture; the mean of the two noon frames exceeds midnight by more than max(3 levels, 2 × the 99th percentile of \|noon − noon repeat\|) |
   | First poses | `cam.tp` onto up to 4 volumes spread evenly through the first non-empty set: marked sky apertures, else light-shaft volumes, else any volume |
-  | Pass | At the best pose, counted pixels cover at least 0.1 % of the frame (921 pixels) |
+  | Blob | The counted pixels, opened with a 3×3 square; its largest 8-connected component |
+  | Pass | At the best pose, the blob covers at least 0.08 % of the frame (737 pixels) |
   | Extension | If the first poses do not pass, every remaining volume of that set is measured too |
   | Invalid, never a pass | A frozen frame (all three identical and not black), a moved or unreadable camera, or an unloaded cell |
 - **VLM-INT-003.** A `sealed` control, a listed interior with no sun path,
-  MUST pass the same procedure with no sampled pose reaching 0.1 % of the
-  frame. A control samples only the first poses (no extension, §6 row 13);
+  MUST pass the same procedure with no sampled pose's blob reaching 0.08 % of
+  the frame. A control samples only the first poses (no extension, §6 row 13);
   one with no volume uses up to 4 entities spread through those near its
   spawn. This is the property `interior-godrays.sh` proves on the lab.
 - **VLM-INT-004.** Each listed shaft and sealed control MUST pass its day /
@@ -905,6 +907,11 @@ direct runs, at 0.008 % to 0.050 % against a 0.05 % floor, where the pixel count
 holds at 0.117 % and 0.123 % on one reproducible pose, and the floor is not settled ([record](../audits/M55_LIGHTING_GATES_2026-11-15.md#the-coherent-blob-gate-as-an-opt-in-prototype-2026-12-24)).
 Phase 3's exit is still not met: the direct route fails a listed cell under the default gate, and VLM-INT-006's full base and DLC
 ratios are open. How to treat the control, and which gate to use, is the owner's call.
+
+*Status, 2026-12-25 (#6727 open).* The owner adopted the coherent-blob count at 0.08 % as the VLM-INT-002 / -003
+gate. Replayed through it, the `b36be2a8c` captures score 21 of 21 rows on the direct route and 16 of 16 on the
+door route, `HillgrundsTomb01` included; the Skyrim gap stays open ([record](../audits/M55_LIGHTING_GATES_2026-11-15.md#the-blob-count-adopted-2026-12-25)).
+This is a replay of one commit's captures, not a new run. VLM-INT-006's full base and DLC ratios remain open.
 
 **Phase 4 — Aerial perspective.** VLM-AP-001 to -003, in the form Q4
 decides. Exit: A6 and the VLM-AP-001 ridge sweep pass on the FNV and Skyrim
@@ -1247,3 +1254,4 @@ as VLM-NG-006 instead of being reopened.
 | 74 | 2026-12-24 | #6727: A9 re-run on one commit since Q21 (`b36be2a8c`, copied binaries, FNV from the vanilla view). Direct route 20 of 21 scored rows, door route 16 of 16, A10 passes. The Skyrim sealed control `HillgrundsTomb01` fails on the direct route twice (0.19 %, 0.24 %) and passes through the door. Phase 3 status follows; no requirement or promise changed | — |
 | 75 | 2026-12-24 | #6727: the `HillgrundsTomb01` band is traced. It is the repeat noise of the cell's 42 flame and warp fog volumes: moving them away makes the frame repeatable and the reading 0.0000 %, and the p99 noise estimate does not bound a tail under 1 % of the frame. Whether the flames also carry a small day-night response is unsettled. A coherent-blob count is tested on the matrix frames as a candidate gate; nothing is changed. The Phase 3 status follows; no requirement or promise changed | — |
 | 76 | 2026-12-24 | #6727: the coherent-blob count is built as an opt-in gate in the A9 script (`BYRO_INTERIOR_GATE=blob`, `2192ae8df`); the default gate and every existing verdict are unchanged. Four direct runs of `HillgrundsTomb01`: the pixel count reads 0.195 %, 0.239 %, 0.042 % and 0.213 % (three fail the 0.1 % floor), the largest blob 0.031 %, 0.038 %, 0.008 % and 0.0496 % (all pass a 0.05 % floor, the last by 0.8 %). `TrinityTower01` direct: one pose reproduces across the matrix and a live run (blob 0.117 % and 0.123 %); the matrix's best pose by pixel count did not reproduce. Which gate and floor to use is open. The Phase 3 status follows; no requirement or promise changed | — |
+| 77 | 2026-12-25 | Owner decided the A9 gate (#6727): the largest coherent blob at 0.08 % of the frame replaces the pixel count at 0.1 %. VLM-INT-002 and -003 are reworded for it and `interior-shafts-content.sh` defaults to it; the reworded text awaits the owner's approval. The `b36be2a8c` captures replayed through it score 21 of 21 direct and 16 of 16 door rows. The Phase 3 status follows | — |
