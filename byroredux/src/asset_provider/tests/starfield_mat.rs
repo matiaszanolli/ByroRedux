@@ -340,7 +340,6 @@ fn cdb_hit_stamps_neutral_scalars_instead_of_keyword_classifying() {
             textures: byroredux_nif::import::MaterialTextureSet::default(),
             material_path: None,
             source_base_color: None,
-            texture_set_flags: 0,
         },
         0,
     );

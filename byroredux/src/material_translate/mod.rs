@@ -136,8 +136,6 @@ pub struct ResolvedPaths {
     /// keyword-classified scalars from the overlay path instead of trusting
     /// the stale precomputed ones.
     pub source_base_color: Option<String>,
-    /// Texture set flags (from TXST DNAM sub-record). Bit 0 = NoSpecular.
-    pub texture_set_flags: u16,
 }
 
 // Re-exports for convenience

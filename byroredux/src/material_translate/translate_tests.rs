@@ -757,7 +757,6 @@ fn translate_material_copies_bslsp_shading_scalars() {
         textures: MaterialTextureSet::default(),
         material_path: None,
         source_base_color: None,
-        texture_set_flags: 0,
     };
     let material = translate_material(&source, None, paths, 0);
 
@@ -794,7 +793,6 @@ fn translate_material_copies_wetness_and_luminance_envelopes() {
         textures: MaterialTextureSet::default(),
         material_path: None,
         source_base_color: None,
-        texture_set_flags: 0,
     };
     let material = translate_material(&source, None, paths, 0);
     assert_eq!(material.wetness, source.wetness);
@@ -823,7 +821,6 @@ fn cdb_resolved_effect_glass_is_promoted_without_the_bgsm_convention() {
         },
         material_path: None,
         source_base_color: None,
-        texture_set_flags: 0,
     };
     let material = translate_material(&source, Some("SFDisplayGlass:0"), paths, 0);
     assert_eq!(
@@ -851,7 +848,6 @@ fn cdb_resolution_does_not_override_an_authored_lit_dispatch() {
         },
         material_path: None,
         source_base_color: None,
-        texture_set_flags: 0,
     };
     let material = translate_material(&source, Some("GlassMesh"), paths, 0);
     assert_eq!(
@@ -872,7 +868,6 @@ fn window_env_mapping_promotes_to_glass_only_with_blended_coverage() {
         textures: MaterialTextureSet::default(),
         material_path: None,
         source_base_color: None,
-        texture_set_flags: 0,
     };
     let cutout = ImportedMaterial {
         window_env_mapping: true,
@@ -919,7 +914,6 @@ fn source_shader_type_survives_the_glass_reassignment_of_material_kind() {
         },
         material_path: None,
         source_base_color: None,
-        texture_set_flags: 0,
     };
     let material = translate_material(&source, Some("OuterGlass02"), paths, 0);
     assert_eq!(
@@ -939,7 +933,6 @@ fn source_shader_type_survives_the_glass_reassignment_of_material_kind() {
             textures: MaterialTextureSet::default(),
             material_path: None,
             source_base_color: None,
-            texture_set_flags: 0,
         },
         0,
     );
@@ -964,7 +957,6 @@ fn translate_material_copies_grayscale_to_palette_scale() {
         textures: MaterialTextureSet::default(),
         material_path: None,
         source_base_color: None,
-        texture_set_flags: 0,
     };
     let material = translate_material(&source, None, paths, 0);
     assert_eq!(material.grayscale_to_palette_scale, 0.5);
@@ -978,7 +970,6 @@ fn translate_material_copies_grayscale_to_palette_scale() {
             textures: MaterialTextureSet::default(),
             material_path: None,
             source_base_color: None,
-            texture_set_flags: 0,
         },
         0,
     );

@@ -180,7 +180,6 @@ fn kitchen_sink_paths() -> ResolvedPaths {
         },
         material_path: Some("Materials/Test/test.bgsm".to_string()),
         source_base_color: None,
-        texture_set_flags: 0,
     }
 }
 
@@ -696,7 +695,6 @@ fn effect_shader_falloff_takes_precedence_over_no_lighting_falloff() {
         textures: MaterialTextureSet::default(),
         material_path: None,
         source_base_color: None,
-        texture_set_flags: 0,
     };
     let material = translate_material(&source, None, paths, 0);
 
@@ -716,7 +714,6 @@ fn empty_shader_type_fields_translates_to_none() {
         textures: MaterialTextureSet::default(),
         material_path: None,
         source_base_color: None,
-        texture_set_flags: 0,
     };
     let material = translate_material(&source, None, paths, 0);
     assert!(material.shader_type_fields.is_none());
@@ -739,7 +736,6 @@ fn translate_material_falls_back_to_shared_parallax_defaults_when_unauthored() {
         textures: MaterialTextureSet::default(),
         material_path: None,
         source_base_color: None,
-        texture_set_flags: 0,
     };
     let material = translate_material(&source, None, paths, 0);
     assert_eq!(
@@ -792,7 +788,6 @@ fn resolve_normal_alpha_spec_roughness_overwrites_classifier_roughness_after_tra
         },
         material_path: None,
         source_base_color: None,
-        texture_set_flags: 0,
     };
     let material = translate_material(&source, Some("Wall01"), paths, 0);
     assert_eq!(

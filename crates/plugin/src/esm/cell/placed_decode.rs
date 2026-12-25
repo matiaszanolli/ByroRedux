@@ -67,10 +67,6 @@ pub(crate) fn decode_placed_ref(
             // #6882 — `MMRK` opens the New Vegas audio-marker block.
             let mut audio_marker: Option<AudioMarker> = None;
             let mut encounter_zone_form: Option<u32> = None;
-            // FO3/FNV — `XATR` sub-record: TXST (Texture Set) FormID.
-            // The TXST's `DNAM` flags (bit 0 = No Specular) control whether
-            // the normal map's alpha channel is used as a specular mask.
-            let mut texture_set_ref: Option<u32> = None;
             let mut level_offset = 0i32;
             // SCR-D7-01 / #1737 — the REFR's own `VMAD` (Skyrim+
             // objectReference override scripts), decoded so the cell loader
@@ -320,12 +316,6 @@ pub(crate) fn decode_placed_ref(
                     b"XEZN" => {
                         encounter_zone_form = r.u32().ok().map(|fid| reader.remap_form_id(fid));
                     }
-                    // FO3/FNV — `XATR` sub-record: TXST (Texture Set) FormID.
-                    // The TXST's `DNAM` flags (bit 0 = No Specular) control whether
-                    // the normal map's alpha channel is used as a specular mask.
-                    b"XATR" if game == GameKind::Fallout3NV => {
-                        texture_set_ref = r.u32().ok().map(|fid| reader.remap_form_id(fid));
-                    }
                     b"XMRC" if game == GameKind::Fallout3NV && &header.record_type == b"ACHR" => {
                         merchant_container = r.u32().ok().map(|form| reader.remap_form_id(form)).filter(|&form| form != 0);
                     }
@@ -384,7 +374,6 @@ pub(crate) fn decode_placed_ref(
                     map_marker,
                     audio_marker,
                     encounter_zone_form,
-                    texture_set_ref,
                 };
                 Some(
                     PlacedRef {

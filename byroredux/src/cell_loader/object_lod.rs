@@ -488,7 +488,6 @@ fn insert_object_lod_submesh_material(
                 .map(str::to_owned),
             source_base_color,
             // Object LOD has no placed reference, so no texture set flags.
-            texture_set_flags: 0,
         },
         0,
     );

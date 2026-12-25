@@ -1213,7 +1213,7 @@ fn gi_zero_budget_is_a_true_no_ray_floor() {
 fn normal_alpha_masks_specular_intensity_not_roughness() {
     let triangle = include_str!("../../../shaders/triangle.frag");
     let branch_start = triangle
-        .find("if (normalAlphaSpec && !texsetNoSpecular) {")
+        .find("if (normalAlphaSpec) {")
         .expect("normal-alpha specular branch");
     let branch_end = triangle[branch_start..]
         .find("} else if (mat.roughnessMapIndex == 0u) {")

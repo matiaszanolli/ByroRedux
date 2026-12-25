@@ -41,7 +41,6 @@ fn overlay_swap_recomputes_pbr_from_the_effective_path() {
         },
         material_path: None,
         source_base_color: Some("textures/architecture/metal_wall01.dds".to_string()),
-        texture_set_flags: 0,
     };
     let material = translate_material(&source, Some("Plank01"), paths, 0);
     assert_eq!(
@@ -82,7 +81,6 @@ fn overlay_recompute_forwards_the_environment_mask_role() {
         },
         material_path: None,
         source_base_color: Some("textures/architecture/metal_wall01.dds".to_string()),
-        texture_set_flags: 0,
     };
     let unmasked = translate_material(&source, Some("Typewriter"), paths(None), 0);
     assert_eq!(unmasked.roughness, 0.8, "no mask role: the unmasked env-map roughness");
@@ -128,7 +126,6 @@ fn overlay_swap_preserves_direct_non_keyword_pbr_overrides() {
         source_base_color: Some(
             "textures/foliage/ShrubGenericElderberryLeaves.dds".to_string(),
         ),
-        texture_set_flags: 0,
     };
     let material = translate_material(&source, Some("Elderberry"), paths, 0);
     assert_eq!(material.metalness, 0.0);
@@ -151,7 +148,6 @@ fn no_overlay_divergence_keeps_the_precomputed_classification() {
         },
         material_path: None,
         source_base_color: Some(same_path),
-        texture_set_flags: 0,
     };
     let material = translate_material(&source, Some("MetalWall01"), paths, 0);
     assert_eq!(material.metalness, 0.9);
@@ -204,7 +200,6 @@ fn authored_database_pbr_survives_every_resolver() {
                 },
                 material_path: None,
                 source_base_color: overlaid_from.map(str::to_string),
-                texture_set_flags: 0,
             };
             let material = translate_material(&source, Some(mesh_name), paths, 0);
             (material.roughness, material.metalness)
@@ -224,7 +219,6 @@ fn authored_database_pbr_survives_every_resolver() {
             },
             material_path: None,
             source_base_color: None,
-            texture_set_flags: 0,
         };
         let mut world = World::new();
         let entity = world.spawn();
@@ -285,7 +279,6 @@ fn bgsm_authored_scalars_are_never_reclassified_by_an_overlay_swap() {
         },
         material_path: None,
         source_base_color: Some("textures/architecture/metal_wall01.dds".to_string()),
-        texture_set_flags: 0,
     };
     let material = translate_material(&source, Some("Plank01"), paths, 0);
     assert_eq!(

@@ -75,7 +75,6 @@ pub(crate) fn translate_material_with_provenance(
         textures,
         material_path,
         source_base_color,
-        texture_set_flags,
     } = paths;
     let texture_path = textures.base_color.clone();
     // #4229 / FNV-D2-02 — an overlay-resolved base-color path that
@@ -218,12 +217,7 @@ pub(crate) fn translate_material_with_provenance(
             source.effect_shader.as_ref(),
         ) | crate::material_flags::pack_imported_material_flags(source)
             | extra_material_flags
-            | msn_name_flag
-            | if texture_set_flags & 0x1 != 0 {
-                byroredux_renderer::vulkan::material::material_flag::TEXSET_NO_SPECULAR
-            } else {
-                0
-            },
+            | msn_name_flag,
         // #1147 Phase 2b — BGSM v>=8 translucency suite; only meaningful
         // when `pack_imported_material_flags` set MAT_FLAG_BGSM_TRANSLUCENCY.
         translucency_subsurface_color: source.translucency_subsurface_color,

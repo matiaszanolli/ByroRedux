@@ -116,7 +116,6 @@ fn a_bgsm_mirror_pane_keeps_its_mirror_through_the_spawn_pass_gate() {
             ..MaterialTextureSet::default()
         },
         material_path: Some("materials/tests/mirror.bgsm".to_string()),
-        texture_set_flags: 0,
         source_base_color: None,
     };
     let (material, provenance) =

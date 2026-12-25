@@ -1316,8 +1316,6 @@ fn spawn_nif_mesh(
                 // all, so the textures are always the mesh's own paths; `None`
                 // correctly disables the overlay-divergence check.
                 source_base_color: None,
-                // Loose NIF has no TXST reference → no texture set flags.
-                texture_set_flags: 0,
             },
             texture_sources,
             // No REFR overlay on the loose path → no extra material flags.

@@ -624,7 +624,6 @@ pub(super) fn spawn_placement_groups(
                     // `owned_textures` is always the mesh's own path.
                     source_base_color: None,
                     // Nor does it read the reference's texture set flags.
-                    texture_set_flags: 0,
                 },
                 0,
             );

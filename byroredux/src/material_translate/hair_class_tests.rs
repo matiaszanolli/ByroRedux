@@ -14,7 +14,6 @@ fn classed(source: &ImportedMaterial, base_color: &str) -> HairClass {
         textures,
         material_path: None,
         source_base_color: None,
-        texture_set_flags: 0,
     };
     translate_material(source, None, paths, 0).hair
 }

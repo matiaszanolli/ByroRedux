@@ -1683,7 +1683,6 @@ fn merge_and_translate_over(
             textures: byroredux_nif::import::MaterialTextureSet::default(),
             material_path: None,
             source_base_color: None,
-            texture_set_flags: 0,
         },
         0,
     );
