@@ -4,7 +4,10 @@
 # the Goodsprings camera still after the grid load; `stream` flies the m-exteriors grid-cross path from (0,0),
 # three cell crossings, with texture streaming and the tree preview on so every FNV service wakes.
 BIN=$1 tag=$2 radius=$3 frames=$4 cache=${5:-cold} path=${6:-load}
-D="${FNV_DATA:-/mnt/data/SteamLibrary/steamapps/common/Fallout New Vegas/Data}"; O=${WKP_OUT:-/mnt/data/tmp/wkp-p0}; mkdir -p $O
+# Measure the shipped game, not the installed mods (#8110).
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../docs/smoke-tests/lib/fnv_data.sh"
+[ -n "${FNV_DATA:-}" ] || use_vanilla_fnv
+D="${FNV_DATA:-${BYROREDUX_FNV_DATA:-/mnt/data/SteamLibrary/steamapps/common/Fallout New Vegas/Data}}"; O=${WKP_OUT:-/mnt/data/tmp/wkp-p0}; mkdir -p $O
 while pgrep -x byroredux >/dev/null; do sleep 15; done
 [ "$cache" = cold ] && rm -rf $O/cache_$tag
 mkdir -p $O/cache_$tag

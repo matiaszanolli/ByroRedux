@@ -2,6 +2,9 @@
 # Deterministic real-content renderer diagnostics for the Prospector Saloon.
 
 set -euo pipefail
+# Measure the shipped game, not the installed mods (#8110).
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../docs/smoke-tests/lib/fnv_data.sh"
+use_vanilla_fnv
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 data_root="${BYROREDUX_FNV_DATA:-/mnt/data/SteamLibrary/steamapps/common/Fallout New Vegas/Data}"

@@ -22,6 +22,9 @@
 # BYRO_CLOUD_SEED selects the same cloud field for every capture (default 0).
 
 set -euo pipefail
+# Measure the shipped game, not the installed mods (#8110).
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/fnv_data.sh"
+use_vanilla_fnv
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 BIN="${BYRO_SEAM_BIN:-$ROOT/target/release/byroredux}"

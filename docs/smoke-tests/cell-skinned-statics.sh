@@ -20,6 +20,9 @@
 # Exit 77 when the data for every selected game is missing. Screenshots and logs stay in the
 # printed directory; the PASS says nothing about how they look.
 set -euo pipefail
+# Measure the shipped game, not the installed mods (#8110).
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/fnv_data.sh"
+use_vanilla_fnv
 
 PORT="${BYRO_DEBUG_PORT:-19887}"
 TIMEOUT="${BYROREDUX_SMOKE_TIMEOUT:-600}"

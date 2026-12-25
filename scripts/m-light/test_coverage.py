@@ -48,7 +48,8 @@ class CoverageTests(unittest.TestCase):
     def test_bench_scenes_resolve_to_a_directory_and_load_arguments(self):
         entry = next(e for e in gates.read_coverage_manifest() if e["scene"] == "prospector")
         workdir, load_args = gates.coverage_scene_spec(entry)
-        self.assertEqual(workdir, gates.GAMES_ROOT / "Fallout New Vegas" / "Data")
+        # A modded install resolves to the vanilla view under target/ (#8110).
+        self.assertEqual(workdir.parts[-2:], ("Fallout New Vegas", "Data"))
         self.assertIn("--esm", load_args)
 
     def test_game_profile_launches_run_from_the_repository(self):

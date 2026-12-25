@@ -490,6 +490,14 @@ pub(crate) fn archive_replacement_counter() -> &'static std::sync::atomic::Atomi
 }
 
 impl Archive {
+    /// Files a loose tier indexed; 0 for a packed archive.
+    fn loose_len(&self) -> usize {
+        match &self.inner.backend {
+            Backend::Loose(dir) => dir.files.len(),
+            _ => 0,
+        }
+    }
+
     /// The loose-file tier of the game `Data` directory `data_dir` (#6200),
     /// or `None` when it holds no loose assets — the common case for a
     /// vanilla install, which then pays nothing on any lookup.
@@ -554,6 +562,13 @@ fn profile_loose_dirs(args: &[String]) -> impl Iterator<Item = PathBuf> {
 pub(crate) fn loose_dirs(args: &[String]) -> Vec<std::path::PathBuf> {
     let roots: Vec<_> = profile_loose_dirs(args).collect();
     if roots.is_empty() { loose_data_dir(args).into_iter().collect() } else { roots }
+}
+
+/// How many loose files the invocation's loose tiers hold, counted per tier (a path two mod roots
+/// both carry counts twice). A `--bench-frames` run prints it, so a capture from a modded install
+/// is told apart from a vanilla one (#8110); vanilla installs carry some loose files of their own.
+pub(crate) fn loose_file_count(args: &[String]) -> usize {
+    open_loose_tiers(args).iter().map(Archive::loose_len).sum()
 }
 
 /// Every entry at `relative` (a `/`-separated path under `Data/`) in the loose directory `dir`, in path order, so

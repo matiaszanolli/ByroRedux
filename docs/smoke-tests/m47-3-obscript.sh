@@ -23,6 +23,9 @@
 #      (`Begin OnLoad / Playgroup Forward 0`) on the force-field glow statics starts the
 #      mesh's own `Forward` NiControllerSequence; nothing is declined.
 set -euo pipefail
+# Measure the shipped game, not the installed mods (#8110).
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/fnv_data.sh"
+use_vanilla_fnv
 
 PORT="${BYRO_DEBUG_PORT:-19879}"
 TIMEOUT="${BYROREDUX_SMOKE_TIMEOUT:-300}"

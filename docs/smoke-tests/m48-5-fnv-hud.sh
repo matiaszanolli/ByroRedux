@@ -30,6 +30,9 @@
 # Exit: 0 PASS, 77 SKIP (game data absent), non-zero FAIL.
 
 set -euo pipefail
+# Measure the shipped game, not the installed mods (#8110).
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/fnv_data.sh"
+use_vanilla_fnv
 
 DATA="${BYROREDUX_FNV_DATA:-/mnt/data/SteamLibrary/steamapps/common/Fallout New Vegas/Data}"
 PORT="${BYRO_DEBUG_PORT:-9914}"

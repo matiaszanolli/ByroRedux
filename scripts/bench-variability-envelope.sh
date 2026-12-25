@@ -16,6 +16,9 @@
 #   BYROREDUX_GAMES_ROOT=/path/to/steamapps/common
 
 set -uo pipefail
+# Measure the shipped game, not the installed mods (#8110).
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../docs/smoke-tests/lib/fnv_data.sh"
+use_vanilla_fnv
 
 runs="${1:-5}"
 frames="${2:-300}"

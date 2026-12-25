@@ -166,7 +166,7 @@ impl App {
              upscaler={} render_extent={} output_extent={} \
              rt_tier_hist={}/{}/{}/{} rt_tier_warmup={} \
              skin_bones_live={}/{} skin_bones_dirty={}/{} \
-             skin_spill_budget={} skin_spill_no_span={} skin_copy_bytes={} {}",
+             skin_spill_budget={} skin_spill_no_span={} skin_copy_bytes={} {} loose_files={}",
             bench_mode,
             bench_mode.gate_label(),
             bench_mode.dt_label(),
@@ -280,6 +280,7 @@ impl App {
             // WKP-OBS-002 — appended (#3629 rule): the worker count and the
             // largest wait of any job, so an A/B run shows queueing.
             worker_tokens,
+            crate::asset_provider::loose_file_count(&crate::cli_args::effective_args()),
         );
         if let Some(line) = rt_integrity_line {
             println!("{line}");

@@ -38,6 +38,9 @@
 # to boot into, so they are unit-gated only (`systems::flee_package`,
 # `systems::faction_hostility`, `npc_spawn::ai_package`).
 set -euo pipefail
+# Measure the shipped game, not the installed mods (#8110).
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/fnv_data.sh"
+use_vanilla_fnv
 
 PORT="${BYRO_DEBUG_PORT:-19884}"
 TIMEOUT="${BYROREDUX_SMOKE_TIMEOUT:-300}"

@@ -12,6 +12,9 @@
 #   fo4:      InstituteFEVLab (a level-50 lock, no key).
 # Requires a Vulkan device, display, and the game's data. BYRO_BIN and BYRO_DBG_BIN can point at prebuilt binaries.
 set -euo pipefail
+# Measure the shipped game, not the installed mods (#8110).
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/fnv_data.sh"
+use_vanilla_fnv
 
 GATE=door-runtime
 GAME="${1:-oblivion}"

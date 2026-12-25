@@ -50,15 +50,24 @@ scene_entity_floor() {
   esac
 }
 
+# shellcheck source=../docs/smoke-tests/lib/fnv_data.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../docs/smoke-tests/lib/fnv_data.sh"
+
+# FNV scenes read a vanilla view when the install carries loose mods (#8110).
+_fnv_scene_dir() {
+  ( use_vanilla_fnv "$GAMES_ROOT" &&
+    echo "${BYROREDUX_FNV_DATA:-$GAMES_ROOT/Fallout New Vegas/Data}" )
+}
+
 scene_dir() {
   case "$1" in
     cornell)    echo "$REPO" ;;
-    prospector) echo "$GAMES_ROOT/Fallout New Vegas/Data" ;;
+    prospector) _fnv_scene_dir ;;
     whiterun)   echo "$GAMES_ROOT/Skyrim Special Edition/Data" ;;
     medtek)     echo "$GAMES_ROOT/Fallout 4/Data" ;;
     dugout)     echo "$GAMES_ROOT/Fallout 4/Data" ;;
-    gridcross)  echo "$GAMES_ROOT/Fallout New Vegas/Data" ;;
-    a20-bike|a20-interior) echo "$GAMES_ROOT/Fallout New Vegas/Data" ;;
+    gridcross)  _fnv_scene_dir ;;
+    a20-bike|a20-interior) _fnv_scene_dir ;;
   esac
 }
 

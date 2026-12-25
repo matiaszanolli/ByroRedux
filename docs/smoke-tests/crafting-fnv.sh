@@ -27,6 +27,9 @@
 #      message first, and the answered button leads to the page (#7772).
 # Armed by Phase 1 slice 2b (#7656). A mod's own bench is `crafting-mods.sh`'s.
 set -euo pipefail
+# Measure the shipped game, not the installed mods (#8110).
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/fnv_data.sh"
+use_vanilla_fnv
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 source docs/smoke-tests/lib/crafting.sh
 

@@ -533,6 +533,14 @@ order drift doesn't trip false positives.
 Each script reads game-data paths from environment variables and
 falls back to the canonical Steam install paths:
 
+**Modded New Vegas installs** (#8110). Loose files beside the plugin outrank every archive, so
+when the install has loose meshes or textures and `BYROREDUX_FNV_DATA` is unset, the FNV gates
+and bench scripts read a view under `target/vanilla-fnv/`: links to the official plugins,
+archives, music and video only (`lib/fnv_data.sh`; the install is not touched). To test the
+modded install, set `BYROREDUX_FNV_DATA` to it. `beam-converter-coverage.sh` refuses a modded
+install instead. A `--bench-frames` line ends with `loose_files=N`, the loose files that run saw
+(a vanilla install has some too).
+
 | Variable                    | Default                                                                                  |
 |-----------------------------|------------------------------------------------------------------------------------------|
 | `BYROREDUX_FNV_DATA`        | `/mnt/data/SteamLibrary/steamapps/common/Fallout New Vegas/Data`                         |

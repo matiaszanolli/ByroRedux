@@ -38,6 +38,9 @@
 # A row whose `swap_mib` is not 0 was partly paged out: its RSS figures are low
 # and must not be published.
 set -euo pipefail
+# Measure the shipped game, not the installed mods (#8110).
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/fnv_data.sh"
+use_vanilla_fnv
 
 GATE=mem-residency
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -49,6 +49,9 @@
 #   BYROREDUX_EXTERIOR_ARTIFACT_DIR=/tmp/exterior-smoke
 
 set -euo pipefail
+# Measure the shipped game, not the installed mods (#8110).
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/fnv_data.sh"
+use_vanilla_fnv
 
 # ── the FO4 known-seam-crack exemption, as a pure decision ───────────
 #

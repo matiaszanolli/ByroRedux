@@ -20,6 +20,7 @@ set -u
 # SMOKE_HEADLESS, smoke_require_free_port, smoke_stop_engine.
 # shellcheck source=lib/fixture.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/fixture.sh"
+use_vanilla_fnv
 set +e
 cd "$SMOKE_ROOT_DIR" || exit 1
 

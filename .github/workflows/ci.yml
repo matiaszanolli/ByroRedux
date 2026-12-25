@@ -59,6 +59,9 @@ jobs:
       - name: Self-test the bench-harness provenance check
         run: scripts/check-bench-harness-provenance.sh --self-test
 
+      - name: FNV vanilla data view
+        run: scripts/check-fnv-data-view.sh
+
   source-integrity:
     name: Text-source integrity
     runs-on: ubuntu-latest

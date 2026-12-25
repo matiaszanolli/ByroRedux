@@ -19,6 +19,9 @@
 #   bash -c 'scripts/material-provider-matrix.sh 3 30'
 
 set -euo pipefail
+# Measure the shipped game, not the installed mods (#8110).
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../docs/smoke-tests/lib/fnv_data.sh"
+use_vanilla_fnv
 
 runs="${1:-3}"
 frames="${2:-30}"

@@ -14,6 +14,9 @@
 #      the loaded saloon), so he idles rather than walking or seating
 #      (#5391); the seat runtime is unit-gated in `eat_sleep`'s tests.
 set -euo pipefail
+# Measure the shipped game, not the installed mods (#8110).
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/fnv_data.sh"
+use_vanilla_fnv
 
 PORT="${BYRO_DEBUG_PORT:-19880}"
 TIMEOUT="${BYROREDUX_SMOKE_TIMEOUT:-300}"

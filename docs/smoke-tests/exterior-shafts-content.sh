@@ -26,6 +26,9 @@
 # nothing, and BYRO_FROXEL_SUN_OCCLUSION passes through from the caller.
 
 set -euo pipefail
+# Measure the shipped game, not the installed mods (#8110).
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/fnv_data.sh"
+use_vanilla_fnv
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 BIN="${BYRO_CONTENT_BIN:-$ROOT/target/release/byroredux}"

@@ -21,6 +21,9 @@
 # SKIP≠PASS per game (#5427): a game whose data is missing measures nothing
 # and is reported SKIP; a game that runs must pass or the gate fails.
 set -euo pipefail
+# Measure the shipped game, not the installed mods (#8110).
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/fnv_data.sh"
+use_vanilla_fnv
 
 PORT="${BYRO_DEBUG_PORT:-19890}"
 TIMEOUT="${BYROREDUX_SMOKE_TIMEOUT:-300}"

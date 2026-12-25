@@ -461,3 +461,18 @@ fn a_mod_roots_loose_movie_layers_over_the_skyrim_interface_archive() {
     let hud = sources.load(r"interface\hudmenu.swf").unwrap().expect("the vanilla HUD movie");
     assert!(hud.starts_with(b"CWS") || hud.starts_with(b"FWS") || hud.starts_with(b"GFX") || hud.starts_with(b"CFX"));
 }
+
+/// #8110 — the count a bench line prints: every indexed loose file, and nothing for a
+/// directory that holds only plugins.
+#[test]
+fn loose_file_count_counts_what_the_loose_tiers_hold() {
+    let tmp = tempfile::tempdir().unwrap();
+    write(tmp.path(), "Test.esm", b"esm");
+    assert_eq!(loose_file_count(&esm_args(tmp.path())), 0);
+
+    let modded = tempfile::tempdir().unwrap();
+    write(modded.path(), "meshes/clutter/cup.nif", b"cup");
+    write(modded.path(), "Textures/cup.dds", b"dds");
+    write(modded.path(), "readme.txt", b"txt");
+    assert_eq!(loose_file_count(&esm_args(modded.path())), 2);
+}

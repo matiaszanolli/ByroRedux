@@ -18,6 +18,9 @@
 # SKIP≠PASS (#5427): no game data on disk measures nothing — exit 77.
 
 set -u
+# Measure the shipped game, not the installed mods (#8110).
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/fnv_data.sh"
+use_vanilla_fnv
 PORT="${BYROREDUX_VATS_PORT:-9979}"
 LOG_DIR="$(mktemp -d /tmp/byro-vats-XXXXXX)"
 engine_pid=""

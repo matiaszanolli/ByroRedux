@@ -32,6 +32,8 @@ SMOKE_FIXTURE_DIR="$SMOKE_TESTS_DIR/fixtures"
 # smoke_stop_engine and smoke_require_free_port (#7631).
 # shellcheck source=engine_process.sh
 source "$SMOKE_LIB_DIR/engine_process.sh"
+# shellcheck source=fnv_data.sh
+source "$SMOKE_LIB_DIR/fnv_data.sh"
 
 # Resolve the requested game, load its fixture, and compose the engine's
 # data-path arguments.
@@ -76,6 +78,9 @@ smoke_load_fixture() {
             exit 2
         fi
     fi
+
+    # FNV gates measure the shipped game, not the installed mods (#8110).
+    if [[ "$SMOKE_GAME" == fnv ]]; then use_vanilla_fnv; fi
 
     # Per-game data directory: the fixture names its override variable
     # (BYROREDUX_SKYRIMSE_DATA, BYROREDUX_FNV_DATA, …) and its canonical

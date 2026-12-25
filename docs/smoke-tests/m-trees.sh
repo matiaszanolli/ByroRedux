@@ -32,6 +32,9 @@
 # Billboard count falls outside the expected band.
 
 set -euo pipefail
+# Measure the shipped game, not the installed mods (#8110).
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/fnv_data.sh"
+use_vanilla_fnv
 
 GAME="${1:-all}"
 

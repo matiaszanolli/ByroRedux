@@ -37,6 +37,7 @@ fail() {
 GAME="${1:-fnv}"
 case "$GAME" in
     fnv)
+        use_vanilla_fnv
         DATA="${BYROREDUX_FNV_DATA:-/mnt/data/SteamLibrary/steamapps/common/Fallout New Vegas/Data}"
         MASTER=FalloutNV.esm
         VOICE_ARCHIVE="Fallout - Voices1.bsa"

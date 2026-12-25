@@ -6,6 +6,9 @@
 # clock is frozen at the same low-sun hour for every capture.
 
 set -euo pipefail
+# Measure the shipped game, not the installed mods (#8110).
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../docs/smoke-tests/lib/fnv_data.sh"
+use_vanilla_fnv
 
 # Keep the cloud field and its shadows comparable across captures (#7579).
 export BYRO_CLOUD_SEED="${BYRO_CLOUD_SEED:-0}"
