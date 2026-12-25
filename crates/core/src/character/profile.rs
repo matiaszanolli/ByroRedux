@@ -707,7 +707,7 @@ impl CharacterRulesProfile {
         over_encumbered: OverEncumberedRule::NoSprint,
         kill_experience: false,
         bed_sleep_restore: BedSleepRestore::None,
-        furniture_ownership: FurnitureOwnership::Open /* TEMP_AB */,
+        furniture_ownership: FurnitureOwnership::HeldOnly,
         // SkyrimSE.exe's setting table.
         essential_death_time_secs: Some(30.0),
         combat_distance: Some(141.0),

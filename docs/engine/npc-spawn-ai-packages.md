@@ -467,6 +467,8 @@ no ownership at all (the CK `Find` page: it "will skip any owned furniture that 
 Package* page says a bed "not owned by another NPC"; here every bed is owned and Jack's nearest happens to be his
 faction's), and the sandbox seat is a snap, not a walk: Jack, placed at y = 256, was set on a chair at y = 512
 (distance 411 inside the 512 search radius) with no route.
+The ownership half has changed since: under #6660 the sleeper's, sandboxer's and Find searches read
+`FurnitureOwnership` (`HeldOnly` for Skyrim and Fallout 4). This walk has not been measured again.
 
 **Open:** a Stacked or Random branch picks one child by its own conditions, which the decode does not keep, so the
 Fallout 4 `Eat` template (`Stacked[Simultaneous[Find, Sandbox], Sequence[Sit, ...]]`) still resolves to its Sandbox;
