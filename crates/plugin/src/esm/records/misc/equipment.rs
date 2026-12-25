@@ -375,26 +375,12 @@ impl WorkbenchData {
     pub const POWER_ARMOR: u8 = 8;
     pub const ROBOT_MOD: u8 = 9;
 
-    /// Starfield Industrial Workbench (research bench) — the station that opens the research menu.
-    /// CRFT-DATA-009: opens the research menu with projects whose workbench keyword the station carries.
-    pub const STARFIELD_INDUSTRIAL: u8 = 10;
-    /// Starfield Weapon Workbench.
-    pub const STARFIELD_WEAPON: u8 = 11;
-    /// Starfield Spacesuit Workbench.
-    pub const STARFIELD_SPACESUIT: u8 = 12;
-    /// Starfield Chemistry Station.
-    pub const STARFIELD_CHEMISTRY: u8 = 13;
-
     /// The editor id of the skill the bench uses, if it names one of the 18.
     pub fn skill_name(self) -> Option<&'static str> {
         let at = usize::try_from(self.uses_skill).ok()?.checked_sub(FIRST_SKILL_ACTOR_VALUE)?;
         SKYRIM_SKILLS.get(at).copied()
     }
 
-    /// Returns true if this bench type can open the Starfield research menu.
-    pub fn is_starfield_research_bench(self) -> bool {
-        self.bench_type == Self::STARFIELD_INDUSTRIAL
-    }
 }
 
 /// Furniture with no `WBDT` is no workbench and uses no skill.
@@ -404,19 +390,10 @@ impl Default for WorkbenchData {
     }
 }
 
-/// A Skyrim/Fallout 4 `FURN`'s workbench data, the default when it authors none.
+/// A Skyrim or Fallout 4 `FURN`'s workbench data, the default when it authors none.
 pub fn parse_workbench(subs: &[SubRecord]) -> WorkbenchData {
     subs.iter().find(|sub| &sub.sub_type == b"WBDT" && !sub.data.is_empty()).map_or_else(WorkbenchData::default, |sub| {
         WorkbenchData { bench_type: sub.data[0], uses_skill: sub.data.get(1).map_or(-1, |&skill| skill as i8) }
-    })
-}
-
-/// Starfield `FURN`'s workbench data. Starfield's `WBDT` is Bench Type alone (one byte),
-/// like Fallout 4, but with different type values including Research (10).
-/// The skill byte is not authored in Starfield's WBDT.
-pub fn parse_workbench_starfield(subs: &[SubRecord]) -> WorkbenchData {
-    subs.iter().find(|sub| &sub.sub_type == b"WBDT" && !sub.data.is_empty()).map_or_else(WorkbenchData::default, |sub| {
-        WorkbenchData { bench_type: sub.data[0], uses_skill: -1 }
     })
 }
 
@@ -456,77 +433,73 @@ pub struct CobjRecord {
 /// same u16, then a u16 Priority (`wbDefinitionsFO4.pas`).
 const COBJ_NAM1_LEN: usize = 2;
 
-/// RSPJ — Starfield research project record (crafting-support PRD, CRFT-DATA-009).
-///
-/// Starfield research projects gate equipment recipes behind `IsResearchComplete` conditions.
-/// 82 research projects exist in `Starfield.esm`. The research menu opens at Industrial Workbenches
-/// (`WorkbenchResearchKeyword`) and lists projects whose workbench keyword the station carries.
-///
-/// Layout from xEdit's `wbDefinitionsSF1.pas` (`RegisterRecordDef(RSPJ …)`), pinned at the corpus commit:
-///
-/// | sub | meaning |
-/// |---|---|
-/// | `EDID`, `FULL` | editor id, display name |
-/// | `DATA` | `{research_type: u8, project_level: u32, workbench_keyword: form}` |
-/// | `RNAM` | required research project FormID (prerequisite chain) |
-/// | `CNAM` | created category FormID (the `Category_Research*` the project belongs to) |
-/// | `CTDA` | conditions (typically `IsResearchComplete` for prerequisites) |
-/// | `SNAM` | research points required (u32) |
-///
-/// The `workbench_keyword` in `DATA` determines which Industrial Workbench can run this project
-/// (must carry `WorkbenchResearchKeyword`). Projects form a prerequisite chain through `RNAM`.
-/// When all conditions are met and required points are contributed, the project completes and
-/// unlocks dependent equipment recipes (e.g., `co_mod_Backpack_Slot02_Medic` unlocked by `RSPJ` `000C11A5`).
+/// `RSPJ` — a Starfield research project (crafting-support PRD, CRFT-DATA-009). Layout from xEdit
+/// `wbDefinitionsSF1.pas`, `RegisterRecordDef(RSPJ …)`, at the commit the PRD pins; `Starfield.esm` ships 82.
+/// A contribution spends [`Self::required_items`]; the record authors no point total.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RspjRecord {
     pub form_id: u32,
     pub editor_id: String,
     /// `FULL` — the project's display name.
     pub full_name: String,
-    /// `DATA` — research metadata.
-    pub research_type: u8,
-    /// `DATA` — project level (gates progression).
-    pub project_level: u32,
-    /// `DATA` — workbench keyword FormID (must carry `WorkbenchResearchKeyword`).
+    /// `BNAM` — the workbench keyword: the research stations that carry it list the project.
     pub workbench_keyword: u32,
-    /// `RNAM` — prerequisite research project FormID (0 = none).
-    pub prerequisite: u32,
-    /// `CNAM` — created category FormID (the `Category_Research*` this project belongs to).
-    pub created_category: u32,
-    /// `CTDA` — conditions (typically `IsResearchComplete` for prerequisite projects).
+    /// `FVPA` — `(item, count)` rows in authored order. Each row's curve table is not read (NULL in all 82).
+    pub required_items: Vec<(u32, u32)>,
+    /// `RQPK` — `(perk, rank)` rows. Each row's curve table is not read (NULL in all 82).
+    pub required_perks: Vec<(u32, u32)>,
+    /// `RNAM`, repeated — the projects that must be complete first.
+    pub required_research: Vec<u32>,
+    /// `CNAM` — xEdit's "Created Item".
+    pub created_form: u32,
+    /// `NNAM` — xEdit's "Number Created"; 0 in all 82.
+    pub created_count: u16,
+    /// `SNAM` — sorting priority within the menu.
+    pub sort_priority: f32,
+    /// `TNAM` — tier, 0 to 5; 0 in all 82.
+    pub tier: u8,
+    /// `KNAM` — the category keyword the menu groups by.
+    pub category_keyword: u32,
+    /// `CTDA` — xEdit allows conditions; none of the 82 authors one.
     pub conditions: ConditionList,
-    /// `SNAM` — research points required to complete the project.
-    pub points_required: u32,
 }
 
+/// Width of an `RSPJ` `FVPA` or `RQPK` row: `{form, u32, curve table form}`.
+const RSPJ_ROW_LEN: usize = 12;
+
 pub fn parse_rspj(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>) -> RspjRecord {
+    let common = CommonNamedFields::from_subs_with_remap(subs, remap);
     let mut out = RspjRecord {
         form_id,
+        editor_id: common.editor_id,
+        full_name: common.full_name,
         ..Default::default()
     };
-    let common = CommonNamedFields::from_subs_with_remap(subs, remap);
-    out.editor_id = common.editor_id;
-    out.full_name = common.full_name;
+    let form = |data: &[u8]| remap_fid(SubReader::new(data).u32_or_default(), remap);
+    // `{form, u32}` of each whole row; a NULL form names nothing.
+    let rows = |data: &[u8]| -> Vec<(u32, u32)> {
+        data.as_chunks::<RSPJ_ROW_LEN>()
+            .0
+            .iter()
+            .filter_map(|row| {
+                let mut r = SubReader::new(row);
+                let id = remap_fid(r.u32_or_default(), remap);
+                (id != 0).then(|| (id, r.u32_or_default()))
+            })
+            .collect()
+    };
     for sub in subs {
         match &sub.sub_type {
-            b"DATA" if sub.data.len() >= 12 => {
-                let mut r = SubReader::new(&sub.data);
-                out.research_type = r.u8_or_default();
-                // Skip 3 bytes of padding
-                r.u8_or_default(); r.u8_or_default(); r.u8_or_default();
-                out.workbench_keyword = remap_fid(r.u32_or_default(), remap);
-                out.project_level = r.u32_or_default();
-            }
-            b"RNAM" if sub.data.len() >= 4 => {
-                out.prerequisite = remap_fid(SubReader::new(&sub.data).u32_or_default(), remap);
-            }
-            b"CNAM" if sub.data.len() >= 4 => {
-                out.created_category = remap_fid(SubReader::new(&sub.data).u32_or_default(), remap);
-            }
+            b"BNAM" => out.workbench_keyword = form(&sub.data),
+            b"FVPA" => out.required_items = rows(&sub.data),
+            b"RQPK" => out.required_perks = rows(&sub.data),
+            b"RNAM" => out.required_research.extend(Some(form(&sub.data)).filter(|&id| id != 0)),
+            b"CNAM" => out.created_form = form(&sub.data),
+            b"NNAM" => out.created_count = SubReader::new(&sub.data).u16_or_default(),
+            b"SNAM" => out.sort_priority = SubReader::new(&sub.data).f32_or_default(),
+            b"TNAM" => out.tier = SubReader::new(&sub.data).u8_or_default(),
+            b"KNAM" => out.category_keyword = form(&sub.data),
             b"CTDA" | b"CIS1" | b"CIS2" => push_ctda(sub, remap, &mut out.conditions),
-            b"SNAM" if sub.data.len() >= 4 => {
-                out.points_required = SubReader::new(&sub.data).u32_or_default();
-            }
             _ => {}
         }
     }
@@ -777,34 +750,6 @@ mod tests {
         // Fallout 4 authors the Bench Type alone: the cooking stove's `05` is Alchemy, and no skill is named.
         let stove = parse_workbench(&[sub(b"WBDT", [WorkbenchData::ALCHEMY])]);
         assert_eq!((stove.bench_type, stove.uses_skill, stove.skill_name()), (WorkbenchData::ALCHEMY, -1, None));
-    }
-
-    /// Starfield Industrial Workbench parsing (CRFT-DATA-009).
-    /// Starfield's WBDT is Bench Type alone (one byte), no skill byte.
-    #[test]
-    fn parse_workbench_starfield_parses_industrial_research_bench() {
-        // Industrial Workbench (research bench) at POI064RedDevilHq01
-        let industrial = parse_workbench_starfield(&[sub(b"WBDT", [WorkbenchData::STARFIELD_INDUSTRIAL])]);
-        assert_eq!((industrial.bench_type, industrial.uses_skill), (WorkbenchData::STARFIELD_INDUSTRIAL, -1));
-        assert!(industrial.is_starfield_research_bench());
-
-        // Weapon Workbench
-        let weapon = parse_workbench_starfield(&[sub(b"WBDT", [WorkbenchData::STARFIELD_WEAPON])]);
-        assert_eq!((weapon.bench_type, weapon.uses_skill), (WorkbenchData::STARFIELD_WEAPON, -1));
-        assert!(!weapon.is_starfield_research_bench());
-
-        // Spacesuit Workbench
-        let spacesuit = parse_workbench_starfield(&[sub(b"WBDT", [WorkbenchData::STARFIELD_SPACESUIT])]);
-        assert_eq!((spacesuit.bench_type, spacesuit.uses_skill), (WorkbenchData::STARFIELD_SPACESUIT, -1));
-
-        // Chemistry Station
-        let chemistry = parse_workbench_starfield(&[sub(b"WBDT", [WorkbenchData::STARFIELD_CHEMISTRY])]);
-        assert_eq!((chemistry.bench_type, chemistry.uses_skill), (WorkbenchData::STARFIELD_CHEMISTRY, -1));
-
-        // No WBDT
-        assert_eq!(parse_workbench_starfield(&[sub(b"EDID", b"Chair\0")]), WorkbenchData::default(), "no WBDT, no bench");
-        // Empty WBDT
-        assert_eq!(parse_workbench_starfield(&[sub(b"WBDT", Vec::<u8>::new())]), WorkbenchData::default(), "empty WBDT");
     }
 
     #[test]
@@ -1312,34 +1257,36 @@ mod remap_tests {
         assert_eq!(c.workbench_form, 0x0000_5678, "master reference is unchanged");
     }
 
-    /// Starfield RSPJ research project parsing (CRFT-DATA-009).
-    /// 82 research projects in Starfield.esm; gate equipment recipes via IsResearchComplete.
+    /// The shipped shape of `Equipment_Research_Backpack_02`, with a second prerequisite and a NULL item row
+    /// added: `BNAM` names the bench keyword, `FVPA` / `RQPK` rows are 12 bytes, and `RNAM` repeats.
     #[test]
-    fn rspj_parses_research_project_with_prerequisite_and_points() {
-        use crate::esm::records::test_support::{sub, edid};
+    fn rspj_reads_the_bench_keyword_items_perks_and_prerequisites() {
+        use crate::esm::records::test_support::{edid, sub};
+        let rows = |rows: &[(u32, u32)]| {
+            rows.iter().flat_map(|&(form, n)| [form, n, 0]).flat_map(u32::to_le_bytes).collect::<Vec<u8>>()
+        };
         let subs = vec![
-            edid("Research_Backpack_Medic_01"),
-            sub(b"FULL", b"Medic Backpack Research\0"), // FULL
-            // DATA: research_type=1, project_level=10, workbench_keyword=0x000C11A5
-            sub(b"DATA", [1u8, 0, 0, 0, 0xA5, 0x11, 0x0C, 0, 10, 0, 0, 0]),
-            // RNAM: prerequisite research project
-            sub(b"RNAM", 0x000C11A4u32.to_le_bytes()),
-            // CNAM: created category
-            sub(b"CNAM", 0x000C11A6u32.to_le_bytes()),
-            // CTDA: condition (IsResearchComplete)
-            sub(b"CTDA", []),
-            // SNAM: points required
-            sub(b"SNAM", 1000u32.to_le_bytes()),
+            edid("Equipment_Research_Backpack_02"),
+            sub(b"BNAM", 0x0029_B044u32.to_le_bytes()),
+            sub(b"FVPA", rows(&[(0x0057_856F, 5), (0, 3), (0x0057_8E85, 10)])),
+            sub(b"RQPK", rows(&[(0x0027_CBC3, 2)])),
+            sub(b"CNAM", 0x001E_2B19u32.to_le_bytes()),
+            sub(b"NNAM", [0u8, 0]),
+            sub(b"SNAM", 7.0f32.to_le_bytes()),
+            sub(b"TNAM", [1u8]),
+            sub(b"KNAM", 0x0029_56C1u32.to_le_bytes()),
+            sub(b"RNAM", 0x000C_11A5u32.to_le_bytes()),
+            sub(b"RNAM", 0x0100_0800u32.to_le_bytes()),
         ];
-        let project = parse_rspj(0x000C11A5, &subs, &None);
-        assert_eq!(project.form_id, 0x000C11A5);
-        assert_eq!(project.editor_id, "Research_Backpack_Medic_01");
-        assert_eq!(project.full_name, "Medic Backpack Research");
-        assert_eq!(project.research_type, 1);
-        assert_eq!(project.project_level, 10);
-        assert_eq!(project.workbench_keyword, 0x000C11A5);
-        assert_eq!(project.prerequisite, 0x000C11A4);
-        assert_eq!(project.created_category, 0x000C11A6);
-        assert_eq!(project.points_required, 1000);
+        let remap = Some(FormIdRemap::regular(2, vec![0]));
+        let project = parse_rspj(0x000C_11A6, &subs, &remap);
+        assert_eq!(project.editor_id, "Equipment_Research_Backpack_02");
+        assert_eq!(project.workbench_keyword, 0x0029_B044);
+        assert_eq!(project.required_items, vec![(0x0057_856F, 5), (0x0057_8E85, 10)]);
+        assert_eq!(project.required_perks, vec![(0x0027_CBC3, 2)]);
+        assert_eq!(project.required_research, vec![0x000C_11A5, 0x0200_0800]);
+        assert_eq!((project.created_form, project.created_count), (0x001E_2B19, 0));
+        assert_eq!((project.sort_priority, project.tier, project.category_keyword), (7.0, 1, 0x0029_56C1));
+        assert!(project.conditions.is_empty());
     }
 }

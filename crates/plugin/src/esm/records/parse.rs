@@ -59,6 +59,7 @@ pub const DISPATCH_HANDLED_FOURCCS: &[[u8; 4]] = &[
     *b"MGEF", *b"MICN", *b"MISC", *b"MOVS", *b"MOVT", *b"MSET", *b"MSTT", *b"MSWP", *b"MTPT", *b"MUSC", *b"MUST", *b"NAVI",
     *b"NAVM", *b"NOTE", *b"NPC_", *b"OMOD", *b"OTFT", *b"PACK", *b"PERK", *b"PKIN", *b"PROJ",
     *b"PWAT", *b"QUST", *b"RACE", *b"RADS", *b"RCCT", *b"RCPE", *b"REGN", *b"RELA", *b"REPU", *b"RGDL",
+    *b"RSPJ",
     *b"SCEN", *b"SCOL", *b"SCPT", *b"SCRL", *b"SECH", *b"SGST", *b"SLGM", *b"SLPD", *b"SMBN",
     *b"SMEN", *b"SMQN", *b"SNDR", *b"SOUN",
     *b"SPEL", *b"STAT", *b"TACT", *b"TERM", *b"TREE", *b"TRNS", *b"TXST", *b"VOLI", *b"VTYP", *b"WATR",
@@ -489,7 +490,7 @@ fn parse_with_reader(mut reader: EsmReader<'_>, remap: Option<FormIdRemap>, opti
             }
             b"SPEL" | b"ENCH" | b"MGEF" | b"AVIF" | b"ACTI" | b"TERM" | b"FLST" | b"PROJ"
             | b"EFSH" | b"IMOD" | b"ARMA" | b"OTFT" | b"BPTD" | b"REPU" | b"EXPL" | b"CSTY"
-            | b"IDLE" | b"IPCT" | b"IPDS" | b"COBJ" => {
+            | b"IDLE" | b"IPCT" | b"IPDS" | b"COBJ" | b"RSPJ" => {
                 dispatch_misc_gameplay_b::dispatch_misc_gameplay_b_group(
                     &label,
                     &mut reader,

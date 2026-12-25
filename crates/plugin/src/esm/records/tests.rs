@@ -3006,8 +3006,6 @@ const EXEMPT_NO_U32_READS: &[(&str, &str)] = &[
     ("misc/equipment.rs", "parse_bptd"),
     // CRFT-DATA-009 — the Skyrim `FURN` `WBDT`: a bench-type byte and a signed actor-value index, no FormID.
     ("misc/equipment.rs", "parse_workbench"),
-    // CRFT-DATA-009 — the Starfield `FURN` `WBDT`: bench type byte only, no FormID.
-    ("misc/equipment.rs", "parse_workbench_starfield"),
     // CRFT-DATA-002 — the FNV `RCCT` recipe category: EditorID, `FULL` and a flag byte, no FormID.
     ("misc/recipe.rs", "parse_rcct"),
     // TRNS carries no FormIDs at all — EDID + a pos/rot/scale/zoom float

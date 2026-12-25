@@ -72,7 +72,6 @@ pub use effects::{
 };
 pub use equipment::{
     parse_arma, parse_bptd, parse_cobj, parse_minimal_esm_record, parse_rspj, parse_slgm, parse_workbench,
-    parse_workbench_starfield,
     ArmaRecord, BptdPart, BptdRecord, CobjRecord, MinimalEsmRecord, RspjRecord, SlgmRecord, WorkbenchData,
     DEFAULT_BODY_PART_DATA, PLAYER_BODY_PART_DATA,
 };

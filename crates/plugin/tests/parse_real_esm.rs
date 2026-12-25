@@ -340,6 +340,32 @@ fn fo76_expl_and_proj_decode_their_own_layouts() {
     assert_eq!(index.projectiles.values().filter(|p| p.is_proximity_mine()).count(), 24);
 }
 
+/// CRFT-DATA-009 (#7659) -- `Starfield.esm`'s research projects: all 82 name the one research bench keyword and
+/// require items, and the pinned `Equipment_Research_Backpack_01` (crafting corpus §5) reads its four component
+/// rows, its perk rank and no prerequisite.
+#[test]
+#[ignore = "needs Starfield game data on disk"]
+fn starfield_research_projects_decode() {
+    let Some(data) = data_dir(test_paths::STARFIELD_ENV, test_paths::STARFIELD_DEFAULT) else {
+        eprintln!("[Starfield/RSPJ] skipping: game data unavailable");
+        return;
+    };
+    let bytes = std::fs::read(data.join("Starfield.esm")).expect("read Starfield.esm");
+    let index = parse_esm(&bytes).expect("parse Starfield.esm");
+    let projects = &index.research_projects;
+    assert_eq!(projects.len(), 82);
+    let backpack = &projects[&0x000C_11A5];
+    assert_eq!(backpack.editor_id, "Equipment_Research_Backpack_01");
+    assert_eq!(backpack.required_items, vec![(0x0024_5785, 5), (0x0024_5788, 8), (0x0000_57D6, 10), (0x0000_57D8, 10)]);
+    assert_eq!(backpack.required_perks, vec![(0x0027_CBC3, 1)]);
+    assert!(backpack.required_research.is_empty());
+    assert_eq!(projects[&0x000C_11A6].required_research, vec![0x000C_11A5]);
+    for project in projects.values() {
+        assert_eq!(project.workbench_keyword, backpack.workbench_keyword, "{}", project.editor_id);
+        assert!(!project.required_items.is_empty(), "{}", project.editor_id);
+    }
+}
+
 /// #6679 -- Starfield keeps `EXPL` in a 164-byte `ENAM` and `PROJ` in `PROD`: the four explosions' damage and radii
 /// (raw bytes read from `Starfield.esm`), and the placed mines' projectiles reading as mines.
 ///
