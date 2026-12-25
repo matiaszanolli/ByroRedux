@@ -26,6 +26,7 @@
 //! `BYROREDUX_OBLIVION_DATA` there for the identical game.
 
 use byroredux_plugin::esm::parse_esm;
+use byroredux_plugin::esm::records::WorkbenchData;
 use byroredux_plugin::esm::reader::GameKind;
 use byroredux_plugin::esm::records::misc::ForceGreetLine;
 use byroredux_plugin::esm::records::{DEFAULT_BODY_PART_DATA, PLAYER_BODY_PART_DATA};
@@ -364,6 +365,29 @@ fn starfield_research_projects_decode() {
         assert_eq!(project.workbench_keyword, backpack.workbench_keyword, "{}", project.editor_id);
         assert!(!project.required_items.is_empty(), "{}", project.editor_id);
     }
+}
+
+/// CRFT-DATA-009 (#7659) -- the pinned Starfield industrial recipe (crafting corpus §5): `co_mfg_Tier01_AdaptiveFrame`
+/// spends one iron and one aluminum resource, both indexed as items, for one frame; the industrial bench is the
+/// alchemy type and the research bench the research type.
+#[test]
+#[ignore = "needs Starfield game data on disk"]
+fn starfield_industrial_recipe_and_benches_decode() {
+    let Some(data) = data_dir(test_paths::STARFIELD_ENV, test_paths::STARFIELD_DEFAULT) else {
+        eprintln!("[Starfield/COBJ] skipping: game data unavailable");
+        return;
+    };
+    let bytes = std::fs::read(data.join("Starfield.esm")).expect("read Starfield.esm");
+    let index = parse_esm(&bytes).expect("parse Starfield.esm");
+    let frame = &index.recipes[&0x0024_57C1];
+    assert_eq!(frame.editor_id, "co_mfg_Tier01_AdaptiveFrame");
+    assert_eq!(frame.components, vec![(0x0000_57C7, 1), (0x0000_57D6, 1)]);
+    assert_eq!((frame.created_form, frame.created_count), (0x0024_6B6A, 1));
+    for (form, _) in &frame.components {
+        assert!(index.items.contains_key(form), "{form:08X} is an indexed resource");
+    }
+    assert_eq!(index.workbenches[&0x001F_50AD].bench_type, WorkbenchData::ALCHEMY);
+    assert_eq!(index.workbenches[&0x0001_A21B].bench_type, WorkbenchData::RESEARCH);
 }
 
 /// #6679 -- Starfield keeps `EXPL` in a 164-byte `ENAM` and `PROJ` in `PROD`: the four explosions' damage and radii

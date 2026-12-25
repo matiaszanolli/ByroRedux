@@ -77,6 +77,26 @@ pub(crate) struct SkillGate {
     pub(crate) level: u32,
 }
 
+/// A perk a recipe requires beside its conditions (Starfield `RQPK`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PerkGate {
+    pub(crate) perk: u32,
+    pub(crate) rank: u32,
+    pub(crate) name: String,
+}
+
+fn perk_gates(index: &EsmIndex, required: &[(u32, u32)]) -> Vec<PerkGate> {
+    required
+        .iter()
+        .map(|&(perk, rank)| {
+            let name = index.perks.get(&perk).map(|record| {
+                if record.full_name.is_empty() { record.editor_id.clone() } else { record.full_name.clone() }
+            });
+            PerkGate { perk, rank, name: name.unwrap_or_else(|| format!("perk {perk:08X}")) }
+        })
+        .collect()
+}
+
 /// One craftable recipe.
 #[derive(Debug, Clone)]
 pub(crate) struct Recipe {
@@ -93,6 +113,7 @@ pub(crate) struct Recipe {
     pub(crate) conditions: ConditionList,
     /// New Vegas: the skill and level the craft needs.
     pub(crate) gate: Option<SkillGate>,
+    pub(crate) perks: Vec<PerkGate>,
     /// New Vegas: the recipe's own name in the menu (`FULL`); a `COBJ` is named for what it makes.
     pub(crate) name: Option<String>,
     /// The misc stat a committed craft raises: New Vegas's `Items Crafted` (corpus §6, interim rule).
@@ -222,6 +243,11 @@ impl Workbench {
             (GameKind::Fallout4, WorkbenchData::SMITHING_WEAPON) => (false, Some(*b"WEAP")),
             (GameKind::Fallout4, WorkbenchData::SMITHING_ARMOR) => (false, Some(*b"ARMO")),
             (GameKind::Fallout4, _) => return None,
+            // Starfield's industrial, cooking and chemistry benches are the alchemy type. Its weapon and armor
+            // benches list the item recipes at their keywords; their modifications are a later slice, and so are
+            // the research stations.
+            (GameKind::Starfield, WorkbenchData::ALCHEMY | WorkbenchData::SMITHING_WEAPON | WorkbenchData::SMITHING_ARMOR) => (false, None),
+            (GameKind::Starfield, _) => return None,
             (_, WorkbenchData::CREATE_OBJECT) => (false, None),
             (_, WorkbenchData::SMITHING_WEAPON | WorkbenchData::SMITHING_ARMOR) => (true, None),
             _ => return None,
@@ -357,6 +383,7 @@ fn recipe_from_rcpe(rcpe: &byroredux_plugin::esm::records::RcpeRecord) -> Option
         conditions: rcpe.conditions.clone(),
         // A skill of -1 (or a level of 0) asks for nothing.
         gate: u32::try_from(rcpe.skill).ok().filter(|_| rcpe.level > 0).map(|code| SkillGate { code, level: rcpe.level }),
+        perks: Vec::new(),
         name: Some(rcpe.full_name.clone()).filter(|name| !name.is_empty()),
         stat: Some("Items Crafted"),
         experience: 0,
@@ -414,13 +441,14 @@ impl CraftingBook {
             .values()
             // A recipe with no output or bench names nothing to make. Skyrim and Fallout 4 author their
             // components and yield in the fields `parse_cobj` reads, so no ingredient rows is a free recipe
-            // (two vanilla Skyrim improvements; CRFT-DATA-010). Starfield and Fallout 76 author another
-            // dialect (`NNAM`, `DNAM`), so their recipes are left out, not read as free: Starfield is a later
-            // phase and Fallout 76 is out of scope (CRFT-NG-003).
+            // (two vanilla Skyrim improvements; CRFT-DATA-010). Fallout 76 is out of scope (CRFT-NG-003).
             // A Fallout 4 modification recipe names no bench (`BNAM` is absent on all 1 481): the selected item
             // reaches it (design §8).
             .filter(|cobj| cobj.created_form != 0 && (cobj.workbench_form != 0 || is_modification(index, cobj.created_form)))
-            .filter(|_| !matches!(index.game, GameKind::Starfield | GameKind::Fallout76))
+            .filter(|_| index.game != GameKind::Fallout76)
+            // Starfield's ship-building and outpost recipes make no inventory item (CRFT-NG-001), and its
+            // modification recipes are a later slice.
+            .filter(|cobj| index.game != GameKind::Starfield || index.items.contains_key(&cobj.created_form))
             .filter(|cobj| !cobj.components.is_empty() || matches!(index.game, GameKind::Skyrim | GameKind::Fallout4))
             // A recipe whose result is placed in the world is not an item exchange (CRFT-NG-001), nor is one
             // that makes an object modification: that has its own selector, and is kept for it.
@@ -439,6 +467,7 @@ impl CraftingBook {
                     station: cobj.workbench_form,
                     conditions: cobj.conditions.clone(),
                     gate: None,
+                    perks: perk_gates(index, &cobj.required_perks),
                     name: None,
                     stat,
                     experience: if stat.is_some() { item_experience(index, &cobj.components) } else { 0 },
@@ -583,6 +612,7 @@ fn source_digest(index: &EsmIndex) -> u64 {
             cobj.created_count,
             cobj.workbench_form,
             &cobj.components,
+            perk_gates(index, &cobj.required_perks).iter().map(|gate| (gate.perk, gate.rank, gate.name.clone())).collect::<Vec<_>>(),
             format!("{:?}", cobj.conditions),
         )));
     }
@@ -728,6 +758,14 @@ fn modification_name(world: &World, omod: u32) -> String {
 /// Whether the player's skill meets a recipe's requirement: `Err` names what is short. The skill code is an
 /// ObScript actor-value code the loaded game resolves to an AVIF; a code that resolves to none cannot be read,
 /// and the craft is blocked rather than let through.
+fn perks_met(world: &World, player: EntityId, gates: &[PerkGate]) -> Result<(), String> {
+    let owned = world.get::<byroredux_core::character::components::Perks>(player);
+    match gates.iter().find(|gate| owned.as_ref().map_or(0, |perks| u32::from(perks.rank(gate.perk))) < gate.rank) {
+        Some(gate) => Err(format!("requires {} rank {}", gate.name, gate.rank)),
+        None => Ok(()),
+    }
+}
+
 fn skill_met(world: &World, player: EntityId, gate: Option<SkillGate>, names: &HashMap<u32, String>) -> Result<(), String> {
     let Some(gate) = gate else { return Ok(()) };
     let form = byroredux_scripting::obscript_actor_values::actor_value_form(world, gate.code as f32)
@@ -1596,6 +1634,44 @@ mod tests {
             assert!(recipes_at(&world, bench).is_empty(), "bench type {bench_type}: the item recipe is not listed");
             assert_eq!(world.resource::<CraftingBook>().workbench(&world, bench.into()).modifies, Some(class));
         }
+    }
+
+    /// Starfield: the industrial (alchemy) bench lists a recipe that makes an inventory item, a `RQPK` perk
+    /// blocks it until the player holds the rank, a ship-module recipe is left out, and a research station is not
+    /// a recipe bench (CRFT-DATA-009, CRFT-GATE-003, CRFT-NG-001).
+    #[test]
+    fn a_starfield_bench_lists_item_recipes_and_gates_perk_ranks() {
+        const PERK: u32 = 0x27CB;
+        const FRAME: u32 = 0x246B;
+        const MODULE: u32 = 0x5000;
+        let bench = |bench_type: u8| {
+            let mut index = EsmIndex { game: GameKind::Starfield, ..Default::default() };
+            for (id, output) in [(RECIPE, FRAME), (RECIPE + 1, MODULE)] {
+                index.recipes.insert(
+                    id,
+                    CobjRecord { form_id: id, created_form: output, workbench_form: COOK_KW, components: vec![(IRON_INGOT, 1)], created_count: 1, required_perks: vec![(PERK, 2)], ..Default::default() },
+                );
+            }
+            index.items.insert(
+                FRAME,
+                byroredux_plugin::esm::records::ItemRecord { form_id: FRAME, common: Default::default(), kind: ItemKind::Misc },
+            );
+            furniture(&mut index, COOKPOT, COOK_KW, bench_type, SKILL_NONE);
+            let (mut world, player) = crafting_world(&index);
+            world.register::<byroredux_core::character::Perks>();
+            let bench = place(&mut world, COOKPOT);
+            give(&mut world, player, IRON_INGOT, 1);
+            (world, player, bench)
+        };
+        let (mut world, player, station) = bench(WorkbenchData::ALCHEMY);
+        let views = recipes_at(&world, station);
+        assert_eq!(views.iter().map(|view| view.form_id).collect::<Vec<_>>(), vec![RECIPE], "the ship module is not listed");
+        assert!(views[0].blocked.as_deref().is_some_and(|reason| reason.ends_with("rank 2")), "{:?}", views[0].blocked);
+        use byroredux_core::character::components::{PerkRank, Perks};
+        world.insert(player, Perks { entries: vec![PerkRank { perk_form_id: PERK, rank: 2 }] });
+        assert!(recipes_at(&world, station)[0].craftable);
+        let (world, _, station) = bench(WorkbenchData::RESEARCH);
+        assert!(recipes_at(&world, station).is_empty());
     }
 
     /// A recipe with `conditions` over an empty ingredient list, at the forge of a `game` load order.

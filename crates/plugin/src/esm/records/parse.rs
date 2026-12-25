@@ -54,7 +54,7 @@ pub const DISPATCH_HANDLED_FOURCCS: &[[u8; 4]] = &[
     *b"COBJ", *b"CONT", *b"CPTH", *b"CREA", *b"CSNO", *b"CSTY", *b"DEBR", *b"DEHY", *b"DIAL",
     *b"DLBR", *b"DOBJ", *b"DOOR", *b"ECZN", *b"EFSH", *b"ENCH", *b"EQUP", *b"EXPL", *b"EYES", *b"FACT", *b"FLOR",
     *b"FLST", *b"FURN", *b"GDRY", *b"GLOB", *b"GMST", *b"GRAS", *b"HAIR", *b"HDPT", *b"HUNG", *b"IDLE",
-    *b"IDLM", *b"IMAD", *b"IMGS", *b"IMOD", *b"INGR", *b"IPCT", *b"IPDS", *b"KEYM", *b"KYWD", *b"LCRT", *b"LCTN",
+    *b"IDLM", *b"IMAD", *b"IMGS", *b"IMOD", *b"INGR", *b"IPCT", *b"IPDS", *b"IRES", *b"KEYM", *b"KYWD", *b"LCRT", *b"LCTN",
     *b"LGTM", *b"LIGH", *b"LMSW", *b"LSCR", *b"LSCT", *b"LTEX", *b"LVLC", *b"LVLI", *b"LVLN", *b"LVSP", *b"MATT", *b"MESG",
     *b"MGEF", *b"MICN", *b"MISC", *b"MOVS", *b"MOVT", *b"MSET", *b"MSTT", *b"MSWP", *b"MTPT", *b"MUSC", *b"MUST", *b"NAVI",
     *b"NAVM", *b"NOTE", *b"NPC_", *b"OMOD", *b"OTFT", *b"PACK", *b"PERK", *b"PKIN", *b"PROJ",
@@ -444,7 +444,7 @@ fn parse_with_reader(mut reader: EsmReader<'_>, remap: Option<FormIdRemap>, opti
                 )?;
             }
             b"WEAP" | b"ARMO" | b"AMMO" | b"MISC" | b"KEYM" | b"ALCH" | b"INGR" | b"BOOK"
-            | b"SCRL" | b"NOTE" | b"OMOD" | b"CMPO" | b"LIGH" | b"APPA" => {
+            | b"SCRL" | b"NOTE" | b"OMOD" | b"CMPO" | b"IRES" | b"LIGH" | b"APPA" => {
                 dispatch_items::dispatch_item_group(
                     &label,
                     &mut reader,

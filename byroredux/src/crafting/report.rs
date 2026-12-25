@@ -230,8 +230,8 @@ pub(crate) fn recipe_entries(index: &EsmIndex, plugin: impl Fn(u32) -> String) -
                 }
             } else if output_type.is_some_and(|typ| PLACEABLE.contains(&typ)) {
                 RecipeStatus::Unsupported("places an object, which crafting does not do (CRFT-NG-001)".to_owned())
-            } else if !matches!(index.game, GameKind::Skyrim | GameKind::Fallout4) {
-                RecipeStatus::Unsupported("this title's recipes are a later phase".to_owned())
+            } else if index.game == GameKind::Starfield && !index.items.contains_key(&cobj.created_form) {
+                RecipeStatus::Unsupported("makes no inventory item, so it is ship or outpost building (CRFT-NG-001)".to_owned())
             } else if cobj.workbench_form == 0 {
                 RecipeStatus::Invalid("names no bench keyword".to_owned())
             } else if let Some(status) = items(&cobj.components, "the ingredient") {
@@ -427,7 +427,7 @@ mod tests {
         let mut starfield = index(GameKind::Starfield);
         starfield.recipes.insert(1, cobj(1, ITEM));
         let entries = recipe_entries(&starfield, |_| String::new());
-        assert!(matches!(status(&entries, 1), RecipeStatus::Unsupported(reason) if reason.contains("later phase")));
+        assert!(matches!(status(&entries, 1), RecipeStatus::Unsupported(reason) if reason.contains("CRFT-NG-001")));
 
         let mut fallout76 = index(GameKind::Fallout76);
         fallout76.recipes.insert(1, cobj(1, ITEM));

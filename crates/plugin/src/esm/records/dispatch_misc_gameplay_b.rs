@@ -193,7 +193,7 @@ pub(super) fn dispatch_misc_gameplay_b_group(
         // #3715 — CNAM (created form) / BNAM (workbench filter) are
         // embedded FormIDs.
         b"COBJ" => extract_records(reader, end, b"COBJ", &mut |fid, subs| {
-            index.recipes.insert(fid, parse_cobj(fid, subs, &remap));
+            index.recipes.insert(fid, parse_cobj(fid, subs, game, &remap));
         })?,
         // RSPJ — Starfield research project record (CRFT-DATA-009).
         // 82 research projects in Starfield.esm; gate equipment recipes via IsResearchComplete.

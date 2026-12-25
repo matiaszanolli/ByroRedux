@@ -379,6 +379,7 @@ pub(super) fn executable(
         return Err("no note list".to_owned());
     }
     skill_met(world, player, recipe.gate, skill_names)?;
+    perks_met(world, player, &recipe.perks)?;
     let health = super::schematics::health(world, player, recipe)?;
     let sourced = sourcing::source(world, player, &demand(world, recipe)?, junk)?;
     if improving {

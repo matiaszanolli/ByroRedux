@@ -33,6 +33,15 @@ pub(super) fn dispatch_item_group(
         });
     }
 
+    if label == b"IRES" {
+        // A Starfield resource is an inventory item that is never placed. The record authors no value or weight
+        // field of its own, so both read 0.
+        return extract_records(reader, end, b"IRES", &mut |fid, subs| {
+            let common = common::CommonItemFields::from_subs_with_remap(subs, &remap);
+            index.items.insert(fid, ItemRecord { form_id: fid, common, kind: ItemKind::Misc });
+        });
+    }
+
     extract_records_with_modl_and_flags(reader, end, label, statics, &mut |fid, flags, subs| {
         let item = match label {
             b"APPA" => {

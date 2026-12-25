@@ -348,7 +348,8 @@ pub(crate) fn parse_bptd_for_game(
 /// `FURN` `WBDT` — what a piece of furniture is as a workbench (CRFT-DATA-009). xEdit
 /// `wbDefinitionsTES5.pas`: a `u8` Bench Type, then an `s8` Uses Skill holding an actor-value index
 /// (-1 none). Fallout 4's `wbDefinitionsFO4.pas` authors the Bench Type and one unused byte, and the shipped data
-/// carries the Bench Type alone, so a one-byte `WBDT` reads with no skill. Starfield's layout is not read by this.
+/// carries the Bench Type alone, so a one-byte `WBDT` reads with no skill. Starfield authors the same one byte, with
+/// two more types in `wbDefinitionsSF1.pas` (Extractor and [`WorkbenchData::RESEARCH`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct WorkbenchData {
     /// Which crafting menu the furniture opens: [`Self::NO_BENCH`], [`Self::CREATE_OBJECT`],
@@ -374,6 +375,8 @@ impl WorkbenchData {
     /// Fallout 4's Power Armor and Robot Mod stations.
     pub const POWER_ARMOR: u8 = 8;
     pub const ROBOT_MOD: u8 = 9;
+    /// Starfield's Research stations.
+    pub const RESEARCH: u8 = 11;
 
     /// The editor id of the skill the bench uses, if it names one of the 18.
     pub fn skill_name(self) -> Option<&'static str> {
@@ -422,8 +425,11 @@ pub struct CobjRecord {
     /// items or `CMPO` components, which the translator resolves to their scrap items (xEdit `wbDefinitionsFO4.pas`,
     /// `RegisterRecordDef(COBJ …)`).
     pub components: Vec<(u32, u32)>,
-    /// How many of the created item one craft yields (1 when absent): Skyrim's `NAM1`, Fallout 4's `INTV`.
+    /// How many of the created item one craft yields (1 when absent): Skyrim's `NAM1`, Fallout 4's `INTV`,
+    /// Starfield's `NNAM`.
     pub created_count: u32,
+    /// Starfield `RQPK` — `(perk, rank)` the player must hold, apart from any condition.
+    pub required_perks: Vec<(u32, u32)>,
     /// Skyrim `CTDA` — the conditions the player must meet to craft it (perk gates such as
     /// `HasPerk`). Empty = always craftable at its bench.
     pub conditions: ConditionList,
@@ -464,8 +470,22 @@ pub struct RspjRecord {
     pub conditions: ConditionList,
 }
 
-/// Width of an `RSPJ` `FVPA` or `RQPK` row: `{form, u32, curve table form}`.
-const RSPJ_ROW_LEN: usize = 12;
+/// Width of a Starfield `FVPA` or `RQPK` row: `{form, u32, curve table form}` (`RQPK` on a `COBJ` leaves the last
+/// four bytes unused).
+const FORM_COUNT_ROW_LEN: usize = 12;
+
+/// `{form, u32}` of each whole Starfield row; a NULL form names nothing.
+fn form_count_rows(data: &[u8], remap: &Option<FormIdRemap>) -> Vec<(u32, u32)> {
+    data.as_chunks::<FORM_COUNT_ROW_LEN>()
+        .0
+        .iter()
+        .filter_map(|row| {
+            let mut r = SubReader::new(row);
+            let id = remap_fid(r.u32_or_default(), remap);
+            (id != 0).then(|| (id, r.u32_or_default()))
+        })
+        .collect()
+}
 
 pub fn parse_rspj(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>) -> RspjRecord {
     let common = CommonNamedFields::from_subs_with_remap(subs, remap);
@@ -476,23 +496,11 @@ pub fn parse_rspj(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>)
         ..Default::default()
     };
     let form = |data: &[u8]| remap_fid(SubReader::new(data).u32_or_default(), remap);
-    // `{form, u32}` of each whole row; a NULL form names nothing.
-    let rows = |data: &[u8]| -> Vec<(u32, u32)> {
-        data.as_chunks::<RSPJ_ROW_LEN>()
-            .0
-            .iter()
-            .filter_map(|row| {
-                let mut r = SubReader::new(row);
-                let id = remap_fid(r.u32_or_default(), remap);
-                (id != 0).then(|| (id, r.u32_or_default()))
-            })
-            .collect()
-    };
     for sub in subs {
         match &sub.sub_type {
             b"BNAM" => out.workbench_keyword = form(&sub.data),
-            b"FVPA" => out.required_items = rows(&sub.data),
-            b"RQPK" => out.required_perks = rows(&sub.data),
+            b"FVPA" => out.required_items = form_count_rows(&sub.data, remap),
+            b"RQPK" => out.required_perks = form_count_rows(&sub.data, remap),
             b"RNAM" => out.required_research.extend(Some(form(&sub.data)).filter(|&id| id != 0)),
             b"CNAM" => out.created_form = form(&sub.data),
             b"NNAM" => out.created_count = SubReader::new(&sub.data).u16_or_default(),
@@ -506,7 +514,11 @@ pub fn parse_rspj(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>)
     out
 }
 
-pub fn parse_cobj(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>) -> CobjRecord {
+///
+/// Starfield (`wbDefinitionsSF1.pas`) keeps `CNAM` / `BNAM` but authors 12-byte `FVPA` and `RQPK` rows and the
+/// yield in `NNAM`. Its `INTV` belongs to a base-form component block, so it is not a yield there.
+pub fn parse_cobj(form_id: u32, subs: &[SubRecord], game: GameKind, remap: &Option<FormIdRemap>) -> CobjRecord {
+    let starfield = game == GameKind::Starfield;
     let mut out = CobjRecord {
         form_id,
         created_count: 1,
@@ -539,6 +551,11 @@ pub fn parse_cobj(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>)
                 }
             }
             // Fallout 4 `FVPA`: an array of `{component form, count u32}`; a row with a short tail is not read.
+            b"FVPA" if starfield => out.components.extend(form_count_rows(&sub.data, remap)),
+            b"RQPK" if starfield => out.required_perks.extend(form_count_rows(&sub.data, remap)),
+            b"NNAM" if starfield => {
+                out.created_count = u32::from(SubReader::new(&sub.data).u16_or_default()).max(1);
+            }
             b"FVPA" => {
                 for row in sub.data.as_chunks::<{ InventoryEntry::WIRE_SIZE }>().0 {
                     let mut r = SubReader::new(row);
@@ -550,7 +567,7 @@ pub fn parse_cobj(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>)
                 }
             }
             b"CTDA" | b"CIS1" | b"CIS2" => push_ctda(sub, remap, &mut out.conditions),
-            b"NAM1" | b"INTV" if sub.data.len() >= COBJ_NAM1_LEN => {
+            b"NAM1" | b"INTV" if !starfield && sub.data.len() >= COBJ_NAM1_LEN => {
                 out.created_count = u32::from(SubReader::new(&sub.data).u16_or_default()).max(1);
             }
             _ => {}
@@ -702,10 +719,10 @@ mod tests {
             sub(b"BNAM", 0x88105u32.to_le_bytes()),
             sub(b"NAM1", 2u16.to_le_bytes()),
         ];
-        let cobj = parse_cobj(0x1, &subs, &None);
+        let cobj = parse_cobj(0x1, &subs, GameKind::Fallout4, &None);
         assert_eq!(cobj.components, vec![(0x5ACE4, 1), (0x800E4, 3)]);
         assert_eq!((cobj.created_form, cobj.workbench_form, cobj.created_count), (0x12EB7, 0x88105, 2));
-        let cobj = parse_cobj(0x2, &subs[..6], &None);
+        let cobj = parse_cobj(0x2, &subs[..6], GameKind::Fallout4, &None);
         assert_eq!(cobj.created_count, 1, "no NAM1 yields one");
     }
 
@@ -723,13 +740,13 @@ mod tests {
             sub(b"BNAM", 0x102152u32.to_le_bytes()),
             sub(b"INTV", [2u8, 0, 7, 0]),
         ];
-        let cobj = parse_cobj(0x1, &subs, &None);
+        let cobj = parse_cobj(0x1, &subs, GameKind::Fallout4, &None);
         assert_eq!(cobj.components, vec![(0x9DCC4, 3), (0x330F8, 3), (0x366C0, 1)]);
         assert_eq!((cobj.created_form, cobj.workbench_form, cobj.created_count), (0x657FE, 0x102152, 2));
-        assert_eq!(parse_cobj(0x2, &subs[..4], &None).created_count, 1, "no INTV yields one");
+        assert_eq!(parse_cobj(0x2, &subs[..4], GameKind::Fallout4, &None).created_count, 1, "no INTV yields one");
         // The same decoder as Skyrim's: a NULL component is dropped and a remap applies to every row.
         let remap = Some(FormIdRemap::regular(2, vec![0]));
-        let cobj = parse_cobj(0x3, &[sub(b"FVPA", rows(&[(0x0100_0001, 4), (0, 9)]))], &remap);
+        let cobj = parse_cobj(0x3, &[sub(b"FVPA", rows(&[(0x0100_0001, 4), (0, 9)]))], GameKind::Fallout4, &remap);
         assert_eq!(cobj.components, vec![(0x0200_0001, 4)]);
     }
 
@@ -1025,7 +1042,7 @@ mod tests {
             sub(b"CNAM", 0x0014_4F10_u32.to_le_bytes()),
             sub(b"BNAM", 0x000A_6001_u32.to_le_bytes()),
         ];
-        let c = parse_cobj(0x0014_F800, &subs, &None);
+        let c = parse_cobj(0x0014_F800, &subs, GameKind::Fallout4, &None);
         assert_eq!(c.editor_id, "RecipeStimpak");
         assert_eq!(c.created_form, 0x0014_4F10);
         assert_eq!(c.workbench_form, 0x000A_6001);
@@ -1251,10 +1268,33 @@ mod remap_tests {
         let c = parse_cobj(
             0x0200_0001,
             &[mk(b"CNAM", 0x0100_1234), mk(b"BNAM", 0x0000_5678)],
+            GameKind::Fallout4,
             &remap,
         );
         assert_eq!(c.created_form, 0x0200_1234, "self-reference remaps");
         assert_eq!(c.workbench_form, 0x0000_5678, "master reference is unchanged");
+    }
+
+    /// The shape of a shipped Starfield recipe: 12-byte component and perk rows, the yield in `NNAM`, and a
+    /// base-form component's `INTV` that is not one.
+    #[test]
+    fn parse_cobj_reads_the_starfield_rows_and_yield() {
+        use crate::esm::records::test_support::sub;
+        let rows = |rows: &[(u32, u32)]| {
+            rows.iter().flat_map(|&(form, n)| [form, n, 0]).flat_map(u32::to_le_bytes).collect::<Vec<u8>>()
+        };
+        let subs = vec![
+            sub(b"INTV", [9u8, 0, 0, 0]),
+            sub(b"BNAM", 0x000A_A209u32.to_le_bytes()),
+            sub(b"FVPA", rows(&[(0x0000_57C7, 1), (0x0000_57D6, 2)])),
+            sub(b"RQPK", rows(&[(0x0027_CBC3, 2)])),
+            sub(b"CNAM", 0x0024_6B6Au32.to_le_bytes()),
+            sub(b"NNAM", [6u8, 0]),
+        ];
+        let cobj = parse_cobj(0x0024_57C1, &subs, GameKind::Starfield, &None);
+        assert_eq!(cobj.components, vec![(0x0000_57C7, 1), (0x0000_57D6, 2)]);
+        assert_eq!(cobj.required_perks, vec![(0x0027_CBC3, 2)]);
+        assert_eq!((cobj.created_form, cobj.workbench_form, cobj.created_count), (0x0024_6B6A, 0x000A_A209, 6));
     }
 
     /// The shipped shape of `Equipment_Research_Backpack_02`, with a second prerequisite and a NULL item row
