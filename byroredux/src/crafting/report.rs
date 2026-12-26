@@ -125,7 +125,7 @@ pub(crate) fn interim_rules(game: &str) -> &'static [InterimRule] {
     const FO4: &[InterimRule] = &[
         rule(7761, "a chemistry or cooking craft awards floor(min(base + mult x the summed value of its ingredients, max)) experience from the master's cooking settings, a community-level rule, scaled by Intelligence as a script's reward is; a weapon or armor modification and a settlement build award none until their amount is sourced; each operation raises the tracked stat named for it"),
         rule(7764, "bench-to-class, swap, removal and other copies follow the crafting design's equipment contract"),
-        rule(7664, "a component shortfall is met by breaking down whole junk items in inventory order, and the surplus returns loose to the inventory; no workshop stock is drawn"),
+        rule(7664, "a component shortfall is met by breaking down the cheapest whole junk items, and the surplus returns loose to the inventory; no workbench or workshop inventory is drawn"),
     ];
     const STARFIELD: &[InterimRule] = &[
         rule(7763, "a recipe shows its authored cost; perks that scale cost or result are not modeled"),

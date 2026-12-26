@@ -366,7 +366,7 @@ fn junk_table(index: &EsmIndex) -> sourcing::JunkTable {
                 let total = yields.entry(scrap).or_insert(0);
                 *total = total.checked_add(count)?;
             }
-            Some((item.form_id, yields.into_iter().collect()))
+            Some((item.form_id, sourcing::Junk { value: item.common.value, yields: yields.into_iter().collect() }))
         })
         .collect()
 }
@@ -692,8 +692,8 @@ fn source_digest(index: &EsmIndex) -> u64 {
     for item in index.items.values().filter(|item| !item.common.attach_parent_slots.is_empty()) {
         total = total.wrapping_add(one((item.form_id, &item.common.keywords, &item.common.attach_parent_slots)));
     }
-    for (item, yields) in junk_table(index) {
-        total = total.wrapping_add(one(("junk", item, yields)));
+    for (item, junk) in junk_table(index) {
+        total = total.wrapping_add(one(("junk", item, junk.value, junk.yields)));
     }
     for value in index.actor_values.values() {
         total = total.wrapping_add(one((value.form_id, &value.full_name)));

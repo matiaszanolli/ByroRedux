@@ -264,18 +264,17 @@ its category; the `RCCT` `DATA` byte does not say so.
 **Material sources** are the actor's inventory for every title. Fallout 4 adds the settlement workshop and junk
 breakdown; the engine keeps no workshop stock, so for now only the inventory is drawn (the CK says the workbench
 is consumed first, then the player: [Constructible Object](https://falloutck.uesp.net/wiki/Constructible_Object)).
-Loose components are spent first. A shortfall of one component is met by breaking down whole junk items that
-author it (`CVPA` rows, each component paid as its scrap item) in the order the inventory stores them, as the
-CK's `RemoveComponents` does; every component of a broken item beyond the need returns loose to the inventory
-(`crafting/sourcing.rs`). The plan names the
-loose spend, the junk broken and the components returned, so a confirm that finds any of them changed re-previews.
+Loose components are spent first. A shortfall is met by breaking down whole junk items that author the missing
+components (`CVPA` rows, each component paid as its scrap item), cheapest by the item's own value first; an item a
+later pick makes unnecessary is left whole, and every component beyond the need returns loose to the inventory
+(`crafting/sourcing.rs`). The plan names the loose spend, the junk broken and the components returned, so a confirm
+that finds any of them changed re-previews.
 
-Retail differs ([corpus §5](crafting-corpus.md#5-fallout-4-starfield-and-fallout-76), traced 2026-12-26): a station
-draws from its own inventory, then the settlement workshop, then the player. Junk is broken cheapest first by the item's
-own value, across the player's and workshop's junk, and an item a later pick makes unnecessary is left whole. The broken
-components, surplus included, stay in the station's inventory. Shipments, featured items and scripted quest parts are
-junk like any other; weapons are never broken. The engine keeps neither a station nor a workshop inventory and still
-follows the §6.1 interim rule above. Supply lines, quest objects and the order among equal values are untraced (#7664).
+That junk choice follows retail ([corpus §5](crafting-corpus.md#5-fallout-4-starfield-and-fallout-76), traced
+2026-12-26). The rest of the retail rule does not yet hold here, since the engine keeps neither a workbench nor a
+workshop inventory: retail draws from the station's own inventory, then the settlement workshop, then the player, and
+leaves the broken components, surplus included, in the station's inventory. Supply lines, quest objects and the order
+among equal values are untraced (#7664); the engine takes equal values in stored order.
 
 ## 8. Modify operations: the equipment contract
 

@@ -1,6 +1,6 @@
 //! The Fallout 4 cost and surplus ledger (crafting-support PRD CRFT-TXN-005, interim rule §6.1, #7664): loose
-//! components first, then whole junk items in inventory order, and what a broken item gives beyond the need
-//! comes back loose.
+//! components first, then the cheapest whole junk items, and what a broken item gives beyond the need comes back
+//! loose.
 
 use super::*;
 use crate::crafting::transaction::{confirm_with, preview, Confirmation, Hooks};
@@ -112,17 +112,57 @@ fn a_shortfall_breaks_a_junk_item_and_the_surplus_returns() {
     assert_eq!(held_now(&world, player), [0, 1, 0, 0, 1]);
 }
 
-/// Junk is taken in the order the inventory stores it, whole items at a time.
+/// Sets what the clock and the wrench are worth, before the catalog is built.
+fn priced(clock: u32, wrench: u32) -> impl FnOnce(&mut EsmIndex) {
+    move |index| {
+        index.items.get_mut(&CLOCK).unwrap().common.value = clock;
+        index.items.get_mut(&WRENCH).unwrap().common.value = wrench;
+    }
+}
+
+/// What a craft costing `steel` breaks down, for a player given `held` in that order and no loose components.
+fn breaks(steel: u32, clock: u32, wrench: u32, held: &[u32]) -> Vec<(u32, u32)> {
+    let (mut world, player, station) = bench_with(steel, 0, "WorkbenchCooking", priced(clock, wrench));
+    for &item in held {
+        give(&mut world, player, item, 1);
+    }
+    preview(&world, RECIPE, station).unwrap().0.breakdown
+}
+
+/// The cheapest junk is broken first, wherever it sits in the inventory, whichever yields more.
 #[test]
-fn junk_is_broken_in_inventory_order() {
-    let (mut world, player, station) = kitchen(2, 0);
-    give(&mut world, player, CLOCK, 1);
+fn the_cheapest_junk_is_broken_first() {
+    for held in [[CLOCK, WRENCH], [WRENCH, CLOCK]] {
+        assert_eq!(breaks(1, 3, 5, &held), vec![(CLOCK, 1)], "{held:?}");
+        assert_eq!(breaks(1, 5, 3, &held), vec![(WRENCH, 1)], "{held:?}");
+    }
+}
+
+/// Junk of equal value is taken in the order the inventory stores it.
+#[test]
+fn junk_of_equal_value_is_taken_in_stored_order() {
+    assert_eq!(breaks(1, 4, 4, &[CLOCK, WRENCH]), vec![(CLOCK, 1)]);
+    assert_eq!(breaks(1, 4, 4, &[WRENCH, CLOCK]), vec![(WRENCH, 1)]);
+}
+
+/// A cheap item that a later, larger pick makes unnecessary is left whole; when both are needed, both go.
+#[test]
+fn a_pick_the_later_junk_makes_unnecessary_is_left_whole() {
+    assert_eq!(breaks(2, 3, 5, &[CLOCK, WRENCH]), vec![(WRENCH, 1)]);
+    assert_eq!(breaks(4, 3, 5, &[CLOCK, WRENCH]), vec![(WRENCH, 1), (CLOCK, 1)]);
+}
+
+/// Several of one junk item are broken as whole items, and the surplus of the last comes back.
+#[test]
+fn several_junk_items_are_broken_and_the_surplus_returns() {
+    let (mut world, player, station) = bench_with(5, 0, "WorkbenchCooking", priced(1, 9));
     give(&mut world, player, WRENCH, 2);
+    give(&mut world, player, CLOCK, 1);
     let (plan, _) = preview(&world, RECIPE, station).unwrap();
-    assert_eq!(plan.breakdown, vec![(WRENCH, 1), (CLOCK, 1)], "the clock first (1 steel), the wrench for the other");
-    assert_eq!(plan.returns, vec![(STEEL_SCRAP, 2), (RUBBER_SCRAP, 1)]);
+    assert_eq!(plan.breakdown, vec![(WRENCH, 2)], "two wrenches cover all five steel, so the clock stays");
+    assert_eq!(plan.returns, vec![(STEEL_SCRAP, 1), (RUBBER_SCRAP, 2)]);
     make(&world, station).unwrap();
-    assert_eq!(held_now(&world, player), [2, 1, 1, 0, 1]);
+    assert_eq!(held_now(&world, player), [1, 2, 0, 1, 1]);
 }
 
 /// A broken item's other components cover another component's shortfall in the same craft.
@@ -180,8 +220,8 @@ fn a_failed_commit_leaves_the_junk_and_the_retry_breaks_it_once() {
 fn the_catalog_lists_junk_by_what_it_yields() {
     let (world, _, _) = kitchen(1, 0);
     let book = world.resource::<CraftingBook>();
-    assert_eq!(book.junk.get(&WRENCH), Some(&vec![(STEEL_SCRAP, 3), (RUBBER_SCRAP, 1)]));
-    assert_eq!(book.junk.get(&CLOCK), Some(&vec![(STEEL_SCRAP, 1)]));
+    assert_eq!(book.junk.get(&WRENCH).map(|junk| &junk.yields), Some(&vec![(STEEL_SCRAP, 3), (RUBBER_SCRAP, 1)]));
+    assert_eq!(book.junk.get(&CLOCK).map(|junk| &junk.yields), Some(&vec![(STEEL_SCRAP, 1)]));
     assert!(!book.junk.contains_key(&TOY));
 }
 
