@@ -626,6 +626,15 @@ first read 12 promotions, 5 evictions and churn 5; see §7.2 for what changed.
   the session's starting commit `022d692bd` built separately, so that owner
   is not the texture work's and the A9 criterion ("passes with the new
   owner") is met for the owner and open for the script.
+- **FO4 A9 passes** (`59fc63a87`, 2026-12-26): `BYRO_VALIDATION=1
+  docs/smoke-tests/m-exteriors.sh fo4 soak`, the whole script, on a release
+  build with no settings file (streaming `auto`, derived budget 3 964 MiB).
+  Zero `VUID-` or `SYNC-HAZARD` messages; ownership reclaimed over five
+  cycles, `physics_bodies` included (#6632 is fixed). `texture_resident_bytes`
+  read 589 688 320, 595 282 944, 597 902 336, 596 419 072 and 597 814 784:
+  1.4 % above the first sample at the end, but not rising on every cycle, so
+  TXS-TEL-003's check passes. 3 513 promotions, 2 373 demotions, 0 evictions,
+  0 declines. The 11-04 failure recorded above is superseded.
 - **FNV `p5-soak.sh`** (A10), 30 minutes, streaming on at a pinned 96 MiB:
   105 cycles, no crash, stuck transition or control loss; session-peak 16.6
   MiB above floors+whole against the 96 MiB budget; 2 150 promotions, 0
