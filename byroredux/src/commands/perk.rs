@@ -6,6 +6,49 @@ use byroredux_scripting::perk_entry_points::{
     compose_entry_point_traced, hook, hooks, HookState, PerkEntryTable, SkipReason,
 };
 
+/// `perk.add <perk> [rank]` — give the player a perk at a rank, skipping every take requirement, as a script's
+/// `AddPerk` does (PERK-GATE-005). A diagnostic door for driving perk-gated content, such as Starfield research.
+pub(crate) struct PerkAddCommand;
+
+impl ConsoleCommand for PerkAddCommand {
+    fn name(&self) -> &str {
+        "perk.add"
+    }
+
+    fn description(&self) -> &str {
+        "Give the player a perk, skipping its requirements (usage: perk.add <perk formid> [rank=1])"
+    }
+
+    fn execute(&self, world: &World, args: &str) -> CommandOutput {
+        use byroredux_core::character::components::{PerkRank, Perks};
+        let usage = "usage: perk.add <perk formid> [rank=1]";
+        let mut parts = args.split_whitespace();
+        let Some(perk) = parts.next().and_then(parse_console_form_id) else {
+            return CommandOutput::error(usage);
+        };
+        let rank = match parts.next().map(str::parse::<u8>) {
+            None => 1,
+            Some(Ok(rank)) if rank > 0 => rank,
+            Some(_) => return CommandOutput::error(usage),
+        };
+        let Some(player) = crate::systems::PlayerEntity::get(world) else {
+            return CommandOutput::error("perk.add: no player");
+        };
+        let Some(mut perks) = world.query_mut::<Perks>() else {
+            return CommandOutput::error("perk.add: no perk storage");
+        };
+        if perks.get_mut(player).is_none() {
+            perks.insert(player, Perks::default());
+        }
+        let owned = perks.get_mut(player).expect("present or inserted");
+        match owned.entries.iter_mut().find(|entry| entry.perk_form_id == perk) {
+            Some(entry) => entry.rank = rank,
+            None => owned.entries.push(PerkRank { perk_form_id: perk, rank }),
+        }
+        CommandOutput::line(format!("perk.add: {perk:08X} rank {rank}"))
+    }
+}
+
 /// `perk.hooks [consumed|pending|blocked|inert]` — the hook catalog for the loaded dialect, one line per hook
 /// with its state (PERK-DX-002).
 pub(crate) struct PerkHooksCommand;

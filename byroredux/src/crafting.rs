@@ -262,7 +262,9 @@ impl Workbench {
             _ => return None,
         };
         let researches = game == GameKind::Starfield && data.bench_type == WorkbenchData::RESEARCH;
-        Some(Self { improves, skill: data.skill_name(), modifies, researches })
+        // The skill table `WBDT` indexes is Skyrim's and later; Starfield's byte is not read as one.
+        let skill = data.skill_name().filter(|_| game != GameKind::Starfield);
+        Some(Self { improves, skill, modifies, researches })
     }
 }
 
@@ -1821,6 +1823,18 @@ mod tests {
         // A partial contribution takes what is held, up to the need, and completes nothing.
         give(&mut world, player, IRON_INGOT, 5);
         give(&mut world, player, LEATHER, 1);
+        // A contribution whose material goes between the plan and the spend records nothing (CRFT-TXN-002).
+        {
+            use super::transaction::{confirm_with, preview, Hooks};
+            let (_, ticket) = preview(&world, PROJECT, lab).unwrap();
+            let lose = |world: &World| {
+                byroredux_scripting::remove_items_unannounced(world, player, LEATHER, 1, None);
+            };
+            let hooks = Hooks { after_output: Some(&lose), ..Default::default() };
+            assert!(confirm_with(&world, ticket, &hooks).is_err());
+            assert_eq!(*world.resource::<ResearchState>(), ResearchState::default());
+            assert_eq!((count(&world, IRON_INGOT), count(&world, LEATHER)), (5, 1));
+        }
         craft(&world, PROJECT, lab).unwrap();
         assert_eq!((count(&world, IRON_INGOT), count(&world, LEATHER)), (2, 0));
         assert!(!world.resource::<ResearchState>().is_complete(PROJECT));

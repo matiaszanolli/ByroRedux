@@ -230,6 +230,7 @@ pub(crate) fn build_command_registry() -> CommandRegistry {
     registry.register(PackAmbientCommand);
     registry.register(PerkHooksCommand);
     registry.register(PerkComposeCommand);
+    registry.register(PerkAddCommand);
     registry.register(InvEquipCommand);
     registry.register(InventoryStatusCommand);
     registry.register(BookStatusCommand);

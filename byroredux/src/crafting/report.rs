@@ -148,6 +148,7 @@ pub(crate) fn interim_rules(game: &str) -> &'static [InterimRule] {
 /// the plugin files; without it a recipe naming one reads as naming nothing. Call it before [`recipe_entries`].
 /// `paths` are the plugin files in load order, parallel to `order`.
 pub(crate) fn index_unrouted_references(index: &mut EsmIndex, order: &LoadOrder, paths: &[String]) -> anyhow::Result<()> {
+    let research = index.research_projects.values().flat_map(|project| project.required_items.iter().map(|&(form, _)| form));
     let cobj = index.recipes.values().flat_map(|cobj| {
         std::iter::once(cobj.created_form).chain(cobj.components.iter().map(|&(form, _)| form))
     });
@@ -155,7 +156,7 @@ pub(crate) fn index_unrouted_references(index: &mut EsmIndex, order: &LoadOrder,
         std::iter::once(rcpe.category).chain(rcpe.ingredients.iter().chain(&rcpe.outputs).map(|&(form, _)| form))
     });
     let unknown: HashSet<u32> =
-        cobj.chain(rcpe).filter(|&form| form != 0 && !index.record_types.contains_key(&form)).collect();
+        cobj.chain(rcpe).chain(research).filter(|&form| form != 0 && !index.record_types.contains_key(&form)).collect();
     if !unknown.is_empty() {
         index.record_types.extend(crate::commands::plugins::unrouted_record_types(order, paths, &unknown)?);
     }
@@ -268,6 +269,24 @@ pub(crate) fn recipe_entries(index: &EsmIndex, plugin: impl Fn(u32) -> String) -
             RecipeStatus::Supported
         };
         entries.insert((rcpe.form_id, 0), ("RCPE", rcpe.editor_id.clone(), status));
+    }
+    // Starfield research projects: a catalog entry at the benches that carry their keyword.
+    let stations: HashSet<u32> = book.bench_keywords.values().flatten().copied().collect();
+    for project in index.research_projects.values() {
+        let status = if project.workbench_keyword == 0 {
+            RecipeStatus::Invalid("names no bench keyword".to_owned())
+        } else if !stations.contains(&project.workbench_keyword) {
+            RecipeStatus::Invalid(format!("no bench carries keyword {:08X}", project.workbench_keyword))
+        } else if let Some(status) = items(&project.required_items, "the ingredient") {
+            status
+        } else if let Some(&missing_project) = project.required_research.iter().find(|form| !index.research_projects.contains_key(form)) {
+            missing("the required research", missing_project)
+        } else if let Some(reason) = unmodeled(&project.conditions) {
+            RecipeStatus::Unsupported(reason)
+        } else {
+            RecipeStatus::Supported
+        };
+        entries.insert((project.form_id, 0), ("RSPJ", project.editor_id.clone(), status));
     }
     // Fallout 3's workbench scripts, a row per branch (CRFT-DATA-008). A declined branch keeps its ObScript route.
     for (script, branches) in super::schematics::workbenches(index).scripts {
@@ -434,6 +453,25 @@ mod tests {
         fallout76.recipes.insert(1, cobj(1, ITEM));
         let entries = recipe_entries(&fallout76, |_| String::new());
         assert!(matches!(status(&entries, 1), RecipeStatus::Unsupported(reason) if reason.contains("CRFT-NG-003")));
+    }
+
+    /// Starfield: a research project and a weapon modification are catalog entries with a status; a project
+    /// naming a missing prerequisite, or a keyword no bench carries, is invalid (CRFT-DATA-004).
+    #[test]
+    fn starfield_research_and_modifications_carry_a_status() {
+        use byroredux_plugin::esm::records::misc::RspjRecord;
+        const LAB_KW: u32 = 0x77B0;
+        let mut starfield = index(GameKind::Starfield);
+        starfield.placed_object_keywords.insert(BENCH, vec![LAB_KW]);
+        starfield.workbenches.insert(BENCH, WorkbenchData { bench_type: WorkbenchData::RESEARCH, uses_skill: -1 });
+        for (id, keyword, requires) in [(1, LAB_KW, Vec::new()), (2, LAB_KW, vec![0x999]), (3, 0x999, Vec::new())] {
+            let project = RspjRecord { form_id: id, workbench_keyword: keyword, required_items: vec![(ITEM, 1)], required_research: requires, ..Default::default() };
+            starfield.research_projects.insert(id, project);
+        }
+        let entries = recipe_entries(&starfield, |_| String::new());
+        assert_eq!(status(&entries, 1), &RecipeStatus::Supported);
+        assert!(matches!(status(&entries, 2), RecipeStatus::Invalid(reason) if reason.contains("required research")));
+        assert!(matches!(status(&entries, 3), RecipeStatus::Invalid(reason) if reason.contains("no bench carries")));
     }
 
     /// Fallout 4: an item recipe at a stove is supported; a workshop placement and a modification are each

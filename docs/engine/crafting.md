@@ -399,7 +399,9 @@ list once complete. One confirm gives everything held that is still needed
 event, stat or experience. Progress is `ResearchState` (saved, stable
 FormIDs); `IsResearchComplete` reads it, and `GetPerkRank` the perks. The
 console door is `craft list` / `craft make <project>` at a research bench.
-Preflight does not yet report projects.
+Preflight lists each project
+as an `RSPJ` entry. `perk.add <perk> [rank]` gives a rank for driving a gated
+project.
 
 ## 10. Consequences and rewards
 
@@ -408,6 +410,10 @@ progression reward once, from the per-title table
 ([corpus §6](crafting-corpus.md#6-per-title-reward-table)). The credited skill
 is the station's (CRFT-DATA-009). The Story Manager's `CRFT` event is the
 Skyrim event today (`raise_craft_story_event`). A refusal emits nothing.
+
+**Not built: Starfield's perk challenges.** Its progression is perk **Craft**
+activities rather than experience (corpus §6). The engine does not read the
+`PERK` activity tracker, so a Starfield craft counts toward no challenge.
 
 Where no source names a rule, the corpus states an interim and the design
 follows it: no XP outside Skyrim, Fallout 4's chemistry and cooking crafts and Fallout 3's misc stat; one tracked-stat

@@ -352,7 +352,7 @@ commands were unreachable from `byro-dbg` because `tex.missing` parsed as
 
 The console commands are registered in `byroredux/src/commands/mod.rs`
 (`build_command_registry()`) plus the save/load implementations in
-`byroredux/src/save_io.rs`. Current registered commands (**218**) grouped by
+`byroredux/src/save_io.rs`. Current registered commands (**219**) grouped by
 purpose:
 
 **FormID arguments are hex**, bare or `0x`-prefixed: `quest.show 18B4B`, `quest.show
@@ -506,6 +506,7 @@ levelup [skill <Skill> <n> | perk <perk_hex> | xp <n>] → show / spend the bank
 pack.ambient [entity|.]     → why an actor runs its package: its list in priority order with schedule / conditions / install-or-decline result, the flag that keeps a closed window open (`kept`) or the Once Per Day hours a package is blocked for (`blocked`), and its walk source; no argument lists every ambient actor (AIP-DX-001/-005/-006)
 perk.hooks [consumed|pending|blocked|inert] → the perk entry-point catalog for the loaded game, one line per hook with its state and call site (PERK-DX-002)
 perk.compose <hook> <base> [entity|player|.] → compose a value through one perk hook: the result, each applied entry with the running value, and each held entry that did not apply with why (PERK-DX-001, -003)
+perk.add <perk> [rank]      → give the player a perk at a rank, skipping its requirements (a diagnostic door for perk-gated content)
 inv.equip <form_id> [left]  → toggle a player row's equipment state through the native menu's canonical action; `left` wields a one-handed weapon in the left hand (Hand Equipment)
 settings.status             → report loaded gameplay settings
 setav / modav               → inspect or mutate an actor value
