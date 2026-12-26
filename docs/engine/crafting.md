@@ -271,10 +271,15 @@ later pick makes unnecessary is left whole, and every component beyond the need 
 that finds any of them changed re-previews.
 
 That junk choice follows retail ([corpus §5](crafting-corpus.md#5-fallout-4-starfield-and-fallout-76), traced
-2026-12-26). The rest of the retail rule does not yet hold here, since the engine keeps neither a workbench nor a
-workshop inventory: retail draws from the station's own inventory, then the settlement workshop, then the player, and
-leaves the broken components, surplus included, in the station's inventory. Supply lines, quest objects and the order
-among equal values are untraced (#7664); the engine takes equal values in stored order.
+2026-12-26), including its two cases with two components short. The rest of the retail rule does not yet hold here:
+
+- The engine keeps no workbench or workshop inventory and follows no supply line. Retail draws from the station's own
+  inventory, then the settlement workshop, then supply-linked workshops, then the player, and leaves the broken
+  components, surplus included, in the station's inventory.
+- The engine does not tell quest objects apart. Retail counts a quest object's components but never breaks it; here it
+  is ordinary junk, and a cheap one is broken early.
+
+The order among junk of equal value is untraced (#7664); the engine takes equal values in stored order.
 
 ## 8. Modify operations: the equipment contract
 
