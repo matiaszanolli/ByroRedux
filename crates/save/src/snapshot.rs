@@ -757,7 +757,10 @@ pub const FORMAT_MAGIC: &[u8; 8] = b"BYRSAVE\0";
 ///
 /// v162 -> v163 (#7659): a new resource column, `ResearchState` (what each Starfield research project has been
 /// given and which are complete; stable FormIDs). A v162 save never held it.
-pub const FORMAT_MAJOR: u16 = 163;
+///
+/// v163 -> v164 (#7664): `QuestAliasInjectionState` gained the required `taken_quest_objects`, the quest objects
+/// the player picked up (stable FormIDs). A v163 save cannot tell them from ordinary copies.
+pub const FORMAT_MAJOR: u16 = 164;
 /// Additive-format version. Bumped when fields are added compatibly.
 pub const FORMAT_MINOR: u16 = 0;
 

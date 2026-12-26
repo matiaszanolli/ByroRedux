@@ -2083,12 +2083,21 @@ fn created_object_in_alias_grants_its_item_once() {
         [QustRecord {
             form_id: QUEST,
             aliases: vec![
+                // A Quest Object reference alias whose own CNTO item is no quest object.
                 QuestAlias {
                     alias_id: 1,
                     fill_type: Some(AliasFillType::ForcedReference(0xA1)),
+                    flags: byroredux_plugin::esm::records::AliasFlags(byroredux_plugin::esm::records::ALIAS_FLAG_QUEST_OBJECT),
+                    injected: byroredux_plugin::esm::records::AliasInjectedData {
+                        inventory: vec![(0xCB, 1)],
+                        ..Default::default()
+                    },
                     ..Default::default()
                 },
-                created(2, 0xC9, 0x8000),      // the boss's key: In
+                QuestAlias {
+                    flags: byroredux_plugin::esm::records::AliasFlags(byroredux_plugin::esm::records::ALIAS_FLAG_QUEST_OBJECT),
+                    ..created(2, 0xC9, 0x8000) // the boss's key: In
+                },
                 created(3, 0xCA, 0x0000),      // At: a spawn, not modeled
                 created(4, 0xDEAD_BEEF, 0x8000), // a leveled list: not an item form
             ],
@@ -2106,7 +2115,9 @@ fn created_object_in_alias_grants_its_item_once() {
         .iter()
         .map(|stack| (stack.base_form_id, stack.count))
         .collect();
-    assert_eq!(items, vec![(0xC9, 1)], "granted once, In only, item forms only");
+    assert_eq!(items, vec![(0xC9, 1), (0xCB, 1)], "granted once, In only, item forms only");
+    // #7664 — the created key is a quest object wherever it ends up; the alias's CNTO item is not.
+    assert_eq!(crate::quest_object_items(&world), HashMap::from([(0xC9, 1)]));
     let bindings = world.resource::<SceneActorBindings>();
     assert_eq!(
         bindings.resolve(crate::QuestFormId(QUEST), 2),

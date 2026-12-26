@@ -267,17 +267,18 @@ is consumed first, then the player: [Constructible Object](https://falloutck.ues
 Loose components are spent first. A shortfall is met by breaking down whole junk items that author the missing
 components (`CVPA` rows, each component paid as its scrap item), cheapest by the item's own value first; an item a
 later pick makes unnecessary is left whole, and every component beyond the need returns loose to the inventory
-(`crafting/sourcing.rs`). The plan names the loose spend, the junk broken and the components returned, so a confirm
-that finds any of them changed re-previews.
+(`crafting/sourcing.rs`). A running quest's quest objects are never broken down: a pickup by the player off a
+reference a Quest Object alias holds is remembered and saved, and an item such an alias creates straight into an
+inventory is already in the alias grant ledger. The count is per base form, so while the quest runs an ordinary copy
+is also kept if the quest's own is elsewhere. The plan names the loose spend, the junk broken and the components
+returned, so a confirm that finds any of them changed re-previews.
 
-That junk choice follows retail ([corpus §5](crafting-corpus.md#5-fallout-4-starfield-and-fallout-76), traced
-2026-12-26), including its two cases with two components short. The rest of the retail rule does not yet hold here:
-
-- The engine keeps no workbench or workshop inventory and follows no supply line. Retail draws from the station's own
-  inventory, then the settlement workshop, then supply-linked workshops, then the player, and leaves the broken
-  components, surplus included, in the station's inventory.
-- The engine does not tell quest objects apart. Retail counts a quest object's components but never breaks it; here it
-  is ordinary junk, and a cheap one is broken early.
+That junk choice and the quest-object exclusion follow retail
+([corpus §5](crafting-corpus.md#5-fallout-4-starfield-and-fallout-76), traced 2026-12-26), including its two cases
+with two components short. The rest of the retail rule does not yet hold here: the engine keeps no workbench or
+workshop inventory and follows no supply line. Retail draws from the station's own inventory, then the settlement
+workshop, then supply-linked workshops, then the player, and leaves the broken components, surplus included, in the
+station's inventory.
 
 The order among junk of equal value is untraced (#7664); the engine takes equal values in stored order.
 

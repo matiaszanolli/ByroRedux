@@ -2,7 +2,7 @@
 //!
 //! A recipe's materials are the loose components the player holds. A shortfall is met by breaking down whole junk
 //! items, cheapest by the item's own value first, and an item a later pick makes unnecessary is left whole, as the
-//! retail traces for #7664 show (corpus §5). Retail also draws from the workbench's and the settlement workshop's
+//! retail traces for #7664 show (corpus §5). A running quest's quest objects are never broken. Retail also draws from the workbench's and the settlement workshop's
 //! inventories and leaves a surplus at the bench; the engine keeps neither, so the player's inventory is the only
 //! source and every component of a broken item beyond the need comes back to it loose.
 
@@ -54,6 +54,8 @@ pub(super) fn source(world: &World, player: EntityId, demand: &[(u32, u32)], jun
     let mut broken: BTreeMap<u32, u32> = BTreeMap::new();
     let mut credit: BTreeMap<u32, u32> = BTreeMap::new();
     if !short.is_empty() {
+        let kept = byroredux_scripting::quest_object_items(world);
+        let breakable = |item: u32| held(item).saturating_sub(kept.get(&item).copied().unwrap_or(0));
         // An item the recipe itself asks for is not broken. The sort is stable, so equal values keep the order the
         // inventory stores them in; retail's order among equal values is not known.
         let mut candidates: Vec<(u32, &Junk)> = Vec::new();
@@ -75,7 +77,7 @@ pub(super) fn source(world: &World, player: EntityId, demand: &[(u32, u32)], jun
                     short.iter().any(|&(component, missing)| component == part && credit.get(&part).copied().unwrap_or(0) < missing)
                 })
             };
-            for _ in 0..held(item) {
+            for _ in 0..breakable(item) {
                 if !wanted(&credit) {
                     break;
                 }

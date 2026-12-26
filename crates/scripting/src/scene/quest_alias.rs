@@ -18,7 +18,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use byroredux_plugin::esm::records::condition::event_data_slot;
 use byroredux_plugin::esm::records::{
     AliasFillType, QuestAlias, QustRecord, ALIAS_FLAG_ALLOW_CLEARED, ALIAS_FLAG_ALLOW_DEAD,
-    ALIAS_FLAG_ALLOW_RESERVED, ALIAS_FLAG_ALLOW_REUSE, ALIAS_FLAG_CLOSEST, ALIAS_FLAG_RESERVES,
+    ALIAS_FLAG_ALLOW_RESERVED, ALIAS_FLAG_ALLOW_REUSE, ALIAS_FLAG_CLOSEST, ALIAS_FLAG_QUEST_OBJECT,
+    ALIAS_FLAG_RESERVES,
 };
 
 use super::{register, SceneActorBindings};
@@ -107,6 +108,11 @@ pub struct QuestAliasInjectionState {
     /// reference still grants there because its reference FormID differs.
     #[cfg_attr(feature = "save", serde(with = "stable_grants"))]
     inventory_grants: HashSet<(QuestFormId, i32, u32, u32, u32)>,
+    /// `(quest, alias, item)` the player took off a reference a Quest Object
+    /// alias held. An inventory keeps only the base form, so this is what tells
+    /// the quest's copy from an ordinary one ([`quest_object_items`]).
+    #[cfg_attr(feature = "save", serde(with = "stable_taken"))]
+    taken_quest_objects: HashSet<(QuestFormId, i32, u32)>,
 }
 
 impl Resource for QuestAliasInjectionState {}
@@ -1629,31 +1635,7 @@ pub fn running_alias_flags_of_entity_in(
     flags_mask: u32,
     stages: Option<&QuestStageState>,
 ) -> u32 {
-    let flagged: Vec<(QuestFormId, i32, u32)> = match world.try_resource::<SceneQuestAliasRegistry>()
-    {
-        Some(registry) => registry
-            .aliases
-            .iter()
-            .flat_map(|(quest, aliases)| {
-                aliases
-                    .iter()
-                    .filter(|alias| alias.flags.0 & flags_mask != 0)
-                    .map(|alias| (*quest, alias.alias_id, alias.flags.0 & flags_mask))
-            })
-            .collect(),
-        None => return 0,
-    };
-    if flagged.is_empty() {
-        return 0;
-    }
-    let bound: Vec<(QuestFormId, u32)> = match world.try_resource::<SceneActorBindings>() {
-        Some(bindings) => flagged
-            .into_iter()
-            .filter(|(quest, alias_id, _)| bindings.resolve(*quest, *alias_id) == Some(entity))
-            .map(|(quest, _, flags)| (quest, flags))
-            .collect(),
-        None => return 0,
-    };
+    let bound = flagged_aliases_bound_to(world, entity, flags_mask);
     if bound.is_empty() {
         return 0;
     }
@@ -1667,8 +1649,92 @@ pub fn running_alias_flags_of_entity_in(
     };
     bound
         .into_iter()
-        .filter(|(quest, _)| stages.is_none_or(|stages| stages.is_running(*quest)))
-        .fold(0, |union, (_, flags)| union | flags)
+        .filter(|(quest, ..)| stages.is_none_or(|stages| stages.is_running(*quest)))
+        .fold(0, |union, (.., flags)| union | flags)
+}
+
+/// `(quest, alias, flags)` for every alias carrying a `flags_mask` bit that
+/// binds `entity`, running or not. Guards are each taken and released alone.
+fn flagged_aliases_bound_to(world: &World, entity: EntityId, flags_mask: u32) -> Vec<(QuestFormId, i32, u32)> {
+    let flagged: Vec<(QuestFormId, i32, u32)> = match world.try_resource::<SceneQuestAliasRegistry>()
+    {
+        Some(registry) => registry
+            .aliases
+            .iter()
+            .flat_map(|(quest, aliases)| {
+                aliases
+                    .iter()
+                    .filter(|alias| alias.flags.0 & flags_mask != 0)
+                    .map(|alias| (*quest, alias.alias_id, alias.flags.0 & flags_mask))
+            })
+            .collect(),
+        None => return Vec::new(),
+    };
+    if flagged.is_empty() {
+        return Vec::new();
+    }
+    match world.try_resource::<SceneActorBindings>() {
+        Some(bindings) => flagged
+            .into_iter()
+            .filter(|(quest, alias_id, _)| bindings.resolve(*quest, *alias_id) == Some(entity))
+            .collect(),
+        None => Vec::new(),
+    }
+}
+
+/// Record that the player took `item` off `entity`, for every Quest Object alias
+/// binding it. Whether the quest is running is read later, by
+/// [`quest_object_items`].
+pub fn note_quest_object_taken(world: &World, entity: EntityId, item: u32) {
+    let bound = flagged_aliases_bound_to(world, entity, ALIAS_FLAG_QUEST_OBJECT);
+    if bound.is_empty() {
+        return;
+    }
+    if let Some(mut state) = world.try_resource_mut::<QuestAliasInjectionState>() {
+        state.taken_quest_objects.extend(bound.into_iter().map(|(quest, alias, _)| (quest, alias, item)));
+    }
+}
+
+/// How many copies of each base form running quests hold as quest objects: the
+/// ones the player took off a Quest Object alias's reference, and the ones such
+/// an alias created straight into an inventory. Retail never breaks a quest
+/// object down for its components (#7664, crafting corpus §5).
+///
+/// Counts follow the base form, not the holder: while the quest runs, an
+/// ordinary copy the player holds is kept too if the quest's own is elsewhere.
+pub fn quest_object_items(world: &World) -> HashMap<u32, u32> {
+    let (taken, granted) = match world.try_resource::<QuestAliasInjectionState>() {
+        Some(state) => (
+            state.taken_quest_objects.clone(),
+            state.inventory_grants.iter().map(|&(quest, alias, _, item, _)| (quest, alias, item)).collect::<Vec<_>>(),
+        ),
+        None => return HashMap::new(),
+    };
+    let mut held: HashSet<(QuestFormId, i32, u32)> = HashSet::new();
+    if let Some(registry) = world.try_resource::<SceneQuestAliasRegistry>() {
+        let quest_object = |quest: QuestFormId, alias_id: i32| {
+            registry
+                .aliases_of(quest)
+                .and_then(|aliases| aliases.iter().find(|alias| alias.alias_id == alias_id))
+                .filter(|alias| alias.flags.has(ALIAS_FLAG_QUEST_OBJECT))
+        };
+        held.extend(taken.into_iter().filter(|&(quest, alias, _)| quest_object(quest, alias).is_some()));
+        // The grant ledger also holds an alias's CNTO items, which are no quest
+        // objects: only what the alias itself created counts.
+        held.extend(granted.into_iter().filter(|&(quest, alias, item)| {
+            quest_object(quest, alias).is_some_and(|alias| {
+                matches!(alias.fill_type, Some(AliasFillType::CreatedObject { base, create_mode, .. }) if base == item && create_mode & CREATE_IN != 0)
+            })
+        }));
+    }
+    let stages = world.try_resource::<QuestStageState>();
+    let mut counts = HashMap::new();
+    for (quest, _, item) in held {
+        if stages.as_ref().is_none_or(|stages| stages.is_running(quest)) {
+            *counts.entry(item).or_insert(0) += 1;
+        }
+    }
+    counts
 }
 
 /// Alias definitions copied out under the `SceneQuestAliasRegistry` guard
@@ -1798,6 +1864,38 @@ pub(super) fn register_saved(registry: &mut byroredux_save::SaveRegistry) {
     // already-saved inventory stacks. Faction bookkeeping inside this
     // resource is serde-skipped and re-derived from static QUST data.
     registry.register_resource::<QuestAliasInjectionState>("QuestAliasInjectionState");
+}
+
+/// The taken quest objects saved with their quest and item as stable identities (LMC-SAV-002..004); an entry
+/// naming an absent plugin's form is dropped.
+#[cfg(feature = "save")]
+mod stable_taken {
+    use std::collections::HashSet;
+
+    use byroredux_core::stable_form_id::{SavedForm, StableForms};
+    use serde::{Deserialize, Serialize};
+
+    use crate::quest_stages::QuestFormId;
+
+    type Taken = (QuestFormId, i32, u32);
+
+    pub fn serialize<S: serde::Serializer>(taken: &HashSet<Taken>, ser: S) -> Result<S::Ok, S::Error> {
+        taken
+            .iter()
+            .map(|&(quest, alias, item)| (quest.to_wire(), alias, SavedForm::save(item)))
+            .collect::<Vec<_>>()
+            .serialize(ser)
+    }
+
+    pub fn deserialize<'de, D: serde::Deserializer<'de>>(de: D) -> Result<HashSet<Taken>, D::Error> {
+        Ok(Vec::<(SavedForm, i32, SavedForm)>::deserialize(de)?
+            .into_iter()
+            .filter_map(|(quest, alias, item)| {
+                let (quest, item) = (QuestFormId::from_wire(quest), item.load());
+                Some((quest?, alias, item?))
+            })
+            .collect())
+    }
 }
 
 /// The alias inventory grants saved with their quest, reference and item as stable identities (LMC-SAV-002..004); a

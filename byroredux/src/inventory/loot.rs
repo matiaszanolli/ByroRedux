@@ -657,6 +657,10 @@ pub(crate) fn take_placed_item(
             .try_resource_mut::<byroredux_core::ecs::resources::ItemInstancePool>()
             .map(|mut pool| pool.allocate(state))
     });
+    // The row keeps only the base form, so a quest's own copy is noted here.
+    if player_is_taker {
+        byroredux_scripting::note_quest_object_taken(world, target, base);
+    }
     {
         let Some(mut inventories) = world.query_mut::<Inventory>() else {
             return false;

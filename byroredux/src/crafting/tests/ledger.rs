@@ -176,6 +176,40 @@ fn one_broken_item_can_cover_two_shortfalls() {
     assert_eq!(held_now(&world, player), [0, 0, 0, 0, 1]);
 }
 
+/// Retail never breaks a quest object for its components (#7664, corpus §5). The clock a running quest's
+/// Quest Object alias held stays whole once picked up; an ordinary copy beside it, or the same copy after the
+/// quest stops, is broken like any junk.
+#[test]
+fn a_picked_up_quest_object_is_not_broken_while_its_quest_runs() {
+    use byroredux_plugin::esm::records::{AliasFlags, QuestAlias, QustRecord, ALIAS_FLAG_QUEST_OBJECT};
+    use byroredux_scripting::quest_stages::{QuestFormId, QuestStageState};
+
+    const QUEST: QuestFormId = QuestFormId(0x9001);
+    let (mut world, player, station) = kitchen(1, 0);
+    let alias = QuestAlias { alias_id: 0, flags: AliasFlags(ALIAS_FLAG_QUEST_OBJECT), ..Default::default() };
+    byroredux_scripting::install_scene_quest_aliases(&mut world, [QustRecord { form_id: QUEST.0, aliases: vec![alias], ..Default::default() }]);
+    let reference = world.spawn();
+    world.insert(reference, byroredux_scripting::SceneAliasCandidate { reference_form_id: 0x9002, base_form_id: CLOCK, ..Default::default() });
+    world.resource_mut::<byroredux_scripting::SceneActorBindings>().bind(QUEST, 0, reference);
+    let mut stages = QuestStageState::default();
+    stages.start_quest(QUEST, None);
+    world.insert_resource(stages);
+    assert!(crate::inventory::pickup_loot(&world, player, reference));
+    assert_eq!(count(&world, player, CLOCK), 1);
+
+    let reason = make(&world, station).unwrap_err();
+    assert!(reason.contains("not enough"), "{reason}");
+
+    give(&mut world, player, CLOCK, 1);
+    assert_eq!(preview(&world, RECIPE, station).unwrap().0.breakdown, vec![(CLOCK, 1)], "the ordinary copy");
+    make(&world, station).unwrap();
+    assert_eq!(count(&world, player, CLOCK), 1, "the quest's copy stays");
+
+    world.resource_mut::<QuestStageState>().stop(QUEST);
+    make(&world, station).unwrap();
+    assert_eq!(count(&world, player, CLOCK), 0);
+}
+
 /// Not enough loose and not enough junk: the craft is refused naming the material, and nothing moves.
 #[test]
 fn a_shortfall_junk_cannot_cover_refuses_and_spends_nothing() {
