@@ -267,9 +267,14 @@ is consumed first, then the player: [Constructible Object](https://falloutck.ues
 Loose components are spent first. A shortfall of one component is met by breaking down whole junk items that
 author it (`CVPA` rows, each component paid as its scrap item) in the order the inventory stores them, as the
 CK's `RemoveComponents` does; every component of a broken item beyond the need returns loose to the inventory
-(`crafting/sourcing.rs`). That order, the surplus destination and the exclusions (nothing but junk is broken;
-supply-line stock is not drawn) are the §6.1 interim rule, approved in PRD revision 18, until a retail trace
-(#7664) replaces it. The plan names the loose spend, the junk broken and the components returned, so a confirm
+(`crafting/sourcing.rs`).
+
+In a settlement, retail does this through the workshop stock ([corpus §5](crafting-corpus.md#5-fallout-4-starfield-and-fallout-76),
+traced 2026-12-26): the player's junk is broken down before the workshop's, the components enter the workshop, and
+the recipe spends the workshop first, then the player's loose components, so the surplus stays in the workshop.
+The engine's return to the player's inventory differs there and waits on workshop stock. The order among several
+junk items, the exclusions (nothing but junk is broken) and supply lines are still the §6.1 interim rule, as is a
+bench outside a settlement (#7664). The plan names the loose spend, the junk broken and the components returned, so a confirm
 that finds any of them changed re-previews.
 
 ## 8. Modify operations: the equipment contract
