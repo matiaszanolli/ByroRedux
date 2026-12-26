@@ -18,7 +18,7 @@ use std::sync::OnceLock;
 use anyhow::{Context, Result};
 
 use super::reader::{GameKind, SubRecord};
-use super::records::common::{follows_effect_start, names_an_effect};
+use super::records::common::{follows_nested_name_start, is_nested_name};
 
 /// The embedded table: per game, per record type, the sub-record tags the parsers decode.
 const DECODED_TABLE: &str = include_str!("../../data/decoded_subrecords.toml");
@@ -138,13 +138,13 @@ impl OpaqueCollector {
 
     /// A record a parser read: keep the sub-records the table does not list as decoded for its type, and the ones the
     /// parsers skip by where they sit, which a list of tags cannot say: a script effect's name (an Oblivion `FULL` after an
-    /// `EFID`, `records::common::names_an_effect`) in a record whose own `FULL` the table lists as decoded.
+    /// `EFID` or `OBTE`, `records::common::is_nested_name`) in a record whose own `FULL` the table lists as decoded.
     pub fn note_read(&mut self, record_type: [u8; 4], form_id: u32, subs: &[SubRecord]) {
         let table = decoded_table();
         let undecoded: Vec<OpaqueSubRecord> = subs
             .iter()
-            .zip(follows_effect_start(subs))
-            .filter(|(sub, after_effect)| !table.is_decoded(self.game, record_type, sub.sub_type) || names_an_effect(sub, *after_effect))
+            .zip(follows_nested_name_start(subs))
+            .filter(|(sub, after_effect)| !table.is_decoded(self.game, record_type, sub.sub_type) || is_nested_name(sub, *after_effect))
             .map(|(sub, _)| OpaqueSubRecord { tag: sub.sub_type, data: sub.data.clone() })
             .collect();
         self.store(record_type, form_id, undecoded);

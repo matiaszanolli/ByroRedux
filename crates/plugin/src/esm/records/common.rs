@@ -391,9 +391,9 @@ impl CommonNamedFields {
         remap: &Option<crate::esm::reader::FormIdRemap>,
     ) -> Self {
         let mut out = Self::default();
-        for (sub, after_effect) in subs.iter().zip(follows_effect_start(subs)) {
-            // A script effect's name is not the record's: see [`names_an_effect`].
-            if names_an_effect(sub, after_effect) {
+        for (sub, after_effect) in subs.iter().zip(follows_nested_name_start(subs)) {
+            // An effect's or template combination's name is not the record's: see [`is_nested_name`].
+            if is_nested_name(sub, after_effect) {
                 continue;
             }
             match &sub.sub_type {
@@ -435,24 +435,26 @@ impl CommonNamedFields {
     }
 }
 
-/// For each sub-record, whether an `EFID` (the start of an effect) precedes it.
-pub(crate) fn follows_effect_start(subs: &[SubRecord]) -> impl Iterator<Item = bool> + '_ {
+/// For each sub-record, whether a block that names its own entries has started: an effect list (`EFID`) or an object
+/// template (`OBTE`).
+pub(crate) fn follows_nested_name_start(subs: &[SubRecord]) -> impl Iterator<Item = bool> + '_ {
     let mut started = false;
     subs.iter().map(move |sub| {
         let follows = started;
-        started |= &sub.sub_type == b"EFID";
+        started |= matches!(&sub.sub_type, b"EFID" | b"OBTE");
         follows
     })
 }
 
-/// Whether `sub` is a script effect's own name rather than its record's. An Oblivion script effect names itself with a
-/// `FULL` after its `SCIT`, so a `FULL` after the first `EFID` is an effect's name, never the record's: 143 Oblivion.esm
-/// ENCH / SPEL / INGR / ALCH records (Greenmote's would read "Greenmote Rapture"; 54 have no name of their own). No later
-/// game's master places a `FULL` there. [`CommonNamedFields::from_subs_with_remap`] skips it, so it is undecoded, and the
-/// opaque collector (`esm::opaque`, LMC-REC-010) keeps it: the decode table lists tags, not positions, and `FULL` is
-/// listed wherever a record's own name is decoded.
-pub(crate) fn names_an_effect(sub: &SubRecord, after_effect: bool) -> bool {
-    after_effect && &sub.sub_type == b"FULL"
+/// Whether `sub` names an entry inside the record rather than the record. An Oblivion script effect names itself with a
+/// `FULL` after its `SCIT`, so a `FULL` after the first `EFID` is an effect's name: 143 Oblivion.esm ENCH / SPEL /
+/// INGR / ALCH records (Greenmote's would read "Greenmote Rapture"; 54 have no name of their own). A Fallout 4 or
+/// Starfield object template likewise names each combination after its `OBTE` (the Starfield Miner backpack's last one
+/// replaced its name with an id no string table holds). [`CommonNamedFields::from_subs_with_remap`] skips it, so it is
+/// undecoded, and the opaque collector (`esm::opaque`, LMC-REC-010) keeps it: the decode table lists tags, not
+/// positions, and `FULL` is listed wherever a record's own name is decoded.
+pub(crate) fn is_nested_name(sub: &SubRecord, after_start: bool) -> bool {
+    after_start && &sub.sub_type == b"FULL"
 }
 
 /// Common name+model+value+weight bundle that nearly every item record carries.
@@ -754,6 +756,14 @@ mod tests {
         let subs = vec![sub(b"EDID", b"PlainItem\0")];
         let c = CommonItemFields::from_subs_with_remap(&subs, &None);
         assert!(!c.has_script);
+    }
+
+    /// A `FULL` inside an object template names the combination, not the record.
+    #[test]
+    fn a_template_combination_name_does_not_replace_the_record_name() {
+        let sub = |tag: &[u8; 4], data: &[u8]| SubRecord { sub_type: *tag, data: data.to_vec() };
+        let subs = [sub(b"FULL", b"Miner Pack\0"), sub(b"OBTE", &1u32.to_le_bytes()), sub(b"OBTF", b""), sub(b"FULL", b"Default\0")];
+        assert_eq!(CommonNamedFields::from_subs_with_remap(&subs, &None).full_name, "Miner Pack");
     }
 
     // ── #348 / audit S6-03 — lstring helper regression tests ────────
