@@ -134,22 +134,27 @@ Which step the engine needs from the crafting transaction is in the
 the authority for the flow. `AddItemHealthPercent` takes a fraction
 ([GECK *AddItemHealthPercent*](https://geckwiki.com/index.php?title=AddItemHealthPercent):
 `0.85` is 85% health), so `Repair / 100` is on the right scale and the
-script's clamp at 100 never fires. What the game does with a value above 1.0
-(a `…Note20` copy at Repair 100 gives 1.25; the mines and grenades pass 100) is
-not settled by the script, and no GECK or UESP page says what the game stores
-for a fraction above 1.0 (the `AddItemHealthPercent` page has no note on it).
-The script's own `if weaponCondition > 100` test shows its authors expected
-100% to be the ceiling, and one community source says it is: the Fallout wiki's
-[*Fallout 3 crafting*](https://fallout.fandom.com/wiki/Fallout_3_crafting) page
-states that "a weapon cannot be built with a higher starting condition than
-100%", without saying how that was observed. Its 75, 100 and 125% of Repair for
-one, two and three copies match the shipped bonus globals (0.75, then 1 and
-1.25). Interim rule, until a retail trace of a `…Note20` copy at Repair 100
-confirms or replaces it: the transaction stores the condition clamped to
-100%. (`AddItemHealthPercent` as the ObScript host runs
-it today stores the value unclamped, `cmd_11bc` in
-`crates/scripting/src/obscript_more/actions.rs`; Phase 2 moves the crafted
-branch onto the transaction and so onto the clamp.) ([§7](#7-verify-register)).
+script's clamp at 100 never fires.
+
+**A value above 1.0 is stored as full health** (retail Fallout 3, traced
+2026-12-25 for [#7661](https://github.com/matiaszanolli/ByroRedux/issues/7661):
+Railway Rifle, Moira's workbench `000BB001`, console `GetWeaponHealthPerc`):
+
+| Case | Fraction | Retail result |
+|---|---|---|
+| Base schematic, Repair 50 | 0.375 | 37.50 |
+| `…Note20` copy, Repair 40 (control: the tier 3 bonus is active) | 0.50 | 50.00 |
+| `…Note20` copy, Repair 100 | 1.25 | 100.00 |
+
+The excess is not kept behind the reading. The Repair 100 rifle stacked with a
+factory-new one added by `additem` (value 200), and so did a rifle added by
+`AddItemHealthPercent … 1.25`, while one added at `0.5` took its own row (value
+71). So the command itself caps at full health. The transaction and the ObScript
+host both clamp where the condition is recorded (`record_item_health` in
+`crates/scripting/src/obscript_ledger.rs`). Only 1.25 was tried: the `100` the
+mine and Nuka Cocktail branches pass was not traced on its own. The Fallout
+wiki's [*Fallout 3 crafting*](https://fallout.fandom.com/wiki/Fallout_3_crafting)
+page states the same ceiling.
 
 ## 5. Fallout 4, Starfield and Fallout 76
 
@@ -428,7 +433,7 @@ Each PRD verify item is settled above or filed as a follow-up under #7655.
 |---|---|---|
 | FO3 vanilla flow, acquisition, upgrade, condition (§6 row 1, §7.1) | Settled | [§4](#4-fallout-3-the-workbench-is-a-script), the script text |
 | `AddItemHealthPercent` scale | Settled | A fraction, per the GECK ([§4](#4-fallout-3-the-workbench-is-a-script)) |
-| FO3 condition above 1.0 (a `…Note20` copy; the mines and grenades) | Community source; interim rule | Only the Fallout wiki states the 100% ceiling; clamp to 100% until a retail trace confirms it ([§4](#4-fallout-3-the-workbench-is-a-script), [#7661](https://github.com/matiaszanolli/ByroRedux/issues/7661)) |
+| FO3 condition above 1.0 (a `…Note20` copy; the mines and grenades) | Settled | Stored as full health: a retail trace of 1.25 ([§4](#4-fallout-3-the-workbench-is-a-script), [#7661](https://github.com/matiaszanolli/ByroRedux/issues/7661)) |
 | Skyrim LE vs SE `COBJ` / `FURN` (§7.1) | Settled | [§3](#3-skyrim-stations-skill-and-conditions): identical in every recipe-relevant field |
 | Zero-cost recipe and default result quantity per format (CRFT-TXN-004) | Settled | Skyrim: no `CNTO` is a valid zero-cost recipe (the two Blade of Woe improvements; UESP lists the material as "Nothing"), so a translator must not drop a recipe for an empty ingredient list. New Vegas: none exist. Fallout 4 and Starfield author the count (`INTV`, `NNAM`) in every recipe, and xEdit's Fallout 4 `INTV` default is 1. Both Blade of Woe improvements need no material in retail ([UESP *Skyrim:Blade of Woe*](https://en.uesp.net/wiki/Skyrim:Blade_of_Woe)). The retail game offers none of the seven recipes with no created object ([§3](#3-skyrim-stations-skill-and-conditions), [#7662](https://github.com/matiaszanolli/ByroRedux/issues/7662)) |
 | Skyrim recipes the permissive branch lets through (CRFT-GATE-003) | Settled | [§3](#3-skyrim-stations-skill-and-conditions): eight in `Skyrim.esm` and 43 in `Dragonborn.esm`, all modeled since |
@@ -528,7 +533,7 @@ lands a gate exits 77 after its data check; the phase arms it by setting
 | Mod wins and saved identity | engine bin test target ([`plugin_fixtures.rs`](../../byroredux/src/crafting/tests/plugin_fixtures.rs), [`saved.rs`](../../byroredux/src/crafting/tests/plugin_fixtures/saved.rs), [`fo4.rs`](../../byroredux/src/crafting/tests/plugin_fixtures/fo4.rs)), [`crafting-mods.sh`](../smoke-tests/crafting-mods.sh) | The test's mod plugin over a synthetic master (addition, whole override, deleted winner, deleted and added stations, equal output, a light plugin, two load orders), and the same writer over `Skyrim.esm` at Whiterun's rack; a New Vegas mod over a written master (scripted output, note, no sub-category); save and load through the `save` command with the mod's slot moved; Fallout 4: a mod's recipe cost, replaced loose item, deleted recipe and added modification win, and the installed modification follows the plugin when the load order shifts | Phase 1, [#7656](https://github.com/matiaszanolli/ByroRedux/issues/7656); Fallout 4 half Phase 3, [#7658](https://github.com/matiaszanolli/ByroRedux/issues/7658) |
 | Vanilla Skyrim | [`m43-crafting.sh`](../smoke-tests/m43-crafting.sh), [`m43-tempering.sh`](../smoke-tests/m43-tempering.sh), engine bin ignored test ([`vanilla.rs`](../../byroredux/src/crafting/tests/vanilla.rs)) | Whiterun's rack; `HaltedStreamCamp01`'s grindstone; over the installed `Skyrim.esm` and `Update.esm`, the Steel Smithing armor at a forge, a beef stew, an iron ingot, leather strips, one of two swords sharpened and the free Blade of Woe improvement | The M43 gates and Phase 1's record cases, [#7656](https://github.com/matiaszanolli/ByroRedux/issues/7656) |
 | FNV stations | [`crafting-fnv.sh`](../smoke-tests/crafting-fnv.sh) | Goodsprings `WastelandNV` (-17,0): workbench `00171B9B`, reloading bench `00171B9A`; the VCG03 campfire `000CDB95` (grid -16,-5); with `DeadMoney.esm`, the vending machine `010139E6` in `NVDLC01Lobby` | Phase 1, [#7656](https://github.com/matiaszanolli/ByroRedux/issues/7656); **armed and passing since slice 2b** (2026-12-01); the Dead Money route since slice 14. The vending machine's first use goes from its own message to the page since [#7772](https://github.com/matiaszanolli/ByroRedux/issues/7772) |
-| FO3 schematics | [`crafting-fo3.sh`](../smoke-tests/crafting-fo3.sh); engine bin test target ([`schematic_mod.rs`](../../byroredux/src/crafting/tests/plugin_fixtures/schematic_mod.rs)) for the independently authored extension | `MegatonCratersideSupply` workbench `000BB001`: the Railway Rifle through its three tiers, a save and a load, then the other six branches (conditions, the mine's and cocktail's tier counts, the stat and achievement 40). The extension fixture is a written Fallout 3 master and a mod that overrides its workbench script and adds a workbench of its own, with a save and load that moves the mod's index | Phase 2, [#7657](https://github.com/matiaszanolli/ByroRedux/issues/7657); **armed and passing since Phase 2** (2026-12-06). A condition above 100% is an interim rule until [#7661](https://github.com/matiaszanolli/ByroRedux/issues/7661). The CRAFT framework is a later promotion (Q2, [#7670](https://github.com/matiaszanolli/ByroRedux/issues/7670)) |
+| FO3 schematics | [`crafting-fo3.sh`](../smoke-tests/crafting-fo3.sh); engine bin test target ([`schematic_mod.rs`](../../byroredux/src/crafting/tests/plugin_fixtures/schematic_mod.rs)) for the independently authored extension | `MegatonCratersideSupply` workbench `000BB001`: the Railway Rifle through its three tiers, a save and a load, then the other six branches (conditions, the mine's and cocktail's tier counts, the stat and achievement 40). The extension fixture is a written Fallout 3 master and a mod that overrides its workbench script and adds a workbench of its own, with a save and load that moves the mod's index | Phase 2, [#7657](https://github.com/matiaszanolli/ByroRedux/issues/7657); **armed and passing since Phase 2** (2026-12-06). A condition above 100% is stored as full health, as retail does ([§4](#4-fallout-3-the-workbench-is-a-script)). The CRAFT framework is a later promotion (Q2, [#7670](https://github.com/matiaszanolli/ByroRedux/issues/7670)) |
 | FO4 components and gear | [`crafting-fo4.sh`](../smoke-tests/crafting-fo4.sh) | `RailroadHQ01`: stove `00070038`, weapons workbench `001AB76D`, armor workbench `001A0BE0` | Phase 3, [#7658](https://github.com/matiaszanolli/ByroRedux/issues/7658); passes live forced (stove, both modifications, the stats, the ledger shortfall, save and load); the retail ledger trace is [#7664](https://github.com/matiaszanolli/ByroRedux/issues/7664) and [#7665](https://github.com/matiaszanolli/ByroRedux/issues/7665) |
 | Starfield workbench and research | [`crafting-starfield.sh`](../smoke-tests/crafting-starfield.sh) | `POI064RedDevilHq01` (§5 pins) | Phase 4, [#7659](https://github.com/matiaszanolli/ByroRedux/issues/7659) |
 | Mod wins and saved identity | engine bin test target and a live gate | Two owned fixture plugins, authored with the rows they test | Phase 1, [#7656](https://github.com/matiaszanolli/ByroRedux/issues/7656) (its exit names the row) |

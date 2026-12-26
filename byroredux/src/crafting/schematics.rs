@@ -112,8 +112,8 @@ pub(super) fn unlocked<'a>(world: &World, recipe: &'a Recipe) -> Option<Cow<'a, 
 }
 
 /// The condition a schematic's output arrives in, as a fraction: full for mines and grenades,
-/// otherwise `Repair / 100` times the schematic's bonus global, clamped to full (interim rule,
-/// #7661). `None` for a recipe that computes no condition.
+/// otherwise `Repair / 100` times the schematic's bonus global, clamped to full as retail stores it
+/// (corpus §4). `None` for a recipe that computes no condition.
 pub(super) fn health(
     world: &World,
     player: EntityId,

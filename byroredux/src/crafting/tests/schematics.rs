@@ -169,7 +169,7 @@ fn the_script_branch_exchanges_once_through_the_transaction() {
     assert_eq!(stock(&world, player), [1, 15, 1]);
 }
 
-/// The interim rule until a retail trace (#7661): Repair 100 x bonus 1.25 is stored as full health.
+/// Retail stores Repair 100 x bonus 1.25 as full health (#7661, corpus §4).
 #[test]
 fn a_condition_above_full_is_stored_as_full() {
     let (mut world, player, _) = world();

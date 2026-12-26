@@ -121,7 +121,6 @@ pub(crate) fn interim_rules(game: &str) -> &'static [InterimRule] {
         rule(7760, "crafting gives no experience or skill advance; each commit raises Items Crafted once"),
         rule(7762, BATCH),
     ];
-    const FO3: &[InterimRule] = &[rule(7661, "a crafted condition above full health is stored as full health")];
     const SKYRIM: &[InterimRule] = &[rule(7766, "crafting at a station whose Uses Skill is not Smithing credits no experience")];
     const FO4: &[InterimRule] = &[
         rule(7761, "a chemistry or cooking craft awards floor(min(base + mult x the summed value of its ingredients, max)) experience from the master's cooking settings, a community-level rule, scaled by Intelligence as a script's reward is; a weapon or armor modification and a settlement build award none until their amount is sourced; each operation raises the tracked stat named for it"),
@@ -135,7 +134,6 @@ pub(crate) fn interim_rules(game: &str) -> &'static [InterimRule] {
     ];
     match game {
         "fnv" => FNV,
-        "fo3" => FO3,
         "skyrim" => SKYRIM,
         "fo4" => FO4,
         "starfield" => STARFIELD,
@@ -537,7 +535,7 @@ mod tests {
         let issues = |game| interim_rules(game).iter().map(|rule| rule.issue).collect::<Vec<_>>();
         assert_eq!(issues("skyrim"), vec![7766]);
         assert_eq!(issues("fnv"), vec![7760, 7762]);
-        assert_eq!(issues("fo3"), vec![7661]);
+        assert!(issues("fo3").is_empty());
         assert_eq!(issues("fo4"), vec![7761, 7764, 7664]);
         assert_eq!(issues("starfield"), vec![7763, 7765, 7762]);
         assert!(issues("oblivion").is_empty());

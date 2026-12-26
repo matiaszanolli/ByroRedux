@@ -18,7 +18,7 @@
 #      `craft make` refuses a schematic.
 #   5. A second schematic item upgrades the note to `…Note10` (000C33B6), a third to `…Note20` (000C33B7).
 #   6. Each tier's rifle arrives at `Repair / 100` times the tier's bonus: 0.1125, 0.150 and 0.1875 at the
-#      new character's Repair 15 (the interim rule of corpus §4 only matters above 100%, #7661).
+#      new character's Repair 15 (above 100% it is stored as full health, corpus §4).
 #   7. Each craft raises `Weapons Created` by one and gives no experience (CRFT-TXN-007).
 #   8. A save and load restore the inventory, each rifle's condition, the stat and the learned note, and the
 #      workbench still makes the weapon once (CRFT-SAVE-001).
