@@ -194,18 +194,62 @@ both inventories before and after:
 | 4 both junk needed | 2 steel + Tin Can / 1 steel + Wrench | Wrench, Tin Can | nothing / 1 steel |
 | 5 predicted from 1–4 | nothing / 5 steel + Tin Can | Tin Can | nothing / 1 steel |
 
-The reading that fits all six, with case 5's result stated before it was run:
+A second run the same day measured what these six cases could not, with the same build, recipe and bench. Unless a row
+says otherwise the other four components are held loose and the workshop is empty. Item values are the `MISC` `DATA`
+values in `Fallout4.esm`: Tin Can 1, Combination Wrench 1, Tube Flange 2, Ladle 2, Metal Bucket 2, Bandage Scissors 3,
+Empty Paint Can 5, Medical Liquid Nitrogen Dispenser 12. Scissors yield 1 steel, the other seven 2.
 
-- Junk is broken down only when the loose stock of both together is short.
-- The player's junk is broken down before the workshop's.
-- A broken item's components go into the **workshop** stock, whoever held the item.
-- The recipe then spends the workshop stock first, then the player's loose components. A surplus therefore stays in
-  the workshop, and player loose components survive when the workshop, with the new components, covers the recipe
-  (case 4, although the confirm dialog counted the player's steel).
+*Which junk is broken* (read from the confirm dialog):
 
-The replaced Standard Receiver returned to the player as a loose mod. Not traced: exclusions (equipped, favorited or
-tagged items), supply-line settlements, a bench outside a settlement, the order among several junk items in one
-inventory, and any component but steel.
+| Case | Player holds (junk in inventory order) | Broken |
+|---|---|---|
+| o1 | 4 steel; Tin Can, Wrench, Flange, Ladle, Paint Can, Bucket, Dispenser | Tin Can |
+| o2 | 4 steel; the same seven, added in reverse | Wrench |
+| o3 (run twice) | 4 steel; Dispenser, Paint Can, Bucket, Flange, Ladle | Flange |
+| o4 | 2 steel; Dispenser, Paint Can, Wrench, Ladle, Bucket, Tin Can | Wrench, Tin Can |
+| o5 | 5 steel; Paint Can, Scissors | Scissors |
+| o6 | 4 steel; Paint Can, two Scissors | both Scissors |
+| o7 | 4 steel; Scissors, Paint Can | Paint Can only |
+| w1 | 4 steel; Dispenser. Workshop: Tin Can | Tin Can |
+| w2 | 5 steel; Paint Can. Workshop: Scissors | Scissors |
+
+*What is never broken:*
+
+| Case | Player holds | Result |
+|---|---|---|
+| x1 | no steel; Shipment of Steel (50), Power Relay Coil (value 15), Dispenser, Flux Sensor, Danse's Holotags, Silver Submachine Gun Prop (last three value 1) | the menu counts 57 steel; Coil, Dispenser, Sensor and Holotags are broken |
+| x2 | 5 steel; Dispenser, Prop | Prop |
+| x3 | 4 steel; two spare pipe pistols | the menu counts 4 of 6 steel and will not build |
+| s3 | no steel; Shipment of Steel | the shipment is broken; 44 steel end in the bench |
+
+*Where components are drawn from and left* (built, then every inventory counted; "bench" is the workbench reference's own
+inventory). Vegetable Starch yields 5 adhesive against the recipe's 3:
+
+| Case | Before (bench / workshop / player) | After (bench / workshop / player) |
+|---|---|---|
+| m1 | nothing / nothing / 6 steel, two Desk Fans, Starch, no screws or adhesive | 2 adhesive / nothing / 4 steel, 4 gears |
+| m2, adhesive | 0 / 1 / Starch | 2 / 1 / 0 |
+| m3, adhesive | 2 / 5 / 0, no junk | 0 / 4 / 0 |
+| s1, adhesive, `RailroadHQ01` bench `001AB76D` | 0 / 4 at Red Rocket / Starch | 2 / 4 at Red Rocket / 0; the menu counts 5 |
+| s2, adhesive, same bench | 2 / - / 3 | 0 / - / 2 |
+
+The reading that fits every case above:
+
+- A station draws from its own inventory first, then the settlement workshop, then the player's loose components.
+  Outside a settlement there is no workshop to draw from.
+- Junk is broken down only when the loose stock of those together is short.
+- The item broken is the cheapest by its own value, not by value per component, across the player's and the workshop's
+  junk together. An item that a later pick makes unnecessary is left whole (o7, and the Prop in x1).
+- Between a player's and a workshop's item of equal value the player's was broken (cases 3 and 3 swapped). Among equal
+  values in one inventory the pick is repeatable, but neither inventory order, FormID, weight nor name explains it.
+- A broken item's components go into the **bench's** inventory, so a surplus stays there, in a settlement or outside
+  one. This corrects the first reading of cases 1-5, which put them in the workshop stock: none of those left a surplus
+  from junk.
+- Shipments, items with the `FeaturedItem` keyword and a scripted quest part whose quest was not running are all broken
+  like other junk. Weapons are not.
+
+The replaced Standard Receiver returned to the player as a loose mod. Not traced: supply-line settlements, an item a
+running quest holds as a quest object, armor, and junk picks when several components are short at once.
 
 **Fallout 4 bench types** (`FURN` `WBDT`, `scripts/crafting-census.py fo4-pins`, `fo4-omod`). The Fallout 4 `WBDT` is
 the Bench Type alone: the shipped data carries one byte, and xEdit's definition adds one unused byte that is optional
@@ -468,7 +512,7 @@ Each PRD verify item is settled above or filed as a follow-up under #7655.
 | Zero-cost recipe and default result quantity per format (CRFT-TXN-004) | Settled | Skyrim: no `CNTO` is a valid zero-cost recipe (the two Blade of Woe improvements; UESP lists the material as "Nothing"), so a translator must not drop a recipe for an empty ingredient list. New Vegas: none exist. Fallout 4 and Starfield author the count (`INTV`, `NNAM`) in every recipe, and xEdit's Fallout 4 `INTV` default is 1. Both Blade of Woe improvements need no material in retail ([UESP *Skyrim:Blade of Woe*](https://en.uesp.net/wiki/Skyrim:Blade_of_Woe)). The retail game offers none of the seven recipes with no created object ([§3](#3-skyrim-stations-skill-and-conditions), [#7662](https://github.com/matiaszanolli/ByroRedux/issues/7662)) |
 | Skyrim recipes the permissive branch lets through (CRFT-GATE-003) | Settled | [§3](#3-skyrim-stations-skill-and-conditions): eight in `Skyrim.esm` and 43 in `Dragonborn.esm`, all modeled since |
 | FO4 / Starfield condition coverage in the engine catalog | Settled | [§5](#5-fallout-4-starfield-and-fallout-76): Fallout 4 207 recipes and Starfield 1 011 have an unmodeled condition ([#7663](https://github.com/matiaszanolli/ByroRedux/issues/7663)) |
-| FO4 material sources (CRFT-TXN-005) | Precedence, junk breakdown order and surplus traced in a settlement; exclusions and the rest on the narrowed §6.1 interim rule (PRD rev 24) | Workbench first, then the player (CK and a retail trace, [§5](#5-fallout-4-starfield-and-fallout-76)): the player's junk is broken before the workshop's, its components enter the workshop stock, and the surplus stays there. Still open on [#7664](https://github.com/matiaszanolli/ByroRedux/issues/7664): exclusions, supply-line settlements, a bench outside a settlement, and the order among several junk items in one inventory |
+| FO4 material sources (CRFT-TXN-005) | Sources, junk choice, exclusions and surplus traced, in a settlement and outside one; supply lines open. The engine and the PRD's §6.1 row still follow the earlier rule | Bench inventory, then workshop, then player (retail traces, [§5](#5-fallout-4-starfield-and-fallout-76); the CK says workbench first, then the player): junk is broken cheapest first, its components enter the bench's inventory and a surplus stays there. Still open on [#7664](https://github.com/matiaszanolli/ByroRedux/issues/7664): supply-line settlements, quest objects, and the order among equal values |
 | FO4 modification station link, swap and removal (CRFT-TXN-006) | Link settled; swap, removal and the bench-to-class rule filed | The link is the five conditions in [§5](#5-fallout-4-starfield-and-fallout-76), from the CK and xEdit and checked on the 10mm pistol and the leather torso. A retail trace is still owed for swap, removal, which bench lists which class, and the other copies' state ([#7665](https://github.com/matiaszanolli/ByroRedux/issues/7665)) |
 | FO4 modification stat effects (CRFT-TXN-006) | **Partly built, open** ([#7788](https://github.com/matiaszanolli/ByroRedux/issues/7788)): weapon Attack Damage and armor Weight are modelled at community level (the owner accepted the sum rule, 2026-12-06): float MUL+ADD rows with Value 2 = 0 are summed and the value is `base * (1 + sum)`; any other row on the property leaves the item at its authored value; default `OBTS` templates are not read (1 of 113 shipped weapons carries a damage row, 0 of 250 shipped armors a weight row; 83 of 113 weapons carry a weight row, so weapon weight is not modelled). Every other property stays unmodeled. One row's rule is sourced; how several modifications on one item combine is only community-sourced | Measured over the 2 409 `OMOD`s of `Fallout4.esm` (xEdit `wbDefinitionsFO4.pas`: property ids, value types, function types SET / MUL+ADD / ADD): weapon Attack Damage (28) has 208 rows, every one MUL+ADD (e.g. -0.25), and the CK says only "a damage multiplier added to the weapon"; weapon Weight (30) has 890 rows, all MUL+ADD, and armor Weight (4) 440 MUL+ADD against 151 ADD; armor Rating (6) has 271 rows, all ADD ([CK Object Mod](https://falloutck.uesp.net/wiki/Object_Mod): "changes physical damage resistance"); armor Damage Type Values (9) has 313 rows (ADD). The CK's Operations list says: "**Mul+Add**: Multiplies the value against the base value and then adds to the base value. The new value is then calculated against all other modifications when the item is upgraded" (Set sets a value; Add adds to the base value; Rem removes one; [CK *Object Mod*](https://falloutck.uesp.net/wiki/Object_Mod), read from an archived copy because the live page refuses automated fetches). Of the 6 433 float MUL+ADD rows in `Fallout4.esm`, 6 431 carry Value 2 = 0, so for them the sentence reads `base + base * Value 1` (a forum report of a base 85 with modifiers totalling 0.175 showing 99.875 agrees, and is not a source); two rows carry a nonzero Value 2 (weapon property 29, 0.2; property 30, 0.3) and no source says what Value 2 does. The file's function numbering is read off the data: on weapon Attack Damage and armor Weight, function 1 rows carry fractions (0.05 to 0.75, -0.8) and function 2 rows carry flat amounts (1.0, 2.625), matching xEdit's `MUL+ADD` and `ADD`; the F4SE `ObjectMod` constants number the operators differently (`Add` 1, `Mult_Add` 2) and are the script's, not the file's. Searched without finding the stacking rule: the CK *Object Mod*, *ObjectMod Script* and *PropertyModifier Struct* pages (the last is a placeholder), and a community xEdit description script that formats one record at a time and says its own Value 1 reading is its convention. Community evidence for summing (read 2026-12-06 from the Fallout wiki's *Fallout 4 weapon mods* and *10mm pistol (Fallout 4)* pages, via its MediaWiki API): VATS AP cost is `base AP cost x (1 + sum of mod AP multipliers)`, "now based on Creation Kit values and formula" after a video-based version; the 10mm page lists 21 AP ("base value is 28 internally, but its standard modifications reduce it to 21") and computes its extremes as sums (9.8 and 46.2, from -65% and +65%). Neither page says a number was read off the game, and the extremes are the editors' arithmetic, so they show the rule the wiki assumes, not what the engine does. Checked against the shipped data (AP cost is OMOD weapon property 79; the base is `WEAP` `DNAM` offset 112, equal to the page's base for all nine weapons checked; a default `OBTS` template has includes and no property rows): every default AP row is a float MUL+ADD with Value 2 = 0, and there is no ADD or SET row, so these items test only sum against product. Sum gives the page's figures for all of them (its per-mod table for the pistols and pipe weapons, its stats table for the rifles and laser gun: 10mm 21, .44 pistol 26.25, pipe gun 22.5, pipe revolver 26.25, pipe bolt-action 21.75, assault rifle 30.4, laser gun 20, combat and hunting rifle 22.5 and 25.2); a product gives 21.42, 26.775, 22.95, 26.775, 22.185, 30.24, 20.25 and so is off wherever two rows differ. The same page's older "Known weapon stats" table lists 22.4, 28 and 24 for the 10mm, .44 pistol and pipe gun, which is the sum with a -0.10 very short barrel (a product would be 22.68) and disagrees with the shipped -0.15; the 10mm page's text also says "-10% each from grip and barrel". Whether that table came from an older barrel value or from a miscalculation is not known, so the pistols' in-game value stays unmeasured. The owner supplied the page's wikitext, which lists each ballistic weapon's AP cost with each mod installed and that mod's loose-item Form ID (a `MISC` whose `OMOD` is reached by its `LNAM`). Mapping all 415 AP cells with an ID to the shipped data, with every other slot at the weapon's default template (`OBTS` block 0, whose header flags it the default), a cell is explained when its row set is all float MUL+ADD with Value 2 = 0: reading the pistol-class weapons' default barrel as -0.10 (which the page's own older table and the 10mm text imply, against the shipped -0.15), the sum matches 338 cells, including all 266 where a sum and a product differ, and a product alone matches none of them; without that reading the sum matches 207 and 198 match neither, nearly all pistol or pipe cells that carry the barrel. The 74 cells that still match neither are submachine gun, railway rifle and assault rifle cells whose default the page does not state. Because the page says its figures are "now based on Creation Kit values and formula", this shows the table was computed consistently with the sum, not that the game does; whether the older in-game figures it replaced came from measurement is not recorded on the page. The CommonLibF4 header (`BGSMod::Property::Mod`, a reverse-engineered extender layout) numbers the operators as the file does (set 0, 1 shared by mul / and / rem, 2 shared by add / or) and stores a float row's payload as a min and max pair; it names the fields and says nothing of what the second one does or how rows combine. The wiki is a community source, not the CK, xEdit or an extender. Still unsourced: what a nonzero Value 2 does, how ADD and MUL+ADD rows on one property combine (armor Weight has 440 MUL+ADD and 151 ADD), where SET applies, and integer rounding. The CK sentence does not say how the modifications of several installed mods combine (summed multipliers or applied in turn), and an item with several modifications installed (weapon Weight alone has 890 rows) needs that rule, so the effect of a whole item stays unmodeled; and the engine has no Fallout 4 consumer of an armor rating (`character_rules.armor_rating()` is Oblivion's; Skyrim has its own). A mod's stat effects stay unmodeled until a retail trace or a documented rule settles how several modifications combine and what a nonzero Value 2 does |
 | FO4 modified-item appearance (CRFT-TXN-006) | **Declared gap**: no attachment path exists | The CK: an `OMOD`'s model "will be added to the specified attach point. For example, attaching a scope to the receiver of a weapon", and the attach points "must be part of the 3D model", their node names starting "P-" ([CK *Object Mod*](https://falloutck.uesp.net/wiki/Object_Mod)). At HEAD the engine imports both and stamps `AttachPoints` / `ChildAttachConnections` on a placement root, and no system reads them (`rg` over `byroredux/` and `crates/` finds only the stamp, the component and tests); `ObjectModRecord` carries no `MODL`; a held Fallout 4 weapon has no hand to be drawn in. So a modified item draws as its base. The crafting transaction commits the installed modifications and the save keeps them; what it looks like is for a weapon-assembly feature to build, tracked in [#7791](https://github.com/matiaszanolli/ByroRedux/issues/7791) |

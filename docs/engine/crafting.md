@@ -267,15 +267,15 @@ is consumed first, then the player: [Constructible Object](https://falloutck.ues
 Loose components are spent first. A shortfall of one component is met by breaking down whole junk items that
 author it (`CVPA` rows, each component paid as its scrap item) in the order the inventory stores them, as the
 CK's `RemoveComponents` does; every component of a broken item beyond the need returns loose to the inventory
-(`crafting/sourcing.rs`).
+(`crafting/sourcing.rs`). The plan names the
+loose spend, the junk broken and the components returned, so a confirm that finds any of them changed re-previews.
 
-In a settlement, retail does this through the workshop stock ([corpus §5](crafting-corpus.md#5-fallout-4-starfield-and-fallout-76),
-traced 2026-12-26): the player's junk is broken down before the workshop's, the components enter the workshop, and
-the recipe spends the workshop first, then the player's loose components, so the surplus stays in the workshop.
-The engine's return to the player's inventory differs there and waits on workshop stock. The order among several
-junk items, the exclusions (nothing but junk is broken) and supply lines are still the §6.1 interim rule, as is a
-bench outside a settlement (#7664). The plan names the loose spend, the junk broken and the components returned, so a confirm
-that finds any of them changed re-previews.
+Retail differs ([corpus §5](crafting-corpus.md#5-fallout-4-starfield-and-fallout-76), traced 2026-12-26): a station
+draws from its own inventory, then the settlement workshop, then the player. Junk is broken cheapest first by the item's
+own value, across the player's and workshop's junk, and an item a later pick makes unnecessary is left whole. The broken
+components, surplus included, stay in the station's inventory. Shipments, featured items and scripted quest parts are
+junk like any other; weapons are never broken. The engine keeps neither a station nor a workshop inventory and still
+follows the §6.1 interim rule above. Supply lines, quest objects and the order among equal values are untraced (#7664).
 
 ## 8. Modify operations: the equipment contract
 
