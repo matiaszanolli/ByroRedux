@@ -15,8 +15,10 @@
 #   2. Research bench: `Ammunition 1` (RSPJ 002C0D72) takes a partial contribution, completes and leaves
 #      the list; its follow-on stops waiting for it.
 #   3. Armor workbench: before `Equipment_Research_Backpack_01` (RSPJ 000C11A5) completes,
-#      `co_mod_Backpack_Slot02_Medic` (001CB593) is not offered.
-# The modification on the selected backpack joins this gate when Phase 4 builds it.
+#      `co_mod_Backpack_Slot02_Medic` (001CB593) is not offered; `0007D4E9` installs on one held
+#      `Spacesuit_Miner_Backpack` (002EDF1F).
+# Not yet covered: completing that project (it needs a perk rank no console command grants) and the
+# modification surviving a save/load.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 source docs/smoke-tests/lib/crafting.sh
@@ -58,12 +60,18 @@ if grep -Eq '002C0D72 |requires Ammunition 1 first' "$LOG_DIR/research.log"; the
     crafting_fail "Ammunition 1 is still listed, or its follow-on still waits for it"
 fi
 
-# 3. The research gate: the backpack modification is locked until its project completes.
+# 3. Armor workbench: modifications for the held backpack. The research-gated one is not offered; another
+#    installs on one of the two copies and spends its material.
+crafting_add 002EDF1F 2
 crafting_goto_bench 00094957
 crafting_cmd "craft ${CRAFT_AT:+at $CRAFT_AT }list" "$LOG_DIR/armor.log" || crafting_fail "craft unavailable"
+crafting_expect "$LOG_DIR/armor.log" "0007D4E9 " "the armor workbench does not offer a modification for the backpack"
 if grep -Eq '^001CB593 ' "$LOG_DIR/armor.log"; then
     crafting_fail "co_mod_Backpack_Slot02_Medic is offered before its research: $(sed -n '1,12p' "$LOG_DIR/armor.log")"
 fi
+crafting_add 000057D6 1
+crafting_add 0007782D 1
+CRAFT_DONE="Installed" crafting_make_expect 0007D4E9 "a backpack modification" 000057D6:-1 0007782D:-1 002EDF1F:0
 
-crafting_pass "the industrial workbench spent the validated cost, and the research-gated backpack" \
-    "modification stayed locked."
+crafting_pass "the industrial workbench spent the validated cost, research completed and opened its" \
+    "follow-on, and a backpack took a modification while the research-gated one stayed locked."

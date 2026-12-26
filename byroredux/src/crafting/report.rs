@@ -189,7 +189,7 @@ pub(crate) fn recipe_entries(index: &EsmIndex, plugin: impl Fn(u32) -> String) -
         })
     };
 
-    // Fallout 4: a recipe that makes an `OMOD` is a modification (design §8). It is supported when a held weapon or
+    // Fallout 4 and Starfield: a recipe that makes an `OMOD` is a modification (design §8). It is supported when a held weapon or
     // armor can take it: the item class is one a bench modifies, some item of that class has its attach point, the
     // materials resolve, and its conditions can be read. Whether a copy takes it is decided per copy at the bench.
     let modification = |cobj: &byroredux_plugin::esm::records::CobjRecord| -> RecipeStatus {
@@ -223,10 +223,11 @@ pub(crate) fn recipe_entries(index: &EsmIndex, plugin: impl Fn(u32) -> String) -
             } else if output_type.is_none() {
                 missing("the created object", cobj.created_form)
             } else if output_type.is_some_and(|typ| typ == b"OMOD") {
-                if index.game != GameKind::Fallout4 {
-                    RecipeStatus::Unsupported("an object modification (a later phase)".to_owned())
-                } else {
-                    modification(cobj)
+                match index.game {
+                    GameKind::Fallout4 => modification(cobj),
+                    GameKind::Starfield if cobj.workbench_form != 0 => modification(cobj),
+                    GameKind::Starfield => RecipeStatus::Invalid("names no bench keyword".to_owned()),
+                    _ => RecipeStatus::Unsupported("an object modification (a later phase)".to_owned()),
                 }
             } else if output_type.is_some_and(|typ| PLACEABLE.contains(&typ)) {
                 RecipeStatus::Unsupported("places an object, which crafting does not do (CRFT-NG-001)".to_owned())

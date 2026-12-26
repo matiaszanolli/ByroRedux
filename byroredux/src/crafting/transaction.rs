@@ -207,6 +207,9 @@ fn plan_branch(world: &World, recipe_form: u32, branch: i32, station: Station, t
         return Err("this is made one at a time".to_owned());
     }
     if let Some(copies) = copies {
+        if recipe.station != 0 && !selectors.contains(&recipe.station) {
+            return Err("this bench does not make that".to_owned());
+        }
         return plan_modification(world, player, &recipe, station, workbench, copies?, &junk);
     }
     let Workbench { improves: improving, skill, .. } = workbench;

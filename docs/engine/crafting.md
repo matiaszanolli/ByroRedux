@@ -373,6 +373,15 @@ the attachment path supports it", and none does, so the Phase 3 scenarios check 
 installed modifications, the item's identity and its other copies, not a mesh. A
 weapon assembled from its modifications is its own feature, with its own PRD ([#7791](https://github.com/matiaszanolli/ByroRedux/issues/7791)).
 
+**Starfield** uses the same selector and transaction at its weapon and armor
+benches (bench types Weapons and Armor), with one difference: its modification
+recipes name a bench keyword, so each is offered only at a bench carrying it.
+Ship-part and creature `OMOD`s are not offered. The engine reads a Starfield
+`OMOD`'s item class, attach point, association keywords and loose item only, so
+an installed modification is recorded and saved on the copy but changes no
+stat, and the attach points or keywords a modification itself adds are not
+seen. A base item's template modifications are not read, as on Fallout 4.
+
 ## 9. Research
 
 A research project (Starfield `RSPJ`) holds required items and perks, and

@@ -251,13 +251,11 @@ impl Workbench {
             (GameKind::Fallout4, WorkbenchData::SMITHING_WEAPON) => (false, Some(*b"WEAP")),
             (GameKind::Fallout4, WorkbenchData::SMITHING_ARMOR) => (false, Some(*b"ARMO")),
             (GameKind::Fallout4, _) => return None,
-            // Starfield's industrial, cooking and chemistry benches are the alchemy type. Its weapon and armor
-            // benches list the item recipes at their keywords; their modifications are a later slice. Its research
-            // benches list research projects and nothing else.
-            (
-                GameKind::Starfield,
-                WorkbenchData::ALCHEMY | WorkbenchData::SMITHING_WEAPON | WorkbenchData::SMITHING_ARMOR | WorkbenchData::RESEARCH,
-            ) => (false, None),
+            // Starfield's industrial, cooking and chemistry benches are the alchemy type. Its weapon and armor benches
+            // install modifications, as Fallout 4's do. Its research benches list research projects and nothing else.
+            (GameKind::Starfield, WorkbenchData::ALCHEMY | WorkbenchData::RESEARCH) => (false, None),
+            (GameKind::Starfield, WorkbenchData::SMITHING_WEAPON) => (false, Some(*b"WEAP")),
+            (GameKind::Starfield, WorkbenchData::SMITHING_ARMOR) => (false, Some(*b"ARMO")),
             (GameKind::Starfield, _) => return None,
             (_, WorkbenchData::CREATE_OBJECT) => (false, None),
             (_, WorkbenchData::SMITHING_WEAPON | WorkbenchData::SMITHING_ARMOR) => (true, None),
@@ -338,10 +336,14 @@ fn ingredient_value(index: &EsmIndex, form: u32) -> u32 {
     }
 }
 
-/// Whether `form` is an object modification a Fallout 4 recipe can make: Fallout 4's `OMOD`s are the modifications
-/// (Starfield authors another recipe dialect, a later phase; Fallout 76 is out of scope, CRFT-NG-003).
+/// Whether `form` is an object modification a recipe can install: any `OMOD` on Fallout 4, and on Starfield one
+/// for a weapon or armor (its others are ship parts and creature changes). Fallout 76 is out of scope (CRFT-NG-003).
 fn is_modification(index: &EsmIndex, form: u32) -> bool {
-    index.game == GameKind::Fallout4 && index.object_mods.contains_key(&form)
+    match index.game {
+        GameKind::Fallout4 => index.object_mods.contains_key(&form),
+        GameKind::Starfield => index.object_mods.get(&form).is_some_and(|omod| matches!(&omod.form_type, b"WEAP" | b"ARMO")),
+        _ => false,
+    }
 }
 
 /// The junk a component shortfall can be met from: each Fallout 4 `MISC` that authors component rows, with what
@@ -468,9 +470,12 @@ impl CraftingBook {
             // reaches it (design §8).
             .filter(|cobj| cobj.created_form != 0 && (cobj.workbench_form != 0 || is_modification(index, cobj.created_form)))
             .filter(|_| index.game != GameKind::Fallout76)
-            // Starfield's ship-building and outpost recipes make no inventory item (CRFT-NG-001), and its
-            // modification recipes are a later slice.
-            .filter(|cobj| index.game != GameKind::Starfield || index.items.contains_key(&cobj.created_form))
+            // Starfield's ship-building and outpost recipes make no inventory item (CRFT-NG-001). Its modification
+            // recipes all name a bench, so one that names none is not offered.
+            .filter(|cobj| {
+                index.game != GameKind::Starfield
+                    || (cobj.workbench_form != 0 && (index.items.contains_key(&cobj.created_form) || is_modification(index, cobj.created_form)))
+            })
             .filter(|cobj| !cobj.components.is_empty() || matches!(index.game, GameKind::Skyrim | GameKind::Fallout4))
             // A recipe whose result is placed in the world is not an item exchange (CRFT-NG-001), nor is one
             // that makes an object modification: that has its own selector, and is kept for it.
@@ -984,6 +989,12 @@ fn modification_views(world: &World, book: &CraftingBook, player: EntityId, stat
     let mut candidates: Vec<u32> = slots.iter().filter_map(|slot| book.modifications.get(slot)).flatten().copied().collect();
     candidates.sort_unstable();
     candidates.dedup();
+    // A recipe that names a bench keyword (Starfield's do, Fallout 4's do not) is offered only there.
+    let keywords = book.selectors(world, station);
+    candidates.retain(|&at| {
+        let named = book.recipes[at as usize].station;
+        named == 0 || keywords.contains(&named)
+    });
     transaction::count_evaluations(world, candidates.len() as u64);
     let held = |item: u32| world.get::<Inventory>(player).map_or(0, |inventory| inventory.count_of(item));
     candidates
@@ -1832,6 +1843,54 @@ mod tests {
         assert!(view(&world, FOLLOW_ON).unwrap().craftable);
         assert_eq!(recipes_at(&world, cookpot).iter().map(|view| view.form_id).collect::<Vec<_>>(), vec![RECIPE]);
         assert!(craft(&world, PROJECT, cookpot).is_err(), "not at this bench");
+    }
+
+    /// A Starfield armor bench lists no item recipe: it installs a modification on a held copy, once its research
+    /// is complete, and only the chosen copy changes (CRFT-GATE-005; design §8).
+    #[test]
+    fn a_starfield_armor_bench_installs_a_researched_modification_on_the_chosen_copy() {
+        use byroredux_plugin::esm::records::condition::{ComparisonOp, Condition, ConditionValue};
+        use byroredux_plugin::esm::records::ObjectModRecord;
+        use byroredux_scripting::research::ResearchState;
+        const PROJECT: u32 = 0x000C_11A5;
+        const BACKPACK: u32 = 0x002E_DF1F;
+        const MOD: u32 = 0x0034_BAA4;
+        const SLOT: u32 = 0x5200;
+        const ARMOR_KW: u32 = 0x5201;
+        const ARMOR_BENCH: u32 = 0x5202;
+
+        let mut index = EsmIndex { game: GameKind::Starfield, ..Default::default() };
+        index.record_types.extend([(BACKPACK, *b"ARMO"), (MOD, *b"OMOD")]);
+        let common = byroredux_plugin::esm::records::common::CommonItemFields { attach_parent_slots: vec![SLOT], ..Default::default() };
+        let kind = ItemKind::weapon_stub(0, 0);
+        index.items.insert(BACKPACK, byroredux_plugin::esm::records::ItemRecord { form_id: BACKPACK, common, kind });
+        index.object_mods.insert(MOD, ObjectModRecord { full_name: "Medic".to_owned(), form_type: *b"ARMO", attach_point: SLOT, ..Default::default() });
+        let researched = Condition { function_index: 874, comparator: ComparisonOp::Eq, comparand: ConditionValue::Literal(1.0), param_1: PROJECT, ..Default::default() };
+        index.recipes.insert(
+            RECIPE,
+            CobjRecord { form_id: RECIPE, created_form: MOD, workbench_form: ARMOR_KW, components: vec![(IRON_INGOT, 2)], created_count: 1, conditions: vec![researched], ..Default::default() },
+        );
+        furniture(&mut index, ARMOR_BENCH, ARMOR_KW, WorkbenchData::SMITHING_ARMOR, SKILL_NONE);
+        let (mut world, player) = crafting_world(&index);
+        world.insert_resource(byroredux_scripting::ScriptGame(GameKind::Starfield));
+        world.insert_resource(byroredux_core::ecs::resources::ItemInstancePool::default());
+        let bench = place(&mut world, ARMOR_BENCH);
+        give(&mut world, player, IRON_INGOT, 2);
+        give(&mut world, player, BACKPACK, 2);
+
+        assert!(recipes_at(&world, bench).is_empty(), "locked behind its research");
+        world.resource_mut::<ResearchState>().complete(PROJECT);
+        let views = recipes_at(&world, bench);
+        assert!(views[0].craftable, "{:?}", views[0].blocked);
+        assert!(views[0].name.starts_with("Medic on "), "{}", views[0].name);
+
+        craft(&world, RECIPE, bench).unwrap();
+        let rows = world.get::<Inventory>(player).unwrap().items.clone();
+        assert_eq!(rows.iter().filter(|row| row.base_form_id == BACKPACK).map(|row| row.count).sum::<u32>(), 2);
+        let modded: Vec<Vec<u32>> =
+            rows.iter().filter(|row| row.base_form_id == BACKPACK && row.count > 0).map(|row| modify::installed(&world, row)).collect();
+        assert_eq!(modded.iter().filter(|mods| mods.as_slice() == [MOD]).count(), 1, "{modded:?}");
+        assert_eq!(world.get::<Inventory>(player).unwrap().count_of(IRON_INGOT), 0);
     }
 
     /// A recipe with `conditions` over an empty ingredient list, at the forge of a `game` load order.
