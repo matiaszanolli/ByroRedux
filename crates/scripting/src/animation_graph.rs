@@ -1609,11 +1609,9 @@ pub fn pause_graph_for_seat(world: &World, owner: EntityId) {
 /// playing (the sit-enter clip parked on its final frame). A `Seated` owner whose player plays, or
 /// who has none (the player character's state-only seat), keeps its graph running.
 fn owners_held_by_a_seat(world: &World) -> Vec<EntityId> {
-    let Some(seats) = world.query::<Seated>() else { return Vec::new() };
-    if seats.is_empty() {
-        return Vec::new();
-    }
+    // `AnimationPlayer` before `Seated`, the order the walk animation takes them in (#8115).
     let Some(players) = world.query::<AnimationPlayer>() else { return Vec::new() };
+    let Some(seats) = world.query::<Seated>() else { return Vec::new() };
     seats
         .iter()
         .filter(|(owner, _)| players.get(*owner).is_some_and(|player| !player.playing))
