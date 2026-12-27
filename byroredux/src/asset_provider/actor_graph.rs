@@ -184,16 +184,10 @@ pub(crate) fn populate_actor_graphs(world: &mut World, provider: &TextureProvide
         let Some(skeleton_root) = world.get::<crate::components::AnimationTarget>(actor).map(|target| target.skeleton_root) else {
             continue;
         };
-        let Some(mut graph) = ObjectAnimationGraph::new(loaded, actor).map(|graph| graph.with_animated_root(skeleton_root)) else {
+        let Some(graph) = ObjectAnimationGraph::new(loaded, actor).map(|graph| graph.with_animated_root(skeleton_root)) else {
             continue;
         };
-        let start = graph.start();
-        if let Some(mut graphs) = world.query_mut::<ObjectAnimationGraph>() {
-            graphs.insert(actor, graph);
-        }
-        if let Some(playback) = start {
-            byroredux_scripting::animation_graph::apply_playback_for(world, actor, skeleton_root, playback);
-        }
+        byroredux_scripting::animation_graph::attach_graph(world, actor, graph);
         attached += 1;
     }
     resolve_wanted(world, provider);

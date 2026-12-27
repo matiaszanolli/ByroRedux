@@ -1504,7 +1504,9 @@ fn send(world: &World, entity: EntityId, event: &str) -> Option<()> {
             if sent.is_some() { "accepted" } else { "rejected" },
             graph.state()
         );
-        (graph.root, graph.animated(), sent?)
+        // A paused graph takes the event but plays nothing: the seat owns the pose, and the
+        // state it moved to starts when the seat lets go.
+        (graph.root, graph.animated(), sent?.filter(|_| !graph.parked))
     };
     if let Some(playback) = playback {
         apply_playback_for(world, root, animated, playback);
@@ -1588,6 +1590,21 @@ pub fn object_graph_step_system(world: &World, dt: f32) {
         } else if let Some(stack) = stacks.get_mut(*root) {
             update_pose(stack, pose);
         }
+    }
+}
+
+/// Give `owner` its graph and play the state it starts in. A graph that arrives after a seat has
+/// parked its pose (an actor seated while its graph was still loading) goes in paused.
+pub fn attach_graph(world: &World, owner: EntityId, mut graph: ObjectAnimationGraph) {
+    graph.parked = owners_held_by_a_seat(world).contains(&owner);
+    let parked = graph.parked;
+    let animated = graph.animated();
+    let start = graph.start();
+    if let Some(mut graphs) = world.query_mut::<ObjectAnimationGraph>() {
+        graphs.insert(owner, graph);
+    }
+    if let Some(playback) = start.filter(|_| !parked) {
+        apply_playback_for(world, owner, animated, playback);
     }
 }
 
@@ -2142,6 +2159,38 @@ mod tests {
         assert!(world.get::<AnimationStack>(3).is_none());
         assert!(world.get::<ObjectAnimationGraph>(3).unwrap().parked);
         assert!(world.get::<ObjectAnimationGraph>(3).unwrap().clone().start_if_pose_changed().is_none());
+    }
+
+    /// A held seat pose survives the graph arriving after the seat was taken, and a script's event
+    /// reaching the paused graph; the state the event moved to plays when the seat lets go (#8117).
+    #[test]
+    fn a_held_pose_survives_a_late_graph_and_a_script_event() {
+        let mut world = World::new();
+        world.register::<AnimationPlayer>();
+        world.register::<AnimationStack>();
+        world.register::<ObjectAnimationGraph>();
+        world.register::<Seated>();
+        let mut held = AnimationPlayer::new(99);
+        held.playing = false;
+        world.query_mut::<AnimationPlayer>().unwrap().insert(3, held);
+        world.query_mut::<Seated>().unwrap().insert(3, Seated { furniture: 4, animation_restore: Default::default() });
+        let pose = |world: &World| world.get::<AnimationPlayer>(3).map(|p| (p.clip_handle, p.playing));
+
+        attach_graph(&world, 3, locomotion());
+        assert_eq!(pose(&world), Some((99, false)), "the install leaves the seat's pose");
+        assert!(world.get::<ObjectAnimationGraph>(3).unwrap().is_paused());
+
+        let before = world.get::<ObjectAnimationGraph>(3).unwrap().state();
+        world.query_mut::<ObjectAnimationGraph>().unwrap().get_mut(3).unwrap().set_variable("Speed", 80.0);
+        assert!(send(&world, 3, "Move").is_some(), "the graph accepts the event");
+        assert_ne!(world.get::<ObjectAnimationGraph>(3).unwrap().state(), before, "and moves on");
+        assert_eq!(pose(&world), Some((99, false)), "without playing over the pose");
+        assert!(world.get::<AnimationStack>(3).is_none());
+
+        world.query_mut::<Seated>().unwrap().remove(3);
+        world.query_mut::<AnimationPlayer>().unwrap().remove(3);
+        object_graph_step_system(&world, 0.1);
+        assert!(world.get::<AnimationStack>(3).is_some(), "the new state plays once the seat lets go");
     }
 
     /// A transition gated on a condition fires only while the expression holds over the
