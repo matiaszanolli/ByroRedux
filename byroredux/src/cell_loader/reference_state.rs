@@ -335,18 +335,17 @@ pub(crate) fn load_parked(world: &World, saved: SavedPersistentReferenceStates) 
 }
 
 /// A save reload must not capture or consume the outgoing session's rows.
-/// Put them back even on a normal reload failure; the caller replaces them
-/// with saved resources only after its reload has succeeded.
+/// `reload` returns `None` for a refused or failed load, which keeps the
+/// current session: both parked stores go back as they were. After one that
+/// goes through, the caller replaces them with the saved resources.
 pub(crate) fn without_parked_state<T>(
     world: &mut World,
-    reload: impl FnOnce(&mut World) -> T,
-) -> T {
+    reload: impl FnOnce(&mut World) -> Option<T>,
+) -> Option<T> {
     let parked = world.remove_resource::<PersistentReferenceStates>();
     // The transient package/position cache also belongs to the outgoing
     // session. Do not let either teardown capture or respawn consume it.
-    let had_stream_cache = world
-        .remove_resource::<super::stream_snapshot::StreamStateSnapshots>()
-        .is_some();
+    let live_snapshots = world.remove_resource::<super::stream_snapshot::StreamStateSnapshots>();
     // Nor may the teardown start the outgoing actors' offscreen journeys in
     // the relocation ledger the save restored before the reload (XCT-OFF-001).
     world.insert_resource(super::relocated::SaveReloadTeardown);
@@ -355,8 +354,13 @@ pub(crate) fn without_parked_state<T>(
     if let Some(parked) = parked {
         world.insert_resource(parked);
     }
-    if had_stream_cache {
-        world.insert_resource(super::stream_snapshot::StreamStateSnapshots::default());
+    if let Some(live) = live_snapshots {
+        // A load that went through starts empty: a save without a row must not
+        // inherit the outgoing session's.
+        world.insert_resource(match outcome {
+            Some(_) => super::stream_snapshot::StreamStateSnapshots::default(),
+            None => live,
+        });
     }
     outcome
 }
@@ -1957,11 +1961,18 @@ mod tests {
             None
         });
         assert!(failed.is_none());
+        // #8114 — a refused load keeps the current session, its evicted
+        // actors' package progress included.
+        assert_eq!(world.resource::<super::super::stream_snapshot::StreamStateSnapshots>().len(), 1);
+        assert!(restore(&mut world, old));
+        assert!(world.get::<Inventory>(old).unwrap().is_empty());
+
+        // A load that goes through drops the outgoing rows: the save's own
+        // arrive with the resource restore.
+        assert_eq!(without_parked_state(&mut world, |_| Some(())), Some(()));
         assert!(world
             .resource::<super::super::stream_snapshot::StreamStateSnapshots>()
             .is_empty());
-        assert!(restore(&mut world, old));
-        assert!(world.get::<Inventory>(old).unwrap().is_empty());
     }
 
     /// XCT-OFF-001 (7250362df; INC3 missing test): the save reload's teardown runs with the
@@ -1973,9 +1984,9 @@ mod tests {
     fn a_save_reload_runs_its_teardown_under_the_reload_marker() {
         let mut world = World::new();
         let inside = without_parked_state(&mut world, |world| {
-            world.try_resource::<super::super::relocated::SaveReloadTeardown>().is_some()
+            Some(world.try_resource::<super::super::relocated::SaveReloadTeardown>().is_some())
         });
-        assert!(inside, "the reload runs under the marker");
+        assert_eq!(inside, Some(true), "the reload runs under the marker");
         assert!(world.try_resource::<super::super::relocated::SaveReloadTeardown>().is_none(), "and it is removed after");
     }
 
@@ -3422,6 +3433,7 @@ mod tests {
             let applied = restore(world, entity);
             assert!(!applied, "store is absent during the reload — restore must bail");
             respawned = Some(entity);
+            Some(())
         });
         let respawned = respawned.expect("reload spawned the placement");
         // #6132 — the packed-Havok proxy is a CHILD of the placement root.

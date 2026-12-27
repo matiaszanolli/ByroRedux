@@ -180,7 +180,8 @@ survive edits:
    `FullRadius` bootstrap mode so every cell in the saved radius settles
    before delta remap (#3280). `without_parked_state` itself suppresses
    ordinary eviction capture/respawn restoration so the outgoing
-   session's parked state cannot contaminate the save (#4695).
+   session's parked state cannot contaminate the save (#4695); a refused
+   or failed load gets that state back (#8114).
 4. **Story-manager reset** (#5435): `reset_story_location_cursor` — the
    CLOC cursor still describes the outgoing session — and
    `discard_pending_story_events`, whose markers carry session-local
