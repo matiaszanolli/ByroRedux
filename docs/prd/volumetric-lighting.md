@@ -1,6 +1,6 @@
 # Volumetric Lighting — Product Requirements
 
-**Status**: ACTIVE (2026-12-25). The owner approved revision 63, which folds in review round 4 with
+**Status**: ACTIVE (2026-12-27). Revision 79 records the #6776 captures and re-measurement (not yet approved by the owner). The owner approved revision 63, which folds in review round 4 with
 the owner's Q18 and Q19 decisions (revision 64); revision 65 records the fog-curve `env.health` key
 and record that follow from Q19. The owner approved revision 71, the Q21 rewording,
 on 2026-12-24 (revision 72). Revision 77 records the owner's A9 gate decision;
@@ -1259,3 +1259,4 @@ as VLM-NG-006 instead of being reopened.
 | 76 | 2026-12-24 | #6727: the coherent-blob count is built as an opt-in gate in the A9 script (`BYRO_INTERIOR_GATE=blob`, `2192ae8df`); the default gate and every existing verdict are unchanged. Four direct runs of `HillgrundsTomb01`: the pixel count reads 0.195 %, 0.239 %, 0.042 % and 0.213 % (three fail the 0.1 % floor), the largest blob 0.031 %, 0.038 %, 0.008 % and 0.0496 % (all pass a 0.05 % floor, the last by 0.8 %). `TrinityTower01` direct: one pose reproduces across the matrix and a live run (blob 0.117 % and 0.123 %); the matrix's best pose by pixel count did not reproduce. Which gate and floor to use is open. The Phase 3 status follows; no requirement or promise changed | — |
 | 77 | 2026-12-25 | Owner decided the A9 gate (#6727): the largest coherent blob at 0.08 % of the frame replaces the pixel count at 0.1 %. VLM-INT-002 and -003 are reworded for it and `interior-shafts-content.sh` defaults to it; the reworded text awaits the owner's approval. The `b36be2a8c` captures replayed through it score 21 of 21 direct and 16 of 16 door rows. The Phase 3 status follows | — |
 | 78 | 2026-12-25 | #6727: VLM-INT-006 published: full base and DLC live converter coverage for all six titles. The VLM-INT-006 note and the Phase 3 status follow. No requirement or promise changed | — |
+| 79 | 2026-12-27 | #6776: the `BYRO_SUN_DUST` candidate re-measured against the powered baseline ([fog design](../engine/procedural-volumetric-fog.md#exterior-shafts-and-the-haze-floor-2026-11-07-6726)); revision 15's finding stands and the term stays off. Power-on / off captures taken for the owner's keep, scale or revert verdict, which stays open. No requirement or promise changed | — |
