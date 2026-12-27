@@ -187,7 +187,8 @@ pub(crate) fn populate_actor_graphs(world: &mut World, provider: &TextureProvide
         let Some(mut graph) = ObjectAnimationGraph::new(loaded, actor).map(|graph| graph.with_animated_root(skeleton_root)) else {
             continue;
         };
-        let start = graph.start();
+        // A seat already holding this actor's pose parks the graph: no playback over the held pose.
+        let start = byroredux_scripting::animation_graph::start_installed(world, &mut graph);
         if let Some(mut graphs) = world.query_mut::<ObjectAnimationGraph>() {
             graphs.insert(actor, graph);
         }

@@ -1490,7 +1490,7 @@ pub fn wait_for_animation_event(world: &World, entity: EntityId, event: &str) ->
 }
 
 fn send(world: &World, entity: EntityId, event: &str) -> Option<()> {
-    let (root, animated, playback) = {
+    let (root, animated, playback, parked) = {
         let mut graphs = world.query_mut::<ObjectAnimationGraph>()?;
         let graph = graphs.get_mut(entity)?;
         let id = graph.graph.graph.event_id(event)?;
@@ -1504,9 +1504,11 @@ fn send(world: &World, entity: EntityId, event: &str) -> Option<()> {
             if sent.is_some() { "accepted" } else { "rejected" },
             graph.state()
         );
-        (graph.root, graph.animated(), sent?)
+        (graph.root, graph.animated(), sent?, graph.parked)
     };
-    if let Some(playback) = playback {
+    // A parked graph (a seat holds its owner's pose) takes the event into its state but plays
+    // nothing over the held pose; it starts from that state when the seat lets go.
+    if let Some(playback) = playback.filter(|_| !parked) {
         apply_playback_for(world, root, animated, playback);
     }
     Some(())
@@ -1603,6 +1605,18 @@ pub fn pause_graph_for_seat(world: &World, owner: EntityId) {
     if paused && let Some(mut stacks) = world.query_mut::<AnimationStack>() {
         stacks.remove(owner);
     }
+}
+
+/// Start a graph just installed on `graph.root`. An owner a seat already holds (see
+/// [`owners_held_by_a_seat`]) gets the graph parked: it plays nothing over the held pose, and
+/// [`object_graph_step_system`] starts it from its state when the seat lets go. Otherwise the
+/// graph starts as [`ObjectAnimationGraph::start`] does.
+pub fn start_installed(world: &World, graph: &mut ObjectAnimationGraph) -> Option<Playback> {
+    if owners_held_by_a_seat(world).contains(&graph.root) {
+        graph.parked = true;
+        return None;
+    }
+    graph.start()
 }
 
 /// The owners a seat is holding a pose on: [`Seated`], with an `AnimationPlayer` that is not
@@ -2144,6 +2158,47 @@ mod tests {
         assert!(world.get::<AnimationStack>(3).is_none());
         assert!(world.get::<ObjectAnimationGraph>(3).unwrap().parked);
         assert!(world.get::<ObjectAnimationGraph>(3).unwrap().clone().start_if_pose_changed().is_none());
+    }
+
+    /// A graph installed on an owner a seat already holds (its player parked, not playing) starts
+    /// parked: it applies no playback over the held pose, an event it is sent still changes its
+    /// state but plays nothing, and when the seat lets go it starts from that state.
+    #[test]
+    fn a_graph_installed_under_a_held_seat_starts_parked() {
+        let mut world = World::new();
+        world.register::<AnimationPlayer>();
+        world.register::<AnimationStack>();
+        world.register::<ObjectAnimationGraph>();
+        world.register::<Seated>();
+        world.query_mut::<Seated>().unwrap().insert(3, Seated { furniture: 4, animation_restore: Default::default() });
+        let mut held = AnimationPlayer::new(99);
+        held.local_time = 3.0;
+        held.prev_time = 3.0;
+        held.playing = false;
+        world.query_mut::<AnimationPlayer>().unwrap().insert(3, held);
+
+        let mut graph = locomotion();
+        assert!(start_installed(&world, &mut graph).is_none(), "a held owner starts nothing");
+        assert!(graph.is_paused(), "the graph is parked from its install");
+        assert!(world.get::<AnimationStack>(3).is_none());
+        world.query_mut::<ObjectAnimationGraph>().unwrap().insert(3, graph);
+
+        // The held pose is still the seat's: the graph's pose was not applied over it.
+        let player = world.get::<AnimationPlayer>(3).map(|p| (p.clip_handle, p.local_time, p.playing));
+        assert_eq!(player, Some((99, 3.0, false)));
+
+        // An event sent while parked is accepted (the state moves) but plays nothing.
+        assert!(play_animation(&world, 3, "Move"), "the graph accepts the event");
+        assert!(world.get::<AnimationStack>(3).is_none(), "no blend over the held pose");
+        assert_eq!(world.get::<AnimationPlayer>(3).map(|p| p.clip_handle), Some(99));
+        assert_eq!(world.get::<ObjectAnimationGraph>(3).unwrap().state(), 1, "the state moved");
+
+        // The seat lets go: the graph starts from the state it is in.
+        world.query_mut::<Seated>().unwrap().remove(3);
+        world.query_mut::<AnimationPlayer>().unwrap().remove(3);
+        object_graph_step_system(&world, 0.1);
+        assert!(!world.get::<ObjectAnimationGraph>(3).unwrap().is_paused());
+        assert!(world.get::<AnimationStack>(3).is_some(), "the move state's blend plays again");
     }
 
     /// A transition gated on a condition fires only while the expression holds over the
