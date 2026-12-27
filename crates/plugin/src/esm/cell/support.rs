@@ -32,22 +32,14 @@ use crate::esm::reader::{GameKind, SubRecord};
 /// record with no `MOD2` keeps what it has: its biped `MODL` before Skyrim, nothing
 /// after (Oblivion 2 ARMO + 3 CLOT, FO3 14, FNV 36 keep a worn mesh, #6691).
 ///
-/// Otherwise only the top-level `MODL` is read (#1576 / SF-D4-03). Some Starfield
-/// STAT/ACTI/ARMO forms with no `MODL` DO carry a model reference inside
-/// a `BFCB`/`BFCE`-tagged `TESModel_Component` in their generic
-/// `BaseFormComponents` array instead — confirmed against the
-/// authoritative `wbDefinitionsSF1.pas` (TES5Edit dev-4.1.6):
-/// `wbBaseFormComponents`'s component-type enum lists `TESModel_Component`
-/// by name. But — same blocker class as #1567's LIGH `DAT2` decode before
-/// its schema landed — that same reference only names the tag; it has no
-/// field-level breakdown of what's inside the component's BFCB payload
-/// (xEdit's own per-component decoders are reflection-derived, dumped
-/// from a live running Starfield process, not present in any static
-/// schema in this repo's reference set). Decoding it without that layout
-/// would be exactly the offset-guessing the no-guessing policy forbids.
-/// Affects ~140 REFRs / ~0.5% of one cell, mostly very-low-FormID
-/// marker/template STAT forms. Do not add a speculative decoder here —
-/// wait for a reflection dump or a validated reverse-engineering pass.
+/// Otherwise only the `MODL` subrecord is read. `BFCB` / `BFCE` are marker
+/// subrecords around a base-form component, not a nested container, so this
+/// loop already sees a `MODL` written inside one. The Starfield `STAT` /
+/// `ACTI` / `ARMO` forms that yield nothing here have no model to recover
+/// (#1576; census of the 55 installed masters, 2026-12-27): none holds a
+/// `.nif` path anywhere in the record. They are engine markers and volumes,
+/// triggers, and `ARMO` with no world model. `BNDS` is spline geometry built
+/// from `DNAM`, which would need its own generator.
 pub(crate) fn build_static_object_from_subs(
     form_id: u32,
     record_type: &[u8; 4],
