@@ -262,7 +262,7 @@ First step: `git log --since=<last-report-date> --format='%h %s' -- crates/core/
 
 ### 5. System & Scheduler Wiring, Declared Access
 
-Paths: `crates/core/src/ecs/{scheduler,access,system}.rs`, `byroredux/src/boot/schedule/` (79 files), `byroredux/src/boot/registries.rs`, `byroredux/src/scheduler_access_tests.rs`, `byroredux/src/fixed_simulation.rs`
+Paths: `crates/core/src/ecs/{scheduler,access,system}.rs`, `byroredux/src/boot/schedule/` (78 files), `byroredux/src/boot/registries.rs`, `byroredux/src/scheduler_access_tests.rs`, `byroredux/src/fixed_simulation.rs`
 First step: `cargo test -p byroredux -- system_access_declaration_tests scheduler_access` then `rg -n '^\s*scheduler\.add_to\(' byroredux/src/boot/schedule/` (must be empty)
 
 Under the fixed simulation (`run_gameplay_scheduler`, `1164ffd16`) one rendered frame runs the whole schedule 0 to
@@ -302,18 +302,22 @@ examples (#6962 `365f6fa3e`: `perk_entry_composition_access` / `perk_fragment_re
   `NamedSystem` (`crates/core/src/ecs/system.rs`).
 - **`Stage::PrePhysics`** (`boot/schedule/pre_physics.rs`, MOT-SIM-007): all exclusive — the blocking-collider push,
   `player_controller_system`, then (unless `BYRO_NO_AI_LOCOMOTION`) the package movers, eat/sleep, gait, walk animation,
-  transition and graph locomotion. It runs after `PostUpdate`, and the move left open fallout — cite, don't re-report:
-  #8039 (gait lock shape, latent), #8041 (`refresh_action_state` now runs after its `Early` / `Update` consumers), #8042
-  (camera and player body trail the controller by a frame), #8043 (combat feedback runs before walk animation), #8044
-  (the collider push does not move colliders before the movers), #8050 (stale stage comments, duplicated
-  `ai_locomotion_enabled`).
+  transition and graph locomotion, then combat feedback and a second transform propagation
+  (`pre_physics_transform_propagation_system`, last). Regression guards for the move's fallout, all fixed: input is
+  refreshed by `refresh_action_state_system`, the first `Early` exclusive, and the controller only reads `ActionState`
+  (#8041 `6f3d5cff2`, `input_snapshot_refreshes_in_early_before_every_action_consumer`); movers' writes are propagated
+  in the same frame (#8042 `ea7b259dc`, `the_second_propagation_runs_after_every_prephysics_mover`); combat feedback
+  registers after walk animation (#8043 `3b37cac28`, `combat_feedback_registers_after_walk_animation`); the collider push
+  moves the bodies now (`pose_blocking_colliders`) and `push_kinematic` restores them before the step (#8044
+  `65c937919`); gait reads units per second and releases its guards before writing (#8039 `c477172c2`); the duplicate
+  `ai_locomotion_enabled` and stale stage comments are gone (#8050 `2b1f025fe`).
 - **Guard (mechanical declaration completeness)**:
   `byroredux/src/boot/schedule/mod.rs::system_access_declaration_tests` —
   `every_parallel_system_declares_everything_it_acquires` scans each parallel system's body (same-file
   callees to depth 3, plus the explicit cross-file hops in `PARALLEL_SYSTEMS`) and fails if an acquired
   type is missing from its `Access`; `the_parallel_system_table_covers_every_parallel_registration`
   fails when an `add_to_with_access` lands outside the table; some declared exclusives have a
-  `<system>_declares_everything_it_acquires` test: 21 of them (plus `npc_dialogue_selection_declares_everything_the_spoken_fragment_path_acquires` and `extension_custom_event_dispatch_declares_its_snapshot_queues_and_commands`) against 61 `add_exclusive_with_access` registrations at 2026-12-14, so most exclusive rows have no scan (the `PrePhysics` movers are plain `add_exclusive`); recount with `rg -c 'fn \w+_declares_everything_it_acquires' byroredux/src/boot/schedule/mod.rs` (two of the matches are the shared helper and the parallel-system scan) and `rg -c 'add_exclusive_with_access\(' byroredux/src/boot/schedule`, and never copy either number. The scan's source blobs must reach every file of a split module: `FRAGMENT_EFFECTS_SRC` had omitted 8 of the 19 files under `fragment/effects/`, and `fragment_effects_src_covers_every_effect_file` / `condition_src_covers_every_condition_file` now walk the two directories (#7478; #7479 / #7480 added the combat rows' missing cross-file hops and the extension custom-event row, which had declared only `ExtensionHostSlot`; all `1223ccccb`). A new hand-listed `include_str!` blob over another directory has no such walk. The rows that gained scans, each after its declaration had drifted: #7318 `40b2cda36` added the
+  `<system>_declares_everything_it_acquires` test: 22 of them (plus `npc_dialogue_selection_declares_everything_the_spoken_fragment_path_acquires` and `extension_custom_event_dispatch_declares_its_snapshot_queues_and_commands`) against 63 `add_exclusive_with_access` registrations at 2026-12-26, so most exclusive rows have no scan (the `PrePhysics` movers are plain `add_exclusive`); recount with `rg -c 'fn \w+_declares_everything_it_acquires' byroredux/src/boot/schedule/mod.rs` (two of the matches are the shared helper and the parallel-system scan) and `rg -c 'add_exclusive_with_access\(' byroredux/src/boot/schedule`, and never copy either number. The scan's source blobs must reach every file of a split module: `FRAGMENT_EFFECTS_SRC` had omitted 8 of the 19 files under `fragment/effects/`, and `fragment_effects_src_covers_every_effect_file` / `condition_src_covers_every_condition_file` now walk the two directories (#7478; #7479 / #7480 added the combat rows' missing cross-file hops and the extension custom-event row, which had declared only `ExtensionHostSlot`; all `1223ccccb`). A new hand-listed `include_str!` blob over another directory has no such walk. The rows that gained scans, each after its declaration had drifted: #7318 `40b2cda36` added the
   cross-file hops of `interaction_system` (`supports_rest` / `player_in_jail`) and `combat_damage_system` (the kill branch: `raise_kill_story_event`, `note_death`,
   `mod_misc_stat`, challenges); #7319 `623fccb8c` six exclusives — `detection_tick_system`, `sneak_stance_system`, `player_cast_system`,
   `player_bow_system`, `player_seat_system`, `combat_input_system` — whose rows had under-declared what their cross-file callees take, so the
@@ -334,7 +338,7 @@ examples (#6962 `365f6fa3e`: `perk_entry_composition_access` / `perk_fragment_re
   `late_telemetry_declarations_read_all_their_resources`. Boot enforces the same three counts as
   RELEASE `assert_eq!`s in `install_runtime_registries` (#1394/#1602/#2690) — not `debug_assert!`, not a
   log line. Confirm the guards are live: `rg -n '#\[ignore' byroredux/src/scheduler_access_tests.rs byroredux/src/boot/schedule/mod.rs` returns nothing, and `PARALLEL_SYSTEMS.len()` equals the
-  `add_to_with_access(` count (8 at 2026-12-14).
+  `add_to_with_access(` count (8 at 2026-12-26).
   `player_controller_system` left the parallel table for `PrePhysics`; its surface is `PLAYER_CONTROLLER_SURFACE`, checked
   by `player_controller_system_declares_everything_it_acquires`. Its cross-file hops include `raise_kill_story_event` (the drowning death's
   `StoryEvent` write + cell-context reads, #5641 `17a84f442`) and the scripting crate's `note_death`
@@ -424,8 +428,11 @@ First step: `cargo test -p byroredux-core ecs::systems`
   local and erases the step (#5373 `f0c683ef1`: the force-greet and eat/sleep walk arms turned in place
   forever; pinned per system by `forcegreet_walk_survives_transform_propagation` /
   `eat_walk_survives_transform_propagation`). Nothing mechanical guards a new mover — check it by hand.
-  Since `8f082597c` the controller and movers write `Transform` in `PrePhysics`, after that frame's propagation, so
-  their `GlobalTransform` lags until the next one (#8042, open).
+  Since `8f082597c` the controller and movers write `Transform` in `PrePhysics`, after `PostUpdate`'s propagation; a
+  second `make_transform_propagation_system()` instance, registered last in `PrePhysics` with its own change-detection
+  state, composes those writes in the same frame (#8042 `ea7b259dc`,
+  `a_second_instance_propagates_a_write_made_after_the_first_pass_in_the_same_frame`). `WorldBound`s still fold in
+  `PostUpdate` and trail the moved bodies by a frame.
 - **Animation scratch** (`byroredux/src/systems/animation.rs`): the `NameIndex.map` refill is in place
   (`clear` + reserve + reinsert; a fresh map costs a ~3 ms stream-in spike, #824); `SubtreeCache` clears
   only when the `Name` count changes (#278); `events` / `seen_labels` scratch is hoisted and
@@ -598,7 +605,7 @@ blending, root-motion split and text-key dispatch, driven by an ECS system.
   locomotion on active cinematic pose ownership, so a finished `PlayIdle`'s request history no longer parks a moving
   actor. #7457 is still open. #7458 was closed on 2026-12-12 (`1859d9ada`) by recording the two heading candidates
   for FO3 / FNV corpse poses in the `AccumRootBind` doc and tests; the heading is still unverified against the original.
-- **`AnimationClip::derived_motion`** (`Option<DerivedMotionRecord>`, `animation/types.rs`, the MOT-DATA record of the character-movement work): a required field of every `AnimationClip` literal, so a new one must set it. Nothing computes one — no producer sets anything but `None` (the field's doc says so). `byroredux/src/systems/{gait,transition}.rs` are now declared and registered in `PrePhysics`, but nothing inserts `LocomotionSet` (`resolve_locomotion_set` has no caller), so both are inert; #8039 (gait takes `WalkAnimation` for write under its own read) must be fixed before wiring. Treat a clip with `Some(..)` or a `LocomotionSet` producer as new, unreviewed surface.
+- **`AnimationClip::derived_motion`** (`Option<DerivedMotionRecord>`, `animation/types.rs`, the MOT-DATA record of the character-movement work): a required field of every `AnimationClip` literal, so a new one must set it. Nothing computes one — no producer sets anything but `None` (the field's doc says so). `byroredux/src/systems/{gait,transition}.rs` are now declared and registered in `PrePhysics`, but nothing inserts `LocomotionSet` (`resolve_locomotion_set` has no caller), so both are inert. Treat a clip with `Some(..)` or a `LocomotionSet` producer as new, unreviewed surface.
 - **Clip sinks**: the loose-NIF, KF and cell-REFR spawn sites attach a clip's non-transform channels and read
   its start phase through `anim_convert::attach_clip_sinks` / `clip_start_phase` (#5590 `d58e7dbad`, pinned by
   a source-scan test) — a hand-rolled fourth copy is the drift.

@@ -20,18 +20,17 @@ a dimension whose Paths have no commits since the last `AUDIT_SAFETY_*` report.
 
 Census recipe: `grep -rwo unsafe <crate>/src | wc -l` for tokens, `grep -rnE 'unsafe[[:space:]]*\{' <crate>/src`
 for blocks — **read the hits**: word counts also match prose and source-scan strings (`byroredux` reports 10 tokens and
-only 6 real blocks). Re-measured 2026-12-14 at c9ff6783c against the 12-09 census (4d8be3be9): the renderer lost three blocks
-net (the radiance cache's recording moved out of `context/draw.rs` into `record_radiance_cache` and the pipeline, c1c27b971),
-and `crates/plugin` gained its first two production blocks (the mmap reader, 8f082597c; Dim 2). No `unsafe fn` or
-`unsafe impl` count moved. Earlier per-sync deltas are in this file's git history:
+only 6 real blocks). Re-measured 2026-12-26 at 246300bc3 against the 12-14 census (c9ff6783c): the renderer gained nine blocks and nine
+`unsafe fn`, all in the `#[cfg(test)]` cloud-deck harness `vulkan/cloud_noise/metrics.rs`; `unsafe impl` and the other
+crates did not move. Earlier per-sync deltas are in this file's git history:
 
-- `crates/renderer/src`: **1072** word tokens — 746 `unsafe {` grep hits (741
-  blocks once the five comment and string-literal hits are dropped), 130 declared `unsafe fn` (`grep -E '^\s*(pub(\([a-z]+\))?\s+)?unsafe fn'`; the loose `grep 'unsafe fn'` reads ~231: prose and source-scan
-  strings; the newest are the harness's `measure` / `run`, then the four radiance-cache fns (`dispatch` / `write_header` / `record_telemetry_readback` / `destroy`), `create_blas_storage` and `dispatch_local_fire`, and before them `texture::submit_initial_layouts`, #6146, and the local-grid / linear-capture record fns, and `TerrainPatchPass::record`, and `record_terrain_patch_blas` / `destroy_terrain_patch_blas` / the private `record_patch_blas_frame` in `blas_terrain_patch.rs`), 51 `unsafe impl` (49 `NoUninit`, the
+- `crates/renderer/src`: **1100** word tokens — 755 `unsafe {` grep hits (about 750
+  blocks once the comment and string-literal hits are dropped), 139 declared `unsafe fn` (`grep -E '^\s*(pub(\([a-z]+\))?\s+)?unsafe fn'`; the loose `grep 'unsafe fn'` reads ~231: prose and source-scan
+  strings; the newest are the harness's table fns in `vulkan/cloud_noise/metrics.rs`, after its `measure` / `run`, then the four radiance-cache fns (`dispatch` / `write_header` / `record_telemetry_readback` / `destroy`), `create_blas_storage` and `dispatch_local_fire`, and before them `texture::submit_initial_layouts`, #6146, and the local-grid / linear-capture record fns, and `TerrainPatchPass::record`, and `record_terrain_patch_blas` / `destroy_terrain_patch_blas` / the private `record_patch_blas_frame` in `blas_terrain_patch.rs`), 51 `unsafe impl` (49 `NoUninit`, the
   `buffer.rs` primitive macro and `[T; N]` blanket included, plus the two `AnyBitPattern` of the #7721 read-back, `u32` in `buffer.rs` and `Vertex` in `vertex.rs` (Dim 2); newest `NoUninit`: `BladeFragPush` in `groundcover.rs`, `GpuSkyAperturePlane` in `scene_buffer/gpu_types.rs`, `TerrainPatchPush` in `terrain_patch.rs`, `FarSunProjection` in `composite.rs`; earlier: `NoUninit for ScatterPush` / `BladePush` / `BenchPush`, #6033 02b828fff, then #6270
   dedf6c0d6 added `Push` (shadow filter), `AtrousPush`, `WaterPush`, `PresentationPushConstants` and both skin push structs
   and routed those casts plus the geometry / morph-weight / bind-inverse bulk views through `byte_view`, dropping their
-  hand-rolled `from_raw_parts` blocks), ~875 `SAFETY` mentions. Growth since 10-15 is new
+  hand-rolled `from_raw_parts` blocks), ~884 `SAFETY` mentions. Growth since 10-15 is new
   passes — `vulkan/shadow_filter.rs` (10 blocks + `unsafe fn destroy`) and the SKYAL cloud-shadow bake
   `vulkan/sky_cube/cloud_shadow.rs` (7 now, + `unsafe fn record` / `destroy`, c231f5b5f); since 10-31 the world-space combustion local
   grid `vulkan/volumetrics/local_grid.rs` (12 blocks now, #6533 / d3e3acc7b) and the M-LIGHT scene-linear capture
@@ -160,7 +159,9 @@ First step: `grep -rnE 'transmute|from_raw_parts|set_len|from_utf8_unchecked|uns
   it touches the document (#7821, e60926072, `a_path_index_past_the_bound_is_refused_untouched`); JContainers `deep_copy` walks an
   explicit stack, `to_json` declines a graph deeper than `MAX_DEPTH` (128) and `JArray` growth stops at `MAX_ARRAY_ITEMS` (#7822,
   fd99449cf, `a_deep_chain_copies_without_recursing_and_keeps_its_cycles`, `a_graph_nested_past_the_depth_bound_is_not_written`,
-  `jarray_add_from_array_stops_at_the_array_bound`); a non-finite float result stops the Papyrus script before anything keeps it
+  `jarray_add_from_array_stops_at_the_array_bound`); the per-index bound did not stop nested or separate paths each padding
+  their own array, so a path write is also refused when its gaps do not fit beside the nulls the document already holds
+  (#8054, 5ce18f4cb); a non-finite float result stops the Papyrus script before anything keeps it
   (#7858, 974353266, `a_non_finite_float_stops_the_script_before_it_is_kept`). Same class, other readers: the workbench schematic
   reader shares `MAX_OBSCRIPT_VM_NESTING` (#7823, 8458f4d8c), `fontconfig.txt` is capped at 16 libraries / 1024 map lines /
   a 128 MiB shared inflate budget (#7826, aa8cc32bc), and the loose `.mat` graph walk stops at `MAX_PARENT_DEPTH` with one root
@@ -206,7 +207,10 @@ First step: `cargo test -p byroredux rapier_release && grep -rn 'DeferredDestroy
   `texture_pending_destroy_count`); M39 promotions, demotions and evictions retire the replaced image through that same
   queue (`texture_registry/upload.rs`, TXS-RES-004; streaming is on by default for BA2 textures since #6629, 7e84795be, `TextureStreamingMode::Auto`, so this path is live in every BA2 game) — an immediate destroy of a replaced mip chain is UAF. All ticks run AFTER the in-flight fence wait
   (`context/sync_and_acquire_frame.rs`) and shutdown drains; a missed drain leaks GPU memory, a too-early
-  destroy is UAF (CRITICAL). Skin-compute resources use no shared queue — verify their own path when touched.
+  destroy is UAF (CRITICAL). The global vertex and index buffers are made and published only as a pair (`create_pair`,
+  `mesh/geometry_ssbo.rs`; #8103 938e10c0b, `a_pair_is_made_whole_or_released`,
+  `the_build_publishes_after_both_buffers_exist`): the RT shutdown on a failed build tests the vertex buffer alone, so a
+  half-published pair left scene bindings on destroyed buffers. Skin-compute resources use no shared queue — verify their own path when touched.
 - **Texture refs on cell unload**: every component that stores a `resolve_texture` handle must be read by
   `collect_victim_gpu_handles` (`cell_loader/unload.rs`), or the ref is never released and the refcount grows per
   load. `ParticleEmitter.greyscale_lut_index` was the missed one (#6109, 5f7e01fbe;
@@ -324,15 +328,20 @@ verification" (`/audit-concurrency` guardrail); report emitted validation errors
 - **Radiance cache (RCG, 65abea8bd; `vulkan/radiance_cache.rs`, `shaders/radiance_cache_{update,resolve}.comp`,
   `shaders/include/radiance_cache.glsl`)** records only under `--rt-test-lod-telemetry` and only with this frame's TLAS
   written (`record_radiance_cache`, `context/dispatch_skin_and_cluster.rs`; 925f3ac9e, c1c27b971), so the CI validation
-  lane never runs it. The update pass now traces real paths (3212c17c1); the resolve pass does not accumulate yet. Guard
+  lane never runs it. The update pass traces real paths (3212c17c1) and the resolve pass folds each sample into a capped running average and
+  evicts stale entries, one invocation per entry (35ad5fa2d; CPU reference `radiance_cache::resolve_entry`). One voxel
+  owns a slot per frame: the update claims the entry's `pad1` with its key by `atomicCompSwap` and resolve releases it
+  (#8100 f38c59782, `the_radiance_cache_update_claims_a_slot_and_resolve_releases_it`). The COMPUTE flags on set 1 are
+  checked against the update shader's SPIR-V (#8102 89ebde6cb,
+  `scene_layout_is_compute_visible_where_the_cache_update_pass_binds_it`). Guard
   against regression (dbb7d35cf): the buffer is zero-filled and given its header at creation (`initialize_buffer`) and
   `write_header` is recorded before the update dispatch, because every shader masks its slot with `cacheEntryCount` and
   `robust_buffer_access` is off (`the_header_is_written_before_anything_reads_it`); the size covers the 32 B std430 offset
   of `entries[]` (`the_buffer_covers_the_header_and_every_entry`); `TRANSFER_SRC` usage for the telemetry copy; the
   shared set-2 layout is FRAGMENT | COMPUTE visible; both `validate_set_layout` errors go through `try_or_cleanup!`. Both
   tests are source / arithmetic checks. c1c27b971 reports a validation-clean Cornell capture with the flag on; no completed
-  GPU-assisted run over the shaders' indexing is recorded. Still true: `CACHE_ENTRY_STRIDE` reserves 64 B where the GLSL
-  struct is 48 B under std430 (over-allocation, noted at the constant; the include's "64 B" comments are wrong). The
+  GPU-assisted run over the shaders' indexing is recorded. Both shader copies of `RadianceCacheEntry` are the 64 B
+  `CACHE_ENTRY_STRIDE` (ea7aee07e, `radiance_cache_entry_glsl_is_the_host_stride`). The
   telemetry readback keeps each slot's 8 bytes apart (`telemetry_slot_offset`, #7871 cd6d248ce,
   `each_frame_slot_reads_back_its_own_telemetry`), so a harvest after its own fence never reads the other slot's in-flight
   copy. Its barriers are `/audit-concurrency` Dim 2.

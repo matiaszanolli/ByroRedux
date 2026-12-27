@@ -5,7 +5,7 @@ argument-hint: "--focus <dimensions> --depth shallow|deep"
 
 # SpeedTree Subsystem Audit
 
-Audit `crates/spt` (~13.5k LOC in `src/`, ~5.4k of it the feature-gated `recon` harness and ~4.0k
+Audit `crates/spt` (~13.9k LOC in `src/`, ~5.4k of it the feature-gated `recon` harness and ~4.3k
 `generate/`, both counts with their tests; `.spt` is pre-Skyrim only — Skyrim+ trees are NIFs rooted
 at `BSTreeNode`, `/audit-nif`). On the default engine path it does two things: (1) walks the `.spt`
 parameter stream as tag-length-value data, and (2) emits a **placeholder billboard** `ImportedScene`
@@ -30,9 +30,12 @@ under Settled facts; Dim 7 covers the generator, no numbered dimension covers th
   curvature and angles). `SpeedTreeWind` uses the neutral `(1, 0)` pair because no CNAM field is a
   response or stiffness (#3190).
 - **Generator** (TREE Phase 2, #7448; `crates/spt/src/generate/`): `generate` grows a trunk,
-  branches and leaf cards from a `Definition`, a seed, the record's `LeafShape` and which textures
+  branches, leaf cards and fronds from a `Definition`, a seed, the record's `LeafShape` and which textures
   resolved (`TextureSources`; paths come from `crate::textures`, which the engine's ICON lookup
-  also uses); fronds are not built. Leaf cards go on every branch above the trunk that has no branch
+  also uses). Fronds (`generate/fronds.rs`, 86e4c7009, Refs #7449) are flat quads on their carrier
+  branches, built only when `fronds_enabled` and a frond texture resolves, and charged to the leaf-card
+  budget; with fronds off the texture names list no frond map. Their readings are Provisional, and
+  no vanilla model builds any (the one that enables them ships no frond map). Leaf cards go on every branch above the trunk that has no branch
   of its own (`Carriers::Childless`; on the trunk when there is no level above it), which the owner
   chose by eye (f4dbde87b); `LastLevel` and `EveryBranch` are its rivals. A part with no texture source is left out and named, which is
   not Partial (TREE-GEN-031). A variant whose bark overruns the vertex or triangle budget has its wood
@@ -43,7 +46,7 @@ under Settled facts; Dim 7 covers the generator, no numbered dimension covers th
   astronomically large tree never reaches the mesh upload or a BLAS. The engine and the recon tool build a variant through the one
   `generate::Prepared` / `variant_seeds` pair (`generate/prepared.rs`); `import/generated.rs`
   (`grow_variant` on any thread, `GrownVariant::import` with the string pool, `import_variant` for
-  both) turns it into at most two meshes, bark and leaf cards (c73493582, c8dc1d5ac, e933e8039).
+  both) turns it into at most three meshes, bark, leaf cards and fronds (c73493582, c8dc1d5ac, e933e8039).
   Hold it to: it reads the file only through the `Param` table in `params.rs`, whose Consumed
   entries a census check must back (TREE-DEC-002/-012); `TreeInputs` carries no name, path, ID or
   hash (TREE-GEN-023) and no reference-billboard value (TREE-GEN-022); randomness is keyed by branch
@@ -388,7 +391,8 @@ findings belong to `/audit-nifal`, not here.
   0.5, func 6 GREATEREQUAL, `has_alpha: false`) survives translation with the silhouette
   preserved. SpeedTree never resolves a BGSM/BGEM.
 - Generated meshes (`import/generated.rs`) cross the same boundary: bark opaque, single-sided,
-  metalness 0 / roughness 0.95; leaf cards alpha-tested (0.5, func 6), two-sided, roughness 0.85.
+  metalness 0 / roughness 0.95; leaf cards and fronds (`frond_material`) alpha-tested (0.5, func 6),
+  two-sided, roughness 0.85.
   Guard: `a_variant_is_an_opaque_bark_mesh_and_alpha_tested_leaf_cards`.
 **Output**: `/tmp/audit/speedtree/dim_6.md`
 

@@ -5,7 +5,7 @@ argument-hint: "--focus <dimensions> --game <name> --depth shallow|deep"
 
 # ESM / Plugin Parser Audit
 
-Audit `crates/plugin/` (~98k LOC in `src/`) as a parser: GRUP walker, sub-record byte
+Audit `crates/plugin/` (~102k LOC in `src/`) as a parser: GRUP walker, sub-record byte
 accounting, per-record schema dispatch, FormID load-order remap, CELL/WRLD walkers, and
 the `EsmIndex` → ECS handoff. Per-game audits (`/audit-fnv`, `/audit-skyrim`, …) each
 sample one game's slice; this skill owns the parser itself.
@@ -212,7 +212,7 @@ any fn returning `SubRecord` built from a parameter 4-CC, not only fixed names).
 - Leveled lists (`parse_leveled_list_for_game`): FO76 split `LVLO` (4 B ref) + float
   `LVLV`/`LVIV`/`LVCV` companions only under `GameKind::Fallout76`; the legacy row accepts
   ≥8 bytes (Oblivion omits Count → default 1) and `LVLD` bit `0x80` becomes `LVLF 0x01`, not
-  chance-none 128 (#4638). A sub-8-byte legacy `LVLO` must never become a valid reference. Oblivion `LVLC` `TNAM` is the list's creature template (`LeveledList::creature_template`, remapped, Oblivion-only; `ab5cc882b`, #7935; `leveled_creature_template_decodes_on_oblivion_only`) and a list-merge field.
+  chance-none 128 (#4638). A sub-8-byte legacy `LVLO` must never become a valid reference. Oblivion `LVLC` `TNAM` is the list's creature template (`LeveledList::creature_template`, remapped, Oblivion-only; `ab5cc882b`, #7935; `leveled_creature_template_decodes_on_oblivion_only`) and a list-merge field. `LVLG` is the chance-none global that replaces `LVLD` (`LeveledList::chance_none_global`, remapped, merged; `152513b7f`, #7830), and Oblivion `LVLC` `SCRI` is the marker script (`marker_script`, remapped, merged; `c2870b6f5`, #7937).
 **Output**: `/tmp/audit/esm/dim_2.md`
 
 ### Dimension 3: FormID Remap, Load Order & ESL Space
@@ -329,7 +329,7 @@ closure, like `dialogues` and `game_settings` — or a reasoned exclusion: `reco
   `parse_mgef_for_game`; Oblivion `parse_clot` → `ItemRecord`; `IMOD`/`CCRD`/`CMNY`
   carried as items; `LVLI` multi-pick (flag `0x04`) vs single-pick highest-eligible,
   pinned on the shipped FNV master. `expand_leveled_loot` retains unknown terminal ids and
-  saturates counts — check it agrees with the decoder's `LeveledEntry` semantics. A placed `LVLC`/`LVLN` reference's actor comes from the rolling `pick_leveled_actor` (returns the base and a count, capped at `MAX_LEVELED_ACTORS`; Chance None per list through `LeveledList::rolls_nothing`, so an `LVLG` global replaces the authored `LVLD` like the loot walker's, `#7978`; top level, all-levels window; `97de2b987`, #7811), with `leveled_actor_template` giving the outermost list's `TNAM` template (`ab5cc882b`, #7935); the engine-side use (spawn, saved pick) is `/audit-gameplay`.
+  saturates counts — check it agrees with the decoder's `LeveledEntry` semantics. A placed `LVLC`/`LVLN` reference's actor comes from the rolling `pick_leveled_actor` (returns the base and a count, capped at `MAX_LEVELED_ACTORS`; Chance None per list through `LeveledList::rolls_nothing`, so an `LVLG` global replaces the authored `LVLD` like the loot walker's, `#7978`; top level, all-levels window; `97de2b987`, #7811), with `leveled_actor_template` giving the outermost list's `TNAM` template (`ab5cc882b`, #7935); an FO3/FNV templated shell rolls its list at the placement's level scaled by `PlacedRef`'s `level_modifier` (`XLCM`; `a0fac06c2`, #8108); the engine-side use (spawn, saved pick) is `/audit-gameplay`.
 - **Oblivion magic / ranged-weapon fields** (decode only; the cast and bow rules are `/audit-gameplay` / `/audit-character`;
   `c44ed44f3` #7055, `9feaee8c5` #7079, `fba412ebb`): `SPIT` is `decode_spit` → `(type, cost, flags, level)` — Oblivion's
   cost is meaningful only with the Manual Spell Cost flag (bit 0), its `level` is the Novice..Master byte at @8, FO3/FNV
@@ -346,7 +346,7 @@ closure, like `dialogues` and `game_settings` — or a reasoned exclusion: `reco
   `InventoryEntry`, `NpcInventoryEntry` and `LeveledEntry`, part of each list-merge entry's data;
   `equip::expand_conditioned_loot` carries it through leveled expansion (the deepest entry that authors one wins). `CONT` dispatches
   through `parse_cont_for_game` (`parse_cont` assumes Skyrim and drops `COED`, so a production caller of it is the
-  regression). `CommonItemFields::quest_item` is record-header bit 10, `non_playable` is `ARMO BMDT` general flags `0x40`,
+  regression). `CommonItemFields::quest_item` is record-header bit 10 (read on Oblivion too, for every item arm including `CLOT`/`SGST`/`SLGM`/`IMOD`/`CCRD`/`CMNY`: `d0936aaf0` #7842, `65d8a2398` #8047; Oblivion `SGST` is an item since `e4a80b2dc`, #7840), `non_playable` is `ARMO BMDT` general flags `0x40`,
   `fallout_equip_type` is `ETYP`; `ClassRecord` / `NpcRecord::fallout_services` come from `CLAS DATA` / `AIDT`;
   `PlacedRef::merchant_container` is an `ACHR` `XMRC` (remapped); an `ALCH` with value 0, a full `ENIT` and the
   no-auto-calc bit clear takes its effect count as value. All item labels except `OMOD` and `CMPO` dispatch through one
@@ -417,7 +417,8 @@ closure, like `dialogues` and `game_settings` — or a reasoned exclusion: `reco
   be one change (a form left twice in the list is the regression); a form list's `0xFFFFFFFF` slots hold their place and are never an
   operation, and additions append so index-keyed consumers keep their indices; AI packages and a consumable's effects are one field
   (order is meaning), and so are an item's `CVPA` components; an item's kind compares as authored (`ItemKind::authored`, so the fold's `OMOD` loose-mod promotion is not a
-  change). `LCTN` and `QUST` have no per-field list merge: they follow `legacy`. FO4/Starfield write overrides of both as
+  change). `LCTN` merges its keywords per form, with its reference tables as one field (`802ee3336`); `QUST` merges by
+  member (stages, aliases, scripts and so on each won whole, never combined; `c42da90b9`). FO4/Starfield write overrides of both as
   partial forms (record flag `0x4000`, `FLAG_PARTIAL_FORM` → `EsmIndex::partial_records`), and under either policy
   `merge_from` overlays a partial one on the record it overrides (`LctnRecord::overlaid_on` / `QustRecord::overlaid_on`;
   `2831d317a`, Refs #7275). Each inherits by its `carried` bits (QUST follows xEdit's member order; stages, objectives
@@ -438,7 +439,7 @@ closure, like `dialogues` and `game_settings` — or a reasoned exclusion: `reco
   `partial_dialogue_inherits_omitted_topic_fields_and_merges_info`. `LCTN`'s Master
   (`LC*`), Added (`AC*`) and Removed (`RC*`) tables decode apart (`LctnRefTables`; the effective tables are Master plus
   Added less Removed); how several plugins' tables combine is unsourced (#7276, open) and the winner's are kept.
-  Every list-less record follows `legacy`.
+  Every record with neither a list nor a quest's members follows `legacy`.
   Guards `list_merge_tests.rs` (per-kind cases, the no-op/unchanged ownership pair)
   and `independent_mods_merge_a_levelled_list_that_legacy_overwrites` (`commands/plugins.rs`). The conflict report
   (`plugins.conflicts [formid [fields]]`, `--plugin-report`, `byroredux/src/commands/plugins.rs`) names the record's **owner** — the last contributor under the merge policy (`ListMergeRecord::owner`), not a later override that is a no-op, marked `[no-op]` / `[changes nothing]` in the chain (`0b4152b92`, LMC-REC-007) — and reads each carrier's
@@ -515,7 +516,7 @@ closure, like `dialogues` and `game_settings` — or a reasoned exclusion: `reco
   RACE FO4/FO76/Starfield `SRAC`/`SADD`/`SAKD`/`SGNM`/`SAPT`/`STKD`/`SRAF` subgraph data (`SubgraphRole::from_raw(raw, game)`: value 3 is *Linking Only* on FO76/Starfield and *Idle* on FO4, Starfield 5–7 are Mt/Weapon/FurnitureGeneration; `SADD` stays one-per-race, not per entry — a raw scan of all 55 Starfield masters finds 17 races authoring it once, ahead of the first entry; `40cebd21d`, #6621), `KWDA` on
   `CommonNamedFields`, PERK entry bodies (`PerkEntry`/`PerkEntryBody`, EPFT/EPFD per the
   xEdit layout), and a "Use Base Data" template chain terminal (`ResolvedNpc::base_data`). The
-  `EsmIndex::categories()` count is pinned in `records::tests` (120 at HEAD; the crafting additions are `workbenches`, #7656, and `component_scrap_items`, #7658) — read the live
+  `EsmIndex::categories()` count is pinned in `records::tests` (122 at HEAD; the crafting additions are `workbenches`, #7656, and `component_scrap_items`, #7658) — read the live
   number there; each new map must be a category row or a recorded exclusion. M43 added FO4 `AORU`
   attraction rules (`attraction_rules`, `parse_aoru` in `misc/world/keyword.rs`) and the `KWDA` side table
   `placed_object_keywords` (FURN, FLOR, ACTI, CONT; `kwda_keywords` in `common.rs`) — a category row; every such base has an entry, empty when it
@@ -526,6 +527,7 @@ closure, like `dialogues` and `game_settings` — or a reasoned exclusion: `reco
   `media_sets` was a `MinimalEsmRecord` stub, `9ee802d57`). Skyrim `MUSC` (remapped `TNAM`, `parse_musc`, which takes the remap — no remap-free entry point, #6788) and `MUST` (`parse_must` → `music_tracks`, a category row; `MUST` decodes for Skyrim, FO4 and FO76 (one shared layout, #6790); only Starfield lays it out differently) decode in `misc/music.rs`, `MUST` `FNAM` cue points decode (`cue_points`), and a palette's `SNAM` keeps its null FormIDs as layer separators (`5aec22811`, `25d12ae76`; filtering the zeros is the regression, pinned by `a_palette_remaps_files_and_preserves_null_layer_separators`). `first_playable_track` is a record-inspection helper only; Skyrim and FO4 authored music, loops and finales included, play from `music_tracks` over the xWMA stream path (`byroredux/src/music/translate.rs`, `crates/xwma`; playback is `/audit-audio`). #3816 is still open on the tracker.
 - `actor_value_derive.rs` is the CHARAL feed — formulas belong to `/audit-character`. Oblivion decodes the executable-defined stat model the feed needs: `NPC_` `DATA` (33 B: 21 skills, Health `u16`, 8 attributes → `OblivionNpcStats`), `CREA` `DATA` (20 B → `OblivionCreatureStats`), the `ACBS` pools/`calc_max` (`OblivionActorPools`), and `AIDT`'s four raw actor-value bytes (`oblivion_ai_values`, #6995); Oblivion has no AVIF records, so `EsmIndex::install_oblivion_actor_values` synthesizes the 72-row roster (`OBLIVION_ACTOR_VALUES`; indices 38/39 excluded from vanilla lookups) into a free regular slot chosen at the end of the merge in `load_order.rs` (`278886579`). A parser that treated that slot as plugin-owned, or a roster row that disagrees with xEdit's TES4 `wbActorValueEnum`, is the regression. `oblivion_population.rs` is the record → canonical translation over it (level at spawn, auto-calc, creature pools). The real-master `ROSTER_CASES` test (`tests/parse_real_esm.rs`, `charal_rosters_and_derived_keys_resolve_on_every_shipped_master`, ignored lane) installs the engine roster for Oblivion and asserts the six derived rows like every other game, and records each master's `unauthored_settings` (leveling GMSTs the master never authors) as an exact set — the list can go stale either way (`6aae19a63`, #7202; the no-data half is `oblivion_ruleset_resolves_against_the_installed_engine_roster`).
 - Starfield stride facts behind the 2026-11 pass-through-warn cleanup (#7096, one `Starfield.esm` load had logged 62,576 of them): `NPC_` `PRPS` entries are **12 B** on FO76/Starfield (a Curve Table FormID from form version 152, not stored) and 8 B on FO4 (`7b0cef4d5`, #7119); `LCTN` `ACPR`/`LCPR` (16 B) and `ACSR`/`LCSR` (20 B) carry a trailing unknown word on Starfield, FO4/FO76 keep 12/16 (`parse_lctn(.., game)`, `17c21457f`, #7118); #7329 removed the warn, which left the ignored real-data `crates/plugin/tests/starfield_remap_passthrough.rs` (`2adc1c210`) counting a message nothing emitted; `f40c460f4` (#7913) has the remap log `STARFIELD_UNLISTED_MASTER` at debug for an ordinal past the plugin's own index, the test counts that line and first feeds it one such id to prove the counter sees it, so it is a guard again (ignored lane; the positional games still log nothing). A wrong stride on a regular-range top byte below that is still silent: re-derive it from xEdit and the record lengths.
+- Newer decodes: a Skyrim+ `SOUN` `SDSC` names its `SNDR` descriptor and `EsmIndex::played_sound` follows it (`cfc00afae`, #7804); FO4/Starfield `FURN` `SNAM` markers decode by form version (`parse_furniture_markers`, `74bd961c3`); Starfield `RSPJ` research projects (`parse_rspj`, `76b9e0563`); FO4 `NPC_` faction `SNAM` is 5 bytes unpadded (`f485c8654`); a `FULL` after `OBTE` (object-template combination) or `EFID` never renames the record (`198d857ef`, `05c83883c`).
 - Settled decodes — verify they hold, do not re-derive: `INAM` is one FormID array (#3356);
   `CREA CNAM` is not a class (#3383); `FACT` rank ladder (#3338); `ARMO` contributes every
   race-matching `ARMA` (#3357), `MOD3` is the female mesh (#3414); a `REFR` tombstone
@@ -546,7 +548,7 @@ First step: `git log --since=<last report> --format='%h %cs %s' -- crates/plugin
   `a_later_cell_sharing_an_editor_id_does_not_replace_the_earlier_cell`); keying by name alone erased Automatron's cells under Far Harbor/Nuka-World's
   (619 placements). `merge_from` walks the incoming cells in a fixed order, never the map's: the cell the incoming index already keys by its own name goes first (it keeps the walker's holder), the rest follow by FormID, so two same-named interiors in one plugin resolve the same cell every launch (`41c048cba`, #7875; `the_walkers_name_holder_keeps_the_name_through_a_merge`). The #1272 navmesh drain runs *before* the #3543 deleted-record prune in `parse_esm_with_load_order`, so a NAVM a plugin deletes does
   not re-enter the index and get folded back over the master's pruned copy (`a_navmesh_a_later_plugin_deletes_leaves_the_merged_index`).
-- **Held record shapes** (MRS-IDX-002/-003, #7719): `PlacedRef` is 56 bytes inline (identity, transform, flag bits; pinned by `placed_ref_inline_size_is_bounded`, `17a185d12`) and every optional member lives in a boxed `PlacedRefExtra`, allocated only for a reference that carries one — reads keep their spelling through `Deref`, writes go through `extra_mut()` / `set_extra()` (`with_extra` in builders), and `spatial_units::normalize` touches only existing boxes, so a pass that boxes every reference is the regression. `CellData::landscape` is a `StoredLandscape` (`landscape.rs`): the `LAND` record's data section exactly as the plugin stores it (zlib stream and all), decoded on demand by the parse's own decoder through `get()` (a `Cow`; a runtime fixture holds decoded terrain through `StoredLandscape::decoded`), with Starfield's height lift kept as a factor by `scale_heights` and a "Use Land Data" child copying the bytes (`0c7eeea0b`). A consumer must decode once per use and keep the value — a `get()` per vertex or per cell of a block is the regression. A field added to `PlacedRef`/`PlacedRefExtra`/`LandscapeData` must also join `record_digest.rs`'s view (it destructures with no `..`, so the build says so) and `heap_bytes.rs`.
+- **Held record shapes** (MRS-IDX-002/-003, #7719): `PlacedRef` is at most 64 bytes inline (identity, transform, flag bits, source location; pinned by `placed_ref_inline_size_is_bounded`, `17a185d12`) and every optional member lives in a boxed `PlacedRefExtra`, allocated only for a reference that carries one — reads keep their spelling through `Deref`, writes go through `extra_mut()` / `set_extra()` (`with_extra` in builders), and `spatial_units::normalize` touches only existing boxes, so a pass that boxes every reference is the regression. `EsmIndex::release_unloaded_references` then drops most non-persistent references once the load order is complete (MRS-IDX-006, `8907c0c02` #8040, `530f587ce` #8035; load doors, markers, pack-in template cells and unbacked ones stay): a cell's loader reads them through `EsmCellIndex::references_of`, a single one through `locate_refr`, and whole-index walks read `EsmIndex::placement_facts`. A new consumer of `CellData::references` outside the parse/fold sees a partial list and is the regression (`every_cell_loader_reads_through_references_of`, `load_order.rs`). `CellData::landscape` is a `StoredLandscape` (`landscape.rs`): the `LAND` record's data section exactly as the plugin stores it (zlib stream and all), decoded on demand by the parse's own decoder through `get()` (a `Cow`; a runtime fixture holds decoded terrain through `StoredLandscape::decoded`), with Starfield's height lift kept as a factor by `scale_heights` and a "Use Land Data" child copying the bytes (`0c7eeea0b`). A consumer must decode once per use and keep the value — a `get()` per vertex or per cell of a block is the regression. A field added to `PlacedRef`/`PlacedRefExtra`/`LandscapeData` must also join `record_digest.rs`'s view (it destructures with no `..`, so the build says so) and `heap_bytes.rs`.
 - Cell child groups: type 6 is the `Cell Children` *container*; 8 = Persistent, 9 =
   Temporary, 10 = Visible Distant nest inside it (#4169 — earlier legends said 6/8/9).
   `PlacedRef.group_type` is re-derived at each nested GRUP in `parse_refr_group_inner`
@@ -587,18 +589,18 @@ First step: `git log --since=<last report> --format='%h %cs %s' -- crates/plugin
   unauthored field are never lifted, and no path normalizes an index twice.
 - M47.2 placement/base fields, all remapped: REFR `XAPR` (activate parent + delay, `XAPD`
   Parent Activate Only), `XMRK`→`FNAM` map-marker flags, per-reference `XEZN`
-  (`PlacedRef.encounter_zone_form`); Oblivion-only REFR `XLCM` → `PlacedRef::level_offset` (`i32` added to the player's level before a leveled-creature reference picks; FO3/FNV's `XLCM` is a difficulty enum and stays unread, `ab5cc882b`, #7935); base-object `DEST`/`DSTD` → `DestructionData`. `ECZN DATA`
+  (`PlacedRef.encounter_zone_form`); Oblivion REFR `XLCM` → `PlacedRef::level_offset` (`i32` added to the player's level before a leveled-creature reference picks, `ab5cc882b`, #7935); FO3/FNV `XLCM` is a difficulty enum → `level_modifier` (`a0fac06c2`, #8108); base-object `DEST`/`DSTD` → `DestructionData`. `ECZN DATA`
   is per game (`parse_eczn(.., game, ..)`: FO3/FNV 8 B, Skyrim/FO4/Starfield add the `LCTN` and
   max level; xEdit `wbECZN`). `EsmCellIndex::cell_by_form_id` is a lazily-built O(1) lookup
   (`cell_form_id_lookup`, #5489), and `locate_refr` / `cell_for_refr_form_id` answer from the
-  twin `refr_lookup` reverse index (`56fc348b8`, #6125; first cell holding a FormID wins, in
+  twin `refr_lookup` locator (`56fc348b8`, #6125; first cell holding a FormID wins, in
   interior → exterior → persistent order); `merge_from` resets both — a CELL-map edit after
   the first call leaves them stale. Starfield REFR `XLMS` is a remapped list of `LMSW` FormIDs
   (`PlacedRef.layered_material_swap_refs`); `layered_material_swap_entries` flattens it
   (collection members recursively, then own entries; cycle- and depth-capped) over the
   `layered_material_swaps` / `material_path_forms` maps (`17bd40f4f`, #5757).
 - A placed reference draws the base's **world** model: `ARMO`/`CLOT` `MODL`/`MOD3` are the worn biped meshes (and on Skyrim+ `MODL` is an `ARMA` FormID), so `StaticObject.model_path` takes `MOD2` for them in `cell/support.rs` (a record with no `MOD2` keeps its `MODL` before Skyrim, nothing after; the worn mesh stays on the typed item the equip path reads; `846c36bf0`, #6691 — read as `MODL`, placed armor stood in its bind pose with its gore caps on FO3/FNV and was invisible on Skyrim, 1,683 interior references). Pinned by `placed_armor_and_clothing_take_the_world_model_over_the_biped_mesh`.
-- `cell/spaces.rs` (`7af55a0df`, cross-cell actor travel): `SpaceKey` (interior by lower-cased EditorID, else the cell-map key — unnamed FO4 interiors stay distinct spaces; or worldspace) and `SpaceGraph::build(cells, navmesh_door_links)` over every placed `XTEL` load door. A non-empty door-link set restricts routes to navmesh-linked doors, empty (Oblivion, FO4's undecoded navmeshes) treats every load door as walkable; the `inspect cross-space-census` probe and the engine router read the same graph. `PlacedRef::is_persistent` = GRUP type 8 or the runtime `0xFF` marker (`group_type` must stay populated per scope, see above).
+- `cell/spaces.rs` (`7af55a0df`, cross-cell actor travel): `SpaceKey` (interior by lower-cased EditorID, else the cell-map key — unnamed FO4 interiors stay distinct spaces; or worldspace) and `SpaceGraph::build(cells, navmesh_door_links)` over every placed `XTEL` load door. A non-empty door-link set restricts routes to navmesh-linked doors, empty (Oblivion) treats every load door as walkable; the `inspect cross-space-census` probe and the engine router read the same graph. `PlacedRef::is_persistent` = GRUP type 8 or the runtime `0xFF` marker (`group_type` must stay populated per scope, see above).
 - `DOOR` records carry `StaticObject::door` (`DoorData`: the raw `FNAM` flag byte read per game through `DoorData::flags` — Oblivion bits 0-3, FO3/FNV/Skyrim bit 0 unnamed and Automatic/Hidden/Minimal Use/Sliding at 1-4, Skyrim adds Do-Not-Open-in-Combat-Search at 5, FO4/Starfield read as Skyrim's layout until checked — plus remapped `SNAM`/`ANAM`/`BNAM` open/close/loop sounds on every game **except Starfield**, whose `ANAM` is the Facing Axis Override enum and `BNAM` a string in its `BFCB` blocks — the static-object builder skips the sound arm there via the `GameKind` the record walk stamps on the reader (`EsmReader::set_game`/`game`, `a8e930035`, #7098; the flag byte still decodes); door-runtime DRT-REC-001/-002, `50abfd008`) and a placed door's empty `ONAM` is `PlacedRef::open_by_default` (DRT-REC-004). Only a `DOOR` record carries `door`; the loop sound's play condition is unsourced (#7062).
 - Lighting-template inheritance is per-field; "absent" and "authored zero" stay distinct.
 - CELL `XCCM` is per-game (`3b28dca71`, #5463): TES4/FO3/FNV = Climate (CLMT) →
@@ -617,6 +619,7 @@ First step: `git log --since=<last report> --format='%h %cs %s' -- crates/plugin
   (`starfield_light_type`: 0 omni, 1 shadow spot, 2 non-shadow spot); `0x200` is *Focus
   Spotlight Beam*, not a shape bit. `DAT2` is gated on LIGH (an AMMO `DAT2` must not
   synthesize light data).
+- A second interior sharing an editor ID is named by its form-ID key in `CellRef` (`525e4299e`, #7829); naming it by editor ID reaches the other cell. An Oblivion interior with Has Water and no `XCLW` is flooded at 0.0, non-explicit (`CellData::has_water`; `385fafc1d`, #7843).
 - `XCLW` water height is tri-state: absent **or a "default" placeholder** (`FLT_MAX`, or the
   `0x4F7FFFC9` bits Skyrim.esm also ships) → inherit WRLD default; finite → override; `INT_MIN`
   (and any other non-height) → suppress (`8cd684e10`; `is_default_water_height` leaves both
@@ -659,7 +662,8 @@ First step: `git log --since=<last report> --format='%h %cs %s' -- crates/plugin
   (MATT → Havok material id, merged across the load order): the id is the BSCRC32 of the lowercased `MNAM`
   string (nif.xml `SkyrimHavokMaterial`; 63 of 78 vanilla MATTs land on a listed id and all 68 vanilla LTEXs
   name one of them), computed on Skyrim and, since `216260424` (Refs #6048), FO4 — measured on the data: 22,686 of 23,763 *Fallout4 - Meshes.ba2* Havok blobs hold the hash of one of the 147 `Fallout4.esm` MATT names, and all 105 vanilla FO4 LTEXs resolve — while Starfield `MATT`s are routed but stay empty (unmeasured; `4ce5ddf2a`,
-  part of #6048, which stays OPEN for applying friction/restitution and for placed FO4 shapes, which still report material 0). `d952c8464` (#7874) regenerated the decode table for FO4 `MATT` `MNAM`, Oblivion `LVLC` `TNAM` and Oblivion `REFR` `XLCM` — each had been decoded and kept as opaque bytes too.
+  part of #6048, now closed). Friction/restitution stay decoded-not-applied on purpose: no source gives the u8 scale (`66a069357`,
+  `ltex_havok_data_decodes_on_shipped_masters`); placed FO4 shapes still report material 0, outside that issue. `d952c8464` (#7874) regenerated the decode table for FO4 `MATT` `MNAM`, Oblivion `LVLC` `TNAM` and Oblivion `REFR` `XLCM` — each had been decoded and kept as opaque bytes too.
 - FO76 `CELL` `XCRI` is its own shape (u64 counts, 8/16 B entries, gated on `Fallout76`; 1,132 of 1,182 `SeventySix.esm` bodies match exactly, the rest are `XXXX`-sized; `2a311b378`, #7121).
 - FO4 precombine CELL sub-records (`CellSubrecordFields::absorb`): the `XCRI` tail is
   `ref_count / 2` × (ref FormID, bake hash) pairs → `CellData.absorbed_ref_bakes` (the skip
@@ -679,11 +683,12 @@ First step: `git log --since=<last report> --format='%h %cs %s' -- crates/plugin
 - Starfield `TXST`: `TX08` metalness, `TX09` roughness and `TX19` opacity decode under a
   Starfield gate (`0703305f4` #7421, `bfc894f89` #7422); an unmodelled slot (`TX17` AO) warns
   once (#4438), not per record.
-- Navmesh: classic `NVTR`/`NVEX` and packed `NVNM` (`decode_nvnm`, `NVNM_MAX_DIVISOR`)
+- Navmesh: classic `NVTR`/`NVEX` and packed `NVNM` (`decode_nvnm`, `NVNM_MAX_DIVISOR`; the version word picks Skyrim 12 or
+  FO4 15 — FO4 decoded since `99963a70e`, #7797; Starfield 17 is still retained raw)
   yield the same `NavmRecord` through shared row decoders; the cursor refuses to pass the
   blob end; retained-raw-on-failure is diagnosable, not a silent success. `parse_navm` always keeps the
   undecoded body in `packed_geometry`, but the index drops it unless `ParseOptions::keep_navmesh_bodies`
-  (MRS-IDX-001, `0def84e78`; only the `dump_navmesh` example asks), so in the engine's index a failed or FO4
+  (MRS-IDX-001, `0def84e78`; only the `dump_navmesh` example asks), so in the engine's index a failed or Starfield
   decode is not told apart from an empty tile by that field. Both index paths (cell children and the top-level
   group) must go through `parse_navm_for_index`; a bare `parse_navm` insert is the regression
   (`undecoded_navmesh_bodies_are_kept_only_on_request`, `records/index.rs`).
@@ -732,7 +737,7 @@ First step: `cargo test -p byroredux-plugin strings_table`
 Paths: `crates/plugin/src/{record,datastore,resolver,manifest,equip}.rs`, `esm/records/index.rs`; consumers `byroredux/src/cell_loader/references/`, `byroredux/src/npc_spawn/`
 First step: `grep -rn 'resolve_entity_by_global_form_id\|find_by_form_id' byroredux/src | head -20`
 **Checklist**:
-- `EsmIndex` is a session-long bag of `HashMap<u32, _>`; nothing evicts it. Check growth on
+- `EsmIndex` is a session-long bag of `HashMap<u32, _>`; only placed references of unloaded cells are released (Dim 5). Check growth on
   a large load order against `docs/engine/memory-budget.md` (RAM, not VRAM; § *Memory report*).
   `EsmIndex::heap_bytes_by_owner` (`esm/heap_bytes.rs`, `0def84e78`) sizes navmesh bodies, placed references and
   terrain by capacity for the `mem:` line; its `heap_bytes` bodies list fields by hand, so a new out-of-line

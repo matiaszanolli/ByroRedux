@@ -25,6 +25,7 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `crates/renderer/shaders/include/clouds.glsl` | exterior, renderer | HIGH |
 | `crates/renderer/{src/radiance_cache.rs,shaders/radiance_cache_,shaders/include/radiance_cache.glsl}` | renderer Dim 2, safety, concurrency, performance | HIGH |
 | `crates/renderer/src/vulkan/water` | renderer Dim 8, exterior | HIGH |
+| `crates/renderer/shaders/include/path_walk.glsl` | renderer Dim 2, safety, concurrency, performance | HIGH |
 | `crates/renderer/shaders/water.` | renderer Dim 8, exterior | HIGH |
 | `crates/renderer/src/vulkan/acceleration/` | renderer, safety, concurrency | HIGH |
 | `crates/renderer/src/vulkan/scene_buffer/terrain_height_blend_tests.rs` | exterior Dim 2, renderer | HIGH |
@@ -159,6 +160,7 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `crates/scripting/src/player_control.rs` | scripting, ai Dim 4 | MEDIUM |
 | `crates/scripting/src/vats_context.rs` | scripting Dim 3, gameplay, character | MEDIUM |
 | `crates/scripting/src/modded_item.rs` | scripting, gameplay; fo4 | MEDIUM |
+| `crates/scripting/src/research.rs` | scripting, gameplay Dim 1, save Dims 1-2; starfield | MEDIUM |
 | `crates/scripting/` | scripting | MEDIUM |
 | `crates/pex/` | papyrus | MEDIUM |
 | `crates/papyrus/` | papyrus | MEDIUM |
@@ -210,6 +212,7 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `byroredux/src/mod_roots.rs` | mods Dim 1+3, tooling Dim 4, parsers (loose-tier layering); per-game | MEDIUM |
 | `byroredux/src/profile_fingerprint.rs` | save, esm | MEDIUM |
 | `byroredux/src/cell_loader/precombined` | fo4; performance | HIGH |
+| `byroredux/src/cell_loader/spawn/alpha_cutout` | physics Dim 1, performance; per-game | MEDIUM |
 | `byroredux/src/cell_loader/spawn.rs` | physics, per-game, performance | MEDIUM |
 | `byroredux/src/cell_loader/spawn/precombined.rs` | fo4, performance | MEDIUM |
 | `byroredux/src/cell_loader/spawn/authored_cover` | exterior | MEDIUM |
@@ -226,7 +229,7 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `byroredux/src/cell_loader/load_order_hand_catalog_tests.rs` | esm Dim 3-4, gameplay, performance; per-game | MEDIUM |
 | `byroredux/src/cell_loader/load_order_scale_tests.rs` | esm Dim 3-4, performance; per-game | MEDIUM |
 | `byroredux/src/cell_loader/skinned_` | nifal, renderer, ecs Dim 9, performance; per-game | MEDIUM |
-| `byroredux/src/cell_loader/leveled_actor.rs` | gameplay, save, esm Dim 4, scripting; per-game; performance | MEDIUM |
+| `byroredux/src/cell_loader/leveled_actor.rs` | gameplay, save, esm Dim 4, scripting, character Dim 4; per-game; performance | MEDIUM |
 | `byroredux/src/cell_loader` | per-game; performance | MEDIUM |
 | `byroredux/src/legacy_mask.rs` | nifal, renderer, performance Dim 7, concurrency Dim 7; fo3, fnv | MEDIUM |
 | `byroredux/src/worker_pool/` | concurrency Dim 7, performance Dim 7, ecs, tooling | HIGH |
@@ -276,6 +279,7 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `byroredux/src/systems/` | ecs, performance | MEDIUM |
 | `byroredux/src/render/{sky,water,groundcover}.rs` | exterior, renderer, performance, concurrency Dim 7 | MEDIUM |
 | `byroredux/src/render/` | renderer, performance, concurrency Dim 7 | MEDIUM |
+| `byroredux/src/boot/schedule/pre_physics.rs` | concurrency Dim 4, ecs Dim 5, tooling, physics Dim 2+4 | HIGH |
 | `byroredux/src/boot/` | concurrency Dim 4, ecs Dim 5, tooling | HIGH |
 | `byroredux/src/scheduler_access_tests.rs` | concurrency, ecs | HIGH |
 | `byroredux/src/acquisition_scan.rs` | concurrency, ecs; tech-debt (test-only `syn` scanner) | HIGH |
@@ -285,7 +289,7 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `byroredux/src/crime.rs` | gameplay, ai Dim 4, character, scripting Dim 5, save Dims 1-2; oblivion, skyrim | MEDIUM |
 | `byroredux/src/combat/` | gameplay, character, physics Dim 6 | MEDIUM |
 | `byroredux/src/inventory` | gameplay, character Dim 4 | MEDIUM |
-| `byroredux/src/crafting` | gameplay, scripting Dim 6, save Dim 1; fnv, fo3, fo4, skyrim | MEDIUM |
+| `byroredux/src/crafting` | gameplay, scripting Dim 6, save Dim 1; fnv, fo3, fo4, skyrim, starfield | MEDIUM |
 | `byroredux/src/{bow,player_cast}.rs` | gameplay, character, scripting Dim 5, save Dims 1-2, ecs; oblivion, skyrim | MEDIUM |
 | `byroredux/src/{oblivion_rest,menuxml_rest}.rs` | ui, gameplay, character, ecs; oblivion, fo3, fnv | MEDIUM |
 | `byroredux/src/{smithing,lockpick}.rs` | gameplay, scripting Dim 5, save Dim 1 | MEDIUM |
@@ -318,6 +322,7 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `byroredux/src/mcm_hotkeys.rs` | scripting, ui Dim 6, ecs, performance Dim 1 | MEDIUM |
 | `byroredux/src/mcm_files.rs` | scripting, mods Dim 3, tooling Dim 4, parsers (loose-tier reads), ecs, save | MEDIUM |
 | `byroredux/src/ui_translate.rs` | ui, ecs | MEDIUM |
+| `byroredux/src/movie_readiness.rs` | ui, gameplay Dim 2, ecs | MEDIUM |
 | `byroredux/src/held_torch.rs` | gameplay, ecs, save; skyrim | MEDIUM |
 | `byroredux/src/commands/mcm.rs` | scripting, ui, ecs, tooling | MEDIUM |
 | `byroredux/src/music/` | audio Dim 3+4+5, scripting Dim 6, save, performance Dim 1; fnv, fo3, oblivion, skyrim, fo4 | MEDIUM |
@@ -431,6 +436,7 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `scripts/hair-` | renderer, nifal, runtime | LOW |
 | `scripts/byro_debug.py` | tooling, runtime | LOW |
 | `scripts/worker-pool-` | performance, concurrency Dim 7, runtime | LOW |
+| `scripts/check-fnv-data-view.sh` | runtime, performance, fnv | LOW |
 | `scripts/` | runtime, performance | LOW |
 | `screenshots/` | runtime, tooling | LOW |
 | `assets/debug_profiles.toml` | tooling; per-game | MEDIUM |
@@ -461,7 +467,8 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `docs/smoke-tests/xwma-` | runtime, audio, parsers; skyrim, fo4 | LOW |
 | `docs/smoke-tests/{skyrim-block,skyrim-oil-pool}.sh` | runtime, gameplay, character; skyrim | LOW |
 | `docs/smoke-tests/m48-` | runtime, ui | LOW |
-| `docs/smoke-tests/{crafting-,lib/crafting.sh}` | runtime, gameplay, scripting; fnv, fo3, fo4 | LOW |
+| `docs/smoke-tests/lib/fnv_data.sh` | runtime, fnv, exterior | LOW |
+| `docs/smoke-tests/{crafting-,lib/crafting.sh}` | runtime, gameplay, scripting; fnv, fo3, fo4, starfield | LOW |
 | `docs/smoke-tests/mot-locomotion.sh` | runtime, physics, gameplay | LOW |
 | `docs/smoke-tests/mem-residency.sh` | runtime, performance | LOW |
 | `docs/smoke-tests/cell-skinned-statics.sh` | runtime, nifal, renderer; per-game | LOW |

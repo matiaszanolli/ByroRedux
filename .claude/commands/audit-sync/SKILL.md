@@ -78,6 +78,7 @@ Skill-reading tests: rerun any whose matched text was touched.
 |---|---|---|
 | `gpu_material_size_claims` (4 tests) | every `.claude/commands` file | `cargo test -p byroredux-renderer --lib gpu_material_size_claims` |
 | `the_audit_skill_does_not_claim_the_rt_integrity_chain_is_unread` | `audit-renderer` | bin crate, below |
+| `prose_states_the_live_reservoir_stride` | every `.claude/commands` file | `cargo test -p byroredux-renderer --lib prose_states_the_live_reservoir_stride` |
 | `documented_texture_role_list_matches_the_struct` | `audit-nifal`, `audit-fo4`, `_audit-common.md` | bin crate, below |
 
 To re-derive the list: `git grep -n '\.claude/commands' -- '*.rs'`, keeping the non-comment hits. The `skin_offsets_hasher_tests.rs` guards pin `_audit-common.md`'s hot-path rule in code but never read the file.
