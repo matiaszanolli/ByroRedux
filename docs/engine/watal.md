@@ -763,6 +763,13 @@ cell (Tamriel 13,7) at sea level facing both shores after the 128-unit-lattice
 water mesh (`4a56fd9c7`) and the LOD skirts: both island bases meet the water
 along the terrain's own contour with breaker foam, no ruled line.
 
+**The water-side caustic deposit is off (2026-12-27, #6844).** It added a second
+sun on a bed already lit: mean linear radiance inside FO4's creek water was
+2.1-2.3x the value with it off, the creek read as dry gravel, and the added light
+ended in hard rectangles where the source water pixel left the screen.
+`WATER_CAUSTIC_DEPOSIT` in `water.frag` gates it; #8129 tracks an energy-neutral
+replacement. The two tunings below apply to that splat.
+
 **The white strip along lake shores was mostly the water-side caustic deposit
 (2026-10-26).** Measured on FO3's Potomac shore (cell 14,-24): with the deposit the
 band reads 240-247; with it disabled, 106-163; foam off and sun glint off changed
