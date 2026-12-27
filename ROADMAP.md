@@ -90,10 +90,9 @@ all-slots fence wait that dominates GPU-bound frames (#5365, the throughput half
 - Starfield CDB materials: `.mat` texture slots merge from the streaming CDB
   index (`224a19372`, `18fce7e43`), and opacity, roughness, metalness and ambient
   occlusion are used (#7421, #7422, #7423, under #7419).
-- Texture streaming (M39) is on by default only for BA2 DX10 sources (`render.texture_streaming`
-  = Auto). BSA and loose sources wait on Phase 4. The FO4 A9 soak passed on 2026-12-26
-  ([run record](docs/engine/texture-streaming.md#123-soaks-a9-a10)); Starfield's A8 is still
-  to be re-run.
+- Texture streaming (M39) is on by default only for BA2 DX10 sources (`render.texture_streaming` =
+  Auto). BSA and loose sources wait on Phase 4. FO4's A9 soak passed 2026-12-26; Starfield's A8 is
+  still to be re-run ([run record](docs/engine/texture-streaming.md#123-soaks-a9-a10)).
 - Oblivion's actor values are live (tracking #7007): the engine supplies the 72 `AVIF` records
   `Oblivion.esm` lacks (index coverage 70 / 70 vanilla-resolvable) under its own plugin identity, every
   actor is populated at spawn (`Oblivion.esm` census, 2026-11-17: `NPC_` 2 482 / 2 482 and `CREA` 914 / 914 carry
