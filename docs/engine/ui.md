@@ -15,7 +15,7 @@ Source: [`crates/ui/src/`](../../crates/ui/src/)
 
 > Status note (2026-07-26): R4 selected pinned Ruffle plus ByroRedux-owned
 > Bethesda profiles. The first M48 slice now includes profile detection,
-> a bidirectional ExternalInterface bridge, and a pinned 142-method
+> a bidirectional ExternalInterface bridge, and a pinned 143-method
 > Skyrim/SkyUI host catalog. The second slice adds Fallout 4's
 > `BGSCodeObj` lifecycle, a 269-method installed-corpus catalog, and
 > an injected AVM2 forwarding adapter. The third slice adds a BSA/BA2-backed
@@ -635,10 +635,11 @@ values or argument-dependent response handlers use the re-entrant callback
 path, and diagnostics distinguish known commands, missing responses,
 registered extensions, and unknown methods.
 
-`ScaleformHostCatalog::for_profile(SkyrimAvm1)` carries 142 `GameDelegate.call`
+`ScaleformHostCatalog::for_profile(SkyrimAvm1)` carries 143 `GameDelegate.call`
 method names: the 74 literal entries read off the SkyUI source tree pinned at
 `835428728e2305865e220fdfc99d791434955eb1` plus the 68 the #3103 corpus sweep
-measured in `Skyrim - Interface.bsa`. 16 are marked as callback requests —
+measured in `Skyrim - Interface.bsa` (Skyrim SE), plus `ToggleFavorite`, which only
+LE's container menu calls (#6826). 16 are marked as callback requests —
 every one by SkyUI's fourth-argument rule over measured evidence: 12 read
 off the pinned sources, and 4 (`LoadDLC`, `RequestLoadingText`,
 `GetMouseButtonForSetDestination`, `ShouldShowMod`) whose corpus call sites
@@ -740,7 +741,7 @@ diagnostics.
 
 | Profile | What exists now | What must be created |
 |---|---|---|
-| Skyrim AVM1 | `GameDelegate` transport, 142 recognized methods, 16 request contracts, response re-entry | Per-method engine behavior and remaining `_global.gfx` compatibility |
+| Skyrim AVM1 | `GameDelegate` transport, 143 recognized methods, 16 request contracts, response re-entry | Per-method engine behavior and remaining `_global.gfx` compatibility |
 | Fallout 4 AVM2 | `BGSCodeObj` lifecycle, 269 installed-corpus methods, generated forwarding ABC, object-aware dispatch, BA2-backed imports, HUD/Pip-Boy/Atomic Command lifecycle and inventory checks | Per-method engine behavior and remaining GFx compatibility |
 | FO3/FNV | XML corpus confirmed; no SWF profile | Separate legacy XML UI runtime or translation path |
 
@@ -1006,10 +1007,14 @@ Phase 2 built the path service on both VMs:
 
 **What the runtime measurements settled** (Phase 0 read these from bytecode):
 
-- **Skyrim's `call` callback does not reach the HUD handlers.**
-  `invoke_callback("call", ["SetHealthMeterPercent", …])` leaves
-  `lastHealthMeterPercent` untouched; the path service calls
-  `_root.HUDMovieBaseInstance.SetHealthMeterPercent` directly instead.
+- **Skyrim's `call` callback reaches the HUD handlers only after
+  `_root.InitExtensions()`** (#6826). That function registers the 26 keys with
+  `GameDelegate`; before it runs, `invoke_callback("call",
+  ["SetHealthMeterPercent", …])` leaves the meter untouched, which is what Phase 2
+  first measured. The engine runs neither: the path service calls
+  `_root.HUDMovieBaseInstance.SetHealthMeterPercent` directly. Pinned by
+  `the_call_callback_reaches_the_hud_handlers_only_after_init_extensions`
+  (`crates/ui/tests/hudmenu_protocol.rs`, installed data).
 - **Skyrim's meters need `abForce = false`.** The meters sit faded out (the
   `Health` clip on frame 1 of its 200-frame animation); only the non-forced branch
   runs `RunMeterAnim`, which fades them in, then tweens to the target.
@@ -1554,7 +1559,7 @@ non-Bethesda SWFs come from Ruffle's pinned ExternalInterface fixtures:
   key, and text-control events before verifying ActionScript → host calls,
   callback discovery, and host → ActionScript invocation through Ruffle's
   null renderer.
-- Unit coverage pins profile detection, the 142-method sorted catalog,
+- Unit coverage pins profile detection, the 143-method sorted catalog,
   profile isolation, Skyrim request-ID normalization and response routing,
   dispatch diagnostics, monotonically sequenced calls, nested value
   conversion, Ruffle event conversion, winit key semantics, text-control
@@ -1835,8 +1840,8 @@ feeds them every changed frame through the path service
 Skyrim's `Set{Health,Magicka,Stamina}MeterPercent` (0..100, `abForce = false`) and
 `SetCompassAngle`, Fallout 4's HP and AP `MeterBarWidget.Percent` (0..1) with the
 rads overlay cleared, and Fallout 4's compass direction markers (#7036, attached and
-placed by `HUDCompass`'s rule; see the path-access notes above). The movie's own `call` callback does not reach those
-handlers (measured in Phase 2; Phase 0 had read it from bytecode). The SkyUI-class
+placed by `HUDCompass`'s rule; see the path-access notes above). The movie's own `call` callback reaches those
+handlers only after `_root.InitExtensions()`, which the engine does not run (see the path-access notes above). The SkyUI-class
 poll handlers (`updateStats`, `RequestPlayerInfo`) and the push table stay for
 menus that speak that protocol. `hud.debug` prints each feed path's last outcome
 and the queued count. While an original HUD is up, the native layer draws no

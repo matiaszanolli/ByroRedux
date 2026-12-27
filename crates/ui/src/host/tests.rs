@@ -323,8 +323,9 @@ fn an_uncataloged_call_with_no_respond_callback_keeps_its_leading_argument() {
 #[test]
 fn skyrim_catalog_is_pinned_sorted_and_profile_specific() {
     let catalog = ScaleformHostCatalog::for_profile(ScaleformProfile::SkyrimAvm1);
-    // #3103 — 74 SkyUI-sourced entries plus the 68 the corpus sweep measured.
-    assert_eq!(catalog.len(), 142);
+    // #3103 — 74 SkyUI-sourced entries plus the 68 the corpus sweep measured, plus LE's
+    // `ToggleFavorite` (#6826).
+    assert_eq!(catalog.len(), 143);
     assert!(catalog.contains("PlaySound"));
     assert_eq!(
         catalog.find("RequestPlayerInfo").unwrap().kind,

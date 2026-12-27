@@ -19,8 +19,8 @@ pub enum ScaleformHostMethodKind {
 /// name-prefix heuristic guessed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ScaleformKindProvenance {
-    /// `kind` reflects a measured fact. All 142 Skyrim entries carry it, in
-    /// two evidence classes (see [`SKYRIM_SKYUI_METHODS`]'s own doc): the 74
+    /// `kind` reflects a measured fact. All 143 Skyrim entries carry it, in
+    /// three evidence classes (see [`SKYRIM_SKYUI_METHODS`]'s own doc): the 74
     /// SkyUI-sourced entries follow the AVM1 GameDelegate protocol from
     /// SkyUI's own source (the fourth-argument rule; 62 commands, 12
     /// requests), and the 68 #3103 corpus-sweep entries carry a measured
@@ -28,7 +28,8 @@ pub enum ScaleformKindProvenance {
     /// count) which the same rule types — four arguments ⇔ `Request`, the
     /// two-argument complement ⇔ `Command` (64 commands, 4 requests:
     /// `LoadDLC` and `RequestLoadingText` by #4720, `GetMouseButtonForSetDestination`
-    /// and `ShouldShowMod` by #5274; the corpus has no mixed-arity name). The FO4
+    /// and `ShouldShowMod` by #5274; the corpus has no mixed-arity name), and one Skyrim LE call SE lacks
+    /// (`ToggleFavorite`, a two-argument command, #6826). The FO4
     /// catalog's original 138 F4CF-reconstructed entries had `kind` read
     /// from reconstructed ActionScript source, not inferred from the name.
     Measured,
@@ -349,6 +350,7 @@ static SKYRIM_SKYUI_METHODS: &[ScaleformHostMethod] = &[
     ScaleformHostMethod::command("StartState"),
     ScaleformHostMethod::command("StopMouseRotation"),
     ScaleformHostMethod::command("TakeAllItems"),
+    ScaleformHostMethod::command("ToggleFavorite"),
     ScaleformHostMethod::command("ToggleMapCallback"),
     ScaleformHostMethod::request("ToggleQuestActiveStatus"),
     ScaleformHostMethod::command("ToggleShowMiscObjectives"),
@@ -744,11 +746,11 @@ mod tests {
             .filter(|m| m.provenance == ScaleformKindProvenance::Measured)
             .count();
         assert_eq!(
-            total, 142,
-            "the 141-entry #3103 sweep plus `SliderClose`"
+            total, 143,
+            "the 142 Skyrim SE entries plus LE's `ToggleFavorite` (#6826)"
         );
         assert_eq!(
-            measured, 142,
+            measured, 143,
             "#5274: every sweep entry is typed by its measured arity — the \
              name-prefix heuristic no longer classifies any Skyrim name"
         );

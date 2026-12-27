@@ -231,7 +231,7 @@ mod tests {
         }
         let skyrim = table(ScaleformProfile::SkyrimAvm1);
         let count = |class| skyrim.values().filter(|b| b.target == class).count();
-        assert_eq!((count(HostClass::Served), count(HostClass::Placeholder), count(HostClass::Unserved)), (77, 34, 31));
+        assert_eq!((count(HostClass::Served), count(HostClass::Placeholder), count(HostClass::Unserved)), (77, 34, 32));
     }
 
     /// GUI-HOST-003 — every H2 row cites its reason, and online-service methods are H2 with the

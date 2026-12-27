@@ -19,6 +19,11 @@ arguments, the archive entry, or a pinned URL that produced it. Measured 2026-11
 | `native-page-strings.tsv` | GUI-PAGE-005 | `scripts/game-ui-data/generators/menu-inventory-and-strings/page_strings.py` over the native page sources; runs in-tree (it reuses this file's candidate values when the Phase 0 value indexes are absent), and `crates/native-ui/src/page_strings_tests.rs` checks every page against it. Dispositions: `game-string` (drawn through `UiLabels` from the named settings, the row's string being the fallback) and `engine-text` (with its reason) |
 | `race-menu-caller-wait.tsv` | GUI-PAGE-002 | `crates/pex/examples/pex_find_call.rs`, `pex_dump_fn`, `obscript_tools` |
 
+A `gfx-extensions-*.tsv` reason that starts `unsupported` names a member the pinned
+Ruffle does not implement (#6826; no source in the pinned tree or `third_party/ruffle`
+names it). `proposed_class` stays the target class for whoever adds it. Until then a
+`noTranslate` / `setNoTranslate` field holding a `$` key is still translated.
+
 ## Limits
 
 - **Re-running.** The Rust tools above run from the repository against the game installs and state their command
