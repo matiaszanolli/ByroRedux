@@ -2643,8 +2643,8 @@ fn the_obscript_getters_are_catalogued_and_modeled_on_fnv() {
 
 /// #6558 — nine more getters the VM answers (GetDetected 45, IsWeaponOut 101, GetSitting 159,
 /// GetIsCurrentPackage 161, HasMagicEffect 214, GetRestrained 244, IsSneaking 286, IsInInterior 300,
-/// IsKiller 409) are bridged like #6460's: modeled on FO3 / FNV only, read against the Run-On
-/// reference through the VM's own body. 101 and 409 are other functions from Skyrim on; the bridge's
+/// IsKiller 409) are bridged like #6460's: modeled on FO3 / FNV, read against the Run-On reference through
+/// the VM's own body; 286 also on the other games (`is_sneaking_reads_the_stance_on_every_in_scope_game`). 101 and 409 are other functions from Skyrim on; the bridge's
 /// game gate is what keeps the FO3 / FNV body from answering there.
 #[test]
 fn fo3_fnv_package_and_stance_getters_are_bridged_to_the_vm() {
@@ -2656,7 +2656,7 @@ fn fo3_fnv_package_and_stance_getters_are_bridged_to_the_vm() {
             crate::register(&mut world);
             world.insert_resource(crate::ScriptGame(game));
             // 214 is also read natively on every other game here (`has_magic_effect_reads_the_active_effects_natively`).
-            let modeled = game == Fallout3NV || index == 214;
+            let modeled = game == Fallout3NV || index == 214 || index == 286;
             assert_eq!(is_modeled(&world, &condition), modeled, "{index} on {game:?}");
         }
     }
@@ -3234,4 +3234,31 @@ fn script_getter_functions_are_modeled_where_their_index_aligns_and_read_the_vms
     // Oblivion's 365 is the Shivering Isles flag, a different function from FO3 / FNV's IsChild.
     assert_eq!(ConditionFunction::from_index_in(Some(Oblivion), 365), ConditionFunction::GetPlayerInSEWorld);
     assert_eq!(ConditionFunction::from_index_in(Some(Fallout3NV), 365), ConditionFunction::IsChild);
+}
+
+/// `IsSneaking` (286) reads the stance on every in-scope game (SNK-STN-002). xEdit names index 286 `IsSneaking` in
+/// `wbDefinitions{TES4,FO3,FNV,TES5,FO4,SF1}.pas`. The fail-closed gates once declined it outside Fallout 3 / New Vegas.
+#[test]
+fn is_sneaking_reads_the_stance_on_every_in_scope_game() {
+    use crate::papyrus_demo::PapyrusPlayerEntity;
+    use byroredux_plugin::esm::reader::GameKind::{Fallout3NV, Fallout4, Fallout76, Oblivion, Skyrim, Starfield};
+
+    let mut world = World::new();
+    crate::register(&mut world);
+    let player = world.spawn();
+    world.insert_resource(PapyrusPlayerEntity(player));
+    let sneaking = cond(286, ComparisonOp::Eq, 1.0, false);
+
+    for game in [Oblivion, Fallout3NV, Skyrim, Fallout4, Starfield] {
+        world.insert_resource(crate::ScriptGame(game));
+        assert!(is_modeled(&world, &sneaking), "{game:?}");
+        assert!(!evaluate_condition(&sneaking, &world, &ctx(player)), "{game:?} standing");
+        assert_eq!(crate::stance::toggle_sneaking(&world, player), Ok(true));
+        assert!(evaluate_condition(&sneaking, &world, &ctx(player)), "{game:?} sneaking");
+        assert_eq!(crate::stance::toggle_sneaking(&world, player), Ok(false));
+    }
+
+    // Fallout 76 has no gameplay route (SNK-NG-005) and no definition was checked for it.
+    world.insert_resource(crate::ScriptGame(Fallout76));
+    assert!(!is_modeled(&world, &sneaking));
 }

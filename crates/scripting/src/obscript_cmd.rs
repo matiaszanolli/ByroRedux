@@ -19,6 +19,7 @@ use std::sync::OnceLock;
 use byroredux_core::ecs::World;
 
 use crate::obscript_actions::{Action, Context};
+use crate::obscript_effects::CMD_IS_SNEAKING;
 use crate::obscript_vm::ObScriptValue;
 
 /// Runs one command: the world, whether the loaded game is Fallout 3 / New Vegas, the command id (a
@@ -177,19 +178,27 @@ fn run_row(row: &Command, world: &World, game: Game, args: &[ObScriptValue], con
 
 /// The bridged CTDA getters whose index is the same function on Oblivion as on Fallout 3 / New Vegas
 /// (UESP *Oblivion Mod:Function Indices*: 5 `GetLocked`, 18 `GetCurrentTime`, 32 `GetInSameCell`,
-/// 50 `GetTalkedToPC`) and whose VM body reads the same state there (#6554). 277
+/// 50 `GetTalkedToPC`; 286 `IsSneaking`, xEdit `wbDefinitionsTES4.pas`) and whose VM body reads the same
+/// state there (#6554). 277
 /// `GetBaseActorValue` is the same function too but stays declined (#7038): no installed Oblivion plugin
 /// uses it in a condition (0 of 64,396), and on Oblivion it reports the base *including* constant-ability
 /// fortify effects (CS wiki *Common Mistakes*), where this VM's getter reads the base alone. Its actor-value
 /// code now resolves (#7009), so the gate is the semantics, not the roster. The rest have no Oblivion index
 /// of that function.
-const OBLIVION_CONDITION_GETTERS: &[u16] = &[0x1005, 0x1012, 0x1020, 0x1032];
+const OBLIVION_CONDITION_GETTERS: &[u16] = &[0x1005, 0x1012, 0x1020, 0x1032, CMD_IS_SNEAKING];
 
 /// The game family whose row answers the script getter `cmd` for a CTDA condition in `world`:
 /// Fallout 3 / New Vegas — the games the bridged ids were aligned with the CTDA indices of (#6460) —
-/// and Oblivion for [`OBLIVION_CONDITION_GETTERS`]. `None` for every other world, so a Skyrim or FO4
-/// index never reaches a `Games::Any` row.
+/// and Oblivion for [`OBLIVION_CONDITION_GETTERS`]. `IsSneaking` also answers on Skyrim, Fallout 4 and
+/// Starfield: index 286 is that function in xEdit `wbDefinitions{TES4,FO3,FNV,TES5,FO4,SF1}.pas`, and
+/// the stance it reads exists on each (SNK-STN-002). Every other Skyrim or FO4 index gets `None`, so it
+/// never reaches a `Games::Any` row, as does a world with no game installed.
 fn condition_getter_game(world: &World, cmd: u16) -> Option<Game> {
+    use byroredux_plugin::esm::reader::GameKind;
+    let loaded = world.try_resource::<crate::ScriptGame>().map(|game| game.0);
+    if cmd == CMD_IS_SNEAKING && matches!(loaded, Some(GameKind::Skyrim | GameKind::Fallout4 | GameKind::Starfield)) {
+        return Some(Game::Other);
+    }
     match Game::of(world) {
         Game::Fallout => Some(Game::Fallout),
         Game::Oblivion if OBLIVION_CONDITION_GETTERS.contains(&cmd) => Some(Game::Oblivion),

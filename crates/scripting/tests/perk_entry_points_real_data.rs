@@ -571,7 +571,7 @@ fn vanilla_hook_coverage_and_fireability() {
     let games = [
         ("Fallout3.esm", test_paths::fo3_data_dir(), (28, 42, 23, 10, 22)),
         ("FalloutNV.esm", test_paths::fnv_data_dir(), (76, 143, 69, 13, 53)),
-        ("Skyrim.esm", test_paths::skyrim_se_data_dir(), (123, 449, 111, 10, 66)),
+        ("Skyrim.esm", test_paths::skyrim_se_data_dir(), (123, 449, 112, 10, 66)),
     ];
     let mut wrong = Vec::new();
     for (master, dir, (consumed, live, fireable, classified, authored)) in games {

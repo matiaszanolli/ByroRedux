@@ -129,7 +129,7 @@
 //! | 161   | GetIsCurrentPackage    | the ObScript getter (FO3/FNV) |
 //! | 214   | HasMagicEffect         | the ObScript getter (FO3/FNV); the actor's active effects (FO4, Skyrim, Oblivion) |
 //! | 244   | GetRestrained          | the ObScript getter (FO3/FNV) |
-//! | 286   | IsSneaking             | the ObScript getter (FO3/FNV) |
+//! | 286   | IsSneaking             | the ObScript getter (every game but FO76) |
 //! | 300   | IsInInterior           | the ObScript getter (FO3/FNV) |
 //! | 409   | IsKiller               | the ObScript getter (FO3/FNV) |
 //! | 110   | GetCurrentAIPackage    | the ObScript getter (Oblivion/FO3/FNV) |

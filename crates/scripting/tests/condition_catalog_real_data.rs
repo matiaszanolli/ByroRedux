@@ -167,11 +167,11 @@ fn oblivion_dialogue_declined_by_unmodeled_conditions() {
     );
     assert_eq!(infos.len(), 19_278, "Oblivion's INFO count moved");
     // 3,172 before #6554; 533 of those were declined only by the four getters. What is left is led
-    // by GetDisposition (76) and GetScriptVariable (53).
-    assert_eq!(declined_infos, 2_639, "declined Oblivion INFOs moved");
+    // by GetDisposition (76) and GetScriptVariable (53). Bridging IsSneaking (286) there: 2,639 -> 2,637.
+    assert_eq!(declined_infos, 2_637, "declined Oblivion INFOs moved");
     // Every Oblivion activation opens through GREETING (#5367): 941 of its INFOs were declined.
     assert_eq!(greetings.len(), 3_743, "Oblivion's GREETING INFO count moved");
-    assert_eq!(declined_greetings, 450, "declined Oblivion GREETING INFOs moved");
+    assert_eq!(declined_greetings, 449, "declined Oblivion GREETING INFOs moved");
 }
 
 /// Oblivion `HasMagicEffect` (214), which xEdit authors with an `MGEF` FormID parameter

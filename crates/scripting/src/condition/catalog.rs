@@ -454,8 +454,8 @@ pub enum ConditionFunction {
     /// `GetRestrained → f32` (#6558): 1.0 while the Run-On actor is restrained (`SetRestrained`).
     /// FO3 / FNV index **244**; the ObScript getter's body.
     GetRestrained,
-    /// `IsSneaking → f32` (#6558): the Run-On actor's sneak state. FO3 / FNV index **286**; the ObScript
-    /// getter's body (0 for everyone: the engine has no sneak stance).
+    /// `IsSneaking → f32` (#6558): 1.0 while the Run-On actor is in the sneak stance (only the player can be).
+    /// Index **286** on every game but Fallout 76; the ObScript getter's body.
     IsSneaking,
     /// `IsInInterior → f32` (#6558): 1.0 when the Run-On reference is in an interior cell. FO3 / FNV
     /// index **300**; the ObScript getter's body.
@@ -687,7 +687,8 @@ const ROWS: &[Row] = &[
     // #6460 — the FO3 / FNV getters the ObScript VM already answers (command id `0x1000 +` the
     // index), bridged to the VM's own bodies in the evaluator (`vm_getter_command`). 365 is the
     // game-variant pair: IsChild here, `GetPlayerInSEWorld` in `OBLIVION_DIALECT`. 50, 5, 18 and 32
-    // are the same functions on Oblivion and answer there too (#6554, `OBLIVION_CONDITION_GETTERS`).
+    // are the same functions on Oblivion and answer there too (#6554, `OBLIVION_CONDITION_GETTERS`), as
+    // 286 `IsSneaking` does on every game but Fallout 76 (`condition_getter_game`).
     Row { func: ConditionFunction::IsChild, indices: &[365], name: "IsChild", first_param_form_id: false, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetTalkedToPC, indices: &[50], name: "GetTalkedToPC", first_param_form_id: false, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetHasNote, indices: &[382], name: "GetHasNote", first_param_form_id: true, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
