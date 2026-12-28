@@ -352,7 +352,7 @@ commands were unreachable from `byro-dbg` because `tex.missing` parsed as
 
 The console commands are registered in `byroredux/src/commands/mod.rs`
 (`build_command_registry()`) plus the save/load implementations in
-`byroredux/src/save_io.rs`. Current registered commands (**219**) grouped by
+`byroredux/src/save_io.rs`. Current registered commands (**220**) grouped by
 purpose:
 
 **FormID arguments are hex**, bare or `0x`-prefixed: `quest.show 18B4B`, `quest.show
@@ -544,6 +544,7 @@ tonemap                     → inspect or select the presentation tone mapper
 rt.masks                    → inspect ray-tracing shadow-mask state
 r.health                    → renderer health summary
 rt.integrity                → ray-tracing structure integrity checks
+hair.walk                   → surface shadow walks that used every alpha-skip layer inside hair, last frame (HAIR-SHD-008)
 gi.cache                    → radiance cache state (RCG-DBG-003): cache allocated + size + entry count + per-level voxel edges, update stride + update fraction, occupancy + evictions, miss fraction; GI counters under --rt-test-lod-telemetry; coverage per visibility class is named as not instrumented yet
 lod.coverage                → current LOD coverage diagnostics
 terrain.seams               → terrain seam diagnostics

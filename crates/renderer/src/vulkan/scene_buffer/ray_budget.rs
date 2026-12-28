@@ -71,10 +71,14 @@ pub struct GpuRayBudget {
     /// RCG-DBG-002 / RCG-COV-003: lookups that missed and fell back to the untraced share for the
     /// frame. `0` until a shader looks the cache up, so a zero here is not evidence of coverage.
     pub cache_misses: u32,
+    /// HAIR-SHD-008: surface shadow walks that used every alpha-skip layer
+    /// inside hair this frame. Shader-written, always on; froxel sun rays are
+    /// not counted.
+    pub hair_walk_exhausted: u32,
 }
 
 impl GpuRayBudget {
-    pub const WORDS: usize = 20;
+    pub const WORDS: usize = 21;
 
     pub const fn words(self) -> [u32; Self::WORDS] {
         [
@@ -98,6 +102,7 @@ impl GpuRayBudget {
             self.gi_lod_culled,
             self.cache_resolved,
             self.cache_misses,
+            self.hair_walk_exhausted,
         ]
     }
 
@@ -137,6 +142,7 @@ impl GpuRayBudget {
             gi_lod_culled: 0,
             cache_resolved: 0,
             cache_misses: 0,
+            hair_walk_exhausted: 0,
         }
     }
 }
@@ -608,17 +614,18 @@ mod tests {
         );
     }
 
-    /// RCG-DBG-002: the cache's resolved and miss counts are the last two ABI words, they start every
+    /// RCG-DBG-002: the cache's resolved and miss counts are adjacent ABI words, they start every
     /// frame at zero and they reach the `rt-lod-telemetry:` sample unchanged.
     #[test]
-    fn the_cache_counters_are_the_last_two_words_and_reach_the_telemetry_sample() {
+    fn the_cache_counters_start_at_zero_and_reach_the_telemetry_sample() {
         let fresh = AdaptiveRayBudget::settings_for_tier(3);
         assert_eq!((fresh.cache_resolved, fresh.cache_misses), (0, 0));
         let mut read_back = fresh;
         read_back.cache_resolved = 7;
         read_back.cache_misses = 3;
         let words = read_back.words();
-        assert_eq!(words[GpuRayBudget::WORDS - 2..], [7, 3]);
+        let first = std::mem::offset_of!(GpuRayBudget, cache_resolved) / 4;
+        assert_eq!(words[first..first + 2], [7, 3]);
         let sample = RtLodTelemetry::from(read_back);
         assert_eq!((sample.cache_resolved, sample.cache_misses), (7, 3));
         let logger = include_str!("../context/sync_and_acquire_frame.rs");
@@ -681,13 +688,14 @@ mod tests {
                 "rtGiLodCulled",
                 "rtCacheResolved",
                 "rtCacheMisses",
+                "hairWalkExhausted",
             ]
         );
     }
 
     #[test]
     fn shader_contract_fits_in_the_aligned_slot() {
-        assert_eq!(std::mem::size_of::<GpuRayBudget>(), 80);
+        assert_eq!(std::mem::size_of::<GpuRayBudget>(), 84);
         assert!(std::mem::size_of::<GpuRayBudget>() as u64 <= super::super::RAY_BUDGET_STRIDE);
     }
 }

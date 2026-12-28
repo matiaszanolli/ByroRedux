@@ -104,6 +104,13 @@ impl VulkanContext {
         }
         match self
             .scene_buffers
+            .collect_hair_walk_exhausted(&self.device, frame)
+        {
+            Ok(count) => self.diag.hair_walk_exhausted = count,
+            Err(error) => log::warn!("hair walk counter readback failed: {error}"),
+        }
+        match self
+            .scene_buffers
             .collect_selected_ray_probe(&self.device, frame)
         {
             Ok(Some(record)) => {

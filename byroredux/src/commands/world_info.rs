@@ -769,6 +769,27 @@ impl ConsoleCommand for RtIntegrityCommand {
     }
 }
 
+/// `hair.walk` — the hair shadow walk exhaustion count (HAIR-SHD-008).
+pub(crate) struct HairWalkCommand;
+impl ConsoleCommand for HairWalkCommand {
+    fn name(&self) -> &str {
+        "hair.walk"
+    }
+
+    fn description(&self) -> &str {
+        "Shadow walks that used every alpha-skip layer inside hair, last frame (HAIR-SHD-008)"
+    }
+
+    fn execute(&self, world: &World, _args: &str) -> CommandOutput {
+        match world.try_resource::<byroredux_core::ecs::HairWalkStats>() {
+            Some(stats) if stats.sampled => {
+                CommandOutput::line(format!("hair.walk: exhausted={}", stats.exhausted))
+            }
+            _ => CommandOutput::line("hair.walk: no frame has been rendered yet"),
+        }
+    }
+}
+
 /// `gi.cache` — the radiance cache's state and the GI coverage counters (RCG-DBG-003).
 ///
 /// The hash-grid radiance cache is allocated; prints size + per-level voxel

@@ -15,7 +15,7 @@ pub use capture::{
 };
 mod telemetry;
 pub use telemetry::{
-    format_gpu_bracket_ms, CpuFrameTimings, DebugStats, GiCacheStats, GiCacheTelemetry,
+    format_gpu_bracket_ms, CpuFrameTimings, DebugStats, GiCacheStats, GiCacheTelemetry, HairWalkStats,
     ImageHealth, LodCoverageStats, RtIntegrityStats, ScratchRow, ScratchTelemetry,
     ShadowMaskCensus, SkinCoverageStats, TerrainSeamStats, TextureResidencyTelemetry,
     UpscalerTelemetry, VolumetricsFrameState,

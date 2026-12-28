@@ -936,6 +936,8 @@ pub(super) struct RenderDiagnostics {
     pub(super) selected_ray_probe_result: Option<super::render_debug::SelectedRayProbeResult>,
     /// The last non-empty `--rt-test-lod-telemetry` read-back, for `gi.cache` (RCG-DBG-003).
     pub(super) rt_lod_sample: Option<super::scene_buffer::RtLodTelemetry>,
+    /// HAIR-SHD-008 — the latest retired frame's hair walk exhaustion count.
+    pub(super) hair_walk_exhausted: u32,
     /// #4978 — per frame slot, the SSBO→entity map a probe armed in that
     /// slot must resolve its hit against at readback.
     pub(super) selected_ray_probe_entity_maps:
@@ -979,6 +981,7 @@ impl RenderDiagnostics {
             pending_selected_ray_probe: None,
             selected_ray_probe_result: None,
             rt_lod_sample: None,
+            hair_walk_exhausted: 0,
             selected_ray_probe_entity_maps: Default::default(),
             next_selected_ray_probe_generation: 1,
         }

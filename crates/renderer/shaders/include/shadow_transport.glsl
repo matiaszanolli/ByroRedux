@@ -49,7 +49,10 @@ vec3 traceShadowTransmittanceDetailed(
     vec3 opaqueOrigin = origin;
     float opaqueRemaining = maxDist;
     uint opaqueMask = visibilityMask & VISIBILITY_MASK_ALL_OPAQUE;
-    for (int layer = 0; layer < int(MAX_ALPHA_SKIP_LAYERS); ++layer) {
+    // HAIR-SHD-008 — whether this walk crossed hair, and how far it got.
+    bool crossedHair = false;
+    int layer = 0;
+    for (; layer < int(MAX_ALPHA_SKIP_LAYERS); ++layer) {
         if (opaqueMask == 0u) break;
         rayQueryEXT opaqueRQ;
         rayQueryInitializeEXT(
@@ -78,7 +81,9 @@ vec3 traceShadowTransmittanceDetailed(
             continue;
         }
 
-        bool alphaSensitive = hitMat.alphaThreshold > 0.0
+        bool isHair = (hitMat.materialFlags & MAT_FLAG_HAIR) != 0u;
+        crossedHair = crossedHair || isHair;
+        bool alphaSensitive = isHair || hitMat.alphaThreshold > 0.0
             || (hitInst.flags & INSTANCE_FLAG_ALPHA_BLEND) != 0u;
         bool nearEmitter = emitterRadius > 0.0
             && opaqueRemaining - hitT <= emitterRadius
@@ -112,6 +117,12 @@ vec3 traceShadowTransmittanceDetailed(
 
         if (!advanceShadowRayPastHit(
                 opaqueOrigin, opaqueRemaining, direction, hitT)) break;
+    }
+
+    // HAIR-SHD-004 — a walk that used every layer inside hair returns what it
+    // has gathered, never "fully lit"; it is counted (HAIR-SHD-008).
+    if (crossedHair && layer == int(MAX_ALPHA_SKIP_LAYERS)) {
+        atomicAdd(rayBudget.hairWalkExhausted, 1u);
     }
 
     // #5848 — shader-local by design (no CPU-side value clamps against

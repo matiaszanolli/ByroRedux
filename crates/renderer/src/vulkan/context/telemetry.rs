@@ -636,6 +636,12 @@ impl VulkanContext {
         }
     }
 
+    /// HAIR-SHD-008: the count `hair.walk` prints.
+    pub fn fill_hair_walk_stats(&self, stats: &mut byroredux_core::ecs::HairWalkStats) {
+        stats.sampled = self.frame_counter > 0;
+        stats.exhausted = self.diag.hair_walk_exhausted;
+    }
+
     /// RCG-DBG-003: the ray budget's cache words and the last RT-LOD telemetry read-back, for `gi.cache`.
     pub fn fill_gi_cache_stats(&self, stats: &mut byroredux_core::ecs::GiCacheStats) {
         let budget = self
