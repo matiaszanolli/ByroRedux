@@ -33,6 +33,8 @@ pub(crate) enum CornellOracleRung {
     L2CachePressure,
     /// Same tiny visible set, but the unused cache contains one large mesh.
     L2MixedCachePressure,
+    /// L2's receiver and light with stacks of hair cards in place of the blocker.
+    L2HairStack,
     /// L3/L4 with the source reflected across the camera's X plane.
     L3Mirrored,
     L4Mirrored,
@@ -138,6 +140,12 @@ pub(crate) fn cornell_oracle_manifest(rung: CornellOracleRung) -> CornellOracleM
         };
         return manifest;
     }
+    if rung == CornellOracleRung::L2HairStack {
+        let mut manifest = cornell_oracle_manifest(CornellOracleRung::L1);
+        manifest.name = "l2_hair_stack";
+        manifest.primary_debug_view = "shadow_visibility";
+        return manifest;
+    }
     if matches!(rung, CornellOracleRung::L1SkinnedShared) {
         let mut manifest = cornell_oracle_manifest(CornellOracleRung::L1);
         manifest.name = "l1_skinned_shared_pair";
@@ -202,6 +210,7 @@ pub(crate) fn cornell_oracle_manifest(rung: CornellOracleRung) -> CornellOracleM
         | CornellOracleRung::L2SkinnedSpot
         | CornellOracleRung::L2CachePressure
         | CornellOracleRung::L2MixedCachePressure
+        | CornellOracleRung::L2HairStack
         | CornellOracleRung::L3Mirrored
         | CornellOracleRung::L4Mirrored => unreachable!(),
     };
@@ -238,7 +247,7 @@ pub(crate) fn cornell_oracle_rung(args: &[String]) -> Result<Option<CornellOracl
         return Ok(None);
     };
     let value = args.get(index + 1).ok_or_else(|| {
-        "--cornell-oracle requires one of: l0, l1, l2, l3, l4, l5, l1-skinned, l1-skinned-shared, l2-skinned, l1-point, l1-skinned-point, l1-spot, l1-skinned-spot, l2-skinned-spot, l2-cache-pressure, l2-cache-pressure-large, l3-mirrored, l4-mirrored"
+        "--cornell-oracle requires one of: l0, l1, l2, l3, l4, l5, l1-skinned, l1-skinned-shared, l2-skinned, l1-point, l1-skinned-point, l1-spot, l1-skinned-spot, l2-skinned-spot, l2-cache-pressure, l2-cache-pressure-large, l2-hair-stack, l3-mirrored, l4-mirrored"
             .to_string()
     })?;
     let rung = match value.to_ascii_lowercase().as_str() {
@@ -258,11 +267,12 @@ pub(crate) fn cornell_oracle_rung(args: &[String]) -> Result<Option<CornellOracl
         "l2-skinned-spot" => CornellOracleRung::L2SkinnedSpot,
         "l2-cache-pressure" => CornellOracleRung::L2CachePressure,
         "l2-cache-pressure-large" => CornellOracleRung::L2MixedCachePressure,
+        "l2-hair-stack" => CornellOracleRung::L2HairStack,
         "l3-mirrored" => CornellOracleRung::L3Mirrored,
         "l4-mirrored" => CornellOracleRung::L4Mirrored,
         _ => {
             return Err(format!(
-                "unknown Cornell oracle rung '{value}'; expected one of: l0, l1, l2, l3, l4, l5, l1-skinned, l1-skinned-shared, l2-skinned, l1-point, l1-skinned-point, l1-spot, l1-skinned-spot, l2-skinned-spot, l2-cache-pressure, l2-cache-pressure-large, l3-mirrored, l4-mirrored"
+                "unknown Cornell oracle rung '{value}'; expected one of: l0, l1, l2, l3, l4, l5, l1-skinned, l1-skinned-shared, l2-skinned, l1-point, l1-skinned-point, l1-spot, l1-skinned-spot, l2-skinned-spot, l2-cache-pressure, l2-cache-pressure-large, l2-hair-stack, l3-mirrored, l4-mirrored"
             ));
         }
     };
@@ -455,6 +465,10 @@ pub(crate) fn setup_cornell_oracle_scene(
                 parallax_max_passes: 0.0,
             },
         );
+    }
+
+    if rung == CornellOracleRung::L2HairStack {
+        super::hair_stack::spawn_hair_stacks(world, &mut builder, world_offset);
     }
 
     if manifest.blocker && !manifest.volumetric_probe {

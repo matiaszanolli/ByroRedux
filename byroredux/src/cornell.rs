@@ -95,6 +95,7 @@ use oracle::sun_dir;
 mod combustion_lab;
 mod glass_dragon;
 mod godray_lab;
+mod hair_stack;
 mod recede_lab;
 mod shaft_lab;
 mod oracle;
@@ -795,6 +796,7 @@ mod tests {
                 "l2-cache-pressure-large",
                 CornellOracleRung::L2MixedCachePressure,
             ),
+            ("l2-hair-stack", CornellOracleRung::L2HairStack),
             ("l3-mirrored", CornellOracleRung::L3Mirrored),
             ("l4-mirrored", CornellOracleRung::L4Mirrored),
         ] {
