@@ -199,13 +199,17 @@ One transaction serves exchange, modify and research (CRFT-G-003).
 
 **Quantity (CRFT-UI-002).** A batch is the recipe with every material and
 output multiplied, planned and committed like any other: one commit, one event,
-one reward. Only Starfield's Industrial Workbench recipes take a quantity
-(bench keyword `WorkbenchIndustrialKeyword`), the one station a source confirms
-([Bethesda guide](https://help.bethesda.net/app/answers/detail/a_id/61003/));
-it states no maximum, so the range ends at what the loose materials and the
-inventory count allow. The page offers it on the preview, and the console as
-`craft make <recipe> count <n>`. New Vegas stays at one
-([corpus §7](crafting-corpus.md#7-verify-register)).
+one experience award, while New Vegas's misc stat rises once per run. Two
+stations take a quantity, each recipe carrying its limit. Starfield's
+Industrial Workbench (bench keyword `WorkbenchIndustrialKeyword`,
+[Bethesda guide](https://help.bethesda.net/app/answers/detail/a_id/61003/))
+states no maximum, so its range ends at what the loose materials and the
+inventory count allow. A New Vegas recipe stops at 100 as well (retail trace,
+[corpus §6](crafting-corpus.md#6-per-title-reward-table)). The page offers the
+range on the preview, and the console as `craft make <recipe> count <n>`. On
+New Vegas's screen the preview starts at the maximum, as retail's prompt does,
+and left and right change it; retail's separate "How many?" dialog is not
+reproduced.
 
 Failure leaves state unchanged: an output that cannot be added, or a target
 that moved after the preview, aborts before the first removal (CRFT-TXN-002).
@@ -249,7 +253,7 @@ sub-category is listed and blocked (CRFT-GATE-006). What a New Vegas recipe
 makes arrives without its `OnAdd` block running, though it still counts as
 acquired (CRFT-TXN-009), and a `NOTE` it makes joins the player's notes instead
 of the inventory (CRFT-TXN-011). A committed New Vegas craft
-raises the `Items Crafted` misc stat by one, the interim rule of
+raises the `Items Crafted` misc stat by the number of runs
 [corpus §6](crafting-corpus.md#6-per-title-reward-table). The page opens from the bench's own
 script: `ShowRecipeMenu <category>` queues a recipe-menu request that carries the
 script owner, and the engine opens the crafting surface (New Vegas's

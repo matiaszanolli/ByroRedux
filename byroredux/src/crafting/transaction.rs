@@ -175,8 +175,8 @@ pub(crate) fn plan(world: &World, recipe_form: u32, station: impl Into<Station>)
     plan_branch(world, recipe_form, 0, station.into(), None, 1)
 }
 
-/// [`plan`] for `quantity` runs of a recipe in one commit: one event and one reward (corpus §6, interim rule
-/// #7762).
+/// [`plan`] for `quantity` runs of a recipe in one commit: one event and one experience award (corpus §6, interim
+/// rule #7762); the misc stat rises once per run.
 pub(crate) fn plan_batch(world: &World, recipe_form: u32, station: impl Into<Station>, quantity: u32) -> Result<Plan, String> {
     plan_branch(world, recipe_form, 0, station.into(), None, quantity)
 }
@@ -203,8 +203,11 @@ fn plan_branch(world: &World, recipe_form: u32, branch: i32, station: Station, t
         let copies = book.is_modification(&recipe).then(|| copies_for(world, &book, player, &recipe, workbench, target));
         (recipe, selectors, workbench, enchanted, notes, book.skill_names.clone(), book.junk.clone(), copies)
     };
-    if quantity != 1 && (!recipe.batches || copies.is_some()) {
+    if quantity != 1 && (recipe.batch_limit <= 1 || copies.is_some()) {
         return Err("this is made one at a time".to_owned());
+    }
+    if quantity > recipe.batch_limit {
+        return Err(format!("at most {} can be made at once", recipe.batch_limit));
     }
     if let Some(copies) = copies {
         if recipe.station != 0 && !selectors.contains(&recipe.station) {
@@ -376,7 +379,7 @@ fn batched(mut recipe: Recipe, quantity: u32) -> Result<Recipe, String> {
 /// The most runs of `recipe` one commit can make: what the loose stock covers and the inventory can still count.
 /// 1 where the station takes no quantity. No batching title breaks junk down, so junk is not counted.
 pub(super) fn max_batch(world: &World, player: EntityId, recipe: &Recipe) -> u32 {
-    if !recipe.batches {
+    if recipe.batch_limit <= 1 {
         return 1;
     }
     let Ok(demand) = demand(world, recipe) else { return 1 };
@@ -386,7 +389,7 @@ pub(super) fn max_batch(world: &World, player: EntityId, recipe: &Recipe) -> u32
         .filter(|&(_, count)| count > 0)
         .map(|(item, count)| (u32::MAX - held(world, player, item)) / count)
         .min();
-    stocked.into_iter().chain(room).min().unwrap_or(1).max(1)
+    stocked.into_iter().chain(room).min().unwrap_or(1).clamp(1, recipe.batch_limit)
 }
 
 /// The materials a recipe asks for: repeated rows of one item are one demand, ascending by form; a zero or an
@@ -961,7 +964,8 @@ fn apply(world: &World, plan: &Plan, hooks: &Hooks) -> Result<String, String> {
     credit(world, plan, smithing_xp(value));
     award_experience(world, plan.experience);
     if let Some(stat) = plan.stat {
-        byroredux_scripting::obscript_more::mod_misc_stat(world, stat, 1);
+        // Once per run, not once per commit and not per item made (New Vegas retail trace, corpus §6).
+        byroredux_scripting::obscript_more::mod_misc_stat(world, stat, i32::try_from(plan.quantity).unwrap_or(i32::MAX));
     }
     crate::systems::story_events::raise_craft_story_event(world, player, plan.station.bench);
     let line = match plan.outputs.as_slice() {

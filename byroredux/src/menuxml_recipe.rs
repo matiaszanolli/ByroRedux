@@ -31,6 +31,8 @@ enum Input {
     Accept,
     /// Leaves the preview, or the menu when there is none.
     Back,
+    /// Preview this many runs of the previewed recipe (CRFT-UI-002).
+    Quantity(u32),
 }
 
 /// What the driver is to do with an input, given what the menu shows.
@@ -73,6 +75,30 @@ impl RecipeInput {
         self.detail_offset = self.detail_offset.saturating_add_signed(amount).min(last);
     }
 
+    /// Ask for a preview of `amount` more or fewer runs, within what one commit can make. `false` when there is
+    /// no quantity to choose.
+    fn step_quantity(&mut self, amount: i64) -> bool {
+        let Some(preview) = self.view.preview.as_ref().filter(|preview| preview.max_quantity > 1) else {
+            return false;
+        };
+        let from = match self.pending {
+            Some(Input::Quantity(quantity)) => quantity,
+            _ => preview.quantity,
+        };
+        let to = (i64::from(from) + amount).clamp(1, i64::from(preview.max_quantity));
+        self.pending = Some(Input::Quantity(u32::try_from(to).unwrap_or(1)));
+        true
+    }
+
+    /// Up and Down, or the wheel: the list's selection, or the preview's lines while one holds the list still.
+    fn step_vertical(&mut self, amount: isize) {
+        if self.view.preview.is_some() {
+            self.scroll_detail(amount);
+        } else {
+            self.step_selection(amount);
+        }
+    }
+
     /// The pending input as the step it means now.
     fn take_step(&mut self) -> Option<Step> {
         let input = self.pending.take()?;
@@ -81,9 +107,12 @@ impl RecipeInput {
             (Input::Accept, None) => self
                 .recipe()
                 .filter(|recipe| recipe.craftable)
-                .map(|recipe| Step::Craft(CraftingAction::Preview { recipe: recipe.form_id, quantity: 1 })),
+                // Retail's quantity prompt starts at the most that can be made.
+                .map(|recipe| Step::Craft(CraftingAction::Preview { recipe: recipe.form_id, quantity: recipe.max_quantity.max(1) })),
             (Input::Back, Some(_)) => Some(Step::Craft(CraftingAction::Cancel)),
             (Input::Back, None) => Some(Step::Close),
+            (Input::Quantity(quantity), preview) => preview
+                .map(|preview| Step::Craft(CraftingAction::Preview { recipe: preview.recipe, quantity })),
         }
     }
 
@@ -97,15 +126,23 @@ impl RecipeInput {
                 UiLogicalKey::Named(UiNamedKey::Enter) | UiLogicalKey::Character('a' | 'A' | ' ') => {
                     self.pending = Some(Input::Accept)
                 }
-                UiLogicalKey::Named(UiNamedKey::ArrowUp) => self.step_selection(-1),
-                UiLogicalKey::Named(UiNamedKey::ArrowDown) => self.step_selection(1),
-                UiLogicalKey::Named(UiNamedKey::ArrowLeft) => self.scroll_detail(-1),
-                UiLogicalKey::Named(UiNamedKey::ArrowRight) => self.scroll_detail(1),
+                UiLogicalKey::Named(UiNamedKey::ArrowUp) => self.step_vertical(-1),
+                UiLogicalKey::Named(UiNamedKey::ArrowDown) => self.step_vertical(1),
+                UiLogicalKey::Named(UiNamedKey::ArrowLeft) => {
+                    if !self.step_quantity(-1) {
+                        self.scroll_detail(-1);
+                    }
+                }
+                UiLogicalKey::Named(UiNamedKey::ArrowRight) => {
+                    if !self.step_quantity(1) {
+                        self.scroll_detail(1);
+                    }
+                }
                 _ => return false,
             },
             UiInputEvent::MouseWheel { delta } => {
                 if let Some(step) = wheel_step(*delta) {
-                    self.step_selection(step.into());
+                    self.step_vertical(step.into());
                 }
             }
             UiInputEvent::MouseMove { .. } => return false,
@@ -148,6 +185,9 @@ fn material_line((name, need, have): &(String, u32, u32)) -> String {
 fn detail_lines(view: &CraftingSnapshot, recipe: Option<&CraftingRecipeView>) -> Vec<String> {
     if let Some(preview) = &view.preview {
         let mut lines = vec![format!("Craft {}? Accept to confirm.", preview.name)];
+        if preview.max_quantity > 1 {
+            lines.push(format!("How many? {} of {} (left/right)", preview.quantity, preview.max_quantity));
+        }
         lines.extend(preview.consume.iter().map(material_line));
         lines.extend(preview.receive.iter().map(|line| format!("-> {line}")));
         return lines;
@@ -282,7 +322,8 @@ fn feed(document: &mut MenuDocument, view: CraftingSnapshot, requirement: impl F
     for slot in 0..DETAIL_ROWS {
         let mut text = lines.get(state.detail_offset + slot).cloned();
         if more && slot == DETAIL_ROWS - 1 {
-            text = Some("more: right arrow".to_owned());
+            let key = if state.view.preview.is_some() { "down" } else { "right" };
+            text = Some(format!("more: {key} arrow"));
         }
         row(renderer, &format!("{DETAIL_ROW}{slot}"), slot, text);
     }
@@ -369,6 +410,7 @@ mod tests {
             craftable,
             blocked: (!craftable).then(|| "not enough Brahmin Steak (0 of 1)".to_owned()),
             results: Vec::new(),
+            max_quantity: 1,
         }
     }
 
@@ -400,6 +442,19 @@ mod tests {
     }
 
     /// CRFT-UI-001: the blocking reason, materials against what is held, and the result.
+    #[test]
+    fn left_and_right_preview_another_quantity_within_the_limit() {
+        let mut state = RecipeInput { view: view(), ..Default::default() };
+        state.view.preview = Some(CraftingPreviewView { token: 7, recipe: 1, quantity: 5, max_quantity: 5, ..Default::default() });
+        assert!(state.step_quantity(1));
+        assert_eq!(state.take_step(), Some(Step::Craft(CraftingAction::Preview { recipe: 1, quantity: 5 })), "capped");
+        // Two presses before the frame applies them both count.
+        assert!(state.step_quantity(-1) && state.step_quantity(-1));
+        assert_eq!(state.take_step(), Some(Step::Craft(CraftingAction::Preview { recipe: 1, quantity: 3 })));
+        state.view.preview = Some(CraftingPreviewView { token: 8, recipe: 1, quantity: 1, max_quantity: 1, ..Default::default() });
+        assert!(!state.step_quantity(1), "nothing to choose");
+    }
+
     #[test]
     fn a_blocked_recipe_shows_its_reason_materials_and_result() {
         let view = view();

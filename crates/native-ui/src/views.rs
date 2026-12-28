@@ -122,6 +122,8 @@ pub struct CraftingRecipeView {
     pub blocked: Option<String>,
     /// What it yields, where the name and count do not already say it.
     pub results: Vec<String>,
+    /// The most one confirmation can make; 1 where the station takes no quantity.
+    pub max_quantity: u32,
 }
 
 /// A recipe awaiting confirmation: what it would consume and give.

@@ -158,12 +158,29 @@ fn a_skyrim_craft_pays_its_event_and_experience_once() {
     pays_once_per_commit(&world, player, Station::at(forge), |paid| assert_eq!(paid, (1, 1, 0)));
 }
 
-/// New Vegas pays `Items Crafted` and no experience (corpus §6, its interim rule).
+/// New Vegas pays `Items Crafted` and no experience (corpus §6, retail trace).
 #[test]
 fn a_new_vegas_craft_pays_its_stat_once() {
     let (mut world, player, station) = nv_exchange();
     world.insert_resource(PendingSkillAdvances::default());
     pays_once_per_commit(&world, player, station, |(experience, _, stat)| assert_eq!((experience, stat), (0, 1)));
+}
+
+/// The retail trace (corpus §6, #7760): `Items Crafted` rises once per run, not once per commit, and one commit
+/// takes at most 100 runs however much is held.
+#[test]
+fn a_new_vegas_batch_raises_the_stat_once_per_run_and_stops_at_a_hundred() {
+    let (mut world, player, station) = nv_exchange();
+    let stat = |world: &World| byroredux_scripting::obscript_more::misc_stat(world, "Items Crafted");
+    craft_batch(&world, RECIPE, station, 2).unwrap();
+    assert_eq!((totals(&world, player), stat(&world)), ([0, 0, 2], 2));
+
+    give(&mut world, player, IRON_INGOT, 150);
+    give(&mut world, player, LEATHER, 150);
+    assert_eq!(recipes_in(&world, station)[0].max_batch, 100);
+    assert!(craft_batch(&world, RECIPE, station, 101).unwrap_err().contains("at most 100"));
+    craft_batch(&world, RECIPE, station, 100).unwrap();
+    assert_eq!((totals(&world, player), stat(&world)), ([50, 50, 102], 102));
 }
 
 /// Commits that add an item and commits that raise a pooled copy run while other threads read the inventory the

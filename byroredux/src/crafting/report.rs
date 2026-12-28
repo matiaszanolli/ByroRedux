@@ -111,16 +111,12 @@ pub(crate) struct InterimRule {
     pub(crate) issue: u32,
 }
 
-/// The §6.1 rules that apply to a title.
+/// The §6.1 rules that apply to a title; New Vegas has none since its retail trace (#7760).
 pub(crate) fn interim_rules(game: &str) -> &'static [InterimRule] {
     const fn rule(issue: u32, rule: &'static str) -> InterimRule {
         InterimRule { rule, issue }
     }
     const BATCH: &str = "a batch is one commit, one event and one reward";
-    const FNV: &[InterimRule] = &[
-        rule(7760, "crafting gives no experience or skill advance; each commit raises Items Crafted once"),
-        rule(7762, BATCH),
-    ];
     const SKYRIM: &[InterimRule] = &[rule(7766, "crafting at a station whose Uses Skill is not Smithing credits no experience")];
     const FO4: &[InterimRule] = &[
         rule(7761, "a chemistry or cooking craft awards floor(min(base + mult x the summed value of its ingredients, max)) experience from the master's cooking settings, a community-level rule, scaled by Intelligence as a script's reward is; a weapon or armor modification and a settlement build award none until their amount is sourced; each operation raises the tracked stat named for it"),
@@ -133,7 +129,6 @@ pub(crate) fn interim_rules(game: &str) -> &'static [InterimRule] {
         rule(7762, BATCH),
     ];
     match game {
-        "fnv" => FNV,
         "skyrim" => SKYRIM,
         "fo4" => FO4,
         "starfield" => STARFIELD,
@@ -422,7 +417,7 @@ mod tests {
         assert!(matches!(status(&entries, 5), RecipeStatus::Invalid(_)));
         assert!(matches!(status(&entries, 6), RecipeStatus::Unsupported(reason) if reason.contains("not modeled")));
         let lines = report_lines("fnv", &entries).join("\n");
-        for expected in ["RCPE supported: 1", "RCPE invalid: 4", "RCPE unsupported: 1", "(Mod.esp)", "#7760", "D4 Lutana"] {
+        for expected in ["RCPE supported: 1", "RCPE invalid: 4", "RCPE unsupported: 1", "(Mod.esp)", "D4 Lutana"] {
             assert!(lines.contains(expected), "{expected} missing from:\n{lines}");
         }
         let json = report_json("fnv", &entries);
@@ -534,7 +529,7 @@ mod tests {
     fn each_title_reports_its_interim_rules() {
         let issues = |game| interim_rules(game).iter().map(|rule| rule.issue).collect::<Vec<_>>();
         assert_eq!(issues("skyrim"), vec![7766]);
-        assert_eq!(issues("fnv"), vec![7760, 7762]);
+        assert!(issues("fnv").is_empty(), "settled by the retail trace (#7760)");
         assert!(issues("fo3").is_empty());
         assert_eq!(issues("fo4"), vec![7761, 7764, 7664]);
         assert_eq!(issues("starfield"), vec![7763, 7765, 7762]);

@@ -115,14 +115,15 @@ pub(crate) struct Recipe {
     /// New Vegas: the skill and level the craft needs.
     pub(crate) gate: Option<SkillGate>,
     pub(crate) perks: Vec<PerkGate>,
-    /// Whether the player chooses how many to make at once (CRFT-UI-002): a Starfield Industrial Workbench
-    /// recipe. No source confirms a quantity at any other station.
-    pub(crate) batches: bool,
+    /// The most runs one commit takes (CRFT-UI-002); 1 is one at a time. New Vegas's menu asks for up to
+    /// [`NEW_VEGAS_BATCH_LIMIT`], a Starfield Industrial Workbench recipe has no stated maximum, and no source
+    /// confirms a quantity at any other station.
+    pub(crate) batch_limit: u32,
     /// Starfield: this is a research project, and making it contributes to it ([`research`]).
     pub(crate) research: Option<Arc<research::Project>>,
     /// New Vegas: the recipe's own name in the menu (`FULL`); a `COBJ` is named for what it makes.
     pub(crate) name: Option<String>,
-    /// The misc stat a committed craft raises: New Vegas's `Items Crafted` (corpus §6, interim rule).
+    /// The misc stat a committed craft raises, once per run: New Vegas's `Items Crafted` (corpus §6).
     pub(crate) stat: Option<&'static str>,
     /// The experience a committed craft awards the player: a Fallout 4 chemistry or cooking craft's
     /// [`item_experience`], 0 for every other recipe (corpus §6, #7761).
@@ -384,6 +385,10 @@ fn moddable_items(index: &EsmIndex) -> HashMap<u32, Moddable> {
         .collect()
 }
 
+/// The most the retail New Vegas quantity prompt offers: with materials for 150 crafts it stops at 100 (corpus §6,
+/// retail trace #7760).
+const NEW_VEGAS_BATCH_LIMIT: u32 = 100;
+
 /// The recipe a New Vegas `RCPE` translates to, or `None` when it is in no menu or makes nothing.
 fn recipe_from_rcpe(rcpe: &byroredux_plugin::esm::records::RcpeRecord) -> Option<Recipe> {
     // A zero category is a recipe that is in no menu.
@@ -405,7 +410,7 @@ fn recipe_from_rcpe(rcpe: &byroredux_plugin::esm::records::RcpeRecord) -> Option
         ingredients: rcpe.ingredients.iter().copied().filter(|&(item, _)| item != 0).collect(),
         station: rcpe.category,
         conditions: rcpe.conditions.clone(),
-        batches: false,
+        batch_limit: NEW_VEGAS_BATCH_LIMIT,
         research: None,
         // A skill of -1 (or a level of 0) asks for nothing.
         gate: u32::try_from(rcpe.skill).ok().filter(|_| rcpe.level > 0).map(|code| SkillGate { code, level: rcpe.level }),
@@ -497,7 +502,7 @@ impl CraftingBook {
                     conditions: cobj.conditions.clone(),
                     gate: None,
                     perks: perk_gates(index, &cobj.required_perks),
-                    batches: is_batch_bench(index, cobj.workbench_form),
+                    batch_limit: if is_batch_bench(index, cobj.workbench_form) { u32::MAX } else { 1 },
                     research: None,
                     name: None,
                     stat,
@@ -1159,6 +1164,7 @@ fn build_snapshot(world: &World, station: Station) -> byroredux_native_ui::Craft
             craftable: recipe.craftable,
             blocked: recipe.blocked,
             results: recipe.results,
+            max_quantity: recipe.max_batch,
         })
         .collect();
     byroredux_native_ui::CraftingSnapshot { bench_name, recipes, preview: None }
@@ -2532,7 +2538,7 @@ mod tests {
             (1, 1, 10, 1, 28)
         );
         drop(inventory);
-        assert_eq!(byroredux_scripting::obscript_more::misc_stat(&world, "Items Crafted"), 1, "the interim reward rule");
+        assert_eq!(byroredux_scripting::obscript_more::misc_stat(&world, "Items Crafted"), 1, "one run");
     }
 
     /// A category lists its own recipes only (CRFT-GATE-001); the bench itself names none.

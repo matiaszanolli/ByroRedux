@@ -288,6 +288,7 @@ fn crafting_page_draws_only_game_and_listed_words() {
                 craftable: false,
                 blocked: Some("not enough Iron Ingot".into()),
                 results: vec!["Iron Blade".into()],
+                max_quantity: 1,
             }],
             preview: None,
         }),

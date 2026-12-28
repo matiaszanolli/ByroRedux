@@ -44,7 +44,7 @@ pub(super) fn recipe(index: &EsmIndex, project: &RspjRecord) -> Recipe {
         conditions: project.conditions.clone(),
         gate: None,
         perks: perk_gates(index, &project.required_perks),
-        batches: false,
+        batch_limit: 1,
         name: Some(name_of(index, project.form_id)),
         stat: None,
         experience: 0,
