@@ -578,12 +578,11 @@ BYROREDUX_STARFIELD_DATA  .../Starfield/Data
 MIT.
 
 Third-party code that ByroRedux adapts is credited in
-[Acknowledgements](#acknowledgements). Notably, the Disney-BSDF shading
-lobe in [`triangle.frag`](crates/renderer/shaders/triangle.frag) is
-adapted from knightcrawler25/GLSL-PathTracer (MIT, Copyright (c) 2019 Asif
-Ali); the BRDF model it implements is Brent Burley / Walt Disney Animation
-Studios' published "Physically Based Shading at Disney" (SIGGRAPH 2012) —
-model only, no Disney code or assets.
+[Acknowledgements](#acknowledgements). Notably, the Disney-BSDF shading lobe in
+[`triangle.frag`](crates/renderer/shaders/triangle.frag) is adapted from
+knightcrawler25/GLSL-PathTracer (MIT, Copyright (c) 2019 Asif Ali); the BRDF
+model it implements is Brent Burley / Walt Disney Animation Studios' published
+"Physically Based Shading at Disney" (SIGGRAPH 2012) — no Disney code or assets.
 
 ByroRedux includes no executable code copied from any game and no decompiler
 output from a game executable. Some of its behaviour, default values and text
@@ -598,3 +597,4 @@ In order of first contribution:
 - [**Matias Zanolli**](https://github.com/matiaszanolli) — creator and primary maintainer
 - [**Jah-yee**](https://github.com/Jah-yee) — docs fix
 - [**Dodothereal**](https://github.com/Dodothereal) — FO4 legacy shader-type gating fix
+- [**jay23606**](https://github.com/jay23606) — scheduler access-declaration fix
