@@ -125,8 +125,10 @@ struct AtrousPush {
 unsafe impl super::buffer::NoUninit for AtrousPush {}
 
 /// Accumulated indirect light format, shared by the history and the à-trous
-/// ping-pong pair. RGBA16F since #8014: B10G11R11 (the #275 choice) could not
-/// hold a 1/256 accumulation step and darkened a parked image.
+/// ping-pong pair. RGBA16F since #8014 (the earlier B10G11R11 / r11f_g11f_b10f
+/// choice from #275 could not hold a 1/256 accumulation step and darkened a
+/// parked image — B10G11R11 is the raw_indirect G-buffer format only, not the
+/// history format).
 const INDIRECT_HIST_FORMAT: vk::Format = vk::Format::R16G16B16A16_SFLOAT;
 /// Moments format (μ1, μ2, history_length, unused). Kept as RGBA16F for
 /// precision — luminance² values up to 100+ need 10+ bit mantissa.
@@ -1587,7 +1589,7 @@ mod tests {
     /// table in `docs/engine/memory-budget.md`. The doc counted
     /// `indirect_history` + `moments_history` and stopped there, so the
     /// à-trous ping-pong pair `new_inner` allocates in the same per-FIF loop
-    /// (2 × R11G11B10F) went unledgered — 24 B/px published against 40 B/px
+    /// (2 × RGBA16F) went unledgered — 32 B/px published against 64 B/px
     /// actual. Fails if an image is added or a format changes, which is the
     /// point: the doc is the authoritative input to every VRAM decision.
     #[test]
