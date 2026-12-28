@@ -145,8 +145,6 @@ pub(super) fn register_scripted_combat_systems(scheduler: &mut Scheduler) {
             .writes::<crate::combat::PendingDeathItem>()
             .reads::<byroredux_core::character::CharacterLevel>()
             .reads_resource::<crate::components::LoadedCellIndex>()
-            // The death item's leveled-list expansion reads each LVLG chance-none GLOB through `globals::live_value`.
-            .reads_resource::<byroredux_scripting::globals::Globals>()
             // #8119 — the leveled death item's chance-none global.
             .reads_resource::<byroredux_scripting::Globals>()
             .writes::<byroredux_core::ecs::components::EquipmentSlots>()

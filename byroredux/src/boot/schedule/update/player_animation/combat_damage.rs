@@ -151,8 +151,8 @@ fn register_damage_pass(scheduler: &mut Scheduler) {
             .writes::<byroredux_core::character::DismemberRecord>()
             // #7809 — the kill takes the victim's death item.
             .writes::<crate::combat::PendingDeathItem>()
-            // The death item's leveled-list expansion reads each LVLG chance-none GLOB through `globals::live_value`.
-            .reads_resource::<byroredux_scripting::globals::Globals>()
+            // #8119 — the chance-none global of a leveled death item or death list.
+            .reads_resource::<byroredux_scripting::Globals>()
             .writes::<byroredux_core::character::LevelUpPoints>()
             // A struck actor's combat state and the ambient package it drops (`clear_ambient_behavior`).
             .writes::<byroredux_scripting::AiCombatState>()
