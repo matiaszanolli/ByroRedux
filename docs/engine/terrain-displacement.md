@@ -6,8 +6,10 @@ TSD-3 (#6197 parallax), which are shipped. #7149 (BTXT-only tile slots) and the 
 (#7150, result in §8.1: go) are done. Stage 4.1 (#7152) is built (§7.1) and measured
 (§8.2), with a two-level lattice (fine within 2 m, coarse beyond), and was approved on
 2026-11-22. Stage 4.2 (#7221, patches in the TLAS with a refit BLAS each) is built (§7.2)
-and measured (§8.3), awaiting review before 4.3. The 4.3 design is drafted in §7.3, also
-for review. Its step 2, the screen-space level selector, is built with a 128 px² default
+and measured (§8.3), and was closed on 2026-12-28 with the misses of the 1.0 ms bar
+accepted (§8.4, §8.5, §8.7); the stricter still-camera noise measurement and the grass-height
+RT shadow screenshots are #8132. The 4.3 design is drafted in §7.3, for
+review. Its step 2, the screen-space level selector, is built with a 128 px² default
 and measured in §8.5.
 
 **Question this answers**: if parallax (TSD-3) is not enough, how would real geometry
