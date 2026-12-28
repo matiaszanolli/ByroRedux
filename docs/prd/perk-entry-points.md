@@ -1,6 +1,6 @@
 # Perk Entry Points — Product Requirements
 
-**Status**: ACTIVE (2026-12-28). Revisions 11 to 15 (PERK-HOOK-013 with its condition 214 follow-ups, then Skyrim's tab subjects and Phase 3's state) are approved by revision 16. Revision 17 (PERK-HOOK-014) is approved by revision 18. Revision 19, which records PERK-HOOK-014's hooks composed and corrects its account of hook 12, is approved by revision 20. Revision 21, which blocks the three companion perception hooks and records Phase 3's exit, awaits approval; revision 10 recorded the owner's approval of revision 9, which folds in review round 5; the history is §12. Statements
+**Status**: ACTIVE (2026-12-28). Revisions 11 to 15 (PERK-HOOK-013 with its condition 214 follow-ups, then Skyrim's tab subjects and Phase 3's state) are approved by revision 16. Revision 17 (PERK-HOOK-014) is approved by revision 18. Revision 19, which records PERK-HOOK-014's hooks composed and corrects its account of hook 12, is approved by revision 20. Revision 21, which blocks the three companion perception hooks and records Phase 3's exit, is approved by revision 22; revision 10 recorded the owner's approval of revision 9, which folds in review round 5; the history is §12. Statements
 about how an original engine, format or tool behaves cite external sources
 (the Creation Kit and GECK wikis in their local dumps, xEdit's record
 definitions); a claim that could not be verified is marked **Phase 0:
@@ -1033,3 +1033,4 @@ Each needs the project owner. The recommendation is the first option.
 | 19 | 2026-12-28 | #6657: PERK-HOOK-014's hooks 2, 4, 25, 42, 43, 44 and 55 composed, each with what it does not cover. Hook 12 moved to Blocked (#8151): revision 17 described it as consumable restoration, and the GECK runs it on the natural healing rate, which the engine does not have | claude: revise |
 | 20 | 2026-12-28 | Owner approved revision 19 | owner: approved |
 | 21 | 2026-12-28 | #6657: the companion perception hooks 69, 70 and 71 added to PERK-HOOK-014's Blocked list (#8152); PERK-HOOK-009's unbuilt rows filed as #8153; Phase 3 recorded shipped, with §7.2 scenario 8's live leg run from `perk-entry-points.sh` | claude: revise |
+| 22 | 2026-12-28 | Owner approved revision 21 | owner: approved |
