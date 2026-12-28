@@ -240,7 +240,7 @@ mod tests {
     fn an_oblivion_sneak_attack_takes_the_mastery_ladder() {
         let rules = rules();
         let weapon = |oblivion_type| Some(SneakWeapon { oblivion_type, ..SneakWeapon::default() });
-        let attack = |weapon, skill| rules.sneak_attack(10.0, weapon, skill, &|m| m).unwrap();
+        let attack = |weapon, skill| rules.sneak_attack(10.0, weapon, skill, &|m| m, &|c| c).unwrap();
         assert_eq!(attack(weapon(0), 10.0), (40.0, true), "blade 1H, Novice: executable 4");
         assert_eq!(attack(weapon(2), 60.0), (60.0, true), "blunt 1H, Journeyman: 6");
         assert_eq!(attack(None, 100.0), (60.0, true), "hand-to-hand takes the melee ladder");

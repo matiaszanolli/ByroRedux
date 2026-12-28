@@ -186,6 +186,9 @@ fn attack_speed(world: &World, player: EntityId) -> f32 {
         }) => attack.animation_mult * attack.attack_mult,
         _ => 1.0,
     };
+    drop(index);
+    // FNV *Modify Attack Speed* speeds the queued attack's animation too.
+    let speed = speed * byroredux_scripting::perk_entry_points::compose_attack_speed_mult(world, player);
     if speed.is_finite() && speed > 0.0 {
         speed
     } else {

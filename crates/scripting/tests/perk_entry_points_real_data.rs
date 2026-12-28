@@ -144,6 +144,77 @@ fn equip(world: &mut World, actor: EntityId, base_form_id: u32) {
     world.insert(actor, EquippedWeapon { inventory_index: InventoryIndex(0), base_form_id, damage: 1.0, reach: 0.0, speed: 0.0 });
 }
 
+/// PERK-HOOK-014 on the real records: each of the seven wired hooks composes the value its perk describes.
+#[test]
+#[ignore = "needs FalloutNV.esm on disk"]
+fn vanilla_fnv_perk_hook_014_entries_compose() {
+    use byroredux_core::ecs::components::{EquipmentSlots, FormIdComponent, Inventory, ItemStack};
+    use byroredux_core::form_id::{FormIdPair, FormIdPool, LocalFormId, PluginId};
+    use byroredux_plugin::esm::records::ItemKind;
+    use byroredux_scripting::perk_entry_points::{
+        compose_attack_speed_mult, compose_chem_duration, compose_critical_damage, compose_light_items_flag,
+        compose_mine_trigger_chance, compose_radiation_consumed, compose_run_speed_mult,
+    };
+    let Some(index) = fnv_index() else {
+        common::require_or_skip("FalloutNV.esm", &"fnv_index()");
+        return;
+    };
+    let weapon_of_skill = |wanted: u32| {
+        index
+            .items
+            .values()
+            .filter(|item| matches!(item.kind, ItemKind::Weapon { skill_actor_value, .. } if skill_actor_value == Some(wanted)))
+            .map(|item| item.form_id)
+            .min()
+            .unwrap_or_else(|| panic!("a vanilla weapon of skill {wanted}"))
+    };
+    const GUNS: u32 = 41;
+    const MELEE: u32 = 38;
+    let owned: Vec<(u32, u8)> = ["LightStep", "Chemist", "LeadBelly", "PackRat", "FastShot", "TravelLight", "Ninja"]
+        .iter()
+        .map(|name| (perk_id(&index, name), 1))
+        .collect();
+    let (mut world, owner, other) = combat_world(&index, &owned);
+    let (mut bare, nobody, _) = combat_world(&index, &[]);
+    // `GetDetected` reads the player by reference, and the sight test: nobody sees anybody here.
+    let mut pool = FormIdPool::default();
+    let player_pair = pool.intern(FormIdPair { plugin: PluginId::from_filename("FalloutNV.esm"), local: LocalFormId(1) });
+    world.insert_resource(pool);
+    world.register::<FormIdComponent>();
+    world.insert(owner, FormIdComponent(player_pair));
+    world.insert_resource(byroredux_scripting::papyrus_demo::PapyrusPlayerEntity(owner));
+    world.insert_resource(byroredux_scripting::SightQuery(|_, _, _| false));
+    equip(&mut bare, nobody, weapon_of_skill(MELEE));
+    let close = |out: f32, want: f32, what: &str| assert!((out - want).abs() < 1e-3, "{what}: {out}, want {want}");
+
+    close(compose_mine_trigger_chance(&world, owner, other), 0.0, "Light Step");
+    close(compose_mine_trigger_chance(&bare, nobody, nobody), 100.0, "no perk");
+    close(compose_chem_duration(&world, owner, 240.0), 480.0, "Chemist");
+    close(compose_radiation_consumed(&world, owner, 10.0), 5.0, "Lead Belly");
+    assert!(compose_light_items_flag(&world, owner) && !compose_light_items_flag(&bare, nobody), "Pack Rat");
+
+    equip(&mut world, owner, weapon_of_skill(GUNS));
+    close(compose_attack_speed_mult(&world, owner), 1.2, "Fast Shot, a gun");
+    close(compose_critical_damage(&world, owner, other, 20.0), 20.0, "Ninja, a gun");
+    equip(&mut world, owner, weapon_of_skill(MELEE));
+    close(compose_attack_speed_mult(&world, owner), 1.0, "Fast Shot, a melee weapon");
+    close(compose_critical_damage(&world, owner, other, 20.0), 25.0, "Ninja, a melee weapon");
+
+    // Travel Light: `GetEquipped` over the list of armor that is not light.
+    const LISTED_ARMOR: u32 = 0x0012_51C9; // first entry of `NVTravelLightBadArmorList`
+    world.register::<Inventory>();
+    world.register::<EquipmentSlots>();
+    let mut inventory = Inventory::new();
+    inventory.items.push(ItemStack::new(LISTED_ARMOR, 1));
+    world.insert(owner, inventory);
+    let mut slots = EquipmentSlots::default();
+    world.insert(owner, slots.clone());
+    close(compose_run_speed_mult(&world, owner), 1.1, "Travel Light, no listed armor");
+    slots.occupants[2] = Some(InventoryIndex(0));
+    world.insert(owner, slots);
+    close(compose_run_speed_mult(&world, owner), 1.0, "Travel Light, a listed armor");
+}
+
 /// PERK-SUB-002 on the real records: each perk does what its description says, with the real weapons.
 #[test]
 #[ignore = "needs FalloutNV.esm on disk"]
@@ -529,9 +600,9 @@ struct HookMetrics {
 /// is Consumed and has no row here fails the measurement rather than being guessed at.
 fn supplied_tabs(dialect: PerkEntryPointDialect, hook: u8) -> usize {
     match (dialect, hook) {
-        (PerkEntryPointDialect::Fallout3NV, 9 | 10 | 22 | 31 | 33) => 0,
-        (PerkEntryPointDialect::Fallout3NV, 21 | 27 | 39 | 40) => 1,
-        (PerkEntryPointDialect::Fallout3NV, 0 | 8 | 35 | 56 | 58) => 2,
+        (PerkEntryPointDialect::Fallout3NV, 9 | 10 | 22 | 25 | 31 | 33 | 42 | 44 | 55) => 0,
+        (PerkEntryPointDialect::Fallout3NV, 4 | 21 | 27 | 39 | 40 | 43) => 1,
+        (PerkEntryPointDialect::Fallout3NV, 0 | 2 | 8 | 35 | 56 | 58) => 2,
         (PerkEntryPointDialect::Skyrim, 10 | 15) => 0,
         (PerkEntryPointDialect::Skyrim, 8 | 9 | 14 | 47 | 48 | 57 | 60 | 76) => 1,
         (PerkEntryPointDialect::Skyrim, 0 | 18 | 35) => 2,
@@ -599,8 +670,8 @@ fn hook_metrics(index: &EsmIndex) -> HookMetrics {
 #[ignore = "needs Fallout3.esm, FalloutNV.esm and Skyrim.esm on disk"]
 fn vanilla_hook_coverage_and_fireability() {
     let games = [
-        ("Fallout3.esm", test_paths::fo3_data_dir(), (28, 42, 23, 17, 22)),
-        ("FalloutNV.esm", test_paths::fnv_data_dir(), (76, 143, 69, 42, 53)),
+        ("Fallout3.esm", test_paths::fo3_data_dir(), (32, 42, 27, 20, 22)),
+        ("FalloutNV.esm", test_paths::fnv_data_dir(), (96, 143, 89, 50, 53)),
         ("Skyrim.esm", test_paths::skyrim_se_data_dir(), (123, 449, 114, 10, 66)),
     ];
     let mut wrong = Vec::new();
@@ -675,9 +746,9 @@ fn vanilla_tab_counts_match_the_catalog_subjects() {
     }
 }
 
-/// §9 A5, over the records: the hooks `FalloutNV.esm` authors that are still Pending are the eight whose
-/// calculation the engine has (PERK-HOOK-014) and the three companion detection hooks (SNK-PERK-006). Composing
-/// one removes it from this list; the criterion holds when the list is empty.
+/// §9 A5, over the records: the hooks `FalloutNV.esm` authors that are still Pending are the three companion
+/// detection hooks (SNK-PERK-006). Composing one removes it from this list; the criterion holds when the list is
+/// empty.
 #[test]
 #[ignore = "needs FalloutNV.esm on disk"]
 fn vanilla_fnv_pending_hooks_are_the_known_ones() {
@@ -695,5 +766,5 @@ fn vanilla_fnv_pending_hooks_are_the_known_ones() {
             matches!(row.state, HookState::Pending { .. }).then_some(entry_point_index)
         })
         .collect();
-    assert_eq!(pending.into_iter().collect::<Vec<_>>(), [2, 4, 12, 25, 42, 43, 44, 55, 69, 70, 71]);
+    assert_eq!(pending.into_iter().collect::<Vec<_>>(), [69, 70, 71]);
 }

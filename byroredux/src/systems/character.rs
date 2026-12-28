@@ -418,7 +418,13 @@ pub(crate) fn character_controller_system(world: &World, dt: f32) {
         want_sprint,
         world.try_resource::<byroredux_core::character::SneakMovement>().as_deref(),
     );
-    let speed_mul = (if want_sprint { 2.0 } else { 1.0 })
+    // FNV *Modify Run Speed* (Travel Light): running only, like the perk's own words.
+    let run_perks = if want_sprint {
+        byroredux_scripting::perk_entry_points::compose_run_speed_mult(world, player_entity)
+    } else {
+        1.0
+    };
+    let speed_mul = (if want_sprint { 2.0 * run_perks } else { 1.0 })
         * encumbrance_speed
         * stance_mult
         * crate::limbs::locomotion_mult(world, player_entity);

@@ -1143,6 +1143,35 @@ fn get_equipped_resolves_occupied_inventory_item() {
     ));
 }
 
+/// GECK *GetEquipped*: given a form list, it is true when any item in the list is equipped (New Vegas's Travel
+/// Light tests its list of the armor that is not light).
+#[test]
+fn get_equipped_takes_a_form_list() {
+    use byroredux_core::ecs::components::{EquipmentSlots, Inventory, ItemStack};
+    use byroredux_plugin::esm::records::{EsmIndex, FlstRecord};
+
+    const WORN: u32 = 0x0001_2E49;
+    const HOLDS_IT: u32 = 0x0014_6095;
+    const HOLDS_OTHERS: u32 = 0x0014_6096;
+    let mut index = EsmIndex::default();
+    for (list, entries) in [(HOLDS_IT, vec![0x0001_2EB7, WORN]), (HOLDS_OTHERS, vec![0x0001_2EB7])] {
+        index.form_lists.insert(list, FlstRecord { form_id: list, entries, ..Default::default() });
+    }
+    let mut world = World::new();
+    crate::form_lists::install_form_lists(&mut world, &index);
+    let actor = world.spawn();
+    let mut inventory = Inventory::new();
+    let worn = inventory.push(ItemStack::new(WORN, 1));
+    let mut equipment = EquipmentSlots::new();
+    equipment.equip(1 << 2, worn);
+    world.insert(actor, inventory);
+    world.insert(actor, equipment);
+
+    let holds = |list: u32| evaluate(&vec![cond(182, ComparisonOp::Eq, 1.0, false).with_param_1(list)], &world, &ctx(actor));
+    assert!(holds(HOLDS_IT));
+    assert!(!holds(HOLDS_OTHERS));
+}
+
 #[test]
 fn has_loaded_3d_tracks_live_spatial_component() {
     use byroredux_core::ecs::components::GlobalTransform;

@@ -1206,6 +1206,8 @@ mod system_access_declaration_tests {
         (LIMBS_SRC, "crippled_leg_mult"),
         (VATS_COMPONENTS_SRC, "actor_time_scale"),
         (LIMBS_SRC, "crippled_legs"),
+        // PERK-HOOK-014 — FNV *Modify Run Speed*.
+        (PERK_ENTRY_POINTS_SRC, "compose_run_speed_mult"),
         // #7363 — the fall and jump paths (#7051 / #7056): `on_jump` / `on_fall` feed Acrobatics
         // through scripting's `queue_skill_use` (`CharacterRuleset` read, `PendingSkillUse` write),
         // and `fall_landing` resolves the skill through `detection::actor_value`
@@ -1423,6 +1425,7 @@ mod system_access_declaration_tests {
                 (OBSCRIPT_MORE_SRC, "ai_disabled_actors"),
                 (CONDITION_SRC, "resolve_entity_by_global_form_id"),
                 (PERK_ENTRY_POINTS_SRC, "compose_outgoing_damage"),
+                (PERK_ENTRY_POINTS_SRC, "compose_attack_speed_mult"),
                 (AI_PACKAGE_SRC, "suspend_ambient_behavior_for_combat"),
             ],
             "make_npc_combat_ai_system",
@@ -1652,6 +1655,10 @@ mod system_access_declaration_tests {
                 (COMBAT_SRC, "sneak_strike"),
                 (DETECTION_TICK_SRC, "unaware_of_player"),
                 (FRAGMENT_EFFECTS_SRC, "remove_items"),
+                // PERK-HOOK-014 — the swing cooldown's *Modify Attack Speed* and the sneak critical's damage.
+                (COMBAT_SRC, "attack_cooldown_seconds"),
+                (PERK_ENTRY_POINTS_SRC, "compose_attack_speed_mult"),
+                (PERK_ENTRY_POINTS_SRC, "compose_critical_damage"),
             ],
             "combat_input_system",
         );

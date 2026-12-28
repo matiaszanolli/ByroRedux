@@ -19,6 +19,7 @@ pub(crate) fn snapshot_for(world: &World, player: byroredux_core::ecs::EntityId)
         .get::<EquipmentSlots>(player)
         .map(|equipment| (*equipment).clone());
     let equipped_ammo = crate::bow::equipped_ammo(world, player);
+    let light_halved = byroredux_scripting::perk_entry_points::compose_light_items_flag(world, player);
     let book_index = world.try_resource::<crate::components::LoadedCellIndex>().map(|index| index.0.clone());
     // The book before the catalog: the recipe query's order.
     let book = world.try_resource::<CraftingBook>();
@@ -92,7 +93,7 @@ pub(crate) fn snapshot_for(world: &World, player: byroredux_core::ecs::EntityId)
         items,
         total_weight: catalog
             .as_ref()
-            .map_or(0.0, |catalog| catalog.inventory_weight(&inventory, pool.as_deref(), book.as_deref())),
+            .map_or(0.0, |catalog| catalog.inventory_weight(&inventory, pool.as_deref(), book.as_deref(), light_halved)),
     })
 }
 
@@ -153,6 +154,9 @@ pub(super) fn consume_item(world: &mut World, index: u32, form_id: u32) -> Mutat
     }) else {
         return refuse(form_id, "the InventoryCatalog has no ingestible entry (no restoration or script effect) for it");
     };
+    let (chem, radiation_value) = world
+        .try_resource::<InventoryCatalog>()
+        .map_or((false, None), |r| (r.chems.contains(&form_id), r.radiation_value));
     // Drop the catalog guard before the evaluator acquires component locks.
     // Re-evaluate at use time: acquiring a perk must not require a cell reload.
     let mut effects = effects;
@@ -173,7 +177,24 @@ pub(super) fn consume_item(world: &mut World, index: u32, form_id: u32) -> Mutat
             );
         }
         if byroredux_scripting::condition::evaluate(&gated.conditions, world, &context) {
-            started.push(gated.effect.clone());
+            let mut effect = gated.effect.clone();
+            // *Modify Positive Chem Duration*: a chem's beneficial effects that last.
+            if chem && !gated.hostile && effect.duration > 0.0 {
+                effect.duration = chem_seconds(world, player, effect.duration);
+            }
+            // *Modify Radiation Consumed*: what damages the radiation value is radiation taken in.
+            if let Some(value) = effect.value.as_mut()
+                && Some(value.actor_value) == radiation_value
+                && value.amount < 0.0
+            {
+                let rads = -value.amount;
+                let taken = byroredux_scripting::perk_entry_points::compose_radiation_consumed(world, player, rads);
+                if taken.is_finite() && taken >= 0.0 {
+                    value.amount = -taken;
+                    effect.magnitude = taken;
+                }
+            }
+            started.push(effect);
         }
     }
     let scripted = started;
@@ -220,6 +241,14 @@ pub(super) fn consume_item(world: &mut World, index: u32, form_id: u32) -> Mutat
     }) {
         return refuse(form_id, "the row's ItemInstancePool slot is gone");
     }
+    // Restorations are beneficial by construction. Composed before the writes below.
+    if chem {
+        for effect in &mut effects {
+            if effect.duration > 0 {
+                effect.duration = chem_seconds(world, player, effect.duration as f32).round() as u32;
+            }
+        }
+    }
     // Exclusive World access prevents the preflighted components changing.
     {
         let values = world.get_mut::<ActorValues>(player).unwrap();
@@ -255,6 +284,16 @@ pub(super) fn consume_item(world: &mut World, index: u32, form_id: u32) -> Mutat
     // New Vegas challenges that count items used (`Use an Item`, `Use an Item from a List`).
     byroredux_scripting::challenges::note(world, byroredux_scripting::challenges::ChallengeEvent::ItemUsed { item: form_id });
     MutationResult::Consumed
+}
+
+/// How long one beneficial effect of a chem lasts on `player`: the authored `seconds` through its perks.
+fn chem_seconds(world: &World, player: byroredux_core::ecs::EntityId, seconds: f32) -> f32 {
+    let composed = byroredux_scripting::perk_entry_points::compose_chem_duration(world, player, seconds);
+    if composed.is_finite() && composed >= 0.0 {
+        composed
+    } else {
+        seconds
+    }
 }
 
 /// Take one item off an inventory row. The row keeps its position; an emptied row gives its

@@ -120,6 +120,8 @@ pub(crate) fn encumbrance_system(world: &World, _dt: f32) {
     else {
         return;
     };
+    // Before the guards below: composing a perk takes its own.
+    let light_halved = byroredux_scripting::perk_entry_points::compose_light_items_flag(world, player);
     // Weigh the stacks under the read guards rather than cloning the inventory
     // each frame (#6313). Safe to nest: this is an exclusive system and all are
     // read locks (its declared access is `reads` for each). The instance pool
@@ -134,7 +136,7 @@ pub(crate) fn encumbrance_system(world: &World, _dt: f32) {
         let Some(inventory) = world.get::<Inventory>(player) else {
             return;
         };
-        catalog.inventory_weight(&inventory, pool.as_deref(), book.as_deref())
+        catalog.inventory_weight(&inventory, pool.as_deref(), book.as_deref(), light_halved)
     };
     if let Some(inventory_weight) = rules.inventory_weight
         && let Some(mut values) = world.query_mut::<ActorValues>()

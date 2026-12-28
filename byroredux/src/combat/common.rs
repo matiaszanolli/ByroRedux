@@ -268,8 +268,13 @@ pub(crate) fn sneak_strike(world: &World, aggressor: EntityId, target: EntityId,
     // SNK-PERK-005 — Skyrim's *Mod Sneak Attack Mult* over the weapon class's multiplier.
     let mod_sneak_attack_mult =
         |mult| byroredux_scripting::perk_entry_points::compose_sneak_attack_mult(world, aggressor, target, mult);
+    // FO3 / FNV — *Calculate My Critical Hit Damage* over the sneak attack's critical.
+    let mod_critical_damage =
+        |critical| byroredux_scripting::perk_entry_points::compose_critical_damage(world, aggressor, target, critical);
     rules
-        .and_then(|rules| rules.sneak_attack(damage, weapon, sneak_skill, &mod_sneak_attack_mult))
+        .and_then(|rules| {
+            rules.sneak_attack(damage, weapon, sneak_skill, &mod_sneak_attack_mult, &mod_critical_damage)
+        })
         .unwrap_or((damage, true))
 }
 

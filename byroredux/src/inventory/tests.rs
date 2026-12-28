@@ -699,6 +699,8 @@ fn fixture() -> (World, byroredux_core::ecs::EntityId) {
         script_effects: Default::default(),
         containers: Default::default(),
         player_base_form_id: PLAYER_NPC_FORM_ID,
+        chems: Default::default(),
+        radiation_value: None,
         entries: FxHashMap::from_iter([
             (
                 0x1234,
@@ -2900,6 +2902,8 @@ fn pickup_removes_the_taken_item_collision_bodies() {
         entries,
         containers: rustc_hash::FxHashSet::default(),
         player_base_form_id: 0x14,
+        chems: Default::default(),
+        radiation_value: None,
     });
 
     assert!(pickup_loot(&world, player, target), "the front item must be pickable");
@@ -3204,6 +3208,7 @@ fn gated_script_use(condition: byroredux_plugin::esm::records::condition::Condit
             vec![GatedCastEffect {
                 effect: CastEffect { mgef: 20, script: 0x500, duration: 5.0, magnitude: 1.0, value: None, conditions: None, range: Default::default(), area: 0.0 },
                 conditions: vec![condition],
+                hostile: false,
             }],
         );
     }
@@ -3417,6 +3422,8 @@ fn an_improved_weapons_instance_adds_its_quality_bonus_to_the_equipped_damage() 
         script_effects: Default::default(),
         containers: Default::default(),
         player_base_form_id: PLAYER_NPC_FORM_ID,
+        chems: Default::default(),
+        radiation_value: None,
         entries: FxHashMap::from_iter([(
             SWORD,
             InventoryItemDefinition {
@@ -3464,6 +3471,8 @@ fn the_inventory_snapshot_shows_an_improved_weapons_quality_and_value() {
         script_effects: Default::default(),
         containers: Default::default(),
         player_base_form_id: PLAYER_NPC_FORM_ID,
+        chems: Default::default(),
+        radiation_value: None,
         entries: FxHashMap::from_iter([(
             SWORD,
             InventoryItemDefinition {
@@ -4027,4 +4036,98 @@ fn a_quest_item_cannot_be_dropped() {
     index.items.insert(0x5678, quest(false));
     world.insert_resource(crate::cell_loader::LoadedCellIndex(std::sync::Arc::new(index)));
     assert_eq!(apply_action(&mut world, action), MutationResult::Dropped);
+}
+
+/// An index whose one perk, `PERK`, authors an unconditional entry `(hook, function, value)` per row, FNV dialect.
+fn fnv_perk_index(entries: &[(u8, u8, f32)]) -> byroredux_plugin::esm::records::EsmIndex {
+    use byroredux_plugin::esm::records::{EsmIndex, PerkEntry, PerkEntryBody, PerkFunctionData, PerkRecord};
+    let mut index = EsmIndex {
+        game: byroredux_plugin::esm::reader::GameKind::Fallout3NV,
+        character_rules: byroredux_core::character::CharacterRulesProfile::FALLOUT_NEW_VEGAS,
+        ..Default::default()
+    };
+    let entries = entries
+        .iter()
+        .map(|&(entry_point_index, function, value)| PerkEntry {
+            rank: 0,
+            priority: 0,
+            body: PerkEntryBody::EntryPoint {
+                entry_point_index,
+                function,
+                tab_count: 1,
+                param_type: 1,
+                function_data: PerkFunctionData::Float(value),
+                formatter: Vec::new(),
+                extra_flags: Vec::new(),
+                details: Default::default(),
+            },
+            condition_tabs: Vec::new(),
+        })
+        .collect();
+    index.perks.insert(0x9000, PerkRecord { form_id: 0x9000, entries, ..Default::default() });
+    index
+}
+
+/// PERK-HOOK-014 -- using a chem: *Modify Positive Chem Duration* stretches its beneficial effects and not its
+/// hostile ones, and *Modify Radiation Consumed* scales the radiation an item carries.
+#[test]
+fn a_used_chem_takes_the_duration_and_radiation_perks() {
+    use byroredux_core::character::Perks;
+    use byroredux_scripting::magic_effects::{ActiveMagicEffects, CastEffect, ValueEffect};
+    use byroredux_scripting::perk_entry_points::{fnv, install_perk_entry_points};
+    const RADS: u32 = 1001;
+    let (mut world, player) = restorative_fixture();
+    byroredux_scripting::register(&mut world);
+    install_perk_entry_points(
+        &mut world,
+        &fnv_perk_index(&[(fnv::MODIFY_POSITIVE_CHEM_DURATION, 3, 2.0), (fnv::MODIFY_RADIATION_CONSUMED, 3, 0.5)]),
+    );
+    world.register::<Perks>();
+    let mut perks = Perks::default();
+    perks.set_rank(0x9000, 1);
+    world.insert(player, perks);
+    world.get_mut::<Inventory>(player).unwrap().items[1] = ItemStack::new(0x6000, 1);
+    let effect = |mgef, duration, value, hostile| GatedCastEffect {
+        effect: CastEffect { mgef, script: 0x500, duration, magnitude: 10.0, value, conditions: None, range: Default::default(), area: 0.0 },
+        conditions: Default::default(),
+        hostile,
+    };
+    {
+        let mut catalog = world.resource_mut::<InventoryCatalog>();
+        catalog.chems.insert(0x6000);
+        catalog.radiation_value = Some(RADS);
+        let mut definition = catalog.entries.values().next().expect("the fixture has items").clone();
+        definition.name = "Chem".to_owned();
+        definition.category = "Aid";
+        catalog.entries.insert(0x6000, definition);
+        catalog.script_effects.insert(
+            0x6000,
+            vec![
+                effect(20, 60.0, None, false),
+                effect(21, 60.0, None, true),
+                effect(22, 0.0, Some(ValueEffect { actor_value: RADS, amount: -10.0, recover: false }), true),
+            ],
+        );
+    }
+    let result = apply_action(&mut world, byroredux_native_ui::InventoryAction::Consume { index: 1, form_id: 0x6000 });
+    assert_eq!(result, MutationResult::Consumed);
+    let active = world.get::<ActiveMagicEffects>(player).expect("the effects start").0.clone();
+    let of = |mgef| active.iter().find(|effect| effect.mgef == mgef).expect("started");
+    assert_eq!((of(20).duration, of(21).duration), (120.0, 60.0), "only the beneficial effect lasts longer");
+    assert_eq!(of(22).value.map(|value| value.amount), Some(-5.0), "half the radiation");
+}
+
+/// PERK-HOOK-014 -- *Modify Light Items*: an item of weight 2 or less weighs half.
+#[test]
+fn a_pack_rat_carries_light_items_at_half_weight() {
+    let mut catalog = InventoryCatalog::with_pickup_bases(&[1, 2, 3]);
+    for (base, weight) in [(1, 2.0), (2, 2.5), (3, 0.5)] {
+        catalog.entries.get_mut(&base).unwrap().weight = weight;
+    }
+    let mut inventory = Inventory::new();
+    for (base, count) in [(1, 1), (2, 2), (3, 4)] {
+        inventory.items.push(ItemStack::new(base, count));
+    }
+    assert_eq!(catalog.inventory_weight(&inventory, None, None, false), 9.0);
+    assert_eq!(catalog.inventory_weight(&inventory, None, None, true), 7.0);
 }

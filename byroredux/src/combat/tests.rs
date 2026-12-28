@@ -2471,3 +2471,42 @@ fn a_scripted_grant_takes_the_players_fallout_new_vegas_experience_perks() {
     crate::combat::scripted_experience_system(&world, 0.0);
     assert_eq!(world.get::<CharacterLevel>(player).unwrap().xp, 110);
 }
+
+/// PERK-HOOK-014 -- *Modify Attack Speed* divides the swing cooldown.
+#[test]
+fn an_attack_speed_perk_shortens_the_cooldown() {
+    use byroredux_core::character::Perks;
+    use byroredux_plugin::esm::reader::GameKind;
+    use byroredux_plugin::esm::records::{EsmIndex, PerkEntry, PerkEntryBody, PerkFunctionData, PerkRecord};
+    use byroredux_scripting::perk_entry_points::{fnv, install_perk_entry_points};
+    const PERK: u32 = 0x0004_0003;
+    let (mut world, aggressor, target) = damage_fixture(50.0, Some(20.0), false);
+    world.register::<Perks>();
+    let mut index = EsmIndex {
+        game: GameKind::Fallout3NV,
+        character_rules: byroredux_core::character::CharacterRulesProfile::FALLOUT_NEW_VEGAS,
+        ..Default::default()
+    };
+    let faster = PerkEntry {
+        rank: 0,
+        priority: 0,
+        body: PerkEntryBody::EntryPoint {
+            entry_point_index: fnv::MODIFY_ATTACK_SPEED,
+            function: 3,
+            tab_count: 1,
+            param_type: 1,
+            function_data: PerkFunctionData::Float(1.25),
+            formatter: Vec::new(),
+            extra_flags: Vec::new(),
+            details: Default::default(),
+        },
+        condition_tabs: Vec::new(),
+    };
+    index.perks.insert(PERK, PerkRecord { form_id: PERK, entries: vec![faster], ..Default::default() });
+    install_perk_entry_points(&mut world, &index);
+    let mut perks = Perks::default();
+    perks.set_rank(PERK, 1);
+    world.insert(aggressor, perks);
+    assert!((attack_cooldown_seconds(&world, aggressor) - MELEE_COOLDOWN_SECONDS / 1.25).abs() < 1e-6);
+    assert_eq!(attack_cooldown_seconds(&world, target), MELEE_COOLDOWN_SECONDS, "no perk");
+}

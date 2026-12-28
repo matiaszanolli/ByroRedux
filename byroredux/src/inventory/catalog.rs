@@ -36,7 +36,18 @@ pub(crate) struct InventoryItemDefinition {
 pub(crate) struct GatedCastEffect {
     pub effect: byroredux_scripting::magic_effects::CastEffect,
     pub conditions: byroredux_plugin::esm::records::condition::ConditionList,
+    /// Its `MGEF` is flagged *Hostile*; the effects without the flag are the beneficial ones (GECK *Ingestible*:
+    /// "positive ... effects (any effect not flagged as Hostile)").
+    pub hostile: bool,
 }
+
+/// `MGEF` DATA flag *Hostile* (xEdit `wbDefinitionsFNV` / `FO3` `MGEF` flags, bit 0).
+const MGEF_FLAG_HOSTILE: u32 = 0x1;
+/// The `ALCH` equip type *Chems* (GECK *Equip Type*).
+const EQUIP_TYPE_CHEMS: u32 = 10;
+/// Pack Rat: "Items with a weight of 2 or less weigh half as much for you" (the FNV perk's description).
+const LIGHT_ITEM_MAX_WEIGHT: f32 = 2.0;
+const LIGHT_ITEM_WEIGHT_MULT: f32 = 0.5;
 
 /// Process-local item lookup rebuilt whenever the plugin index is installed.
 #[derive(Debug, Clone, Default)]
@@ -48,6 +59,10 @@ pub(crate) struct InventoryCatalog {
     pub(super) script_effects: FxHashMap<u32, Vec<GatedCastEffect>>,
     pub(super) entries: FxHashMap<u32, InventoryItemDefinition>,
     pub(super) containers: rustc_hash::FxHashSet<u32>,
+    /// FO3 / FNV ingestibles of equip type *Chems*, for *Modify Positive Chem Duration*.
+    pub(super) chems: rustc_hash::FxHashSet<u32>,
+    /// FO3 / FNV `RadiationRads`: the value a consumed item's radiation damages.
+    pub(super) radiation_value: Option<u32>,
     /// #4699 — the Player `NPC_` base (`player_npc_form_id`): the identity
     /// vanilla authors in `XOWN` for player-owned property.
     pub(super) player_base_form_id: u32,
@@ -131,12 +146,23 @@ impl InventoryCatalog {
     }
 
     /// The total weight `inventory` carries (M47.2 encumbrance, the
-    /// inventory menu's total).
-    pub(crate) fn inventory_weight(&self, inventory: &Inventory, pool: Option<&ItemInstancePool>, book: Option<&CraftingBook>) -> f32 {
+    /// inventory menu's total). `light_halved` is the carrier's *Modify Light Items* perk
+    /// (`compose_light_items_flag`), which the caller reads before it takes its guards.
+    pub(crate) fn inventory_weight(
+        &self,
+        inventory: &Inventory,
+        pool: Option<&ItemInstancePool>,
+        book: Option<&CraftingBook>,
+        light_halved: bool,
+    ) -> f32 {
         inventory
             .items
             .iter()
-            .map(|stack| self.row_weight(stack, pool, book) * stack.count as f32)
+            .map(|stack| {
+                let weight = self.row_weight(stack, pool, book);
+                let weight = if light_halved && weight <= LIGHT_ITEM_MAX_WEIGHT { weight * LIGHT_ITEM_WEIGHT_MULT } else { weight };
+                weight * stack.count as f32
+            })
             .sum()
     }
 
@@ -543,7 +569,10 @@ pub(super) fn caster_effects(
         {
             return None;
         }
-        effects.push(GatedCastEffect { effect, conditions: entry.conditions.clone() });
+        let hostile = index
+            .resolve_magic_effect(entry.effect.effect_form_id)
+            .is_some_and(|mgef| mgef.effect_flags & MGEF_FLAG_HOSTILE != 0);
+        effects.push(GatedCastEffect { effect, conditions: entry.conditions.clone(), hostile });
     }
     Some(effects)
 }
@@ -681,6 +710,16 @@ pub(crate) fn install_catalog(world: &mut World, index: &EsmIndex) {
         entries,
         containers: index.containers.keys().copied().collect(),
         player_base_form_id: player_npc_form_id(index.game),
+        // Only the FO3 / FNV parsers record an ingestible's equip type.
+        chems: index
+            .items
+            .iter()
+            .filter(|(_, item)| {
+                matches!(item.kind, ItemKind::Aid { .. }) && item.common.fallout_equip_type == Some(EQUIP_TYPE_CHEMS)
+            })
+            .map(|(&form_id, _)| form_id)
+            .collect(),
+        radiation_value: index.actor_value_form_id("RadiationRads"),
     });
     world.insert_resource(build_player_template(index));
     world.insert_resource(build_player_character_template(index));

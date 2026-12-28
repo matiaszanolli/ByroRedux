@@ -507,7 +507,8 @@ impl StealthRules {
     /// A sneak attack's damage and whether the hit carries the sneak flag
     /// (SNK-ATK-002 to -004), or `None` where the row has no sourced multipliers.
     /// `weapon` is `None` for an unarmed strike; `sneak_skill` is the attacker's
-    /// Sneak (Oblivion's mastery); `mod_sneak_attack_mult` composes Skyrim's entry 18.
+    /// Sneak (Oblivion's mastery); `mod_sneak_attack_mult` composes Skyrim's entry 18 and
+    /// `mod_critical_damage` the FO3 / FNV *Calculate My Critical Hit Damage* entry.
     ///
     /// - FO3 / FNV: a critical times the sneak multiplier, always flagged
     ///   (`fallout::sneak_attack_damage`).
@@ -524,11 +525,12 @@ impl StealthRules {
         weapon: Option<SneakWeapon>,
         sneak_skill: f32,
         mod_sneak_attack_mult: &dyn Fn(f32) -> f32,
+        mod_critical_damage: &dyn Fn(f32) -> f32,
     ) -> Option<(f32, bool)> {
         let s = &self.settings;
         match self.kind {
             StealthKind::SightOnly => None,
-            StealthKind::Fallout3 | StealthKind::FalloutNv => Some((fallout::sneak_attack_damage(s, damage, weapon), true)),
+            StealthKind::Fallout3 | StealthKind::FalloutNv => Some((fallout::sneak_attack_damage(s, damage, weapon, mod_critical_damage), true)),
             StealthKind::Oblivion => Some((damage * oblivion::sneak_attack_mult(s, weapon, sneak_skill), true)),
             StealthKind::Skyrim => {
                 let mult = mod_sneak_attack_mult(skyrim::sneak_attack_mult(s, weapon));
@@ -763,7 +765,7 @@ mod tests {
         let pistol = SneakWeapon { critical_damage: 12.0, critical_chance_mult: 1.0, anim_type: 3, ..Default::default() };
         let no_crits = SneakWeapon { critical_chance_mult: 0.0, ..pistol };
         let damage = |weapon, base| {
-            let (damage, flagged) = rules.sneak_attack(base, weapon, 0.0, &|mult| mult).unwrap();
+            let (damage, flagged) = rules.sneak_attack(base, weapon, 0.0, &|mult| mult, &|critical| critical).unwrap();
             assert!(flagged);
             damage
         };
@@ -772,7 +774,7 @@ mod tests {
         approx(damage(Some(no_crits), 20.0), 20.0 * 2.0, "no critical, still ×2");
         approx(damage(None, 8.0), (8.0 + 8.0) * 5.0, "unarmed: crit = damage × 1, ×5");
         let sight_only = StealthRules { kind: StealthKind::SightOnly, ..rules };
-        assert_eq!(sight_only.sneak_attack(20.0, Some(knife), 0.0, &|mult| mult), None);
+        assert_eq!(sight_only.sneak_attack(20.0, Some(knife), 0.0, &|mult| mult, &|critical| critical), None);
     }
 
     /// SNK-DET-013: the GECK transitions toward a hostile player.

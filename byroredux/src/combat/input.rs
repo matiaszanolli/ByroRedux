@@ -407,14 +407,17 @@ fn note_attack_noise(world: &World, aggressor: EntityId) {
 
 /// Weapon-scaled swing cooldown. `EquippedWeapon::speed` is a cadence
 /// multiplier (>1.0 = faster attacks) on [`MELEE_COOLDOWN_SECONDS`]; `0.0`
-/// (unset/undecoded) falls back to the flat baseline.
+/// (unset/undecoded) falls back to the flat baseline. The attacker's *Modify
+/// Attack Speed* perks (FNV) divide it.
 pub(crate) fn attack_cooldown_seconds(world: &World, aggressor: EntityId) -> f32 {
-    world
+    let weapon_speed = world
         .get::<EquippedWeapon>(aggressor)
-        .filter(|weapon| weapon.speed > 0.0)
-        .map_or(MELEE_COOLDOWN_SECONDS, |weapon| {
-            MELEE_COOLDOWN_SECONDS / weapon.speed
-        })
+        .map(|weapon| weapon.speed)
+        .filter(|&speed| speed > 0.0)
+        .unwrap_or(1.0);
+    let perks = byroredux_scripting::perk_entry_points::compose_attack_speed_mult(world, aggressor);
+    let speed = weapon_speed * if perks.is_finite() && perks > 0.0 { perks } else { 1.0 };
+    MELEE_COOLDOWN_SECONDS / speed
 }
 
 /// LMC-SET-002 — the unarmed melee reach: the load order's `fCombatDistance`, else the profile's default for it

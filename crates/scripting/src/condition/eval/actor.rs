@@ -113,11 +113,18 @@ pub(super) fn get_equipped(condition: &Condition, entity: EntityId, world: &Worl
     let Some(inventory) = world.get::<Inventory>(entity) else {
         return 0.0;
     };
-    let equipped = equipped_indices.into_iter().any(|index| {
-        inventory
-            .get(index)
-            .is_some_and(|stack| stack.count > 0 && stack.base_form_id == condition.param_1)
-    });
+    let bases: Vec<u32> = equipped_indices
+        .into_iter()
+        .filter_map(|index| inventory.get(index).filter(|stack| stack.count > 0).map(|stack| stack.base_form_id))
+        .collect();
+    drop(inventory);
+    // GECK *GetEquipped*: "The argument can also be a Form List, in which case the function returns true if any item
+    // in the list is currently equipped". New Vegas's Travel Light is authored this way (its list of the armor
+    // that is not light).
+    let listed = crate::form_lists::forms_of(world, condition.param_1, &[]);
+    let equipped = bases
+        .into_iter()
+        .any(|base| listed.as_ref().map_or(base == condition.param_1, |forms| forms.contains(&base)));
     if equipped {
         1.0
     } else {

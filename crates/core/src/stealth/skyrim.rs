@@ -402,14 +402,14 @@ mod tests {
     fn a_skyrim_sneak_attack_takes_the_class_multiplier_through_entry_18() {
         let rules = rules();
         let weapon = |anim_type| Some(SneakWeapon { anim_type, ..SneakWeapon::default() });
-        let plain = |weapon| rules.sneak_attack(10.0, weapon, 0.0, &|m| m).unwrap();
+        let plain = |weapon| rules.sneak_attack(10.0, weapon, 0.0, &|m| m, &|c| c).unwrap();
         assert_eq!(plain(weapon(2)), (30.0, true), "dagger ×3 (Skyrim.esm)");
         assert_eq!(plain(weapon(5)), (20.0, true), "two-handed ×2");
         assert_eq!(plain(weapon(7)), (20.0, true), "bow ×2 (executable)");
         assert_eq!(plain(weapon(8)), (10.0, false), "staff ×1: not flagged");
         assert_eq!(plain(None), (10.0, false), "no weapon: 1");
         // Assassin's Blade: "a total of fifteen times" on a dagger (×5 over the base ×3).
-        assert_eq!(rules.sneak_attack(10.0, weapon(2), 0.0, &|m| m * 5.0).unwrap(), (150.0, true));
+        assert_eq!(rules.sneak_attack(10.0, weapon(2), 0.0, &|m| m * 5.0, &|c| c).unwrap(), (150.0, true));
         assert!(rules.unaware(0.0, true) && !rules.unaware(1.0, false));
     }
 }

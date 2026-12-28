@@ -530,13 +530,13 @@ mod tests {
     #[test]
     fn the_sneak_attack_table_adds_gun_grenade_and_mine() {
         let rules = rules();
-        let strike = |anim_type| rules.sneak_attack(10.0, Some(SneakWeapon { anim_type, ..Default::default() }), 0.0, &|m| m).unwrap();
+        let strike = |anim_type| rules.sneak_attack(10.0, Some(SneakWeapon { anim_type, ..Default::default() }), 0.0, &|m| m, &|c| c).unwrap();
         assert_eq!(strike(2), (30.0, true), "dagger ×3");
         assert_eq!(strike(9), (20.0, true), "gun ×2");
         assert_eq!(strike(11), (20.0, true), "mine ×2");
         assert_eq!(strike(8), (10.0, false), "staff ×1: not flagged");
         assert_eq!(strike(40), (10.0, false), "unknown type ×1");
-        let doubled = rules.sneak_attack(10.0, Some(SneakWeapon { anim_type: 9, ..Default::default() }), 0.0, &|m| m * 2.0).unwrap();
+        let doubled = rules.sneak_attack(10.0, Some(SneakWeapon { anim_type: 9, ..Default::default() }), 0.0, &|m| m * 2.0, &|c| c).unwrap();
         assert_eq!(doubled, (40.0, true), "entry 18 over the class multiplier");
     }
 

@@ -61,7 +61,12 @@ pub(super) fn value(s: &DetectionSettings, i: &DetectionInputs, level_terms: boo
 /// `fCombatUnarmedCritDamageMult` (`0x845753`). Then ×
 /// `fCombatDamageBonusMeleeSneakingMult` for unarmed and melee weapons
 /// (animation types 0–2), `fCombatDamageBonusSneakingMult` otherwise.
-pub(super) fn sneak_attack_damage(s: &DetectionSettings, damage: f32, weapon: Option<SneakWeapon>) -> f32 {
+pub(super) fn sneak_attack_damage(
+    s: &DetectionSettings,
+    damage: f32,
+    weapon: Option<SneakWeapon>,
+    mod_critical_damage: &dyn Fn(f32) -> f32,
+) -> f32 {
     let critical = match weapon {
         Some(weapon) if weapon.critical_chance_mult > 0.0 => weapon.critical_damage,
         Some(_) => 0.0,
@@ -69,5 +74,5 @@ pub(super) fn sneak_attack_damage(s: &DetectionSettings, damage: f32, weapon: Op
     };
     let melee = weapon.is_none_or(|weapon| weapon.anim_type <= 2);
     let mult = if melee { s.melee_sneak_damage_mult } else { s.sneak_damage_mult };
-    (damage + critical) * mult
+    (damage + mod_critical_damage(critical)) * mult
 }

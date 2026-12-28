@@ -86,6 +86,15 @@ pub mod fnv {
     pub const CALCULATE_MY_CRITICAL_HIT_CHANCE: u8 = 1;
     pub const CALCULATE_MY_CRITICAL_HIT_DAMAGE: u8 = 2;
     pub const ADJUST_EXPERIENCE_POINTS: u8 = 9;
+    /// `Calculate Mine Explode Chance`: "Run when the player comes within proximity of an armed mine; Modifies the
+    /// default chance of 100%" (GECK *Entry Point*).
+    pub const CALCULATE_MINE_EXPLODE_CHANCE: u8 = 4;
+    /// `Modify Positive Chem Duration`: "Run when the player takes a chem" (GECK *Entry Point*).
+    pub const MODIFY_POSITIVE_CHEM_DURATION: u8 = 25;
+    pub const MODIFY_RUN_SPEED: u8 = 42;
+    pub const MODIFY_ATTACK_SPEED: u8 = 43;
+    pub const MODIFY_RADIATION_CONSUMED: u8 = 44;
+    pub const MODIFY_LIGHT_ITEMS: u8 = 55;
     pub const ADJUST_GAINED_SKILL_POINTS: u8 = 10;
     pub const GET_MAX_CARRY_WEIGHT: u8 = 22;
     /// `Add Leveled List On Death`: the owner's kill adds the entry's leveled list to the victim.
@@ -219,6 +228,21 @@ pub enum PerkCalculation {
     DetectionMovement,
     /// The owner's sneak skill as a detection target (Skyrim 57).
     DetectionSneakSkill,
+    /// The critical damage of the owner's critical hit (FO3 / FNV 2). The engine's only critical is the sneak
+    /// attack's: it rolls none otherwise.
+    CriticalDamage,
+    /// The chance, out of 100, that a placed mine trips when the owner comes near (FO3 / FNV 4).
+    MineTriggerChance,
+    /// The seconds a chem's beneficial effects last on the owner (FO3 / FNV 25).
+    ChemDuration,
+    /// The multiplier on the owner's running speed (FNV 42).
+    RunSpeed,
+    /// The multiplier on the owner's attack rate (FNV 43).
+    AttackSpeed,
+    /// The radiation the owner takes in from something consumed (FNV 44).
+    RadiationConsumed,
+    /// A flag composed from 0: non-zero makes the owner's light items weigh half (FNV 55).
+    LightItems,
 }
 
 impl PerkCalculation {
@@ -258,6 +282,13 @@ impl PerkCalculation {
             (Self::DetectionMovement, Fallout4) => Some(fo4::MOD_DETECTION_MOVEMENT),
             (Self::DetectionSneakSkill, Skyrim) => Some(skyrim::MOD_DETECTION_SNEAK_SKILL),
             (Self::DetectionSneakSkill, Fallout4) => Some(fo4::MOD_DETECTION_SNEAK_SKILL),
+            (Self::CriticalDamage, Fallout3NV) => Some(fnv::CALCULATE_MY_CRITICAL_HIT_DAMAGE),
+            (Self::MineTriggerChance, Fallout3NV) => Some(fnv::CALCULATE_MINE_EXPLODE_CHANCE),
+            (Self::ChemDuration, Fallout3NV) => Some(fnv::MODIFY_POSITIVE_CHEM_DURATION),
+            (Self::RunSpeed, Fallout3NV) => Some(fnv::MODIFY_RUN_SPEED),
+            (Self::AttackSpeed, Fallout3NV) => Some(fnv::MODIFY_ATTACK_SPEED),
+            (Self::RadiationConsumed, Fallout3NV) => Some(fnv::MODIFY_RADIATION_CONSUMED),
+            (Self::LightItems, Fallout3NV) => Some(fnv::MODIFY_LIGHT_ITEMS),
             _ => None,
         }
     }
@@ -866,6 +897,50 @@ pub fn compose_sneak_attack_mult(world: &World, attacker: EntityId, target: Enti
 /// tab 1, as `SkyrimSE.exe`'s formula runs them on the detection target's perks.
 pub fn compose_detection(world: &World, target: EntityId, detector: EntityId, calculation: PerkCalculation, base: f32) -> f32 {
     compose_calculation(world, target, calculation, base, &[Some(detector)])
+}
+
+/// `attacker`'s critical damage on `target`: `base` (the weapon's, or the unarmed critical) through *Calculate My
+/// Critical Hit Damage*, its tabs the attacking weapon and the target.
+pub fn compose_critical_damage(world: &World, attacker: EntityId, target: EntityId, base: f32) -> f32 {
+    with_attacker_weapon(world, attacker, |weapon| {
+        compose_calculation(world, attacker, PerkCalculation::CriticalDamage, base, &[weapon, Some(target)])
+    })
+}
+
+/// The chance, out of 100, that `mine` trips when `actor` comes near it. 100 without a perk.
+pub fn compose_mine_trigger_chance(world: &World, actor: EntityId, mine: EntityId) -> f32 {
+    compose_calculation(world, actor, PerkCalculation::MineTriggerChance, 100.0, &[Some(mine)])
+}
+
+/// The seconds one beneficial effect of a chem lasts on `actor`, from the authored `seconds`.
+pub fn compose_chem_duration(world: &World, actor: EntityId, seconds: f32) -> f32 {
+    compose_calculation(world, actor, PerkCalculation::ChemDuration, seconds, &[])
+}
+
+/// The multiplier `actor`'s perks put on its running speed. 1 without one.
+pub fn compose_run_speed_mult(world: &World, actor: EntityId) -> f32 {
+    compose_calculation(world, actor, PerkCalculation::RunSpeed, 1.0, &[])
+}
+
+/// The multiplier `attacker`'s perks put on its attack rate with the weapon it holds. 1 without one.
+pub fn compose_attack_speed_mult(world: &World, attacker: EntityId) -> f32 {
+    if loaded_dialect(world) != PerkEntryPointDialect::Fallout3NV {
+        return 1.0;
+    }
+    with_attacker_weapon(world, attacker, |weapon| {
+        compose_calculation(world, attacker, PerkCalculation::AttackSpeed, 1.0, &[weapon])
+    })
+}
+
+/// The radiation `actor` takes in from something it consumes that carries `rads`.
+pub fn compose_radiation_consumed(world: &World, actor: EntityId, rads: f32) -> f32 {
+    compose_calculation(world, actor, PerkCalculation::RadiationConsumed, rads, &[])
+}
+
+/// Whether `actor`'s perks make its light items weigh half (Pack Rat). The vanilla entry Sets the hook to 1; the
+/// weight it covers is the perk's own description, not an entry value.
+pub fn compose_light_items_flag(world: &World, actor: EntityId) -> bool {
+    compose_calculation(world, actor, PerkCalculation::LightItems, 0.0, &[]) != 0.0
 }
 
 /// Whether `actor` holds a perk that grants VATS Concentrated Fire (FO3 / FNV entry point 33,

@@ -1099,17 +1099,17 @@ mod catalog {
         assert_eq!(HookState::Pending { id: "X" }.report(), "pending: X");
     }
 
-    /// PERK-HOOK-014: of the hooks only a vanilla perk asks for, those with no calculation are Blocked on the issue
-    /// that owns the mechanic, and those whose calculation the engine has stay Pending until composed.
+    /// PERK-HOOK-014: of the hooks only a vanilla perk asks for, those whose calculation the engine has are
+    /// composed, and those with no calculation are Blocked on the issue that owns the mechanic.
     #[test]
     fn vanilla_fnv_hooks_without_a_calculation_are_blocked_on_an_owning_issue() {
         let state = |index| hook(PerkEntryPointDialect::Fallout3NV, index).unwrap().state;
-        for index in [1, 11, 20, 23, 28, 29, 32, 34, 36, 37, 38, 41, 46, 47, 48, 51, 52, 53, 54, 57, 59, 61, 62, 64, 65, 66, 67, 68, 72] {
+        for index in [1, 11, 12, 20, 23, 28, 29, 32, 34, 36, 37, 38, 41, 46, 47, 48, 51, 52, 53, 54, 57, 59, 61, 62, 64, 65, 66, 67, 68, 72] {
             let HookState::Blocked { owner, .. } = state(index) else { panic!("hook {index}: {:?}", state(index)) };
             assert!(owner.starts_with('#'), "hook {index} names an issue: {owner}");
         }
-        for index in [2, 4, 12, 25, 42, 43, 44, 55] {
-            assert_eq!(state(index), HookState::Pending { id: "PERK-HOOK-014" }, "hook {index}");
+        for index in [2, 4, 25, 42, 43, 44, 55] {
+            assert!(matches!(state(index), HookState::Consumed { .. }), "hook {index}: {:?}", state(index));
         }
     }
 
@@ -1230,9 +1230,9 @@ mod observability {
             GameKind::Fallout3NV,
             vec![
                 perk(1, vec![entry_point(0, 0, DAMAGE, 3, float(2.0), vec![])]),
-                // Hook 5 (Adjust Range Penalty) is Inert; hook 2 is Pending; hook 22 is Consumed but
+                // Hook 5 (Adjust Range Penalty) is Inert; hook 3 is Pending; hook 22 is Consumed but
                 // function 9 (Add Activate Choice) is not value math.
-                perk(2, vec![entry_point(0, 0, 5, 3, float(1.0), vec![]), entry_point(0, 0, 2, 3, float(1.0), vec![])]),
+                perk(2, vec![entry_point(0, 0, 5, 3, float(1.0), vec![]), entry_point(0, 0, 3, 3, float(1.0), vec![])]),
                 perk(3, vec![entry_point(0, 0, fnv::GET_MAX_CARRY_WEIGHT, 9, float(1.0), vec![])]),
                 perk(4, vec![ability_body(0x20), quest_body(0x30, 10)]),
             ],

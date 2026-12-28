@@ -1,6 +1,6 @@
 # Perk Entry Points — Product Requirements
 
-**Status**: ACTIVE (2026-12-28). Revisions 11 to 15 (PERK-HOOK-013 with its condition 214 follow-ups, then Skyrim's tab subjects and Phase 3's state) are approved by revision 16. Revision 17 adds PERK-HOOK-014 and awaits the owner's approval of its wording; revision 10 recorded the owner's approval of revision 9, which folds in review round 5; the history is §12. Statements
+**Status**: ACTIVE (2026-12-28). Revisions 11 to 15 (PERK-HOOK-013 with its condition 214 follow-ups, then Skyrim's tab subjects and Phase 3's state) are approved by revision 16. Revision 17 (PERK-HOOK-014) is approved by revision 18. Revision 19 records PERK-HOOK-014's hooks composed and corrects its account of hook 12, and awaits the owner's approval of that wording; revision 10 recorded the owner's approval of revision 9, which folds in review round 5; the history is §12. Statements
 about how an original engine, format or tool behaves cite external sources
 (the Creation Kit and GECK wikis in their local dumps, xEdit's record
 definitions); a claim that could not be verified is marked **Phase 0:
@@ -537,13 +537,25 @@ these close the Phase 0 verify rows they name):
 - **PERK-HOOK-014.** An FO3 / FNV hook that only a vanilla perk asks for, with no other requirement here, MUST be
   in one of two states. Where the engine has no calculation for it to modify, it is Blocked and names the issue that
   owns the mechanic (PERK-NG-002), whose work composes it. Where the engine has the calculation, it is Pending with
-  this ID until composed; it is not Blocked. Pending: *Calculate My Critical Hit Damage* (2; the critical of a
-  sneak attack), *Calculate Mine Explode Chance* (4; the mine trigger), *Modify Recovered Health* (12; consumable
-  restoration), *Modify Positive Chem Duration* (25; timed effects), *Modify Run Speed* (42; player movement),
-  *Modify Attack Speed* (43; VATS playback), *Modify Radiation Consumed* (44; an ingestible's actor-value effects)
-  and *Modify Light Items* (55; encumbrance). Blocked: hooks 1, 36 and 52 (#8139); 29, 61, 62, 64, 65 and 66
-  (#8140); 28, 41, 46 and 67 (#8141); 34, 37, 38, 53 and 54 (#8142); 59 and 72 (#8143); 20 and 32 (#8144); 23
-  (#8145); 11 (#8146); 48 and 68 (#8147); 57 (#8148); 47 (#8149); 51 (#8150).
+  this ID until composed; it is not Blocked. Composed (none is left Pending):
+  - *Calculate My Critical Hit Damage* (2), over the critical of a sneak attack, the engine's only critical;
+  - *Calculate Mine Explode Chance* (4), at a placed mine's trigger, for the player. A chance of 0 trips nothing;
+    no vanilla entry authors one between 0 and 100, and the engine rolls none (it trips). Scripted floor traps,
+    which Light Step's description also names, are not covered;
+  - *Modify Positive Chem Duration* (25), when a chem is used: a chem is an ingestible of equip type *Chems* (10,
+    GECK *Equip Type*), and its beneficial effects are those whose `MGEF` is not flagged *Hostile* (GECK
+    *Ingestible*);
+  - *Modify Run Speed* (42), on the player's running speed. No NPC has a running gait;
+  - *Modify Attack Speed* (43), over the attack cooldown (player, combat AI, scripted fire) and the VATS playback
+    speed. Attack animations outside VATS are not sped up;
+  - *Modify Radiation Consumed* (44), on the radiation a used item carries (its damage to `RadiationRads`);
+  - *Modify Light Items* (55), a flag on the total carried weight. "A weight of 2 or less weigh half as much" is
+    the perk's own description; no game setting for either number was found.
+
+  Blocked: hooks 1, 36 and 52 (#8139); 29, 61, 62, 64, 65 and 66 (#8140); 28, 41, 46 and 67 (#8141); 34, 37, 38,
+  53 and 54 (#8142); 59 and 72 (#8143); 20 and 32 (#8144); 23 (#8145); 11 (#8146); 48 and 68 (#8147); 57 (#8148);
+  47 (#8149); 51 (#8150); *Modify Recovered Health* (12), which the GECK runs on the natural healing rate, and
+  nothing regenerates Health (#8151).
 
 - **PERK-HOOK-013.** The experience hooks MUST be composed where the engine grants the experience they name.
   Fallout 4 *Mod Exp* (22), "Modifies all EXP earned by the perk owner" (FO4 CK entry-point template), and FO3 / FNV
@@ -836,7 +848,7 @@ catalog test passes. *Status: shipped, #6654 closed 2026-11-08.*
 PERK-SUB, PERK-HOOK-003 to -009 and -012. The activate legs need §10 Q5's
 surface; on its recommendation that is the `MessageBox` page, which exists at
 HEAD. Exit: §7.2 scenarios 4, 5, 7 and 8 pass; hook coverage and
-fireability published for FO3, FNV and Skyrim. *Status 2026-12-28: in progress (#6657).* Shipped: PERK-DIA-002/-003, PERK-SUB-001 (FO3/FNV, Skyrim), -002 and -003, PERK-HOOK-004 and -006, the repeat-shot half of PERK-HOOK-003, hooks 39 and 40 of PERK-HOOK-005 (`db042e899`), the activate entries of PERK-HOOK-007/-012 for FO3/FNV and Skyrim (unit test `activate_choice_runs_its_entry`), the live legs of §7.2 scenarios 7 (Concentrated Fire in `vats-targeting.sh`) and 8 (in `m65-robotics-expert.sh`, not in `perk-entry-points.sh`), and the coverage numbers in ROADMAP's M24.2 row. Open: what `perk.hooks pending` lists (PERK-HOOK-005's hook 3, PERK-HOOK-009, PERK-HOOK-014's eight, SNK-PERK-006's three and the unclassified Skyrim, FO4 and unauthored rows). Scenario 5 holds once no `FalloutNV.esm` hook is Pending: PERK-HOOK-014's eight and SNK-PERK-006's 69 to 71 remain (`vanilla_fnv_pending_hooks_are_the_known_ones`).
+fireability published for FO3, FNV and Skyrim. *Status 2026-12-28: in progress (#6657).* Shipped: PERK-DIA-002/-003, PERK-SUB-001 (FO3/FNV, Skyrim), -002 and -003, PERK-HOOK-004 and -006, the repeat-shot half of PERK-HOOK-003, hooks 39 and 40 of PERK-HOOK-005 (`db042e899`), the activate entries of PERK-HOOK-007/-012 for FO3/FNV and Skyrim (unit test `activate_choice_runs_its_entry`), the live legs of §7.2 scenarios 7 (Concentrated Fire in `vats-targeting.sh`) and 8 (in `m65-robotics-expert.sh`, not in `perk-entry-points.sh`), and the coverage numbers in ROADMAP's M24.2 row. PERK-HOOK-014's seven with a calculation are composed. Open: what `perk.hooks pending` lists (PERK-HOOK-005's hook 3, PERK-HOOK-009, SNK-PERK-006's three and the unclassified Skyrim, FO4 and unauthored rows). Scenario 5 holds once no `FalloutNV.esm` hook is Pending: SNK-PERK-006's 69 to 71 remain (`vanilla_fnv_pending_hooks_are_the_known_ones`).
 
 **Phase 4 — Fallout 4.** PERK-DIA-001/004/005, PERK-HOOK-008/010 and the FO4
 legs of PERK-HOOK-007/012. Exit: the FO4 siblings of scenarios 4 and 8 pass;
@@ -1014,3 +1026,5 @@ Each needs the project owner. The recommendation is the first option.
 | 15 | 2026-12-28 | #6657: PERK-SUB-001 names UESP's table as Skyrim's tab-subject source (the verify item is closed for Skyrim); §3.5 records the tab-count and weapon-tab measurements; §9 Phase 3's status brought to the tree. No requirement's behaviour changed | claude: revise |
 | 16 | 2026-12-28 | Owner approved revisions 11 to 15 | owner: approved |
 | 17 | 2026-12-28 | Owner took the #6657 proposal of 2026-12-15 (one requirement covering the unowned FNV hooks, a Blocked row per hook citing an issue): PERK-HOOK-014 added, 29 hooks Blocked on #8139 to #8150. A check of each hook's calculation found eight the engine already has, which the proposal did not expect; those stay Pending rather than be catalogued Blocked | claude: revise |
+| 18 | 2026-12-28 | Owner approved revision 17 | owner: approved |
+| 19 | 2026-12-28 | #6657: PERK-HOOK-014's hooks 2, 4, 25, 42, 43, 44 and 55 composed, each with what it does not cover. Hook 12 moved to Blocked (#8151): revision 17 described it as consumable restoration, and the GECK runs it on the natural healing rate, which the engine does not have | claude: revise |

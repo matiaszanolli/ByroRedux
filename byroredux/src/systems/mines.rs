@@ -301,9 +301,17 @@ pub(crate) fn mine_system(world: &World, dt: f32) {
         return;
     }
     let actors = live_actors(world);
+    let player = crate::systems::PlayerEntity::get(world);
     for (mine, spec, at) in placed {
+        // *Calculate Mine Explode Chance* (FO3 / FNV): a player whose perks bring the chance to 0 trips nothing
+        // (Light Step). No vanilla entry authors a chance between 0 and 100, and none is rolled: it trips.
+        let player_spared = player.is_some_and(|player| {
+            actors.iter().any(|(actor, position)| *actor == player && position.distance(at) <= spec.proximity)
+                && byroredux_scripting::perk_entry_points::compose_mine_trigger_chance(world, player, mine) <= 0.0
+        });
         let nearest = actors
             .iter()
+            .filter(|(actor, _)| !(player_spared && Some(*actor) == player))
             .map(|(actor, position)| (*actor, position.distance(at)))
             .filter(|(_, distance)| *distance <= spec.proximity)
             .min_by(|a, b| a.1.total_cmp(&b.1));
@@ -417,6 +425,52 @@ mod tests {
         assert_eq!(blast_damage(100.0, 100.0, 500.0, 500.0), 0.0);
         assert_eq!(blast_damage(100.0, 100.0, 500.0, 900.0), 0.0);
         assert_eq!(blast_damage(100.0, 200.0, 200.0, 250.0), 0.0, "no falloff band: nothing past the radius");
+    }
+
+    /// PERK-HOOK-014 -- *Calculate Mine Explode Chance*: a player whose perk sets it to 0 trips nothing, and
+    /// another actor still does.
+    #[test]
+    fn a_light_stepping_player_trips_no_mine() {
+        use byroredux_core::character::Perks;
+        use byroredux_plugin::esm::records::{EsmIndex, PerkEntry, PerkEntryBody, PerkFunctionData, PerkRecord};
+        use byroredux_scripting::perk_entry_points::{fnv, install_perk_entry_points};
+        const LIGHT_STEP: u32 = 0x9000;
+        let (mut world, mine, victim) = setup();
+        world.get_mut::<GlobalTransform>(victim).unwrap().translation = Vec3::new(900.0, 0.0, 0.0);
+        let mut index = EsmIndex {
+            game: byroredux_plugin::esm::reader::GameKind::Fallout3NV,
+            character_rules: byroredux_core::character::CharacterRulesProfile::FALLOUT_NEW_VEGAS,
+            ..Default::default()
+        };
+        let set_zero = PerkEntry {
+            rank: 0,
+            priority: 0,
+            body: PerkEntryBody::EntryPoint {
+                entry_point_index: fnv::CALCULATE_MINE_EXPLODE_CHANCE,
+                function: 1,
+                tab_count: 2,
+                param_type: 1,
+                function_data: PerkFunctionData::Float(0.0),
+                formatter: Vec::new(),
+                extra_flags: Vec::new(),
+                details: Default::default(),
+            },
+            condition_tabs: Vec::new(),
+        };
+        index.perks.insert(LIGHT_STEP, PerkRecord { form_id: LIGHT_STEP, entries: vec![set_zero], ..Default::default() });
+        install_perk_entry_points(&mut world, &index);
+        let player = world.spawn();
+        world.insert_resource(crate::systems::PlayerEntity(Some(player)));
+        world.insert(player, GlobalTransform { translation: Vec3::new(30.0, 0.0, 0.0), ..Default::default() });
+        world.register::<Perks>();
+        let mut perks = Perks::default();
+        perks.set_rank(LIGHT_STEP, 1);
+        world.insert(player, perks);
+        mine_system(&world, 0.3);
+        assert!(world.get::<ArmedMine>(mine).is_none(), "the player's step trips nothing");
+        world.get_mut::<GlobalTransform>(victim).unwrap().translation = Vec3::new(60.0, 0.0, 0.0);
+        mine_system(&world, 0.3);
+        assert_eq!(world.get::<ArmedMine>(mine).map(|armed| armed.victim), Some(victim), "another actor's does");
     }
 
     /// An actor inside the proximity trips the mine; the fuse runs; then it hits everyone in the blast, raises
