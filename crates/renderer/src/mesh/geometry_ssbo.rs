@@ -1372,8 +1372,23 @@ fn read_runs_back<T: AnyBitPattern>(
         }
         Ok(())
     })();
-    readback.destroy(ctx.device, ctx.allocator);
-    result.map(|()| total)
+
+    // #8097 — if the submit/wait may still be in flight, don't destroy the
+    // readback: freeing it while the GPU writes is a use-after-free. Leak
+    // it instead, consistent with `copy_ranges_from` and
+    // `create_device_local_buffers_batched`.
+    match result {
+        Ok(()) => {
+            readback.destroy(ctx.device, ctx.allocator);
+            Ok(total)
+        }
+        Err(error) => {
+            crate::vulkan::texture::release_after_failed_submit(readback, &error, |mut readback| {
+                readback.destroy(ctx.device, ctx.allocator);
+            });
+            Err::<u64, _>(error)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1487,6 +1502,40 @@ mod compaction_gate_tests {
         assert!(
             !reg.geometry_has_holes,
             "uploads create no holes; only drops do"
+        );
+    }
+}
+
+#[cfg(test)]
+mod read_back_release_tests {
+    //! #8097 — `read_runs_back` must not destroy the host readback buffer
+    //! when the one-time copy submit/wait may still be in flight: freeing it
+    //! while the GPU writes is a use-after-free. It must leak (forget) the
+    //! buffer instead, like `copy_ranges_from` and
+    //! `create_device_local_buffers_batched`. This cannot be exercised at run
+    //! time (it needs an OS-level submit/wait failure), so the production
+    //! source is scanned instead.
+    use crate::source_scan::production_text;
+
+    #[test]
+    fn read_runs_back_releases_readback_after_in_flight_failure() {
+        let production = production_text(include_str!("geometry_ssbo.rs"));
+        let at = production
+            .find("fn read_runs_back<T: AnyBitPattern>(")
+            .expect("read_runs_back");
+        let body = &production[at..];
+        // #8097 — the submit/failure path must route through
+        // release_after_failed_submit, which forgets the readback when the
+        // copy may be in flight and destroys it otherwise.
+        assert!(
+            body.contains("release_after_failed_submit(readback, &error"),
+            "read_runs_back must route failures through release_after_failed_submit"
+        );
+        // The old bug: a bare `readback.destroy(...)` reached regardless of the
+        // error, i.e. `})` immediately followed by `readback.destroy(`.
+        assert!(
+            !body.contains("})\n    readback.destroy("),
+            "readback.destroy must not follow the closure unconditionally"
         );
     }
 }
