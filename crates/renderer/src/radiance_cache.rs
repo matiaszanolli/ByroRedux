@@ -33,20 +33,23 @@ pub fn radiance_cache_quantize(world_pos: [f32; 3], level: u32) -> [i32; 3] {
 // The caller masks with (entry_count - 1) to get the slot index. The entry stores
 // the full key so a lookup can confirm a match and degrade to a miss on collision
 // (RCG-MEM-002). Slot 0 is valid when the full key hashes to 0.
+//
+// #8096 — each component is run through a PCG-style shift-xor-multiply avalanche
+// mix, chained so every input bit can flip any key bit. The old combine had a
+// weak multiplier and no final avalanche: distinct voxels often shared a full
+// key (~18 % of a 120×34×120 room's surface voxels), so the lookup hit and
+// resolve folded unrelated voxels into one running average.
+fn radiance_cache_mix(v: u32) -> u32 {
+    let state = v.wrapping_mul(747796405u32).wrapping_add(2891336453u32);
+    let word = (state >> ((state >> 28u32) + 4u32) ^ state).wrapping_mul(277803737u32);
+    (word >> 22u32) ^ word
+}
+
 pub fn radiance_cache_hash(level: u32, qpos: [i32; 3]) -> u32 {
-    let mut h = level.wrapping_mul(40503u32);
-    h ^= (qpos[0] as u32)
-        .wrapping_add(40503u32)
-        .wrapping_add(h.wrapping_shl(6))
-        .wrapping_add(h.wrapping_shr(2));
-    h ^= (qpos[1] as u32)
-        .wrapping_add(40503u32)
-        .wrapping_add(h.wrapping_shl(6))
-        .wrapping_add(h.wrapping_shr(2));
-    h ^= (qpos[2] as u32)
-        .wrapping_add(40503u32)
-        .wrapping_add(h.wrapping_shl(6))
-        .wrapping_add(h.wrapping_shr(2));
+    let mut h = radiance_cache_mix(level);
+    h = radiance_cache_mix(h ^ radiance_cache_mix(qpos[0] as u32));
+    h = radiance_cache_mix(h ^ radiance_cache_mix(qpos[1] as u32));
+    h = radiance_cache_mix(h ^ radiance_cache_mix(qpos[2] as u32));
     h  // full 32-bit key
 }
 
@@ -276,6 +279,55 @@ mod tests {
         assert_ne!(h0, h1, "different levels must hash to different full keys");
         // Also verify different slots after masking
         assert_ne!(h0 & (ENTRY_COUNT - 1), h1 & (ENTRY_COUNT - 1), "different levels must hash to different slots");
+    }
+
+    /// #8096 — distinct surface voxels must not share a full 32-bit key: a
+    // shared key makes `radianceCacheQuery` hit the wrong entry and resolve
+    // folds both voxels into one running average (RCG-MEM-002). Count
+    // duplicate full keys over surface-voxel corpora (voxel coordinates, as
+    // the audit's re-implementation measured). The old combine gave ~18 % of
+    // the 120×34×120 room's surface voxels sharing a key; the avalanche mix
+    // leaves essentially none.
+    #[test]
+    fn no_duplicate_keys_over_surface_voxel_corpus() {
+        const LEVEL_COUNT: u32 = 8;
+        let corpora = [
+            (
+                [120i32, 34, 120],
+                &[[0i32, 0, 0], [4096, -8192, 12345], [-30000, 777, -5]] as &[[i32; 3]],
+            ),
+            ([40i32, 17, 40], &[[0i32, 0, 0]] as &[[i32; 3]]),
+        ];
+        for ([dx, dy, dz], origins) in corpora {
+            for origin in origins.iter().copied() {
+                for level in 0..LEVEL_COUNT {
+                    let mut seen = std::collections::HashSet::new();
+                    let mut total = 0u64;
+                    let mut dups = 0u64;
+                    for x in 0..dx {
+                        for y in 0..dy {
+                            for z in 0..dz {
+                                if x == 0 || x == dx - 1 || y == 0 || y == dy - 1 || z == 0 || z == dz - 1
+                                {
+                                    let qpos = [origin[0] + x, origin[1] + y, origin[2] + z];
+                                    let key = radiance_cache_hash(level, qpos);
+                                    if !seen.insert(key) {
+                                        dups += 1;
+                                    }
+                                    total += 1;
+                                }
+                            }
+                        }
+                    }
+                    let share = dups as f64 / total as f64 * 100.0;
+                    assert!(
+                        share < 0.05,
+                        "[{dx}, {dy}, {dz}] origin {origin:?} level {level}: {dups} duplicate keys \
+                         of {total} surface voxels ({share:.3}%)"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

@@ -141,11 +141,24 @@ ivec3 radianceCacheQuantize(vec3 worldPos, uint level) {
 
 // Hash (level, quantized position) -> full 32-bit key.
 // The caller takes the slot as key & (cacheEntryCount - 1).
+//
+// #8096 — each component is run through a PCG-style shift-xor-multiply
+// avalanche mix, chained so every input bit can flip any key bit. The old
+// combine had a weak multiplier and no final avalanche: distinct voxels
+// often shared a full key (~18 % of a 120×34×120 room's surface voxels),
+// so the lookup hit and resolve folded unrelated voxels into one running
+// average.
+uint radianceCacheMix(uint v) {
+    uint state = v * 747796405u + 2891336453u;
+    uint word = (((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u);
+    return (word >> 22u) ^ word;
+}
+
 uint radianceCacheHash(uint level, ivec3 qpos) {
-    uint h = level * 40503u;
-    h ^= uint(qpos.x) + 40503u + (h << 6u) + (h >> 2u);
-    h ^= uint(qpos.y) + 40503u + (h << 6u) + (h >> 2u);
-    h ^= uint(qpos.z) + 40503u + (h << 6u) + (h >> 2u);
+    uint h = radianceCacheMix(uint(level));
+    h = radianceCacheMix(h ^ radianceCacheMix(uint(qpos.x)));
+    h = radianceCacheMix(h ^ radianceCacheMix(uint(qpos.y)));
+    h = radianceCacheMix(h ^ radianceCacheMix(uint(qpos.z)));
     return h;
 }
 ```
