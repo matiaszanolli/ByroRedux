@@ -787,6 +787,8 @@ glass-caustic pipeline) so `water.frag`'s `imageAtomicAdd` accumulates
 in-pass; composite then samples it alongside the glass `causticTex`. The sun
 direction + intensity is plumbed through `CameraUBO` so `water.frag` can
 shoot a shadow ray to the sun and synthesize caustics on a miss.
+**The deposit is switched off (#6844, `WATER_CAUSTIC_DEPOSIT`):** it added light
+instead of moving it. #8129 rebuilds it; the accumulator and composite read stay.
 
 ## Bloom (M58)
 

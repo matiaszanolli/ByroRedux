@@ -779,13 +779,20 @@ pub mod material_flag {
     /// the surface it is.
     pub const DAYLIGHT_BACKDROP: u32 = 1 << 26;
 
+    /// M57 (HAIR-EDGE-003) — a split hair draw whose core threshold is the
+    /// engine constant, not an authored test. The alpha-less-diffuse pin
+    /// reads it: such a texture's BC1 punch-through is still not coverage.
+    pub const HAIR_ENGINE_CORE: u32 = 1 << 27;
+
     /// Bit-shift for the 8-bit `BSEffectShaderProperty.lighting_influence`
     /// byte packed into `material_flags` bits 16–23. Extract in GLSL as
     /// `float((materialFlags >> MAT_FLAG_EFFECT_LI_SHIFT) & 0xFFu) / 255.0`.
     /// Bits 11–15 all carry assigned single-bit flags (`THIN_GLASS`,
     /// `MSN_HAS_AUTHORED_Z`, `SOFT_LIGHTING`, `RIM_LIGHTING`,
     /// `BACK_LIGHTING` — no reserved bits left in that range); bit 24 is
-    /// [`LAMBERTIAN_REFERENCE`], bit 25 is [`HAIR`] and bits 26–31 are free. Only meaningful when `EFFECT_LIT` is also set — the byte
+    /// [`LAMBERTIAN_REFERENCE`], bit 25 is [`HAIR`], bit 26 is
+    /// [`DAYLIGHT_BACKDROP`], bit 27 is [`HAIR_ENGINE_CORE`] and bits 28–31
+    /// are free. Only meaningful when `EFFECT_LIT` is also set — the byte
     /// scales the directional + ambient contribution in the
     /// `MATERIAL_KIND_EFFECT_SHADER` lit branch. `0` (packed value of
     /// `lighting_influence == 0`) disables scene lighting; `255` is full

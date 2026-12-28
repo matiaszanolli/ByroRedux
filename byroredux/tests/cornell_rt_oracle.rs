@@ -959,3 +959,52 @@ fn analytic_l1_encoding_is_pinned() {
     assert_eq!(linear_to_srgb_u8(2.0 / 6.0_f32.sqrt()), 233);
     assert!((srgb_u8_to_linear(233) - 2.0 / 6.0_f32.sqrt()).abs() < 0.005);
 }
+
+/// HAIR-SHD-003 / -009 / -010: shadow visibility under stacks of 1, 2, 4 and
+/// 8 hair cards is `Π(1 − αᵢ)` of their stored alphas, within
+/// `HAIR_TOLERANCE` in linear light, and a card 0.03 units above the surface
+/// shades it. The alphas and probes repeat `src/cornell/hair_stack.rs`.
+///
+/// Both hold near the render origin only. A ray origin moves by
+/// 1/32768 of the point's largest coordinate (`include/ray_origin.glsl`), so
+/// past about 980 units the 0.03 gap is stepped over, and past about 4,000
+/// cards 0.1 apart are too. The second capture sits at 900 units, inside both.
+#[test]
+#[ignore = "requires an RT-capable Vulkan device and a display/Xvfb"]
+fn cornell_hair_card_stack_matches_analytic_visibility() {
+    const HAIR_TOLERANCE: f32 = 0.01;
+    const ALPHAS: [u8; 8] = [64, 128, 32, 96, 48, 80, 16, 112];
+    let visibility = |alphas: &[u8]| -> f32 {
+        alphas.iter().map(|&a| 1.0 - f32::from(a) / 255.0).product()
+    };
+    let workdir = OracleArtifacts::new("hair-stack");
+
+    for (label, extra) in [
+        ("origin", &[][..]),
+        ("900-units", &["--cornell-oracle-world-offset", "900,0,0"][..]),
+    ] {
+        let image = capture(
+            workdir.path(),
+            "l2-hair-stack",
+            SHADOW_VISIBILITY_DEBUG,
+            "lights_uploaded=1",
+            "tlas_emitted=17",
+            extra,
+        );
+        for (probe, expected, what) in [
+            ((0.296_094, 0.379_167), visibility(&ALPHAS[..1]), "1 card"),
+            ((0.432_031, 0.379_167), visibility(&ALPHAS[..2]), "2 alpha-tested cards"),
+            ((0.567_969, 0.379_167), visibility(&ALPHAS[..4]), "4 cards"),
+            ((0.703_906, 0.379_167), visibility(&ALPHAS[..8]), "8 cards"),
+            ((0.432_031, 0.681_250), visibility(&[128]), "card 0.03 above the surface"),
+            ((0.567_969, 0.681_250), 1.0, "no card"),
+        ] {
+            let (x, y) = normalized_probes(&image, &[probe])[0];
+            let measured = srgb_u8_to_linear(image.get_pixel(x, y).0[0]);
+            assert!(
+                (measured - expected).abs() <= HAIR_TOLERANCE,
+                "{label}, {what}: visibility {measured:.3}, expected {expected:.3}"
+            );
+        }
+    }
+}

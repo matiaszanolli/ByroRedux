@@ -5,6 +5,32 @@
 //! property: nothing derives it from the subsurface class, and nothing derives
 //! the subsurface class from it (HAIR-CLS-010).
 
+/// The core threshold of a hair draw whose content authors none: 90 / 255,
+/// the median of the authored references (`docs/engine/hair-shading.md`
+/// § Core threshold).
+pub const HAIR_ENGINE_CORE_THRESHOLD: f32 = 90.0 / 255.0;
+
+/// The coverage at which a hair card turns solid, and where the value came
+/// from (HAIR-EDGE-003).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HairCoreThreshold {
+    pub value: f32,
+    /// `true` for the content's own alpha-test reference.
+    pub authored: bool,
+}
+
+impl HairCoreThreshold {
+    /// The `mat.dump` line.
+    pub fn dump_line(self) -> String {
+        let source = if self.authored {
+            "authored"
+        } else {
+            "engine constant"
+        };
+        format!("hair_core_threshold: {:.4} ({source})", self.value)
+    }
+}
+
 /// Which authored signal says "this is hair": a row of PRD §3.1, or the debug
 /// console.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

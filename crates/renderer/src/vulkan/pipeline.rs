@@ -129,18 +129,33 @@ pub enum PipelineKey {
     /// see [`gamebryo_to_vk_blend_factor`]. Two-sided behavior comes from
     /// dynamic `cmd_set_cull_mode`, not a separate pipeline.
     /// `wireframe=true` selects the LINE variant (#869).
-    /// `preserve_opaque_gbuffer=true` is used by refractive glass: glass
-    /// blends into HDR color but must not replace the opaque surface's
-    /// normal/motion/mesh-id/indirect/albedo while depth writes are off.
-    /// Otherwise downstream passes would combine glass metadata with the
-    /// opaque depth behind it and reconstruct a physically impossible
-    /// surface (most visibly as denoiser smears and caustics through walls).
+    /// `gbuffer` selects what the draw leaves in the G-buffer
+    /// ([`BlendGBuffer`]).
     Blended {
         src: u8,
         dst: u8,
         wireframe: bool,
-        preserve_opaque_gbuffer: bool,
+        gbuffer: BlendGBuffer,
     },
+}
+
+/// What a blended draw writes besides HDR colour and the FSR masks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BlendGBuffer {
+    /// Normal, motion and mesh ID are overwritten; raw indirect and albedo
+    /// blend by coverage.
+    Surface,
+    /// Refractive glass: it blends into HDR colour but must not replace the
+    /// opaque surface's normal/motion/indirect/albedo while depth writes are
+    /// off. Otherwise downstream passes would combine glass metadata with the
+    /// opaque depth behind it and reconstruct a physically impossible surface
+    /// (most visibly as denoiser smears and caustics through walls). The mesh
+    /// ID is still written (#2745).
+    PreserveOpaque,
+    /// M57 (HAIR-EDGE-005) — a hair fringe. Normal, motion and mesh ID stay
+    /// those of the surface underneath, which owns the depth; raw indirect and
+    /// albedo blend by coverage.
+    HairFringe,
 }
 
 /// Convert a Gamebryo `TestFunction` enum value (from
@@ -610,7 +625,7 @@ pub struct BlendPipelineCtx<'a> {
 }
 
 /// The 8 G-buffer color-attachment blend states for a blend pipeline,
-/// keyed on `preserve_opaque_gbuffer`. Pure (no `ash::Device` needed) so
+/// keyed on [`BlendGBuffer`]. Pure (no `ash::Device` needed) so
 /// the write-mask contract is unit-testable directly — split out of
 /// [`create_blend_pipeline`] for exactly that reason (#2745 /
 /// REN-D11-2026-08-12-01: pin `is_caustic_source(cmd) ⇒ mesh-ID
@@ -694,7 +709,7 @@ fn opaque_gbuffer_attachments() -> [vk::PipelineColorBlendAttachmentState; 8] {
 /// caller and passed in; every other state here is fixed.
 fn blend_gbuffer_attachments(
     hdr_blend: vk::PipelineColorBlendAttachmentState,
-    preserve_opaque_gbuffer: bool,
+    gbuffer: BlendGBuffer,
 ) -> [vk::PipelineColorBlendAttachmentState; 8] {
     let overwrite = vk::PipelineColorBlendAttachmentState::default()
         .color_write_mask(vk::ColorComponentFlags::RGBA)
@@ -704,13 +719,24 @@ fn blend_gbuffer_attachments(
         .blend_enable(false);
     let auxiliary_blend = auxiliary_blend_attachment();
     let fsr_mask_max = fsr_mask_max_attachment();
-    if preserve_opaque_gbuffer {
+    if gbuffer == BlendGBuffer::HairFringe {
+        [
+            hdr_blend,       // 0 HDR color (blends)
+            no_write,        // 1 the surface underneath keeps its normal,
+            no_write,        // 2 motion
+            no_write,        // 3 and identity, so it keeps its history
+            auxiliary_blend, // 4 raw_indirect (coverage blend)
+            auxiliary_blend, // 5 albedo (coverage blend)
+            fsr_mask_max,    // 6 fsr_reactive
+            fsr_mask_max,    // 7 transparency mask
+        ]
+    } else if gbuffer == BlendGBuffer::PreserveOpaque {
         [
             hdr_blend, // 0 HDR color (glass blends over opaque color)
             no_write,  // 1 preserve opaque normal paired with depth
             no_write,  // 2 preserve opaque motion
             // 3 mesh_id: #2745 (REN-D11-2026-08-12-01) — WRITABLE, not
-            // preserved. `preserve_opaque_gbuffer` is set exclusively for
+            // preserved. `PreserveOpaque` is set exclusively for
             // refractive-glass draws (`is_refractive_glass`), the same
             // predicate that gates `INSTANCE_FLAG_CAUSTIC_SOURCE` on
             // these draws' `GpuInstance.flags`. `caustic_splat.comp`
@@ -820,7 +846,7 @@ pub fn create_blend_pipeline(
     src: u8,
     dst: u8,
     wireframe: bool,
-    preserve_opaque_gbuffer: bool,
+    gbuffer: BlendGBuffer,
 ) -> Result<vk::Pipeline> {
     let BlendPipelineCtx {
         device,
@@ -900,7 +926,7 @@ pub fn create_blend_pipeline(
         .src_alpha_blend_factor(src_alpha_factor)
         .dst_alpha_blend_factor(dst_alpha_factor)
         .alpha_blend_op(vk::BlendOp::ADD);
-    let attachments = blend_gbuffer_attachments(hdr_blend, preserve_opaque_gbuffer);
+    let attachments = blend_gbuffer_attachments(hdr_blend, gbuffer);
     let color_blending = vk::PipelineColorBlendStateCreateInfo::default()
         .logic_op_enable(false)
         .attachments(&attachments);
@@ -982,7 +1008,7 @@ pub fn create_blend_pipeline(
 
     log::debug!(
         "Blend pipeline created: src={src} ({src_factor:?}), dst={dst} ({dst_factor:?}), \
-         wireframe={wireframe}, preserve_opaque_gbuffer={preserve_opaque_gbuffer}"
+         wireframe={wireframe}, gbuffer={gbuffer:?}"
     );
 
     Ok(pipelines[0])
@@ -1333,12 +1359,16 @@ mod tests {
             .color_write_mask(vk::ColorComponentFlags::RGBA)
             .blend_enable(true);
         let mask = fsr_mask_max_attachment();
-        for preserve in [false, true] {
-            let blend = blend_gbuffer_attachments(hdr_blend, preserve);
+        for gbuffer in [
+            BlendGBuffer::Surface,
+            BlendGBuffer::PreserveOpaque,
+            BlendGBuffer::HairFringe,
+        ] {
+            let blend = blend_gbuffer_attachments(hdr_blend, gbuffer);
             for slot in [6, 7] {
                 assert!(
                     same_attachment_state(&blend[slot], &mask),
-                    "blend arm (preserve_opaque_gbuffer = {preserve}) slot {slot} must be the shared \
+                    "blend arm ({gbuffer:?}) slot {slot} must be the shared \
                      R-only MAX state, so it neither writes the far-sun lane nor drops the mask"
                 );
             }
@@ -1459,25 +1489,25 @@ mod tests {
             src: 6,
             dst: 7,
             wireframe: false,
-            preserve_opaque_gbuffer: false,
+            gbuffer: BlendGBuffer::Surface,
         };
         let additive = PipelineKey::Blended {
             src: 6,
             dst: 0,
             wireframe: false,
-            preserve_opaque_gbuffer: false,
+            gbuffer: BlendGBuffer::Surface,
         };
         let glass_modulate = PipelineKey::Blended {
             src: 4,
             dst: 0,
             wireframe: false,
-            preserve_opaque_gbuffer: false,
+            gbuffer: BlendGBuffer::Surface,
         };
         let premul_additive = PipelineKey::Blended {
             src: 0,
             dst: 0,
             wireframe: false,
-            preserve_opaque_gbuffer: false,
+            gbuffer: BlendGBuffer::Surface,
         };
         let opaque = PipelineKey::Opaque {
             wireframe: false,
@@ -1512,13 +1542,13 @@ mod tests {
             src: 6,
             dst: 7,
             wireframe: false,
-            preserve_opaque_gbuffer: false,
+            gbuffer: BlendGBuffer::Surface,
         };
         let blend_line = PipelineKey::Blended {
             src: 6,
             dst: 7,
             wireframe: true,
-            preserve_opaque_gbuffer: false,
+            gbuffer: BlendGBuffer::Surface,
         };
         assert_ne!(blend_fill, blend_line);
     }
@@ -1531,13 +1561,13 @@ mod tests {
             src: 6,
             dst: 7,
             wireframe: false,
-            preserve_opaque_gbuffer: false,
+            gbuffer: BlendGBuffer::Surface,
         };
         let refractive_glass = PipelineKey::Blended {
             src: 6,
             dst: 7,
             wireframe: false,
-            preserve_opaque_gbuffer: true,
+            gbuffer: BlendGBuffer::PreserveOpaque,
         };
         assert_ne!(ordinary_blend, refractive_glass);
     }
@@ -1561,7 +1591,7 @@ mod tests {
             .color_write_mask(vk::ColorComponentFlags::RGBA)
             .blend_enable(true);
 
-        let glass = blend_gbuffer_attachments(hdr_blend, true);
+        let glass = blend_gbuffer_attachments(hdr_blend, BlendGBuffer::PreserveOpaque);
         assert_eq!(
             glass[3].color_write_mask,
             vk::ColorComponentFlags::RGBA,
@@ -1589,7 +1619,7 @@ mod tests {
 
         // Sibling case: the ordinary blend pipeline (non-glass) already
         // wrote mesh_id before this fix — must still write it after.
-        let ordinary = blend_gbuffer_attachments(hdr_blend, false);
+        let ordinary = blend_gbuffer_attachments(hdr_blend, BlendGBuffer::Surface);
         assert_eq!(ordinary[3].color_write_mask, vk::ColorComponentFlags::RGBA);
     }
 
@@ -1624,5 +1654,42 @@ mod tests {
                 "out-of-range TestFunction {v} must default to LESS_OR_EQUAL"
             );
         }
+    }
+
+    /// HAIR-EDGE-005 — what a hair fringe writes: it blends colour, raw
+    /// indirect and albedo, marks the FSR masks, and leaves the normal, motion
+    /// and mesh ID of the surface underneath, so that surface keeps its
+    /// temporal history.
+    #[test]
+    fn hair_edge_fringe_leaves_the_surface_identity_underneath() {
+        let hdr_blend = vk::PipelineColorBlendAttachmentState::default()
+            .color_write_mask(vk::ColorComponentFlags::RGBA)
+            .blend_enable(true);
+        let fringe = blend_gbuffer_attachments(hdr_blend, BlendGBuffer::HairFringe);
+        for slot in [1, 2, 3] {
+            assert_eq!(fringe[slot].color_write_mask, vk::ColorComponentFlags::empty());
+        }
+        for slot in [0, 4, 5] {
+            assert_eq!(fringe[slot].color_write_mask, vk::ColorComponentFlags::RGBA);
+            assert_eq!(fringe[slot].blend_enable, vk::TRUE);
+        }
+        for slot in [6, 7] {
+            assert_eq!(fringe[slot].color_blend_op, vk::BlendOp::MAX);
+        }
+    }
+
+    /// HAIR-TMP-002 — a fringe fragment is a blended fragment, and the lit
+    /// tail writes `min(coverage, 0.9)` to the reactive mask for those.
+    /// HAIR-EDGE-004 — the fringe's own cut takes no random or frame value.
+    #[test]
+    fn hair_edge_fringe_is_reactive_by_its_coverage() {
+        let frag = byroredux_core::source_scan::production_text_or_whole(include_str!(
+            "../../shaders/triangle.frag"
+        ));
+        assert!(frag.contains("float fsrCoverage = min(finalAlpha, 0.9);"));
+        assert!(frag.contains("outFsrReactive = isAlphaBlend ? fsrCoverage : 0.0;"));
+        assert!(frag.contains(
+            "&& (aThresh == 0.0 || (mat.materialFlags & MAT_FLAG_HAIR) != 0u)\n        && texColor.a < (1.0/255.0)) {"
+        ));
     }
 }

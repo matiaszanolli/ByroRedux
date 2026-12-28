@@ -1973,6 +1973,7 @@ mod tests {
             shader_color: [0.0; 3],
             shader_float: 0.0,
             is_water,
+            hair_pass: Default::default(),
         }
     }
 

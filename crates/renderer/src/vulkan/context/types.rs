@@ -27,6 +27,18 @@ pub struct GroundcoverBenchCellHandle {
     pub mesh_id: u32,
 }
 
+/// M57 — which half of a split hair card a draw is (HAIR-EDGE-001 / -002).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HairPass {
+    /// Not split: everything that is not hair, and fading hair.
+    #[default]
+    None,
+    /// The solid, depth-writing part, at or above the core threshold.
+    Core,
+    /// The blended part below it. Writes no depth and no surface identity.
+    Fringe,
+}
+
 /// A single draw command: which mesh to draw, with what texture, and what model matrix.
 ///
 /// `Clone` for TSD-4.1 (#7152): a terrain patch draws as a copy of its base
@@ -369,6 +381,8 @@ pub struct DrawCommand {
     /// surface reflecting/refracting against itself instead of opaque
     /// geometry).
     pub is_water: bool,
+    /// M57 — set where a hair-class entity is split into two draws.
+    pub hair_pass: HairPass,
 }
 
 impl DrawCommand {

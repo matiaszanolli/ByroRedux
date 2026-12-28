@@ -68,7 +68,7 @@ pub use camera::{
     ActiveCamera, Camera, DepthBand, DepthFieldStats, DepthMapping, DEFAULT_RENDER_DISTANCE,
 };
 pub use cell_root::{CellFormId, CellRoot};
-pub use hair::{HairClass, HairSignal, HairWithheld};
+pub use hair::{HairClass, HairCoreThreshold, HairSignal, HairWithheld, HAIR_ENGINE_CORE_THRESHOLD};
 pub use collision::{CollisionShape, MotionType, RigidBodyData};
 pub use creature_attack::CreatureAttack;
 pub use escort::{EscortBehavior, EscortState, Escorted};

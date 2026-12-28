@@ -419,6 +419,25 @@ mod tests {
         world.register::<byroredux_scripting::ActorCinematicState>();
     }
 
+    /// #8115 — the walk animation and the object-graph step both read `AnimationPlayer` and `Seated`, and must take
+    /// them in one order. Running both over a seated actor records the two acquisitions for the lock-order detector.
+    #[test]
+    fn walk_animation_and_the_seat_check_share_the_lock_order() {
+        let mut world = World::new();
+        register(&mut world);
+        let actor = world.spawn();
+        world.insert(actor, Transform::IDENTITY);
+        world.insert(actor, walk_component(1, Vec3::ZERO));
+        let mut held = AnimationPlayer::new(2);
+        held.playing = false;
+        world.insert(actor, held);
+        world.insert(actor, Seated { furniture: actor, animation_restore: Default::default() });
+
+        npc_walk_animation_system(&world, 1.0 / 60.0);
+        byroredux_scripting::animation_graph::object_graph_step_system(&world, 1.0 / 60.0);
+        assert!(!world.get::<AnimationPlayer>(actor).unwrap().playing, "the seat keeps its held pose");
+    }
+
     fn player_state(world: &World, entity: EntityId) -> Option<(u32, f32, f32, f32, bool)> {
         world.query::<AnimationPlayer>().and_then(|q| {
             q.get(entity)

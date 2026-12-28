@@ -810,7 +810,7 @@ control beside it, and why 2026-11-26 differed was not investigated.
   1 634 MiB (cycles 11-20), 1 828, 1 999, 1 855, 1 943 and 2 099 (cycles
   61-70), and the last cycle read 2 168 MiB, 1.60 times the cycle-6 reading.
 
-**Not run:** Starfield A7 and A8.
+**Not run** at the time: Starfield A7 and A8. Both passed later (§12.8, §12.10).
 
 ### 12.7 A11 under the PRD's reflection-mask measure (2026-12-07)
 
@@ -943,6 +943,27 @@ Checked on a release build of that change, 300 frames, with no settings file:
 All five: zero reserved, deficits and churn. FNV with a settings file holding
 the old `true` ran as `on` (83 promotions). Starfield was not re-run: its
 textures are BA2 DX10 records, which `auto` treats as `on` does.
+
+### 12.10 Starfield A8 (#7417, 2026-12-27)
+
+`d4078ddf5`, release build, `--game starfield --cell citycydoniamainlevel
+--bench-frames 300 --bench-hold`, isolated `BYROREDUX_SETTINGS_PATH`. The
+control is streaming off; the run without a pin streams at the derived budget
+(2 955.3 MiB) and reads 209.2 MiB resident, 102.9 MiB of it floors and whole
+textures, so both budgets are valid A8 values.
+
+| Budget MiB | Session-peak MiB (peak ÷ budget) | Declines | Evictions | Churn |
+|---:|---:|---:|---:|---:|
+| 140 | 143.3 (1.024) | 124 | 0 | 0 |
+| 115 | 118.3 (1.029) | 130 | 0 | 0 |
+
+**A8 passes at both.** The 115 MiB run was made twice, with the same resident
+bytes; its margin under the 1.03 limit is 0.1 MiB, because the allocation
+rounding (§7.2) is a near-constant 3.3 MiB and weighs more on a small budget.
+The set of 11 unique missing textures is the same in the control and every
+streaming run. All runs: 327 233 entities, 138 661 draws, `textures=` 1581,
+so A7's zero churn and equal `textures=` still hold here. Peak engine RSS was
+5.4–5.5 GiB (§12.8 read 14.8–15.8 GiB). Validation layers were not on.
 
 ---
 

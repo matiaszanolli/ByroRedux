@@ -67,6 +67,28 @@ impl byroredux_core::ecs::resource::Resource for ExteriorHazeFloor {}
 /// GPU integrates [`BASE_FOG_STRENGTH`] times it.
 pub(crate) const SKY_APERTURE_DUST_FLOOR_PER_METER: f32 = 0.005;
 
+/// Whether `BYRO_FOG_POWER=off` drops the authored fog power from every translation, so a capture
+/// pair can show what the power term does (#6776). Boot-time only, like `BYRO_HAZE_FLOOR`.
+fn fog_power_disabled() -> bool {
+    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OFF.get_or_init(|| match std::env::var("BYRO_FOG_POWER") {
+        Ok(value) if value.trim().eq_ignore_ascii_case("off") => {
+            log::warn!("BYRO_FOG_POWER=off: the authored fog power is ignored (linear ramp)");
+            true
+        }
+        Ok(value) => {
+            log::warn!("BYRO_FOG_POWER={value:?} is not `off`; the authored power applies");
+            false
+        }
+        Err(_) => false,
+    })
+}
+
+/// The power the fit receives: the authored one, or none (the linear ramp) when disabled.
+fn authored_fog_power(authored: Option<f32>, disabled: bool) -> Option<f32> {
+    authored.filter(|_| !disabled)
+}
+
 /// Whether the last built frame applied the interior aperture dust floor; `None` before the first
 /// frame. The frame builder writes it, because only it sees the uploaded fog volumes and the static
 /// walk's architectural-glass answer, and `env.health` reads it, so the report is the decision that
@@ -245,6 +267,7 @@ impl FogMedium {
         power: Option<f32>,
         near_height_range_world: Option<f32>,
     ) -> Self {
+        let power = authored_fog_power(power, fog_power_disabled());
         let medium = Self::from_legacy_ramp_with_power(near_world, far_world, max_opacity, power);
         match near_height_range_world {
             Some(range) => medium.with_authored_height_range(range),
@@ -2843,6 +2866,12 @@ mod fog_power_tests {
 
     /// VLM-HF-002: a power of 1 reproduces today's fitted extinction exactly, so every Oblivion
     /// record (no power field) and every power-1 record is unchanged.
+    #[test]
+    fn disabling_the_power_term_leaves_the_linear_ramp() {
+        assert_eq!(super::authored_fog_power(Some(0.25), false), Some(0.25));
+        assert_eq!(super::authored_fog_power(Some(0.25), true), None);
+    }
+
     #[test]
     fn unit_fog_power_keeps_the_linear_fit() {
         for (near, far, max) in RAMPS {

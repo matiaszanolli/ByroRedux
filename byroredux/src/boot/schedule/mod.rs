@@ -1059,6 +1059,9 @@ mod system_access_declaration_tests {
         include_str!("../../../../crates/scripting/src/fragment/effects/vehicle_cinematic.rs"),
     );
     const EQUIPMENT_SRC: &str = include_str!("../../../../crates/scripting/src/equipment.rs");
+    /// Leveled lists read their chance-none global through `live_value`, from inside a closure the callee
+    /// walk does not enter (#8119).
+    const GLOBALS_SRC: &str = include_str!("../../../../crates/scripting/src/globals.rs");
     const CORE_HIERARCHY_SRC: &str = include_str!("../../../../crates/core/src/ecs/hierarchy.rs");
     const PLAYER_CONTROL_SRC: &str = include_str!("../../../../crates/scripting/src/player_control.rs");
     const EXTENSION_SYSTEMS_SRC: &str = include_str!("../../extensions/systems.rs");
@@ -1487,6 +1490,8 @@ mod system_access_declaration_tests {
                 (CONDITION_SRC, "entity_global_form_id"),
                 (OBSCRIPT_MORE_SRC, "mod_misc_stat"),
                 (CHALLENGES_SRC, "note"),
+                // `add_to_corpse`: a death item or death list expands through the leveled lists.
+                (GLOBALS_SRC, "live_value"),
             ],
             "combat_damage_system",
         );
@@ -1614,7 +1619,8 @@ mod system_access_declaration_tests {
     #[test]
     fn reconcile_pending_dead_actors_system_declares_everything_it_acquires() {
         assert_declares_everything_it_acquires(
-            &[(COMBAT_SRC, "reconcile_pending_dead_actors_system")],
+            // `add_to_corpse`: the death item expands through the leveled lists.
+            &[(COMBAT_SRC, "reconcile_pending_dead_actors_system"), (GLOBALS_SRC, "live_value")],
             "reconcile_pending_dead_actors_system",
         );
     }
@@ -1724,6 +1730,8 @@ mod system_access_declaration_tests {
                 // walk. The event batches and subtree collector cross files.
                 (FRAGMENT_EFFECTS_SRC, "apply_effect"),
                 (FRAGMENT_EFFECTS_SRC, "evaluate_guard"),
+                // `add_items` resolves a leveled list.
+                (GLOBALS_SRC, "live_value"),
                 (EQUIPMENT_SRC, "emit_equipment_changes"),
                 (EQUIPMENT_SRC, "emit_item_transfers"),
                 (CHALLENGES_SRC, "note"),

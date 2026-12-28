@@ -15,8 +15,10 @@ pub(crate) struct LoadingMovie {
 }
 
 fn player_info(world: &World) -> [Value; 3] {
+    // Copied out: `CharacterRuleset` is taken before `CharacterLevel` elsewhere, so no level borrow is held
+    // while reading it (#8116).
     let Some(level) = crate::systems::PlayerEntity::get(world)
-        .and_then(|player| world.get::<CharacterLevel>(player))
+        .and_then(|player| world.get::<CharacterLevel>(player).map(|level| *level))
     else {
         return [Value::Undefined, Value::Undefined, Value::Bool(false)];
     };
@@ -152,6 +154,28 @@ impl crate::App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #8116 — `GetXPForNextLevel` reads `CharacterRuleset` then `CharacterLevel`. The loading screen reads both too
+    /// and must not keep the level borrowed across the ruleset; running both records the orders for the detector.
+    #[test]
+    fn player_info_and_the_xp_condition_share_the_lock_order() {
+        use byroredux_core::character::LevelingModel;
+        use byroredux_scripting::condition::{ConditionFunction, evaluate_function};
+
+        let mut world = World::new();
+        world.insert_resource(CharacterRuleset::new(LevelingModel::FNV));
+        let player = world.spawn();
+        // FNV curve: level 10 needs 1550 XP for the next, so 155 is a tenth.
+        world.insert(player, CharacterLevel { level: 10, xp: 155 });
+        world.insert_resource(crate::systems::PlayerEntity(Some(player)));
+
+        let threshold = evaluate_function(ConditionFunction::GetXPForNextLevel, &Default::default(), player, &world);
+        assert_eq!(threshold, 1550.0);
+        assert_eq!(
+            player_info(&world),
+            [Value::String("10".into()), Value::Number(10.0), Value::Bool(true)]
+        );
+    }
 
     #[test]
     #[ignore = "needs Skyrim SE's installed interface archive and a Vulkan device"]

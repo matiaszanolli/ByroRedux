@@ -20,6 +20,7 @@
 use byroredux_ui::avm1_host::referenced_host_methods;
 use byroredux_ui::ScaleformHostCatalog;
 use byroredux_ui::ScaleformProfile;
+use byroredux_ui::{PathOp, PathOutcome, ScaleformValue, SwfPlayer};
 
 /// The game's `Data/` directory; an explicitly set override must exist.
 fn data_dir() -> std::path::PathBuf {
@@ -54,4 +55,56 @@ fn hudmenu_host_calls_are_pinned_and_cataloged() {
             "hudmenu calls '{name}' — the catalog must know it"
         );
     }
+}
+
+/// #6826 — the registered `call` callback reaches the HUD handlers through
+/// `GameDelegate.receiveCall`, but only after `_root.InitExtensions()` has registered their keys.
+/// The engine feeds the members by path and runs neither, so nothing depends on this route.
+#[test]
+#[ignore = "needs Skyrim SE game data on disk and a wgpu device"]
+fn the_call_callback_reaches_the_hud_handlers_only_after_init_extensions() {
+    const HEALTH: &str = "_root.HUDMovieBaseInstance.lastHealthMeterPercent";
+    const COMPASS: &str = "_root.HUDMovieBaseInstance.CompassRect._x";
+    let archive = byroredux_bsa::BsaArchive::open(data_dir().join("Skyrim - Interface.bsa"))
+        .expect("open Interface BSA");
+    let mut player = SwfPlayer::from_resource_provider(
+        std::sync::Arc::new(archive),
+        "interface\\hudmenu.swf",
+        1280,
+        720,
+        None,
+    )
+    .expect("load hudmenu.swf with its imports");
+    let tick = |player: &mut SwfPlayer| (0..10).for_each(|_| player.tick(1.0 / 30.0));
+    let read = |player: &mut SwfPlayer, path: &str| match player.path_op(&PathOp::Get(path.into())) {
+        PathOutcome::Found(ScaleformValue::Number(value)) => value,
+        other => panic!("{path}: {other:?}"),
+    };
+    let feed = |player: &mut SwfPlayer| {
+        let number = ScaleformValue::Number;
+        for (name, arguments) in [
+            ("SetHealthMeterPercent", vec![number(35.0), ScaleformValue::Bool(false)]),
+            ("SetCompassAngle", vec![number(90.0), number(90.0), ScaleformValue::Bool(true)]),
+        ] {
+            let mut call = vec![ScaleformValue::String(name.into())];
+            call.extend(arguments);
+            assert!(
+                player.invoke_callback("call", call).is_some(),
+                "the movie registers the `call` callback"
+            );
+        }
+    };
+
+    tick(&mut player);
+    let before = (read(&mut player, HEALTH), read(&mut player, COMPASS));
+    feed(&mut player);
+    tick(&mut player);
+    assert_eq!((read(&mut player, HEALTH), read(&mut player, COMPASS)), before);
+
+    player.path_op(&PathOp::Call("_root.InitExtensions".into(), Vec::new()));
+    tick(&mut player);
+    feed(&mut player);
+    tick(&mut player);
+    assert_eq!(read(&mut player, HEALTH), 35.0);
+    assert_ne!(read(&mut player, COMPASS), before.1);
 }

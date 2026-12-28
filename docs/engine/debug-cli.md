@@ -352,7 +352,7 @@ commands were unreachable from `byro-dbg` because `tex.missing` parsed as
 
 The console commands are registered in `byroredux/src/commands/mod.rs`
 (`build_command_registry()`) plus the save/load implementations in
-`byroredux/src/save_io.rs`. Current registered commands (**219**) grouped by
+`byroredux/src/save_io.rs`. Current registered commands (**220**) grouped by
 purpose:
 
 **FormID arguments are hex**, bare or `0x`-prefixed: `quest.show 18B4B`, `quest.show
@@ -544,6 +544,7 @@ tonemap                     → inspect or select the presentation tone mapper
 rt.masks                    → inspect ray-tracing shadow-mask state
 r.health                    → renderer health summary
 rt.integrity                → ray-tracing structure integrity checks
+hair.walk                   → surface shadow walks that used every alpha-skip layer inside hair, last frame (HAIR-SHD-008)
 gi.cache                    → radiance cache state (RCG-DBG-003): cache allocated + size + entry count + per-level voxel edges, update stride + update fraction, occupancy + evictions, miss fraction; GI counters under --rt-test-lod-telemetry; coverage per visibility class is named as not instrumented yet
 lod.coverage                → current LOD coverage diagnostics
 terrain.seams               → terrain seam diagnostics
@@ -1378,6 +1379,7 @@ shipping rule.
 | `BYROREDUX_LAUNCHER_X11` | `byro-launcher` on Linux: force the X11 backend instead of Wayland |
 | `BYRO_RELEASE` / `BYRO_COMMIT` | **Build-time** (`option_env!`), stamped by the release workflow; what `--version` prints. A source build reports itself as one |
 | `BYRO_FOG_NEAR` / `BYRO_FOG_FAR` | Override the authored fog ramp, in game units (finite, ≥ 0; logged when active) |
+| `BYRO_FOG_POWER` | `off` drops the authored fog power from the fit (linear ramp), for on / off captures (#6776); any other value warns and the power applies |
 | `BYRO_HAZE_FLOOR` | Seed the exterior haze floor (VLM-SH-010): `off`, or `<base_per_m>[,<horizon_gain>]` (0–0.05, 0–20); a bad value warns and keeps the engine default. `fog.haze` retunes it live |
 | `BYRO_DISABLE_SKY_CLOUDS` | Set to `1` for a diagnostic clear sky: disables the procedural cloud deck and authored cloud layers, including their lighting and shadows. The weather's other properties remain in effect. |
 | `BYRO_FOG_HEIGHT_REFERENCE` | Pin the fog reference altitude to a finite value in world units for diagnostics; otherwise it follows the ground below the camera. `env.health` reports the live reference. |

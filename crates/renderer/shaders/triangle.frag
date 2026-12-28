@@ -451,7 +451,11 @@ void main() {
     // BC1_RGBA), so authored-alpha formats (BC2/BC3/BC7/RGBA — the FNV
     // picture/table blend case) keep their alpha. Applied BEFORE the
     // materialAlpha multiply so material translucency is preserved.
-    if ((inst.flags & INSTANCE_FLAG_DIFFUSE_ALPHA) == 0u && mat.alphaThreshold == 0.0) {
+    // M57 — a split hair card's engine-made core threshold is not an authored
+    // test (HAIR-EDGE-003).
+    if ((inst.flags & INSTANCE_FLAG_DIFFUSE_ALPHA) == 0u
+        && (mat.alphaThreshold == 0.0
+            || (mat.materialFlags & MAT_FLAG_HAIR_ENGINE_CORE) != 0u)) {
         texColor.a = 1.0;
     }
     // Keep the texture-only alpha for effect-palette lookup below. The LUT
@@ -577,7 +581,10 @@ void main() {
     // can't regress existing alpha-test meshes. BC1 diffuse can't trip
     // this spuriously: its texture alpha was pinned to 1.0 upstream
     // (no authored alpha + no alpha test) — see #1653 at the sample.
-    if ((inst.flags & INSTANCE_FLAG_ALPHA_BLEND) != 0u && aThresh == 0.0 && texColor.a < (1.0/255.0)) {
+    // A hair fringe tests `coverage < threshold`, so it needs the same cut.
+    if ((inst.flags & INSTANCE_FLAG_ALPHA_BLEND) != 0u
+        && (aThresh == 0.0 || (mat.materialFlags & MAT_FLAG_HAIR) != 0u)
+        && texColor.a < (1.0/255.0)) {
         discard;
     }
 

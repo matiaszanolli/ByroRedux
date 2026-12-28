@@ -151,6 +151,12 @@ layout(location = 7) out vec4 outTransparencyAndSun;
 // material SSBO above.
 layout(set = 2, binding = 0, r32ui) uniform uimage2D waterCausticAccum;
 
+// #6844 — off. The deposit added a second sun on a bed that already receives it
+// (2.1-2.3x the radiance inside FO4's creeks, which then read as dry gravel) and
+// stopped in hard edges where the source water pixel left the screen. #8129
+// rebuilds it as a redistribution; the splat below is kept for that.
+const bool WATER_CAUSTIC_DEPOSIT = false;
+
 // #3745 / TD7-2026-08-30-01 — RT_REFLECTION_MAX_DIST / RT_REFRACTION_MAX_DIST
 // / RT_DIST_FALLOFF now come from shader_constants_data.rs via the
 // #include above, not a local declaration — this used to be `const float
@@ -1444,7 +1450,7 @@ void main() {
     // #1561 — `waterRaysEnabled()` gates the caustic shadow + floor ray
     // queries below (mirrors the helper gates): no RT / unwritten TLAS ⇒ no
     // caustic projection rather than a trace against an absent / stale TLAS.
-    if (sunDirection.w > 0.0 && waterRaysEnabled()) {
+    if (WATER_CAUSTIC_DEPOSIT && sunDirection.w > 0.0 && waterRaysEnabled()) {
         // INVARIANT (REG-03 / #1635, #1459): `sunDirection.xyz` points TO the
         // sun (light-incoming), matching GpuLight.direction_angle /
         // triangle.frag's directional `L` AND the caustic_splat.comp

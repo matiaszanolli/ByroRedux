@@ -293,6 +293,23 @@ impl super::buffers::SceneBuffers {
         Ok(budget.into())
     }
 
+    /// HAIR-SHD-008 — the hair walk exhaustion count of one retired frame
+    /// slot. Same fence and FRAGMENT→HOST contract as
+    /// [`Self::collect_rt_lod_telemetry`], but read every frame.
+    pub(crate) fn collect_hair_walk_exhausted(
+        &mut self,
+        device: &ash::Device,
+        frame: usize,
+    ) -> Result<u32> {
+        self.ray_budget_buffer.invalidate_if_needed(device)?;
+        let offset = frame * RAY_BUDGET_STRIDE as usize
+            + std::mem::offset_of!(GpuRayBudget, hair_walk_exhausted);
+        let mapped = self.ray_budget_buffer.mapped_slice_mut()?;
+        let mut word = [0u8; 4];
+        word.copy_from_slice(&mapped[offset..offset + 4]);
+        Ok(u32::from_le_bytes(word))
+    }
+
     /// `(submitted, uploaded)` light counts from the latest scene upload.
     pub fn light_upload_counts(&self) -> (u32, u32) {
         self.last_light_counts

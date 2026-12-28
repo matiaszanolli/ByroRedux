@@ -1361,6 +1361,7 @@ fn build_static_draw_command(
             .unwrap_or(0.0),
         translucency_turbulence: mat.map(|m| m.translucency_turbulence).unwrap_or(0.0),
         is_water: false,
+        hair_pass: Default::default(),
     }
 }
 
@@ -1529,7 +1530,7 @@ pub(super) fn collect_static_mesh_draws(
             // `material_hash` build the struct to hash it, so passing
             // the built value to `intern` is one build + one hash;
             // the old hash-then-closure shape built it twice (#4442).
-            cmd.material_id = material_table.intern(cmd.to_gpu_material());
+            super::hair_edges::intern_and_split(&mut cmd, mat, material_table, draw_commands);
             match cover_template {
                 Some(record) => cover_template_draws.push((record, cmd)),
                 None => {

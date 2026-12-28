@@ -420,7 +420,8 @@ vec4 sampleRayHitBase(GpuInstance inst, GpuMaterial mat, vec2 uv, float lod) {
 
 // `blocked` is the share of a ray the surface stops where it is covered: all of
 // it, except on a lit blended surface, where it is the coverage the raster path
-// blends by (#7767). Visibility walks multiply the rest through
+// blends by (#7767), and on hair, where it is the card's coverage whatever its
+// alpha state (HAIR-SHD-009). Visibility walks multiply the rest through
 // (`shadow_transport.glsl`); the path tracer accepts the hit with that
 // probability; a ray that needs one surface to shade asks `rayHitStopsSharpRay`.
 bool rayHitHasCoverage(
@@ -440,7 +441,8 @@ bool rayHitHasCoverage(
     // BC1's index-3 zero is an encoder choice except on explicit alpha-test
     // materials.
     if ((inst.flags & INSTANCE_FLAG_DIFFUSE_ALPHA) == 0u
-        && mat.alphaThreshold == 0.0) {
+        && (mat.alphaThreshold == 0.0
+            || (mat.materialFlags & MAT_FLAG_HAIR_ENGINE_CORE) != 0u)) {
         alpha = 1.0;
     }
     // SMM-OPA-002 — the same coverage source as the visible surface. The
@@ -487,6 +489,13 @@ bool rayHitHasCoverage(
                 textureLod(textures[nonuniformEXT(handle)], uv, 0.0).a;
             alpha = decalAlpha + alpha * (1.0 - decalAlpha);
         }
+    }
+    // M57 — a hair card keeps `1 - coverage` of a ray at this hit, with no
+    // threshold and no random accept: the raster core's cut-off is where the
+    // card turns solid on screen, not where it starts to shade.
+    if ((mat.materialFlags & MAT_FLAG_HAIR) != 0u) {
+        blocked = clamp(alpha, 0.0, 1.0);
+        return alpha >= (1.0 / 255.0);
     }
     if (!alphaComparePass(alpha, mat.alphaThreshold, mat.alphaTestFunc)) {
         return false;

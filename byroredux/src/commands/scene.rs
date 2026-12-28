@@ -1329,6 +1329,12 @@ impl ConsoleCommand for MatDumpCommand {
             ),
             // HAIR-OBS-001 — the class, its signal, or why it was withheld.
             format!("  {}", material.hair.dump_line()),
+            // HAIR-EDGE-003.
+            if material.hair.is_fibre() {
+                format!("  {}", material.hair_core_threshold().dump_line())
+            } else {
+                "  hair_core_threshold: none".to_string()
+            },
             format!(
                 "  PBR: metalness={:.4} roughness={:.4} ior={:.4} glossiness={:.4}",
                 material.metalness, material.roughness, material.ior, material.glossiness

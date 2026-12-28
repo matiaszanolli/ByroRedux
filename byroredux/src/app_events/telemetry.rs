@@ -314,6 +314,7 @@ impl App {
         }
         if let Some(ref ctx) = self.renderer {
             ctx.fill_gi_cache_stats(&mut self.world.resource_mut::<byroredux_core::ecs::GiCacheStats>());
+            ctx.fill_hair_walk_stats(&mut self.world.resource_mut::<byroredux_core::ecs::HairWalkStats>());
         }
 
         // Refresh the upscaler line `ctx.upscaler` prints — the FSR provider

@@ -1594,6 +1594,7 @@ mod fog_volumes;
 // read `LIGHT_RANGE_EXTENSION` to report the effective brightness at
 // the authored radius.
 pub(crate) mod groundcover;
+mod hair_edges;
 pub(crate) mod lights;
 mod particles;
 mod skinned;

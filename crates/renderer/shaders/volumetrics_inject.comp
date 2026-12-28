@@ -74,10 +74,11 @@ bool sunHitIsSolid(uint instanceIndex, uint primitiveIndex, vec2 barycentrics, o
     float alphaThreshold = materialWordFloat(materialId, MATERIAL_ALPHA_THRESHOLD_WORD);
     uint instanceFlags = boundaryInstances[instanceIndex].flags;
     bool alphaBlend = (instanceFlags & INSTANCE_FLAG_ALPHA_BLEND) != 0u;
+    uint materialFlags = materialWords[materialId * GPU_MATERIAL_STRIDE_WORDS + MATERIAL_FLAGS_WORD];
     // The shell that stands for the outdoors is where the sun comes from, not something in its way.
-    if ((materialWords[materialId * GPU_MATERIAL_STRIDE_WORDS + MATERIAL_FLAGS_WORD]
-            & MAT_FLAG_DAYLIGHT_BACKDROP) != 0u) return false;
-    if (alphaThreshold <= 0.0 && !alphaBlend) return true;
+    if ((materialFlags & MAT_FLAG_DAYLIGHT_BACKDROP) != 0u) return false;
+    bool hair = (materialFlags & MAT_FLAG_HAIR) != 0u;
+    if (alphaThreshold <= 0.0 && !alphaBlend && !hair) return true;
 
     uint vertexOffset = boundaryInstances[instanceIndex].vertexOffset;
     uint indexOffset = boundaryInstances[instanceIndex].indexOffset;
@@ -106,10 +107,16 @@ bool sunHitIsSolid(uint instanceIndex, uint primitiveIndex, vec2 barycentrics, o
 
     float alpha = textureLod(
         textures[nonuniformEXT(boundaryInstances[instanceIndex].textureIndex)], uv, 0.0).a;
-    if ((instanceFlags & INSTANCE_FLAG_DIFFUSE_ALPHA) == 0u && alphaThreshold == 0.0) alpha = 1.0;
+    if ((instanceFlags & INSTANCE_FLAG_DIFFUSE_ALPHA) == 0u
+        && (alphaThreshold == 0.0 || (materialFlags & MAT_FLAG_HAIR_ENGINE_CORE) != 0u)) alpha = 1.0;
     alpha = coverageAlphaLod(
         materialWords[materialId * GPU_MATERIAL_STRIDE_WORDS + MATERIAL_OPACITY_MAP_WORD], alpha, uv);
     alpha *= materialWordFloat(materialId, MATERIAL_ALPHA_WORD) * vertexAlpha;
+    // HAIR-SHD-009, as in `rayHitHasCoverage`.
+    if (hair) {
+        blocked = clamp(alpha, 0.0, 1.0);
+        return alpha >= (1.0 / 255.0);
+    }
     if (!alphaComparePass(alpha, alphaThreshold,
             materialWords[materialId * GPU_MATERIAL_STRIDE_WORDS + MATERIAL_ALPHA_TEST_FUNC_WORD])) {
         return false;

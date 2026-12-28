@@ -118,5 +118,6 @@ pub(super) fn make_draw_command(in_tlas: bool, is_water: bool) -> DrawCommand {
         shader_color: [0.0; 3],
         shader_float: 0.0,
         is_water,
+        hair_pass: Default::default(),
     }
 }

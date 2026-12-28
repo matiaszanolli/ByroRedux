@@ -591,6 +591,27 @@ and `BYRO_HAZE_FLOOR` / `fog.haze` (the floor).
   leave one that helps, the elevation fade, and it only removes the noon wash. What stays unsolved is that the lit
   air brightens the frame in step with the shaft contrast; a fix needs the owner's view of how much haze a shaft may
   cost, or a scene-adaptive exposure-aware gain, neither of which is built.
+- **Re-measured against the powered baseline (#6776, 2026-12-27).** The captures above predate the authored
+  fog power (2026-11-08). Repeated at HEAD with the shipped floor and the power term: the five fixtures' default
+  spawns at 12:00 / 07:00 / 17:30 and the five VLM-SH-012 views at 07:00 / 17:30, `BYRO_SUN_DUST` off, 0.25 and
+  2.0. Mean absolute change against off, in levels:
+
+  | Fixture | spawn 12:00 | spawn 07:00 | spawn 17:30 | view 07:00 | view 17:30 |
+  |---|---|---|---|---|---|
+  | FNV, 0.25 / 2.0 | 0.0 / 0.0 | 0.0 / 0.0 | 0.2 / 1.6 | 9.4 / 21.1 | 29.4 / 72.4 |
+  | FO3 | 0.0 / 0.0 | 0.0 / 0.0 | 0.9 / 5.7 | 39.5 / 71.1 | 12.4 / 40.6 |
+  | Oblivion | 0.0 / 0.0 | 0.3 / 1.6 | 9.8 / 52.2 | 0.2 / 1.2 | 19.9 / 45.8 |
+  | Skyrim | 0.0 / 0.0 | 17.2 / 97.4 | 5.2 / 43.2 | 63.9 / 112.3 | 13.9 / 38.7 |
+  | FO4 | 0.0 / 0.0 | 1.7 / 19.4 | 1.1 / 7.5 | 40.2 / 67.4 | 14.1 / 25.1 |
+
+  The revision 15 finding stands. The elevation fade leaves noon unchanged, FO3 at 07:00 shows a distinct shaft,
+  and on the views that look into sunlit air 0.25 already washes the frame toward white (Skyrim 07:00, FO4
+  07:00). No tried value is a usable default, and the term stays off.
+- **What the fog power term changes (#6776, 2026-12-27).** `BYRO_FOG_POWER=off` against the shipped default,
+  `--radius 3`, `renderer-stepped`, mean absolute change in levels at 12:00 / 17:30: FNV Goodsprings (the A6
+  pose) 6.6 / 5.3, the FNV satellite dish 0.8 / 0.6, the Skyrim Whiterun plains (A6) 8.9 / 14.7, the Skyrim
+  windmill 12.4 / 15.8. With the power on, Skyrim's valleys and mountain flanks sit in a blue-grey haze that
+  the linear ramp does not show. Whether to keep, scale or revert the term is the owner's call and is open.
 - **Per-fixture noon and low-sun in-scatter (VLM-SH-006, 2026-11-08,
   `docs/smoke-tests/exterior-shafts-content.sh`).** The script has since moved to the VLM-SH-012 views; this table is
   from its earlier default-spawn form. `render.debug volumetric_radiance` at the five fixtures' default

@@ -441,3 +441,21 @@ fn installed_skyrim_host_calls_are_all_cataloged() {
     }
     eprintln!("  behaviour targets of the called methods: {by_class:?}");
 }
+
+/// #6826 — Skyrim LE's menus call `ToggleFavorite`, which no SE movie does.
+#[test]
+#[ignore = "needs Skyrim LE game data on disk"]
+fn installed_skyrim_le_host_calls_are_all_cataloged() {
+    use byroredux_plugin::esm::test_paths::skyrim_le_data_dir;
+    let archive = byroredux_bsa::BsaArchive::open(skyrim_le_data_dir().join("Skyrim - Interface.bsa"))
+        .expect("open Skyrim LE Interface BSA");
+    let catalog = crate::ScaleformHostCatalog::for_profile(crate::ScaleformProfile::SkyrimAvm1);
+    let mut found = Avm1HostCallInventory::default();
+    for movie in archive.list_files().into_iter().filter(|path| path.ends_with(".swf")) {
+        let swf = archive.extract(movie).expect("extract movie");
+        found.merge(referenced_host_methods(&swf).unwrap_or_else(|e| panic!("{movie}: {e}")));
+    }
+    assert!(found.methods.contains("ToggleFavorite"), "LE's container menu calls it");
+    let uncataloged: Vec<_> = found.methods.iter().filter(|name| !catalog.contains(name)).collect();
+    assert!(uncataloged.is_empty(), "{uncataloged:?}");
+}

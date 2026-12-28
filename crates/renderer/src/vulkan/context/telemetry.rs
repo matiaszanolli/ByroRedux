@@ -430,7 +430,7 @@ impl VulkanContext {
             name: "blend_seen_scratch",
             len: self.scratch.blend_seen_scratch.len(),
             capacity: self.scratch.blend_seen_scratch.capacity(),
-            elem_size_bytes: size_of::<(u8, u8, bool, bool)>(),
+            elem_size_bytes: size_of::<(u8, u8, bool, crate::vulkan::pipeline::BlendGBuffer)>(),
         });
         if let Some(water) = &self.water {
             let (len, capacity) = water.param_scratch_telemetry();
@@ -634,6 +634,12 @@ impl VulkanContext {
         for &eid in self.skin.failed_skin_slots.iter().take(16) {
             stats.failed_entity_ids.push(eid);
         }
+    }
+
+    /// HAIR-SHD-008: the count `hair.walk` prints.
+    pub fn fill_hair_walk_stats(&self, stats: &mut byroredux_core::ecs::HairWalkStats) {
+        stats.sampled = self.frame_counter > 0;
+        stats.exhausted = self.diag.hair_walk_exhausted;
     }
 
     /// RCG-DBG-003: the ray budget's cache words and the last RT-LOD telemetry read-back, for `gi.cache`.

@@ -421,11 +421,12 @@ mod unresolved_attribution_tests {
     /// must be attributed to its own record type, not counted as a parser gap.
     ///
     /// The measured decomposition on `citycydoniamainlevel`: of 2,461
-    /// "unresolved" REFRs, ~140 (0.5%) were a real #1576 gap, 1,846 (6.6%)
-    /// intentionally-unconsumed PDCL, and ~369 (1.3%) audio markers that parse
-    /// fine and simply have no mesh. Reporting all three as "parser gap —
-    /// schema diverged or record type missing" overstated the real figure ~5x
-    /// and, worse, gave a genuine regression somewhere to hide.
+    /// "unresolved" REFRs, ~140 (0.5%) were model-less markers, triggers and
+    /// splines (#1576), 1,846 (6.6%) intentionally-unconsumed PDCL, and ~369
+    /// (1.3%) audio markers that parse fine and simply have no mesh. Reporting
+    /// all three as "parser gap — schema diverged or record type missing"
+    /// overstated the real figure and, worse, gave a genuine regression
+    /// somewhere to hide.
     #[test]
     fn indexed_non_static_base_forms_are_attributed_to_their_record_type() {
         let mut index = EsmIndex::default();

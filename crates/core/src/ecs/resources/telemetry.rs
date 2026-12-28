@@ -1122,6 +1122,18 @@ impl GiCacheStats {
 
 impl Resource for GiCacheStats {}
 
+/// HAIR-SHD-008 — the numerator of the hair shadow walk exhaustion metric
+/// (PRD § 8), from the latest retired frame.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct HairWalkStats {
+    /// A renderer frame has populated this resource.
+    pub sampled: bool,
+    /// Surface shadow walks that used every alpha-skip layer inside hair.
+    pub exhausted: u32,
+}
+
+impl Resource for HairWalkStats {}
+
 /// Live-residency LOD coverage audit (EX-10/11 / #2371).
 ///
 /// Distinct from [`RtIntegrityStats`] (renderer-side, TLAS/light budget) —
