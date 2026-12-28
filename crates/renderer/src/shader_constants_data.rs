@@ -2164,8 +2164,9 @@ pub const MAT_FLAG_HAIR: u32 = 1 << 25;
 pub const MAT_FLAG_DAYLIGHT_BACKDROP: u32 = 1 << 26;
 /// M57 — see `material_flag::HAIR_ENGINE_CORE`.
 pub const MAT_FLAG_HAIR_ENGINE_CORE: u32 = 1 << 27;
-/// M57 — coverage below which the hair debug views cut a card's texel: the
-/// design's core threshold, 90 / 255.
+/// M57 — coverage below which the hair debug views cut a card's texel:
+/// 90 / 255, the median authored alpha-test reference. Lower than the engine's
+/// core threshold, so the views also show the fringe.
 pub const HAIR_VIEW_MIN_COVERAGE: f32 = 90.0 / 255.0;
 // `MAT_FLAG_EFFECT_LI_SHIFT` — bit offset for the 8-bit
 // `BSEffectShaderProperty.lighting_influence` byte packed into bits

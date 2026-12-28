@@ -5,10 +5,11 @@
 //! property: nothing derives it from the subsurface class, and nothing derives
 //! the subsurface class from it (HAIR-CLS-010).
 
-/// The core threshold of a hair draw whose content authors none: 90 / 255,
-/// the median of the authored references (`docs/engine/hair-shading.md`
-/// § Core threshold).
-pub const HAIR_ENGINE_CORE_THRESHOLD: f32 = 90.0 / 255.0;
+/// The core threshold of a hair draw whose content authors none: 217 / 255
+/// (0.85), chosen on the Phase 2 close-ups. At 90 / 255, the median of the
+/// authored references, a soft-edged card's whole gradient above a third
+/// coverage turned solid (`docs/engine/hair-shading.md` § Core threshold).
+pub const HAIR_ENGINE_CORE_THRESHOLD: f32 = 217.0 / 255.0;
 
 /// The coverage at which a hair card turns solid, and where the value came
 /// from (HAIR-EDGE-003).

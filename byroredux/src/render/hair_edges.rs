@@ -119,7 +119,7 @@ mod tests {
     fn hair_edge_marks_only_an_engine_threshold() {
         let mut core = blended_draw();
         split_hair_draw(&mut core, Some(&hair()));
-        assert_eq!(core.alpha_threshold, 90.0 / 255.0);
+        assert_eq!(core.alpha_threshold, 217.0 / 255.0);
         assert_ne!(core.effect_shader_flags & material_flag::HAIR_ENGINE_CORE, 0);
 
         let authored = Material {

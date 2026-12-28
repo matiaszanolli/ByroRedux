@@ -12,7 +12,8 @@ rank 67 and 64 of the 100-rank dealing.
 ## Design (2026-12-06, proposed)
 
 How the engine will meet the PRD. Phase 1 built the hair class, the `armor` folder rule and the two debug views
-([below](#phase-1-class-and-views-2026-12-07)); the rest is not built. The evidence is in the measurement sections
+([below](#phase-1-class-and-views-2026-12-07)) and Phase 2 the edges and shadows
+([below](#phase-2-edges-and-shadows-2026-12-28)); the rest is not built. The evidence is in the measurement sections
 that follow.
 Requirement IDs name what a part answers; their text is in the PRD. A value called an *engine choice* has no external
 source and is judged on the captures of the phase that builds it.
@@ -101,7 +102,7 @@ Fallout 4 test-only hair gains a soft edge where the art expected a hard cut.
 
 ### Shadows through hair
 
-Built on the ray half of #7767, which is measured but not committed; Phase 2 cannot start before it lands.
+Built on the ray half of #7767.
 
 - A ray hit on a hair-class surface takes the lit-blend branch of `rayHitHasCoverage` whatever its alpha test: it
   blocks its coverage's share (HAIR-SHD-009). The walk counts such a hit as alpha-sensitive. The volumetric
@@ -213,7 +214,7 @@ and A14 decides whether more is dropped. The two paths must agree within **5 %**
 ### Not settled
 
 - The shadow ray's start offset can be four times HAIR-SHD-010's 0.03 unit gap at the far side of a cell
-  ("Card-to-head gap" below); whether rays leaving skin need a smaller one is Phase 2's to decide.
+  ("Card-to-head gap" below). Phase 2 kept the shared offset ([Phase 2](#phase-2-edges-and-shadows-2026-12-28)).
 
 ## Signal census (2026-12-05)
 
@@ -653,9 +654,13 @@ Fallout 4 are the only games that author a reference (5,110 shapes, median 90 of
 Fallout 4).
 
 **The rule.** The core threshold of a hair draw is the authored test reference when the alpha test is on and the
-reference is above 0, and the engine constant `T0 = 90 / 255 = 0.353` otherwise. `mat.dump` prints the value and
-`authored` or `engine constant`. `T0` is the median of the authored references, so a shape with none gets what the
-shapes of the same games that have one get.
+reference is above 0, and the engine constant `T0 = 217 / 255 = 0.85` otherwise (Phase 2; it was 90 / 255). `mat.dump` prints the value and
+`authored` or `engine constant`. Phase 0 proposed the median of the authored references, 90 / 255, so that a shape
+with none would get what the shapes of the same games that have one get. The Phase 2 close-ups rejected it: an
+authored reference belongs to art drawn for a hard cut, and a shape without one is drawn as a soft blend. On Skyrim
+SE's untested hairline shape, 90 / 255 turned the whole gradient above a third coverage solid (a jagged nape and
+hairline, near-black brows). 0.60 kept the heavy brows; 0.85 matched the blended art on both games. 0.85 is an
+engine choice judged on one actor per game.
 
 How much `T0` matters, from the base-colour alpha of the labelled sample's own textures (share of the texels with
 any coverage that have alpha at or above the threshold, median over textures):
@@ -1093,3 +1098,70 @@ Two things a later phase should know:
 - **A debug view disturbs the next final.** `captures` took each pose's debug views before the next pose's final, so
   those finals were still grainy (mean 2.5 on New Vegas's profile). It now takes every final first.
 
+## Phase 2: edges and shadows (2026-12-28)
+
+#7776. A hair-class draw splits into the core and the fringe of the design above (`render/hair_edges.rs`), and a
+shadow walk takes each hair card's coverage as partial visibility. The fibre response is still Phase 3's. Data:
+`docs/data/hair-baseline/<game>/phase2-*`. The control is the parent of the first Phase 2 commit (`b7d919c78`),
+run in the same session, same poses, frozen world.
+
+### Close-ups (A12)
+
+`cargo test -p byroredux-renderer hair_edge` passes. `mat.dump` prints the threshold and its source: New Vegas's two
+hair shapes and Skyrim SE's `hairline` take the engine constant, Skyrim SE's `hair` its authored 0.3020. In New
+Vegas the control drew the hair as black, broken patches; with a core it reads as hair on all three views. On
+Skyrim SE the soft nape, hairline and brows match the control at the chosen threshold, and the core now writes
+depth. A thin dark line runs along the New Vegas hairline in the front view (the control has a wider black band
+there). With the actor animating (idle, four captures 10 frames apart per game) no trail was seen; the New Vegas
+bun shows slight speckle.
+
+### Shadows
+
+The Cornell rung `cornell_hair_card_stack_matches_analytic_visibility` passes: stacks of 1, 2, 4 and 8 cards within
+0.01 of `Π(1 − αᵢ)`, and a card 0.03 units above the surface shades it. It holds at the render origin and at 900
+units. **Declared gap:** past about 980 units from the render origin the shared ray-origin offset steps over a 0.03
+unit gap, and past about 4,000 over cards 0.1 apart. No smaller offset for skin was added: the offset is the one
+that stopped self-hits on other surfaces (#6607).
+
+**Walk exhaustion** (§8, `hair.walk`): 0 on every Wave 1 view, at spawn and at the three poses. The froxel sun query
+is not counted.
+
+### Temporal stability (A7)
+
+Mean per-pixel luminance spread over hair pixels, mean of two runs. Limits are Phase 0's.
+
+| Game, view | TAA control | TAA now | TAA limit | FSR control | FSR now | FSR limit |
+|---|---|---|---|---|---|---|
+| New Vegas front | 0.0182 | 0.0074 | 0.0185 | 0.0186 | 0.0089 | 0.0234 |
+| New Vegas profile | 0.0200 | 0.0075 | 0.0227 | 0.0176 | 0.0057 | 0.0337 |
+| New Vegas back | 0.0417 | 0.0274 | 0.0470 | 0.0448 | 0.0359 | 0.0381 |
+| Skyrim SE front | 0.0056 | 0.0027 | 0.0079 | 0.0102 | 0.0057 | 0.0108 |
+| Skyrim SE profile | 0.0019 | 0.0012 | 0.0020 | 0.0040 | 0.0027 | 0.0042 |
+| Skyrim SE back (not gating) | 0.0028 | 0.0013 | 0.0031 | 0.0057 | 0.0032 | 0.0063 |
+
+Every cell is within its limit. A lower threshold is steadier in New Vegas (at 90 / 255 the front and profile TAA
+spreads were 0.0042 and 0.0039), because more of each card is core with a history; the choice above gives some of
+that up for the art's edges.
+
+**Pan (HAIR-TMP-004).** Every `+N` value is within Phase 0's limit except New Vegas TAA back at +16 (0.0456 against
+0.0352). That view looks into the saloon windows, its still-to-still floor is 0.040 to 0.045, and the control
+itself reads about 0.055 there, so the cell does not show a trail.
+
+### Cost
+
+`gpu_main_render`, mean of three runs, ray tier 2, against the control. Phase 3 is the gate (HAIR-G-005); the
+budget is for the whole feature, and two cells are already over it before the fibre model.
+
+| Game, view, upscaler | Control ms | Now ms | Delta | Budget |
+|---|---|---|---|---|
+| New Vegas front TAA | 57.97 | 60.03 | +2.06 | 2.90 |
+| New Vegas profile TAA | 50.78 | 52.09 | +1.31 | 2.54 |
+| New Vegas back TAA | 39.07 | 40.48 | +1.41 | 1.95 |
+| New Vegas profile FSR | 25.73 | 26.33 | +0.59 | 1.29 |
+| Skyrim SE front TAA | 24.23 | 25.58 | +1.35 | **1.21** |
+| Skyrim SE profile TAA | 30.36 | 32.24 | +1.88 | **1.52** |
+| Skyrim SE back TAA | 37.36 | 38.73 | +1.37 | 1.87 |
+| Skyrim SE profile FSR | 15.51 | 16.42 | +0.91 | 1.00 |
+
+Where the time goes was not separated (the second draw, or the shadow walk through hair). The absolute values are
+far above Phase 0's, in the control too, so only the deltas compare.
