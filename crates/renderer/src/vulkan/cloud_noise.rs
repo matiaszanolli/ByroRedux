@@ -254,6 +254,8 @@ impl CloudNoiseVolumes {
 
 #[cfg(test)]
 mod tests {
+    use super::cloud_noise_bytes;
+
     fn src() -> &'static str {
         crate::source_scan::production_text(include_str!("cloud_noise.rs"))
     }
@@ -322,6 +324,19 @@ mod tests {
                 "the cloud noise sampler must REPEAT along {axis}",
             );
         }
+    }
+
+    /// CLD-PERF-002 — the cloud feature's added video memory is at most 16 MiB.
+    /// The two RGBA8 volumes hold `4 * (CLOUD_BASE_SIZE³ + CLOUD_DETAIL_SIZE³)`
+    /// bytes, no mips, shared by every cloud consumer.
+    #[test]
+    fn cloud_noise_bytes_is_within_the_16_mib_budget() {
+        const BUDGET_BYTES: u64 = 16 * 1024 * 1024;
+        let bytes = cloud_noise_bytes();
+        assert!(
+            bytes <= BUDGET_BYTES,
+            "cloud noise volumes are {bytes} bytes, over the {BUDGET_BYTES} byte budget"
+        );
     }
 }
 
