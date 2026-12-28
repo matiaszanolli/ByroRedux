@@ -1,6 +1,6 @@
 # Perk Entry Points — Product Requirements
 
-**Status**: ACTIVE (2026-12-28). Revisions 11 to 15 (PERK-HOOK-013 with its condition 214 follow-ups, then Skyrim's tab subjects and Phase 3's state) are approved by revision 16. Revision 17 (PERK-HOOK-014) is approved by revision 18. Revision 19 records PERK-HOOK-014's hooks composed and corrects its account of hook 12, and awaits the owner's approval of that wording; revision 10 recorded the owner's approval of revision 9, which folds in review round 5; the history is §12. Statements
+**Status**: ACTIVE (2026-12-28). Revisions 11 to 15 (PERK-HOOK-013 with its condition 214 follow-ups, then Skyrim's tab subjects and Phase 3's state) are approved by revision 16. Revision 17 (PERK-HOOK-014) is approved by revision 18. Revision 19, which records PERK-HOOK-014's hooks composed and corrects its account of hook 12, is approved by revision 20; revision 10 recorded the owner's approval of revision 9, which folds in review round 5; the history is §12. Statements
 about how an original engine, format or tool behaves cite external sources
 (the Creation Kit and GECK wikis in their local dumps, xEdit's record
 definitions); a claim that could not be verified is marked **Phase 0:
@@ -1028,3 +1028,4 @@ Each needs the project owner. The recommendation is the first option.
 | 17 | 2026-12-28 | Owner took the #6657 proposal of 2026-12-15 (one requirement covering the unowned FNV hooks, a Blocked row per hook citing an issue): PERK-HOOK-014 added, 29 hooks Blocked on #8139 to #8150. A check of each hook's calculation found eight the engine already has, which the proposal did not expect; those stay Pending rather than be catalogued Blocked | claude: revise |
 | 18 | 2026-12-28 | Owner approved revision 17 | owner: approved |
 | 19 | 2026-12-28 | #6657: PERK-HOOK-014's hooks 2, 4, 25, 42, 43, 44 and 55 composed, each with what it does not cover. Hook 12 moved to Blocked (#8151): revision 17 described it as consumable restoration, and the GECK runs it on the natural healing rate, which the engine does not have | claude: revise |
+| 20 | 2026-12-28 | Owner approved revision 19 | owner: approved |
