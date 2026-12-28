@@ -1,6 +1,6 @@
 # Perk Entry Points — Product Requirements
 
-**Status**: ACTIVE (2026-12-28). Revisions 11 to 15 (PERK-HOOK-013 with its condition 214 follow-ups, then Skyrim's tab subjects and Phase 3's state) are approved by revision 16. Revision 17 (PERK-HOOK-014) is approved by revision 18. Revision 19, which records PERK-HOOK-014's hooks composed and corrects its account of hook 12, is approved by revision 20; revision 10 recorded the owner's approval of revision 9, which folds in review round 5; the history is §12. Statements
+**Status**: ACTIVE (2026-12-28). Revisions 11 to 15 (PERK-HOOK-013 with its condition 214 follow-ups, then Skyrim's tab subjects and Phase 3's state) are approved by revision 16. Revision 17 (PERK-HOOK-014) is approved by revision 18. Revision 19, which records PERK-HOOK-014's hooks composed and corrects its account of hook 12, is approved by revision 20. Revision 21, which blocks the three companion perception hooks and records Phase 3's exit, awaits approval; revision 10 recorded the owner's approval of revision 9, which folds in review round 5; the history is §12. Statements
 about how an original engine, format or tool behaves cite external sources
 (the Creation Kit and GECK wikis in their local dumps, xEdit's record
 definitions); a claim that could not be verified is marked **Phase 0:
@@ -511,7 +511,8 @@ these close the Phase 0 verify rows they name):
   *Apply Bashing Spell*, *Apply Sneaking Spell*, …) SHOULD cast the entry's
   spell on the subject the CK names when the triggering event happens, through
   `magic_effects::cast_spell` (`crates/scripting/src/magic_effects.rs`). Each
-  hook is its own catalog row; one not built is Pending with this ID.
+  hook is its own catalog row; one not built is Pending with this ID. The
+  unbuilt rows are tracked by #8153.
 - **PERK-HOOK-010.** The FO4 dialect's carry-weight (*Set Max Carry Weight*,
   10) and weapon-damage hooks MUST be composed at the same call sites as the
   other dialects' (`encumbrance.rs`, `combat.rs`) through PERK-DIA-002.
@@ -555,7 +556,9 @@ these close the Phase 0 verify rows they name):
   Blocked: hooks 1, 36 and 52 (#8139); 29, 61, 62, 64, 65 and 66 (#8140); 28, 41, 46 and 67 (#8141); 34, 37, 38,
   53 and 54 (#8142); 59 and 72 (#8143); 20 and 32 (#8144); 23 (#8145); 11 (#8146); 48 and 68 (#8147); 57 (#8148);
   47 (#8149); 51 (#8150); *Modify Recovered Health* (12), which the GECK runs on the natural healing rate, and
-  nothing regenerates Health (#8151).
+  nothing regenerates Health (#8151); the companion perception hooks 69, 70 and 71, which need compass enemy
+  markers and target and item highlighting (#8152). SNK-PERK-006 held those three Pending until the sneak
+  design's verify item V19 settled what they do.
 
 - **PERK-HOOK-013.** The experience hooks MUST be composed where the engine grants the experience they name.
   Fallout 4 *Mod Exp* (22), "Modifies all EXP earned by the perk owner" (FO4 CK entry-point template), and FO3 / FNV
@@ -848,7 +851,7 @@ catalog test passes. *Status: shipped, #6654 closed 2026-11-08.*
 PERK-SUB, PERK-HOOK-003 to -009 and -012. The activate legs need §10 Q5's
 surface; on its recommendation that is the `MessageBox` page, which exists at
 HEAD. Exit: §7.2 scenarios 4, 5, 7 and 8 pass; hook coverage and
-fireability published for FO3, FNV and Skyrim. *Status 2026-12-28: in progress (#6657).* Shipped: PERK-DIA-002/-003, PERK-SUB-001 (FO3/FNV, Skyrim), -002 and -003, PERK-HOOK-004 and -006, the repeat-shot half of PERK-HOOK-003, hooks 39 and 40 of PERK-HOOK-005 (`db042e899`), the activate entries of PERK-HOOK-007/-012 for FO3/FNV and Skyrim (unit test `activate_choice_runs_its_entry`), the live legs of §7.2 scenarios 7 (Concentrated Fire in `vats-targeting.sh`) and 8 (in `m65-robotics-expert.sh`, not in `perk-entry-points.sh`), and the coverage numbers in ROADMAP's M24.2 row. PERK-HOOK-014's seven with a calculation are composed. Open: what `perk.hooks pending` lists (PERK-HOOK-005's hook 3, PERK-HOOK-009, SNK-PERK-006's three and the unclassified Skyrim, FO4 and unauthored rows). Scenario 5 holds once no `FalloutNV.esm` hook is Pending: SNK-PERK-006's 69 to 71 remain (`vanilla_fnv_pending_hooks_are_the_known_ones`).
+fireability published for FO3, FNV and Skyrim. *Status: shipped, #6657 closed 2026-12-28.* Shipped: PERK-DIA-002/-003, PERK-SUB-001 (FO3/FNV, Skyrim), -002 and -003, PERK-HOOK-004 and -006, the repeat-shot half of PERK-HOOK-003, hooks 39 and 40 of PERK-HOOK-005 (`db042e899`), the activate entries of PERK-HOOK-007/-012 for FO3/FNV and Skyrim (unit test `activate_choice_runs_its_entry`), the live legs of §7.2 scenarios 7 (Concentrated Fire in `vats-targeting.sh`) and 8 (`perk-entry-points.sh activate`, which runs `m65-robotics-expert.sh`), PERK-HOOK-014's seven hooks with a calculation, and the coverage numbers in ROADMAP's M24.2 row. No `FalloutNV.esm` hook is Pending. Not built, and not part of the exit: PERK-HOOK-005's hook 3 (SHOULD), PERK-HOOK-009 (SHOULD, #8153), and the unclassified Skyrim, FO4 and unauthored rows.
 
 **Phase 4 — Fallout 4.** PERK-DIA-001/004/005, PERK-HOOK-008/010 and the FO4
 legs of PERK-HOOK-007/012. Exit: the FO4 siblings of scenarios 4 and 8 pass;
@@ -1029,3 +1032,4 @@ Each needs the project owner. The recommendation is the first option.
 | 18 | 2026-12-28 | Owner approved revision 17 | owner: approved |
 | 19 | 2026-12-28 | #6657: PERK-HOOK-014's hooks 2, 4, 25, 42, 43, 44 and 55 composed, each with what it does not cover. Hook 12 moved to Blocked (#8151): revision 17 described it as consumable restoration, and the GECK runs it on the natural healing rate, which the engine does not have | claude: revise |
 | 20 | 2026-12-28 | Owner approved revision 19 | owner: approved |
+| 21 | 2026-12-28 | #6657: the companion perception hooks 69, 70 and 71 added to PERK-HOOK-014's Blocked list (#8152); PERK-HOOK-009's unbuilt rows filed as #8153; Phase 3 recorded shipped, with §7.2 scenario 8's live leg run from `perk-entry-points.sh` | claude: revise |

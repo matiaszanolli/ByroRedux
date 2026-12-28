@@ -7,7 +7,8 @@
 #   3. Stand beside the robot facing it (`combat.approach`) under a Stealth Boy's Chameleon, so it is not
 #      detecting the player (`GetDetected` 0, the perk's target tab) and the interaction ray targets it.
 #   4. `input.press activate` raises the activate choice; `ui.answer 1` picks "Deactivate" (button 0 is the
-#      default activation); the robot reads `GetUnconscious` 1.
+#      default activation); the log shows the picked label and that its embedded script ran, and the robot
+#      reads `GetUnconscious` 1.
 #
 # Exits 77 when the FNV data is missing.
 set -euo pipefail
@@ -107,8 +108,11 @@ placed="melee range, under Chameleon"
 ask "input.press activate" >"$LOG_DIR/press.log"
 sleep 1
 ask "ui.answer 1" >"$LOG_DIR/answer.log"
-grep -Fqv "no message box is waiting" "$LOG_DIR/answer.log" || fail "no activate choice was offered: $(cat "$LOG_DIR/answer.log")"
+grep -Fq "with button 1" "$LOG_DIR/answer.log" || fail "no activate choice was offered: $(cat "$LOG_DIR/answer.log")"
 sleep 1
+picked="perk $ROBOTICS_EXPERT: picked activate choice \"Deactivate\" on entity $robot (ActivateChoiceRun { script: true"
+grep -Fq "$picked" "$LOG_DIR/session.stderr" \
+    || fail "the log does not show Deactivate picked on the robot with its script run: $(grep -F 'perk ' "$LOG_DIR/session.stderr" | tail -3)"
 unconscious="$(ask "obscript.cmd $robot 10f2" | grep -o '0x10f2 -> [0-9.]*' | awk '{print $3}')"
 [[ "$unconscious" == "1" ]] || fail "the robot is not unconscious after Deactivate: GetUnconscious=$unconscious; $(cat "$LOG_DIR/answer.log")"
 echo "smoke[m65-robotics-expert]: PASS -- Robotics Expert deactivated the robot from $placed"

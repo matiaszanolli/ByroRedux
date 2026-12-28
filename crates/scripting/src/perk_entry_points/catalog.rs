@@ -163,9 +163,9 @@ pub(super) const FALLOUT3_NV_HOOKS: &[Hook] = &[
     Hook { index: 66, name: "Has Unarmed Right Power Attack", state: HookState::Blocked { system: "unarmed special moves", owner: "#8140" }, subjects: Some(&[]) },
     Hook { index: 67, name: "VATS HelperChance", state: HookState::Blocked { system: "VATS perk events", owner: "#8141" }, subjects: Some(&[]) },
     Hook { index: 68, name: "Modify Item Damage", state: HookState::Blocked { system: "item wear", owner: "#8147" }, subjects: Some(&[]) },
-    Hook { index: 69, name: "Has Improved Detection", state: HookState::Pending { id: UNCLASSIFIED }, subjects: Some(&[]) },
-    Hook { index: 70, name: "Has Improved Spotting", state: HookState::Pending { id: UNCLASSIFIED }, subjects: Some(&[]) },
-    Hook { index: 71, name: "Has Improved Item Detection", state: HookState::Pending { id: UNCLASSIFIED }, subjects: Some(&[]) },
+    Hook { index: 69, name: "Has Improved Detection", state: HookState::Blocked { system: "enemy markers on the compass", owner: "#8152" }, subjects: Some(&[]) },
+    Hook { index: 70, name: "Has Improved Spotting", state: HookState::Blocked { system: "hostile-target highlighting", owner: "#8152" }, subjects: Some(&[]) },
+    Hook { index: 71, name: "Has Improved Item Detection", state: HookState::Blocked { system: "item highlighting", owner: "#8152" }, subjects: Some(&[]) },
     Hook { index: 72, name: "Adjust Explosion Radius", state: HookState::Blocked { system: "the player's explosions", owner: "#8143" }, subjects: Some(&["Weapon"]) },
     Hook { index: 73, name: "Reserved", state: HookState::Inert { source: "xEdit wbPERKEntryPoints names it 'Reserved'" }, subjects: Some(&["Weapon"]) },
 ];

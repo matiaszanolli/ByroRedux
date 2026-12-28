@@ -671,7 +671,7 @@ fn hook_metrics(index: &EsmIndex) -> HookMetrics {
 fn vanilla_hook_coverage_and_fireability() {
     let games = [
         ("Fallout3.esm", test_paths::fo3_data_dir(), (32, 42, 27, 20, 22)),
-        ("FalloutNV.esm", test_paths::fnv_data_dir(), (96, 143, 89, 50, 53)),
+        ("FalloutNV.esm", test_paths::fnv_data_dir(), (96, 143, 89, 53, 53)),
         ("Skyrim.esm", test_paths::skyrim_se_data_dir(), (123, 449, 114, 10, 66)),
     ];
     let mut wrong = Vec::new();
@@ -766,5 +766,5 @@ fn vanilla_fnv_pending_hooks_are_the_known_ones() {
             matches!(row.state, HookState::Pending { .. }).then_some(entry_point_index)
         })
         .collect();
-    assert_eq!(pending.into_iter().collect::<Vec<_>>(), [69, 70, 71]);
+    assert_eq!(pending.into_iter().collect::<Vec<_>>(), [0u8; 0]);
 }

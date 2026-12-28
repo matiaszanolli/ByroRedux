@@ -8,14 +8,17 @@
 #           2. `levelup perk` on Swift Learner is ACCEPTED (its Intelligence >= 4 is a
 #              `GetPermanentActorValue` condition the evaluator models);
 #           3. `perk.compose 9 100 player` shows the Swift Learner entry applied (100 -> 110;
-#              PERK-DX-001), and `perk.hooks inert` lists the GECK's Not Implemented hooks (PERK-DX-002).
+#              PERK-DX-001), and `perk.hooks inert` lists the GECK's Not Implemented hooks (PERK-DX-002);
+#           4. `perk.hooks pending` lists no hook a FalloutNV.esm perk authors (§7.2 scenario 5).
+#   activate  FNV, the §7.2 scenario 8 leg: Robotics Expert's activate choice on a Lucky 38 securitron.
+#           It runs `m65-robotics-expert.sh`, which owns that session.
 #   skyrim  Skyrim SE, HaltedStreamCamp01: take a perk with an Ability entry (Mara's Blessing,
 #           T02MaraReward) and `inspect` on the player shows its spell in `SpellList` exactly once —
 #           after taking it, and again after F5 / F9 (PERK-BODY-001/-002, PERK-DX-006).
 #
 # Both legs also assert the install summary line (PERK-DX-004) and that the engine did not panic.
 #
-# Usage: docs/smoke-tests/perk-entry-points.sh [fnv|skyrim]    (default: both)
+# Usage: docs/smoke-tests/perk-entry-points.sh [fnv|activate|skyrim]    (default: all three)
 set -euo pipefail
 # Measure the shipped game, not the installed mods (#8110).
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/fnv_data.sh"
@@ -157,8 +160,28 @@ run_fnv() {
     grep -Fq 'Adjust Range Penalty' "$LOG_DIR/fnv-hooks.log" \
         || fail "fnv: perk.hooks inert does not list Adjust Range Penalty: $(sed -n '1,4p' "$LOG_DIR/fnv-hooks.log")"
 
+    # §7.2 scenario 5 — what may still be Pending are hooks no FalloutNV.esm perk authors. The authored set
+    # is pinned by `vanilla_fnv_pending_hooks_are_the_known_ones`.
+    local unauthored=" 3 14 17 24 26 30 45 49 50 60 63 " index
+    debug_command 'perk.hooks pending' "$LOG_DIR/fnv-pending.log" || fail 'fnv: perk.hooks unavailable'
+    grep -Eq '\([0-9]+ pending\)' "$LOG_DIR/fnv-pending.log" \
+        || fail "fnv: perk.hooks pending gave no listing: $(sed -n '1,4p' "$LOG_DIR/fnv-pending.log")"
+    for index in $(sed -nE 's/^(byro> )? *([0-9]+) .*/\2/p' "$LOG_DIR/fnv-pending.log"); do
+        [[ "$unauthored" == *" $index "* ]] \
+            || fail "fnv: hook $index is Pending and FalloutNV.esm authors it (§7.2 scenario 5)"
+    done
+
     finish fnv
     echo "smoke[perk-entry-points]: PASS (fnv) -- one of Black Widow / Lady Killer refused naming GetIsSex; Swift Learner accepted; perk.compose 9 100 -> 110"
+}
+
+# ── Activate ───────────────────────────────────────────────────────────────────────────────────
+run_activate() {
+    local rc=0
+    docs/smoke-tests/m65-robotics-expert.sh || rc=$?
+    (( rc == 77 )) && return 77
+    (( rc == 0 )) || fail "activate: m65-robotics-expert.sh exited $rc"
+    echo "smoke[perk-entry-points]: PASS (activate)"
 }
 
 # ── Skyrim ─────────────────────────────────────────────────────────────────────────────────────
@@ -206,14 +229,15 @@ run_skyrim() {
     echo "smoke[perk-entry-points]: PASS (skyrim) -- PerkMara is in the player's SpellList once after taking T02MaraReward and after F5 / F9"
 }
 
-legs=("${@:-fnv skyrim}")
-[[ "${legs[0]}" == "fnv skyrim" ]] && legs=(fnv skyrim)
+legs=("$@")
+(( $# )) || legs=(fnv activate skyrim)
 status=0
 for leg in "${legs[@]}"; do
     case "$leg" in
         fnv) run_fnv || status=$? ;;
+        activate) run_activate || status=$? ;;
         skyrim) run_skyrim || status=$? ;;
-        *) echo "usage: $0 [fnv|skyrim]" >&2; exit 2 ;;
+        *) echo "usage: $0 [fnv|activate|skyrim]" >&2; exit 2 ;;
     esac
 done
 echo "artifacts: $LOG_DIR"

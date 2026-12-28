@@ -1104,7 +1104,7 @@ mod catalog {
     #[test]
     fn vanilla_fnv_hooks_without_a_calculation_are_blocked_on_an_owning_issue() {
         let state = |index| hook(PerkEntryPointDialect::Fallout3NV, index).unwrap().state;
-        for index in [1, 11, 12, 20, 23, 28, 29, 32, 34, 36, 37, 38, 41, 46, 47, 48, 51, 52, 53, 54, 57, 59, 61, 62, 64, 65, 66, 67, 68, 72] {
+        for index in [1, 11, 12, 20, 23, 28, 29, 32, 34, 36, 37, 38, 41, 46, 47, 48, 51, 52, 53, 54, 57, 59, 61, 62, 64, 65, 66, 67, 68, 69, 70, 71, 72] {
             let HookState::Blocked { owner, .. } = state(index) else { panic!("hook {index}: {:?}", state(index)) };
             assert!(owner.starts_with('#'), "hook {index} names an issue: {owner}");
         }
