@@ -300,6 +300,7 @@ pub(super) fn emit_particles(
                 fresnel_power: 5.0,
                 grayscale_to_palette_scale: 1.0,
                 is_water: false,
+                hair_pass: Default::default(),
             };
             // #781 / PERF-N4 — dedup material payload. One build + one
             // byte hash via `intern` (#4442 — the hash itself builds the

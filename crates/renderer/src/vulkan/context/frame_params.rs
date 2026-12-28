@@ -2669,6 +2669,7 @@ mod is_caustic_source_tests {
             shader_color: [0.0; 3],
             shader_float: 0.0,
             is_water: false,
+            hair_pass: Default::default(),
         }
     }
 
@@ -2803,6 +2804,7 @@ mod group_state_tests {
     //! cull (`two_sided`) or depth (`z_test`/`z_write`/`z_function`) state
     //! bleed across a state boundary onto the rest of a merged group.
     use super::*;
+    use crate::vulkan::pipeline::BlendGBuffer;
     use byroredux_core::ecs::components::RenderLayer;
 
     /// A baseline single-sided, depth-tested-and-written opaque batch.
@@ -2893,7 +2895,7 @@ mod group_state_tests {
             src: 10,
             dst: 6,
             wireframe: false,
-            preserve_opaque_gbuffer: false,
+            gbuffer: BlendGBuffer::Surface,
         };
         assert_ne!(group_state(&base), group_state(&blended));
 
@@ -2933,7 +2935,11 @@ mod group_state_tests {
                 src: 6,
                 dst: 0,
                 wireframe: false,
-                preserve_opaque_gbuffer: order_dependent_glass,
+                gbuffer: if order_dependent_glass {
+                    BlendGBuffer::PreserveOpaque
+                } else {
+                    BlendGBuffer::Surface
+                },
             },
             two_sided: true,
             render_layer: RenderLayer::Clutter,
@@ -2971,6 +2977,7 @@ mod needs_two_sided_blend_split_tests {
     //! The cases below are signed against the *material*, which is what the
     //! split has always actually been about.
     use super::*;
+    use crate::vulkan::pipeline::BlendGBuffer;
     use byroredux_core::ecs::components::RenderLayer;
 
     /// A two-sided blended batch. `order_dependent_glass` is the axis under
@@ -2982,7 +2989,11 @@ mod needs_two_sided_blend_split_tests {
                 src: 6,
                 dst: 0,
                 wireframe: false,
-                preserve_opaque_gbuffer: order_dependent_glass,
+                gbuffer: if order_dependent_glass {
+                    BlendGBuffer::PreserveOpaque
+                } else {
+                    BlendGBuffer::Surface
+                },
             },
             two_sided: true,
             render_layer: RenderLayer::Clutter,

@@ -8,6 +8,8 @@
 //! HOST→VERTEX|FRAGMENT|COMPUTE|DRAW_INDIRECT barrier and the water-caustic
 //! pre-clear — is unchanged from the pre-split `draw_frame`.
 
+use super::HairPass;
+use crate::vulkan::pipeline::BlendGBuffer;
 use super::super::descriptors::memory_barrier;
 use crate::vulkan::gpu_timers::TimerPass;
 use super::super::material::GpuMaterial;
@@ -914,6 +916,10 @@ impl VulkanContext {
         };
         if draw_cmd.alpha_blend {
             f |= INSTANCE_FLAG_ALPHA_BLEND;
+        }
+        // A split hair core is not blended, but its authored-test form reads
+        // the same texture alpha as its fringe.
+        if draw_cmd.alpha_blend || draw_cmd.hair_pass != HairPass::None {
             // #1653 — tells the fragment shader the diffuse carries
             // a GENUINE authored alpha channel. When clear (BC1 and
             // other alpha-less formats) the shader pins texColor.a
@@ -1122,7 +1128,13 @@ impl VulkanContext {
                 src: draw_cmd.src_blend,
                 dst: draw_cmd.dst_blend,
                 wireframe: draw_cmd.wireframe,
-                preserve_opaque_gbuffer: order_dependent_glass,
+                gbuffer: if draw_cmd.hair_pass == HairPass::Fringe {
+                    BlendGBuffer::HairFringe
+                } else if order_dependent_glass {
+                    BlendGBuffer::PreserveOpaque
+                } else {
+                    BlendGBuffer::Surface
+                },
             }
         } else {
             PipelineKey::Opaque {
@@ -1318,7 +1330,7 @@ impl VulkanContext {
                 src,
                 dst,
                 wireframe,
-                preserve_opaque_gbuffer,
+                gbuffer,
             } = batch.pipeline_key
             {
                 // Normalize cache key against the device-cap gate so a
@@ -1330,7 +1342,7 @@ impl VulkanContext {
                     src,
                     dst,
                     wireframe,
-                    preserve_opaque_gbuffer,
+                    gbuffer,
                 ));
             }
         }
@@ -1347,7 +1359,7 @@ impl VulkanContext {
             // the borrow on `scratch.blend_seen_scratch` before calling
             // `get_or_create_blend_pipeline` (which takes `&mut self`
             // and would re-borrow scratch via the cache field).
-            let missing: Vec<(u8, u8, bool, bool)> = self
+            let missing: Vec<(u8, u8, bool, crate::vulkan::pipeline::BlendGBuffer)> = self
                 .scratch
                 .blend_seen_scratch
                 .iter()
@@ -1355,24 +1367,24 @@ impl VulkanContext {
                 .copied()
                 .collect();
             let mut created = 0usize;
-            for (src, dst, wireframe, preserve_opaque_gbuffer) in missing {
+            for (src, dst, wireframe, gbuffer) in missing {
                 let variant_t0 = Instant::now();
                 match self.get_or_create_blend_pipeline(
                     src,
                     dst,
                     wireframe,
-                    preserve_opaque_gbuffer,
+                    gbuffer,
                 ) {
                     Ok(_) => created += 1,
                     Err(e) => log::error!(
                         "Failed to create blend pipeline (src={src}, dst={dst}, \
-                         preserve_opaque_gbuffer={preserve_opaque_gbuffer}): {e}; \
+                         gbuffer={gbuffer:?}): {e}; \
                          draws using this combo will fall back to opaque pipeline"
                     ),
                 }
                 log::info!(
                     "Blend pipeline src={src} dst={dst} wireframe={wireframe} \
-                     preserve_opaque_gbuffer={preserve_opaque_gbuffer}: {:.3} ms",
+                     gbuffer={gbuffer:?}: {:.3} ms",
                     variant_t0.elapsed().as_secs_f64() * 1000.0,
                 );
             }

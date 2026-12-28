@@ -777,7 +777,7 @@ pub(super) unsafe fn destroy_render_pass_pipelines(
     pipeline: &mut vk::Pipeline,
     pipeline_early: &mut vk::Pipeline,
     pipeline_wireframe: &mut Option<vk::Pipeline>,
-    blend_pipeline_cache: &mut rustc_hash::FxHashMap<(u8, u8, bool, bool), vk::Pipeline>,
+    blend_pipeline_cache: &mut rustc_hash::FxHashMap<(u8, u8, bool, crate::vulkan::pipeline::BlendGBuffer), vk::Pipeline>,
 ) {
     // SAFETY: this is the whole body of the `unsafe fn`; each operation in it is
     // covered by the caller contract documented on the function.

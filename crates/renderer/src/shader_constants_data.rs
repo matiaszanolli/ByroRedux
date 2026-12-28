@@ -2162,6 +2162,8 @@ pub const MAT_FLAG_HAIR: u32 = 1 << 25;
 /// shows through its broken windows). The froxel sun ray passes through it.
 /// See `material_flag::DAYLIGHT_BACKDROP`.
 pub const MAT_FLAG_DAYLIGHT_BACKDROP: u32 = 1 << 26;
+/// M57 — see `material_flag::HAIR_ENGINE_CORE`.
+pub const MAT_FLAG_HAIR_ENGINE_CORE: u32 = 1 << 27;
 /// M57 — coverage below which the hair debug views cut a card's texel: the
 /// design's core threshold, 90 / 255.
 pub const HAIR_VIEW_MIN_COVERAGE: f32 = 90.0 / 255.0;
@@ -3699,6 +3701,7 @@ pub const SHADER_DEFINES: &[HeaderLine] = &[
     shader_define!(Uint MAT_FLAG_BACK_LIGHTING),
     shader_define!(Uint MAT_FLAG_LAMBERTIAN_REFERENCE),
     shader_define!(Uint MAT_FLAG_HAIR),
+    shader_define!(Uint MAT_FLAG_HAIR_ENGINE_CORE),
     shader_define!(Uint MAT_FLAG_DAYLIGHT_BACKDROP),
     shader_define!(Float HAIR_VIEW_MIN_COVERAGE),
     shader_define!(Uint MAT_FLAG_MSN_HAS_AUTHORED_Z),

@@ -430,7 +430,7 @@ impl VulkanContext {
             name: "blend_seen_scratch",
             len: self.scratch.blend_seen_scratch.len(),
             capacity: self.scratch.blend_seen_scratch.capacity(),
-            elem_size_bytes: size_of::<(u8, u8, bool, bool)>(),
+            elem_size_bytes: size_of::<(u8, u8, bool, crate::vulkan::pipeline::BlendGBuffer)>(),
         });
         if let Some(water) = &self.water {
             let (len, capacity) = water.param_scratch_telemetry();

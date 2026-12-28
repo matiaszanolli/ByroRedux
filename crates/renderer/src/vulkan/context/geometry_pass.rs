@@ -4,6 +4,7 @@
 //! single `unsafe` scope, barrier order, and recording order are
 //! unchanged from the pre-split `draw_frame`.
 
+use crate::vulkan::pipeline::BlendGBuffer;
 use super::super::gpu_timers::GeometryTimerPhase;
 use crate::vulkan::gpu_timers::TimerPass;
 use super::super::pipeline::{PipelineKey, default_depth_compare_op, depth_compare_op};
@@ -193,7 +194,7 @@ impl VulkanContext {
                     src: u8::MAX,
                     dst: u8::MAX,
                     wireframe: false,
-                    preserve_opaque_gbuffer: false,
+                    gbuffer: BlendGBuffer::Surface,
                 },
                 // `Option` so the first batch always emits an explicit
                 // `cmd_set_depth_bias` rather than relying on the
@@ -441,7 +442,7 @@ impl VulkanContext {
                         src,
                         dst,
                         wireframe,
-                        preserve_opaque_gbuffer,
+                        gbuffer,
                     } => {
                         // Always present after the pre-population
                         // pass above. If creation failed earlier we
@@ -452,7 +453,7 @@ impl VulkanContext {
                         let wireframe = wireframe && self.device_caps.fill_mode_non_solid_supported;
                         *self
                             .blend_pipeline_cache
-                            .get(&(src, dst, wireframe, preserve_opaque_gbuffer))
+                            .get(&(src, dst, wireframe, gbuffer))
                             .unwrap_or(&self.pipeline)
                     }
                 };

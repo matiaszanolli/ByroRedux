@@ -159,6 +159,7 @@ pub(crate) fn cmd(alpha_blend: bool, is_decal: bool, two_sided: bool) -> DrawCom
         fresnel_power: 5.0,
         grayscale_to_palette_scale: 1.0,
         is_water: false,
+        hair_pass: Default::default(),
     }
 }
 

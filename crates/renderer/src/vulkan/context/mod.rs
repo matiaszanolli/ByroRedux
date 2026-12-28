@@ -361,7 +361,7 @@ struct ScratchBuffers {
     /// at the top of the walk; capacity persists across frames for
     /// amortized churn-free reuse. #1259 / PERF-D3-NEW-04.
     /// #3061 — `FxHashSet`, the per-frame half of `blend_pipeline_cache`.
-    blend_seen_scratch: FxHashSet<(u8, u8, bool, bool)>,
+    blend_seen_scratch: FxHashSet<(u8, u8, bool, crate::vulkan::pipeline::BlendGBuffer)>,
     /// Persistent scratch buffer reused across frames to stage the live
     /// high-water `GpuTerrainTile` prefix before upload. Same amortization
     /// pattern as `gpu_instances_scratch`; fresh `Vec::collect()` every
@@ -1347,7 +1347,7 @@ pub struct VulkanContext {
     /// dropped from the key (same dynamic-CULL_MODE rationale as the
     /// opaque pipeline) — halves the cache size and removes a redundant
     /// `cmd_bind_pipeline` per `two_sided` flip in the alpha-blend pass.
-    /// Cache key: `(src, dst, wireframe, preserve_opaque_gbuffer)`. The
+    /// Cache key: `(src, dst, wireframe, gbuffer)`. The
     /// wireframe boolean was added under #869 — entries are independent
     /// per polygon mode so a blend material with `NiWireframeProperty`
     /// gets its own pipeline. The final axis isolates refractive glass,
@@ -1359,7 +1359,7 @@ pub struct VulkanContext {
     /// batch per frame; the key is four engine-derived material bits with a
     /// tiny bounded domain, so there is nothing for SipHash's HashDoS
     /// resistance to protect.
-    blend_pipeline_cache: FxHashMap<(u8, u8, bool, bool), vk::Pipeline>,
+    blend_pipeline_cache: FxHashMap<(u8, u8, bool, crate::vulkan::pipeline::BlendGBuffer), vk::Pipeline>,
     pipeline_layout: vk::PipelineLayout,
     /// Mesh handle for the unit XY quad used by the CPU particle billboard
     /// path (#401). Emitter entities push one DrawCommand per live particle
@@ -1472,13 +1472,13 @@ impl VulkanContext {
         src: u8,
         dst: u8,
         wireframe: bool,
-        preserve_opaque_gbuffer: bool,
+        gbuffer: pipeline::BlendGBuffer,
     ) -> Result<vk::Pipeline> {
         // Downgrade wireframe → fill if the device doesn't support
         // `vk::PolygonMode::LINE`. #869 — Oblivion vanilla ships zero
         // wireframe meshes so the fallback is invisible to content.
         let wireframe = wireframe && self.device_caps.fill_mode_non_solid_supported;
-        let key = (src, dst, wireframe, preserve_opaque_gbuffer);
+        let key = (src, dst, wireframe, gbuffer);
         if let Some(&pipe) = self.blend_pipeline_cache.get(&key) {
             return Ok(pipe);
         }
@@ -1493,7 +1493,7 @@ impl VulkanContext {
             src,
             dst,
             wireframe,
-            preserve_opaque_gbuffer,
+            gbuffer,
         )?;
         self.blend_pipeline_cache.insert(key, pipe);
         Ok(pipe)
@@ -1888,6 +1888,7 @@ mod draw_command_tests {
             fresnel_power: 4.6,
             grayscale_to_palette_scale: 0.27,
             is_water: false,
+            hair_pass: Default::default(),
         }
     }
 
@@ -2114,8 +2115,8 @@ mod rigid_history_hasher_tests {
         // Probed once per skinned entity or blend batch per frame (#3045, #3061).
         let _: &FxHashSet<EntityId> = &scratch.skin_dispatch_seen_scratch;
         let _: &FxHashSet<EntityId> = &scratch.skin_built_this_frame_scratch;
-        let _: &FxHashSet<(u8, u8, bool, bool)> = &scratch.blend_seen_scratch;
-        let _: &FxHashMap<(u8, u8, bool, bool), vk::Pipeline> = &ctx.blend_pipeline_cache;
+        let _: &FxHashSet<(u8, u8, bool, crate::vulkan::pipeline::BlendGBuffer)> = &scratch.blend_seen_scratch;
+        let _: &FxHashMap<(u8, u8, bool, crate::vulkan::pipeline::BlendGBuffer), vk::Pipeline> = &ctx.blend_pipeline_cache;
         let _: &FxHashSet<EntityId> = &skin.failed_skin_slots;
         let _: &FxHashSet<EntityId> = &skin.failed_skin_blas;
         // Probed once per draw command per frame by `draw.rs` (#3061).

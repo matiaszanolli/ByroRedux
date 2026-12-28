@@ -1436,6 +1436,22 @@ pub fn classify_pbr_keyword_routed(inputs: PbrClassifierInputs<'_>) -> (PbrMater
 }
 
 impl Material {
+    /// The coverage at which this material's hair cards turn solid: the
+    /// authored alpha-test reference when the test is on and the reference is
+    /// above 0, the engine constant otherwise (HAIR-EDGE-003,
+    /// `docs/engine/hair-shading.md` § Core threshold).
+    pub fn hair_core_threshold(&self) -> crate::ecs::components::hair::HairCoreThreshold {
+        let authored = self.alpha_test && self.alpha_threshold > 0.0;
+        crate::ecs::components::hair::HairCoreThreshold {
+            value: if authored {
+                self.alpha_threshold
+            } else {
+                crate::ecs::components::hair::HAIR_ENGINE_CORE_THRESHOLD
+            },
+            authored,
+        }
+    }
+
     /// Apply source-format-independent optical behavior without disturbing the
     /// material's authored texture paths, UVs, alpha state, tints, or flags.
     pub fn apply_surface_behavior(&mut self, behavior: SurfaceBehavior) {
