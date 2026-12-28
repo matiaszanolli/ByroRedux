@@ -1,6 +1,6 @@
 # Game UI Integration — Product Requirements
 
-**Status**: ACTIVE (2026-12-27). Revision 21 records the answers to the Phase 0 items #6826 held (§9.1; not yet approved by the owner). Revision 20 corrects the New Vegas HUD colour key (GUI-HUD-006, not yet approved by the owner). Revision 19 records that Fallout 4's font classes now draw from its font libraries (§3.1 row 6); revision 18 folded in review round 7's findings on claims about HEAD; the history is §12. Statements about
+**Status**: ACTIVE (2026-12-28). Revision 22 records Phase 5 closed. Revision 21 records the answers to the Phase 0 items #6826 held (§9.1; not yet approved by the owner). Revision 20 corrects the New Vegas HUD colour key (GUI-HUD-006, not yet approved by the owner). Revision 19 records that Fallout 4's font classes now draw from its font libraries (§3.1 row 6); revision 18 folded in review round 7's findings on claims about HEAD; the history is §12. Statements about
 how an original engine, file format or tool behaves cite external sources
 (the Creation Kit / GECK / CS wikis, xEdit's record definitions, Autodesk's
 Scaleform documentation, the Ruffle project); a claim that could not be
@@ -133,7 +133,7 @@ What is not built yet, re-measured at HEAD on 2026-12-13:
 | 2 | Host behaviour | Every catalog method carries its Phase 0 class, and calls are classed live (`ui.host`). The drivers that serve H1 calls are, in `byroredux/src/`, `scaleform_dialogue.rs`, `scaleform_messagebox.rs`, `scaleform_items.rs` (Skyrim inventory, container and barter), `scaleform_rest.rs` (Skyrim Sleep/Wait), `scaleform_loading.rs` (Skyrim Loading Menu), `scaleform_console.rs` and `scaleform_fo4_container.rs`; the HUD driver installs response handlers (`scaleform_hud.rs`). The live H1 observation is in the [ROADMAP M48 row](../../ROADMAP.md#tier-7--deep-gameplay-systems), and the menus still without a feed are #7042. H1 coverage per game is not measured or published (GUI-HOST-002, -005, -006, GUI-EVT-004; Phase 3) |
 | 3 | FO3 / FNV `-s` strings | `&-sName;` entities are not resolved: `expand_entity` (`crates/menuxml/src/parse.rs`) returns a name with a capital letter as the bare text `-sName`, and a name with none becomes `0` (read from the code; GUI-FONT-005, Phase 3). The MenuXml drivers write English labels over some of the tiles that carry them. Literal text: `menuxml_recipe.rs`, `menuxml_barter.rs`, `menuxml_container.rs`, `menuxml_inventory.rs` and `menuxml_vats.rs` always, and `menuxml_quantity.rs` when the text is empty or starts with `-s`. `UiLabels` words, which are English where the load order authors no matching `GMST`: `menuxml_level_up.rs` and `menuxml_rest.rs` |
 | 4 | UI frame cost | `--bench-frames` output has one combined `ui_ms` (`byroredux/src/app_events/harness.rs`), whose timer also covers video and loading-screen ticks. There is no per-menu figure and nothing is published (GUI-OPS-003, -004; Phase 3's exit) |
-| 5 | Race menu | `Game.ShowRaceMenu()` opens the native race and sex page (`Effect::ShowRaceMenu`, GUI-PAGE-002); Fallout 4's other modes lower to `Effect::ShowAppearanceMenu` (`crates/scripting/src/translate/effects/model.rs`), which opens no editor (GUI-PAGE-003). Phase 5's exit, scenario 9 on Skyrim SE and FNV, is open (#6667) |
+| 5 | Race menu | `Game.ShowRaceMenu()` opens the native race and sex page (`Effect::ShowRaceMenu`, GUI-PAGE-002); Fallout 4's other modes lower to `Effect::ShowAppearanceMenu` (`crates/scripting/src/translate/effects/model.rs`), which opens no editor (GUI-PAGE-003). Phase 5's exit, scenario 9 on Skyrim SE and FNV, holds (#6667) |
 | 6 | Wave 2 | Fallout 4's AS3 extensions and font classes, and Fallout 3 and Oblivion beyond the menus already served (Phase 6, #6668). Fallout 4's text-field classes (`$MAIN_Font_Bold`) draw from its `fontconfig.txt` libraries (2026-12-14, GUI-FONT-001). Already running on Fallout 4: its menu open and close events (`crates/scripting/src/fragment/menu_events.rs`) and its installed ContainerMenu movie (`byroredux/src/scaleform_fo4_container.rs`) |
 | 7 | HUD colour | The FO3 / FNV meters and compass take their game's HUD colour from the default INI. The player's choice in `FalloutPrefs.ini` is not read, and the authored `<systemcolor>` traits are not followed (GUI-HUD-006; no §9 phase names it, #6665 carries it) |
 | 8 | HUD drawn under a modal | The frame loop decides by menu type, not from the flags table as GUI-REG-003 requires; the tables have no draw column. The gameplay HUD is not drawn under item menus (the MenuXml inventory, container, barter, recipe, VATS and Oblivion item documents, Skyrim's item movies and Fallout 4's container movie) or under the Fallout pause and level-up documents. It is drawn under dialogue, message boxes, sleep/wait and native pages (`byroredux/src/app_frame.rs`, `app_frame/ui_overlay.rs`, `MenuState::is_items_menu`; #7430) |
@@ -502,7 +502,7 @@ methods:
   open in the registry until the player accepts. The vanilla quest advances
   differently per caller (§9.1,
   [caller table](../data/game-ui/race-menu-caller-wait.tsv)). **Phase 0:
-  verify** whether the original call returns before its menu closes (#6667),
+  verify** whether the original call returns before its menu closes (#7430),
   settled by observing the original or an external source: the vanilla callers
   read so far either work if it does or say nothing, and none tells a
   blocking call from a non-blocking one. The CK and GECK pages
@@ -880,7 +880,7 @@ conditions pass, with Fallout 4 and Starfield (VMAD v6) bindings ungated until t
 | Oblivion / FO3 / FNV menu flags and unnamed menu codes (GUI-REG-004 / -006) | Undocumented in every source read; the engine default stands. Skyrim and Fallout 4 menus with no sourced flags are in the same state. | #7430 |
 | Skyrim LE: exported `.gfx` menus | External images and path resolution; LE is in scope (§7.1). | #8128 |
 | FO3 default setting text (GUI-FONT-005) | No documented list of FO3's game settings found; FNV's is the GECK list. | #6665 |
-| Whether `ShowRaceMenu` returns before its menu closes, on every game (GUI-PAGE-002) | No script found tells the two apart. | #6667 |
+| Whether `ShowRaceMenu` returns before its menu closes, on every game (GUI-PAGE-002) | No script found tells the two apart. | #7430 |
 
 **Phase 1 — Registry and stack.** GUI-REG-001…011, GUI-PAGE-001,
 GUI-EVT-005/006, GUI-OPS-001, GUI-OPS-005. Exit: scenarios 2, 3 and 10
@@ -914,7 +914,8 @@ coverage is published for both.
 
 **Phase 5 — Race menu.** GUI-PAGE-002/003/007 per Q4. Exit: scenario 9 passes
 on Skyrim SE and FNV, and the MQ101 Known Issue is closed in ROADMAP.
-**Open** (#6667): §3.1 row 5.
+**Closed** (#6667): scenario 9 and the floor of scenario 1 pass; the call's return timing
+stays a verify (#7430).
 
 **Phase 6 — Wave 2.** Fallout 4 (GUI-GFX-002, GUI-EVT-001/002), Fallout 3,
 Oblivion. Exit: scenario 8 passes, and every metric of §8 is published for
@@ -1100,3 +1101,4 @@ Each needs the project owner. The recommendation is the first option.
 | 19 | 2026-12-14 | §3.1 row 6: Fallout 4's text-field font classes are mapped from `fontconfig.txt` (GUI-FONT-001, #6668); no requirement changes | — |
 | 20 | 2026-12-25 | #8111: GUI-HUD-006, §6 row 7 and its §9.1 row give New Vegas its own HUD colour key (`uHUDColor`, amber) in place of Fallout 3's three, and record that the FO3 / FNV meters and compass are now tinted (#8107) | claude: revise |
 | 21 | 2026-12-27 | #6826: §6 rows 7 and 9 answered; the `call` callback measured at runtime; the `provisional:` extension rows marked unsupported; `ToggleFavorite` cataloged; the Skyrim LE `.gfx` menus moved to #8128 | — |
+| 22 | 2026-12-28 | Phase 5 closed (#6667): §3.1 row 5 and §9 record that scenario 9 and the floor of scenario 1 pass; the `ShowRaceMenu` return-timing verify moves to #7430; no requirement changes | — |

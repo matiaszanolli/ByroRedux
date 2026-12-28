@@ -636,9 +636,9 @@ performance finding. The measured knob table is in
   2026-09-13), when the race menu auto-accepted. `ShowRaceMenu` now opens the
   native race and sex page ([ui.md](docs/engine/ui.md#race-menu-gui-page-002--003));
   `Fragment_11`'s `AddRaceSpells()` lowers onto the player's RACE `SPLO` set (#4415,
-  `9813af435`). Race menu is now interactive (M48 Phase 5, #6667); smoke gate
-  `m48-race-menu.sh` verifies `ui.menus` lists `RaceSex Menu` open on native
-  surface, `ui.close` accepts it, and quest state advances.
+  `9813af435`). M48 Phase 5 is closed (#6667): `m48-race-menu.sh` passes on
+  Skyrim SE and FNV. The menu stays open until accepted, the quest keeps
+  running (FNV `VCG01` reaches stage 40 while the menu is up).
 - [ ] **Not yet checked on screen** (*tracked here only*): the tree stand-in's whole-plant billboard (`50abc1c22`) and per-blade grass root angles (`0392c0d1e`).
 - [ ] **Scripted `Disable()` takes effect on the next cell load.** Live disable
   needs per-placement GPU and physics teardown. Scripted `Enable()` builds disabled
