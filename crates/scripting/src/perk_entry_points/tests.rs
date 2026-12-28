@@ -557,12 +557,12 @@ fn skyrim_weapon_tab_reads_the_lent_base_form() {
 /// the fail-closed gates rather than reading "no skill" from an empty table, and Oblivion's 109 is
 /// another function altogether.
 #[test]
-fn is_weapon_skill_type_is_modeled_on_fallout_alone() {
+fn is_weapon_skill_type_is_modeled_where_a_decode_names_the_skill() {
     let weapon_cond = is_skill(MELEE_WEAPONS);
     for (game, modeled) in [
         (GameKind::Fallout3NV, true),
         (GameKind::Oblivion, false),
-        (GameKind::Skyrim, false),
+        (GameKind::Skyrim, true),
         (GameKind::Fallout4, false),
         (GameKind::Fallout76, false),
         (GameKind::Starfield, false),
@@ -1135,7 +1135,28 @@ mod catalog {
         assert_eq!(subjects(0), Some(&["Weapon", "Target"][..]));
         assert_eq!(subjects(22), Some(&[][..]), "Get Max Carry Weight has the perk owner alone");
         assert_eq!(subjects(17), Some(&["Item"][..]));
-        assert_eq!(hook(PerkEntryPointDialect::Skyrim, 0).unwrap().subjects, None, "unsourced until PERK-SUB-001");
+    }
+
+    /// Skyrim's are UESP's "Condition Types" column of *Skyrim Mod:Mod File Format/PERK*.
+    #[test]
+    fn skyrim_tab_subjects_come_from_uesp() {
+        let subjects = |index| hook(PerkEntryPointDialect::Skyrim, index).unwrap().subjects;
+        assert_eq!(subjects(0), Some(&["Weapon", "Target"][..]));
+        assert_eq!(subjects(8), Some(&["Target"][..]), "Mod Buy Prices runs on the merchant");
+        assert_eq!(subjects(10), Some(&[][..]), "Get Max Carry Weight has the perk owner alone");
+        assert_eq!(subjects(76), Some(&["Item"][..]));
+    }
+
+    /// PERK-SUB-001: every Consumed FO3 / FNV and Skyrim hook lists its tab subjects.
+    #[test]
+    fn every_consumed_hook_lists_its_tab_subjects() {
+        for dialect in [PerkEntryPointDialect::Fallout3NV, PerkEntryPointDialect::Skyrim] {
+            for row in hooks(dialect) {
+                if matches!(row.state, HookState::Consumed { .. }) {
+                    assert!(row.subjects.is_some(), "{dialect:?} hook {} {}", row.index, row.name);
+                }
+            }
+        }
     }
 }
 

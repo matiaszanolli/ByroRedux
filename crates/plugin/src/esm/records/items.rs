@@ -26,6 +26,9 @@ const WEAP_DNAM_ATTACK_MULT: usize = 60;
 const WEAP_DNAM_AP_COST: usize = 68;
 const WEAP_DNAM_SHOTS_PER_SEC: usize = 88;
 const WEAP_DNAM_SKILL: usize = 104;
+/// Skyrim's `DNAM` "Skill", an `i32` actor-value code, -1 for none (xEdit `wbDefinitionsTES5.pas`
+/// `wbInteger('Skill', itS32, wbSkillEnum)`; UESP *Skyrim Mod:Mod File Format/WEAP* `4C:Skill`).
+const SKYRIM_WEAP_DNAM_SKILL: usize = 76;
 
 /// How a FO3 / FNV weapon attacks, from `WEAP` `DNAM` (xEdit `wbDefinitionsFNV.pas` / `wbDefinitionsFO3.pas`):
 /// the attack animation group and the inputs that time one attack.
@@ -298,8 +301,9 @@ pub enum ItemKind {
         /// The actor-value code of the skill the weapon uses: FO3/FNV `DNAM`
         /// offset 104, an `i32` (xEdit `Skill`, `wbActorValueEnum`). FalloutNV.esm
         /// holds 34 Energy Weapons, 35 Explosives, 38 Melee Weapons, 41 Guns and
-        /// 45 Unarmed among others. `None` on games whose layout is not decoded,
-        /// and on a record too short to carry it.
+        /// 45 Unarmed among others. Skyrim holds it at offset 76 (6 One Handed,
+        /// 7 Two Handed, 8 Archery; -1, for none, reads `None`). `None` on games
+        /// whose layout is not decoded, and on a record too short to carry it.
         skill_actor_value: Option<u32>,
         /// Min spread (radians).
         min_spread: f32,
@@ -687,10 +691,13 @@ pub fn parse_weap(
             // Animation Type, the index `SkyrimSE.exe` keys the sneak-attack multiplier on
             // (`0x14028c410`). Player-archery BOW-DRW-003 adds the Speed at offset 4 (xEdit `Animation
             // Type`, `unused[3]`, `Speed`, `Reach`; UESP *Skyrim Mod:Mod File Format/WEAP* `04:Speed`), which
-            // a bow's draw time divides by. The rest of the struct (reach, …) is not decoded here.
+            // a bow's draw time divides by. PERK-SUB-003 adds the skill, which `IsWeaponSkillType` reads. The
+            // rest of the struct (reach, …) is not decoded here.
             b"DNAM" if matches!(game, GameKind::Skyrim) => {
                 anim_type = sub.data.first().copied().unwrap_or(0);
                 speed = byroredux_core::bytes::le_f32_at(&sub.data, 4).unwrap_or(0.0);
+                skill_actor_value = byroredux_core::bytes::le_u32_at(&sub.data, SKYRIM_WEAP_DNAM_SKILL)
+                    .and_then(|skill| u32::try_from(skill as i32).ok());
             }
             // FO4 WEAP DNAM is a packed, unaligned 132-byte structure. Keep
             // the game-specific byte layout here at the parser boundary and
@@ -2398,6 +2405,7 @@ mod tests {
         assert_eq!((equip_type, skill_actor_value), (3, Some(38)));
         // Another game's DNAM has another layout: the same bytes mean nothing there.
         dnam[104..108].copy_from_slice(&38i32.to_le_bytes());
+        dnam[76..80].copy_from_slice(&(-1i32).to_le_bytes());
         let skyrim = parse_weap(0x100, &[sub(b"DNAM", &dnam)], GameKind::Skyrim, &None);
         assert!(matches!(skyrim.kind, ItemKind::Weapon { skill_actor_value: None, .. }));
     }
@@ -3730,5 +3738,21 @@ mod tests {
             panic!("expected Weapon kind");
         };
         assert_eq!(anim_type, 2);
+    }
+
+    /// PERK-SUB-003 — Skyrim's `DNAM` offset 76 is the weapon's skill: 6 (One Handed) on a sword, and no skill
+    /// for -1 or on a record too short to carry it.
+    #[test]
+    fn skyrim_weap_dnam_carries_the_skill() {
+        let parse = |dnam: &[u8]| match parse_weap(0x12EB7, &[sub(b"DNAM", dnam)], GameKind::Skyrim, &None).kind {
+            ItemKind::Weapon { skill_actor_value, .. } => skill_actor_value,
+            _ => panic!("expected Weapon kind"),
+        };
+        let mut dnam = vec![0u8; 100];
+        dnam[76..80].copy_from_slice(&6i32.to_le_bytes());
+        assert_eq!(parse(&dnam), Some(6));
+        assert_eq!(parse(&dnam[..79]), None, "too short");
+        dnam[76..80].copy_from_slice(&(-1i32).to_le_bytes());
+        assert_eq!(parse(&dnam), None, "no skill");
     }
 }

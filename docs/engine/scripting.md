@@ -358,7 +358,8 @@ zero decode mismatches on FalloutNV / Fallout3 / Skyrim):
   would give every weapon the bonus. Equipped weapons are not entities, so the
   weapon-damage and Damage Threshold compositions lend the attacker's weapon base
   form to a scratch entity (`WeaponSubject`) for one composition, which answers
-  `IsWeaponSkillType`, `IsInList`, `GetIsID` and `HasKeyword`; a bare-handed actor
+  `IsWeaponSkillType` (FO3, New Vegas and Skyrim, whose `WEAP` `DNAM` names the
+  skill), `IsInList`, `GetIsID` and `HasKeyword`; a bare-handed actor
   lends `Fists` (`0x1F4`), and a creature's natural attack has no subject. On the
   Damage Threshold hooks the target tab is supplied too: on hook 56, whose owner is
   the actor hit, it names the attacker. Weapon tabs on any other hook stay

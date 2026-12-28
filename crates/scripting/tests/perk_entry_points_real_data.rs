@@ -20,7 +20,7 @@ use byroredux_scripting::condition::is_modeled;
 use byroredux_scripting::perk_entry_points::{
     hook, HookState,
 
-    compose_damage_threshold, compose_entry_point, compose_entry_point_traced, compose_outgoing_damage, fnv,
+    compose_damage_threshold, compose_entry_point, compose_entry_point_traced, compose_outgoing_damage, compose_sneak_attack_mult, fnv,
     install_perk_entry_points, PerkEntryTable,
 };
 
@@ -347,6 +347,36 @@ fn vanilla_skyrim_weapon_conditioned_perks_compose() {
     assert_eq!(compose_outgoing_damage(&world, attacker, target, 10.0), 10.0, "Armsman, another weapon");
 }
 
+/// PERK-SUB-003 on the real records: `Backstab` (hook 18) tests `IsWeaponSkillType` One Handed (actor value 6)
+/// on its weapon tab, which reads the skill Skyrim's `WEAP` `DNAM` carries.
+#[test]
+#[ignore = "needs Skyrim.esm on disk"]
+fn vanilla_skyrim_weapon_skill_perks_compose() {
+    const ONE_HANDED: u32 = 6;
+    const ARCHERY: u32 = 8;
+    let Some(index) = master_index(test_paths::skyrim_se_esm()) else {
+        common::require_or_skip("Skyrim.esm", &test_paths::skyrim_se_esm().display());
+        return;
+    };
+    let weapon_of_skill = |wanted: u32| {
+        index
+            .items
+            .values()
+            .filter(|item| {
+                matches!(item.kind, byroredux_plugin::esm::records::ItemKind::Weapon { skill_actor_value, .. } if skill_actor_value == Some(wanted))
+            })
+            .map(|item| item.form_id)
+            .min()
+            .unwrap_or_else(|| panic!("a vanilla weapon of skill {wanted}"))
+    };
+    let (mut world, attacker, target) = combat_world(&index, &[(perk_id(&index, "Backstab"), 1)]);
+    equip(&mut world, attacker, weapon_of_skill(ONE_HANDED));
+    let out = compose_sneak_attack_mult(&world, attacker, target, 3.0);
+    assert!((out - 6.0).abs() < 1e-3, "Backstab, a one-handed weapon: {out}");
+    equip(&mut world, attacker, weapon_of_skill(ARCHERY));
+    assert_eq!(compose_sneak_attack_mult(&world, attacker, target, 3.0), 3.0, "Backstab, a bow");
+}
+
 /// Skyrim condition 214 (`HasMagicEffect`) on the real records: `TGNightingaleShadowPerk`'s first entry authors it on
 /// the Nightingale shadow effect (`TGNightingaleShadowFFSelf`, 0x17121) as its one condition. It is modelled on Skyrim
 /// and reads the owner's active effects. (The entry's hook, 69, has no composer yet, so this reads the parsed
@@ -571,7 +601,7 @@ fn vanilla_hook_coverage_and_fireability() {
     let games = [
         ("Fallout3.esm", test_paths::fo3_data_dir(), (28, 42, 23, 10, 22)),
         ("FalloutNV.esm", test_paths::fnv_data_dir(), (76, 143, 69, 13, 53)),
-        ("Skyrim.esm", test_paths::skyrim_se_data_dir(), (123, 449, 112, 10, 66)),
+        ("Skyrim.esm", test_paths::skyrim_se_data_dir(), (123, 449, 114, 10, 66)),
     ];
     let mut wrong = Vec::new();
     for (master, dir, (consumed, live, fireable, classified, authored)) in games {
@@ -592,4 +622,55 @@ fn vanilla_hook_coverage_and_fireability() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// PERK-SUB-001 — the masters' own condition-tab count agrees with the subjects the catalog lists (xEdit's FO3 /
+/// FNV column, UESP's Skyrim one): an entry authors the perk owner's tab plus one per subject. No entry authors
+/// more, and the few that author the owner's tab alone are pinned.
+#[test]
+#[ignore = "needs Fallout3.esm, FalloutNV.esm and the Skyrim SE masters on disk"]
+fn vanilla_tab_counts_match_the_catalog_subjects() {
+    let games = [
+        ("Fallout3.esm", test_paths::fo3_data_dir()),
+        ("FalloutNV.esm", test_paths::fnv_data_dir()),
+        ("Skyrim.esm", test_paths::skyrim_se_data_dir()),
+        ("Dawnguard.esm", test_paths::skyrim_se_data_dir()),
+        ("Dragonborn.esm", test_paths::skyrim_se_data_dir()),
+    ];
+    let (mut wrong, mut owner_only) = (Vec::new(), Vec::new());
+    let mut loaded = 0;
+    for (master, dir) in &games {
+        let Some(index) = master_index(dir.join(master)) else {
+            common::require_or_skip(master, &dir.join(master).display());
+            continue;
+        };
+        loaded += 1;
+        let (world, _) = actor_with(&index, &[]);
+        let dialect = world.resource::<PerkEntryTable>().dialect();
+        for perk in index.perks.values() {
+            for entry in &perk.entries {
+                let PerkEntryBody::EntryPoint { entry_point_index, tab_count, .. } = entry.body else { continue };
+                let row = hook(dialect, entry_point_index).expect("every authored hook has a catalog row");
+                let at = format!("{master}: hook {entry_point_index} {}", perk.editor_id);
+                let Some(subjects) = row.subjects else {
+                    // Only a hook no calculation composes may go without a source.
+                    if matches!(row.state, HookState::Consumed { .. }) {
+                        wrong.push(format!("{at} is consumed with no sourced subjects"));
+                    }
+                    continue;
+                };
+                let listed = subjects.len() + 1;
+                if usize::from(tab_count) > listed || (usize::from(tab_count) < listed && tab_count != 1) {
+                    wrong.push(format!("{at} authors {tab_count} tabs, the catalog lists {subjects:?}"));
+                } else if usize::from(tab_count) < listed {
+                    owner_only.push(perk.editor_id.clone());
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    if loaded == games.len() {
+        owner_only.sort();
+        assert_eq!(owner_only, ["LightTouch80", "RangeOfMovement", "RangerTakedown", "ScribeCounter"]);
+    }
 }

@@ -366,8 +366,8 @@ pub enum ConditionFunction {
     /// `IsWeaponSkillType(actor value) → f32`: 1.0 when the Run-On's weapon uses the skill
     /// `param_1` names, an actor-value code. The Run-On is a weapon (GECK *IsWeaponSkillType*), or
     /// an actor, which answers for the weapon it attacks with: FNV hook 56 authors it on its Target
-    /// tab, the attacker (Stonewall, Hit the Deck). FO3 / FNV only: only their weapon decode names
-    /// the skill, see [`FOREIGN_INDICES`], and Oblivion's 109 takes no argument.
+    /// tab, the attacker (Stonewall, Hit the Deck). FO3 / FNV and Skyrim: only their weapon decodes
+    /// name the skill, see [`FOREIGN_INDICES`], and Oblivion's 109 takes no argument.
     IsWeaponSkillType,
     /// `GetVATSValue(query, parameter) → f32` (VATS-PERK-002): a query against the VATS action being played
     /// (weapon, target, targeted part, action, distance, success, critical, fatal, ...), for camera-path
@@ -810,9 +810,9 @@ const OBLIVION_DIALECT: &[(u32, ConditionFunction)] = &[
 const FOREIGN_INDICES: &[(u32, &[GameKind])] = &[
     // `HasSpell` is Skyrim's and later; Oblivion, FO3 and FNV author 264 as `GetBarterGold`.
     (264, &[GameKind::Oblivion, GameKind::Fallout3NV]),
-    // `IsWeaponSkillType` reads the skill only the FO3 / FNV weapon decode carries. On Oblivion 109 is
+    // `IsWeaponSkillType` reads the skill only the FO3 / FNV and Skyrim weapon decodes carry. On Oblivion 109 is
     // `GetWeaponSkillType`, a different function with no argument.
-    (109, &[GameKind::Oblivion, GameKind::Skyrim, GameKind::Fallout4, GameKind::Fallout76, GameKind::Starfield]),
+    (109, &[GameKind::Oblivion, GameKind::Fallout4, GameKind::Fallout76, GameKind::Starfield]),
     // `GetCrimeGold(faction)` is 459 on Skyrim and later; FO3 / FNV author it as `GetActorCrimePlayerEnemy`.
     (459, &[GameKind::Fallout3NV]),
     // `IsGuard` is the same function in every game, but only Oblivion, FO3 and FNV

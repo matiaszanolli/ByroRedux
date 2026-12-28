@@ -1,6 +1,6 @@
 # Perk Entry Points — Product Requirements
 
-**Status**: ACTIVE (2026-12-15). Revisions 11 to 14 add PERK-HOOK-013 (the Fallout 4 XP hooks) and its condition 214 follow-ups, and await the owner's approval; revision 10 recorded the owner's approval of revision 9, which folds in review round 5; the history is §12. Statements
+**Status**: ACTIVE (2026-12-28). Revisions 11 to 14 add PERK-HOOK-013 (the Fallout 4 XP hooks) and its condition 214 follow-ups, and revision 15 records Skyrim's tab subjects and Phase 3's state; all await the owner's approval; revision 10 recorded the owner's approval of revision 9, which folds in review round 5; the history is §12. Statements
 about how an original engine, format or tool behaves cite external sources
 (the Creation Kit and GECK wikis in their local dumps, xEdit's record
 definitions); a claim that could not be verified is marked **Phase 0:
@@ -215,6 +215,16 @@ these close the Phase 0 verify rows they name):
   end at a record with no `NNAM`; Fallout 4's are rings whose wrap is the link to a lower-level record in 72 of
   79 rings (the other seven are bounded by "already held").
 
+**Found for Phase 3's subjects** (2026-12-28, vanilla Fallout3, FalloutNV, Skyrim, Dawnguard and Dragonborn masters;
+`vanilla_tab_counts_match_the_catalog_subjects`):
+
+- *Skyrim tab subjects* (PERK-SUB-001): UESP's table names them for every hook but 12 and 91, which nothing
+  composes. No entry authors more condition tabs than the catalog lists, on any of the five masters; four author
+  the owner's tab alone (`LightTouch80`, `RangeOfMovement`, `RangerTakedown`, `ScribeCounter`).
+- *Weapon-tab conditions* (PERK-SUB-003): the weapon and item tabs test `HasKeyword`, `GetIsID`, `IsInList` and
+  `IsWeaponSkillType`, plus one entry's function 721 on Skyrim hook 84, which nothing composes. Skyrim's
+  `IsWeaponSkillType` reads the `WEAP` `DNAM` skill at offset 76 (`Backstab`, `DBBackstab`).
+
 **Found in Phases 3 and 4** (`perk_entry_census` and `CENSUS_ENTRY_POINT=<n>` on
 `Fallout4.esm`, `Skyrim.esm`, `FalloutNV.esm`, `Fallout3.esm`, 2026-11-09):
 
@@ -404,10 +414,11 @@ these close the Phase 0 verify rows they name):
   every tab above 0. For FO3 and FNV the source is xEdit's `wbPERKEntryPoints`
   condition column (`epcWeaponTarget`, `epcAttackerAttackerWeapon`, …, with
   the tab captions of `wbPERKCondition`); `wbDefinitionsFO3.pas` declares the
-  same table for hooks 0–36, identical to FNV's rows 0–36. For Skyrim and FO4
-  xEdit has no such table, so **Phase 0: verify** each consumed hook's tab
-  subjects against the CK / FO4 CK entry-point pages and the census's per-tab
-  condition functions (`CENSUS_ENTRY_POINT=<n>`).
+  same table for hooks 0–36, identical to FNV's rows 0–36. For Skyrim the source
+  is the "Condition Types" column of UESP *Skyrim Mod:Mod File Format/PERK*
+  (§3.5). For FO4 xEdit has no such table, so **Phase 0: verify** each consumed
+  hook's tab subjects against the FO4 CK entry-point pages and the census's
+  per-tab condition functions (`CENSUS_ENTRY_POINT=<n>`).
 - **PERK-SUB-002.** On the weapon-damage and Damage Threshold hooks, the
   attacker's equipped weapon MUST be supplied as the weapon tab's subject,
   and on the Damage Threshold hooks 56 and 58 the target tab's subject MUST
@@ -791,7 +802,7 @@ named (§3.5). The catalog draft is unfinished: `perk.hooks pending` lists the r
 |---|---|
 | Skyrim fragment index ↔ `EPF3` index (the `Skyrim.esm` census) | PERK-DEC-011 |
 | FO4 priority case (an in-game count; the data shows only that the case exists) | PERK-DIA-004 |
-| Per-hook tab subjects: Skyrim, and FO4 hooks other than 14 and 35 | PERK-SUB-001 |
+| Per-hook tab subjects: FO4 hooks other than 14 and 35 | PERK-SUB-001 |
 | FO4 *Run Immediately* timing | PERK-HOOK-007 |
 | Whether a Quest entry's tabs gate it (an extender source) | PERK-BODY-003 |
 | Whether the level-up menu evaluates perk conditions with that level-up's skill points | PERK-GATE-001 |
@@ -814,7 +825,7 @@ catalog test passes. *Status: shipped, #6654 closed 2026-11-08.*
 PERK-SUB, PERK-HOOK-003 to -009 and -012. The activate legs need §10 Q5's
 surface; on its recommendation that is the `MessageBox` page, which exists at
 HEAD. Exit: §7.2 scenarios 4, 5, 7 and 8 pass; hook coverage and
-fireability published for FO3, FNV and Skyrim. *Status 2026-12-09: in progress (#6657).* Shipped: PERK-DIA-002/-003, PERK-SUB-002, PERK-HOOK-004 and -006, the repeat-shot half of PERK-HOOK-003, hooks 39 and 40 of PERK-HOOK-005 (`db042e899`), and the activate entries of PERK-HOOK-007/-012 for FO3/FNV and Skyrim (unit test `activate_choice_runs_its_entry`). Open: what `perk.hooks pending` lists (PERK-HOOK-005's hook 3, PERK-HOOK-009 and the rest), PERK-SUB-001's Skyrim subjects, the live legs of §7.2 scenarios 7 (Concentrated Fire in `vats-targeting.sh`) and 8 (the FNV activate leg of `perk-entry-points.sh`), neither written at HEAD on 2026-12-09, and the published coverage numbers.
+fireability published for FO3, FNV and Skyrim. *Status 2026-12-28: in progress (#6657).* Shipped: PERK-DIA-002/-003, PERK-SUB-001 (FO3/FNV, Skyrim), -002 and -003, PERK-HOOK-004 and -006, the repeat-shot half of PERK-HOOK-003, hooks 39 and 40 of PERK-HOOK-005 (`db042e899`), the activate entries of PERK-HOOK-007/-012 for FO3/FNV and Skyrim (unit test `activate_choice_runs_its_entry`), the live legs of §7.2 scenarios 7 (Concentrated Fire in `vats-targeting.sh`) and 8 (in `m65-robotics-expert.sh`, not in `perk-entry-points.sh`), and the coverage numbers in ROADMAP's M24.2 row. Open: what `perk.hooks pending` lists (PERK-HOOK-005's hook 3, PERK-HOOK-009 and the unclassified rows).
 
 **Phase 4 — Fallout 4.** PERK-DIA-001/004/005, PERK-HOOK-008/010 and the FO4
 legs of PERK-HOOK-007/012. Exit: the FO4 siblings of scenarios 4 and 8 pass;
@@ -989,3 +1000,4 @@ Each needs the project owner. The recommendation is the first option.
 | 12 | 2026-12-15 | Owner asked for condition 214 (`HasMagicEffect`) on Fallout 4: it reads the actor's active effects there, so Idiot Savant's *Mod Exp* entries apply at the rates they author; PERK-HOOK-013's "declared gap" sentence replaced by the measured rates. No other requirement changed | claude: revise |
 | 13 | 2026-12-15 | Owner asked for condition 214 (`HasMagicEffect`) on Skyrim too: it reads the actor's active effects there as on Fallout 4; PERK-HOOK-013's Skyrim sentence now records the consumers in `Skyrim.esm` and the test. No other requirement changed | claude: revise |
 | 14 | 2026-12-15 | Owner asked for condition 214 (`HasMagicEffect`) on Oblivion too: it reads the actor's active effects there as on Fallout 4 and Skyrim; PERK-HOOK-013's sentence records that vanilla Oblivion has no consumer and names the test that follows a spell's effect to the condition. No other requirement changed | claude: revise |
+| 15 | 2026-12-28 | #6657: PERK-SUB-001 names UESP's table as Skyrim's tab-subject source (the verify item is closed for Skyrim); §3.5 records the tab-count and weapon-tab measurements; §9 Phase 3's status brought to the tree. No requirement's behaviour changed | claude: revise |

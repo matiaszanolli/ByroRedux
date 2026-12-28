@@ -104,7 +104,7 @@
 //! | 365   | IsChild                | the ObScript getter (FO3/FNV; Oblivion's 365 is below) |
 //! | 50    | GetTalkedToPC          | the ObScript getter (Oblivion, FO3/FNV) |
 //! | 382   | GetHasNote             | the ObScript getter (FO3/FNV) |
-//! | 109   | IsWeaponSkillType      | `WeaponSkillTable`, the weapon or the actor's weapon (FO3/FNV) |
+//! | 109   | IsWeaponSkillType      | `WeaponSkillTable`, the weapon or the actor's weapon (FO3/FNV, Skyrim) |
 //! | 372   | IsInList               | the Run-On's base against `FormLists` (FO3/FNV) |
 //! | 408   | GetVATSValue           | a query on the VATS action being played (FO3/FNV), 0 outside playback |
 //! | 518   | GetVATSRightAreaFree   | the VATS target's free room (FO3/FNV, camera paths), 0 outside playback |
