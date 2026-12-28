@@ -2159,7 +2159,7 @@ fn helper_lanes_trace_no_main_rays_and_no_derivative_follows() {
     );
 
     let frag = strip_glsl_comments(include_str!("../../../shaders/triangle.frag"));
-    let main = glsl_fn_body(&frag, "void main(");
+    let main = glsl_fn_body(&frag, "void shade_fragment(");
     let hoist = main
         .find("float aaRoughness =")
         .expect("triangle.frag must still hoist aaRoughness (#3983)");
@@ -8968,7 +8968,7 @@ fn every_coverage_reader_uses_the_opacity_source() {
     for (file, function, pin, source, material_alpha) in [
         (
             "triangle.frag",
-            "void main()",
+            "void shade_fragment()",
             "texColor.a = 1.0;",
             "texColor.a = coverageAlphaGrad(",
             "texColor.a *= mat.materialAlpha",

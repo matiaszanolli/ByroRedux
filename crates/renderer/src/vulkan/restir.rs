@@ -560,23 +560,32 @@ mod tests {
         let src = include_str!("../../shaders/triangle.frag");
         assert!(src.contains("bool stableTemporalSurface = !isAlphaBlend && !isGlass;"));
 
+        // #7958 — the reservoir write moved into main()'s interlocked section
+        // so the compare-and-store is atomic under begin/endInvocationInterlockARB.
         let write = src
-            .find("reservoirsCurr[pixelIdx] = rc;")
+            .find("reservoirsCurr[g_rs_pixelIdx] = g_rs_rc;")
             .expect("the current reservoir write must exist");
         assert_eq!(
-            src.matches("reservoirsCurr[pixelIdx] = rc;").count(),
+            src.matches("reservoirsCurr[g_rs_pixelIdx] = g_rs_rc;").count(),
             1,
             "all current-frame reservoir writes must remain behind the ownership gate"
         );
-        let gate = src[..write]
-            .rfind("if (stableTemporalSurface) {")
-            .expect("the current reservoir write must follow the opaque-surface gate");
-        let gate_body = &src[gate..write];
-        assert!(gate_body.contains("atomicMin(reservoirClaim[pixelIdx], claimKey)"));
+        // The write is in main(), after shade_fragment() publishes the claim data.
+        let main_start = src.find("void main() {").expect("main must exist");
+        assert!(main_start < write, "the write must be in main()");
+        // The interlock wraps the claim+store.
+        assert!(src.contains("beginInvocationInterlockARB();"));
+        assert!(src.contains("endInvocationInterlockARB();"));
+        let interlock_start = src.find("beginInvocationInterlockARB();").expect("interlock must exist");
+        let interlock_end = src.find("endInvocationInterlockARB();").expect("interlock must end");
+        assert!(interlock_start < write && write < interlock_end,
+                "the write must be inside the interlock section");
+        let gate_body = &src[main_start..write];
+        assert!(gate_body.contains("atomicMin(reservoirClaim[g_rs_pixelIdx], g_rs_claimKey)"));
         assert_eq!(
             gate_body.matches('{').count() - gate_body.matches('}').count(),
-            2,
-            "the write must remain nested inside both the stable-surface and winning-claim gates"
+            3,
+            "the write must remain nested inside main(), the interlock, and the winning-claim gate"
         );
 
         let substrate_start = src

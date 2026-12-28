@@ -28,6 +28,12 @@ pub struct DeviceCapabilities {
     /// `rt_supported` telemetry lane, not as a gate: no renderer code path
     /// branches on it (#4894).
     pub ray_query_supported: bool,
+    /// True if `VK_EXT_fragment_shader_interlock` is available and
+    /// `fragmentShaderPixelInterlock` is enabled. Required for the
+    /// deterministic ReSTIR reservoir claim (#7958): `triangle.frag`'s
+    /// `main()` ends with an interlocked compare-and-store so overlapping
+    /// fragments cannot leave a torn slot.
+    pub fragment_shader_interlock_supported: bool,
     /// True if the physical device exposes `samplerAnisotropy` in
     /// `VkPhysicalDeviceFeatures`. Required to enable anisotropic
     /// filtering on the shared texture sampler. Universally available
@@ -169,6 +175,7 @@ struct RequiredFeatureProbe<'a> {
     vulkan13: &'a vk::PhysicalDeviceVulkan13Features<'a>,
     acceleration_structure: &'a vk::PhysicalDeviceAccelerationStructureFeaturesKHR<'a>,
     ray_query: &'a vk::PhysicalDeviceRayQueryFeaturesKHR<'a>,
+    fragment_shader_interlock: &'a vk::PhysicalDeviceFragmentShaderInterlockFeaturesEXT<'a>,
 }
 
 /// Every feature bit `create_logical_device` enables unconditionally, by its
@@ -230,6 +237,10 @@ fn missing_required_features(probe: &RequiredFeatureProbe) -> Vec<&'static str> 
             on(probe.acceleration_structure.acceleration_structure),
         ),
         ("rayQuery", on(probe.ray_query.ray_query)),
+        (
+            "fragmentShaderPixelInterlock",
+            on(probe.fragment_shader_interlock.fragment_shader_pixel_interlock),
+        ),
     ]
     .into_iter()
     .filter_map(|(name, supported)| (!supported).then_some(name))
@@ -361,6 +372,11 @@ const RT_EXTENSIONS: &[&CStr] = &[
     ash::khr::ray_query::NAME,
     ash::khr::deferred_host_operations::NAME,
 ];
+
+/// Fragment shader interlock extension. Mandatory since #7958: `triangle.frag`
+/// ends `main()` with an interlocked compare-and-store for the ReSTIR
+/// reservoir claim, so overlapping fragments cannot leave a torn slot.
+const INTERLOCK_EXTENSIONS: &[&CStr] = &[ash::ext::fragment_shader_interlock::NAME];
 
 /// Extensions inspected by the FidelityFX Vulkan backend.
 ///
@@ -583,6 +599,16 @@ fn is_device_suitable(
         return Ok(None);
     }
 
+    // Check the fragment shader interlock extension. Mandatory since #7958:
+    // `triangle.frag` ends `main()` with an interlocked compare-and-store for
+    // the ReSTIR reservoir claim, so overlapping fragments cannot leave a torn
+    // slot.
+    let fragment_shader_interlock_supported =
+        INTERLOCK_EXTENSIONS.iter().all(|ext| has_extension(ext));
+    if !fragment_shader_interlock_supported {
+        return Ok(None);
+    }
+
     // Optional `VK_EXT_memory_budget`. Live per-heap usage / budget
     // for the debug-UI VRAM panel — without it we fall back to
     // `gpu_allocator::generate_report` which only sees our own
@@ -623,11 +649,14 @@ fn is_device_suitable(
     let mut vulkan13_features = vk::PhysicalDeviceVulkan13Features::default();
     let mut accel_features = vk::PhysicalDeviceAccelerationStructureFeaturesKHR::default();
     let mut ray_query_features = vk::PhysicalDeviceRayQueryFeaturesKHR::default();
+    let mut fragment_shader_interlock_features =
+        vk::PhysicalDeviceFragmentShaderInterlockFeaturesEXT::default();
     let mut features2 = vk::PhysicalDeviceFeatures2::default()
         .push_next(&mut vulkan12_features)
         .push_next(&mut vulkan13_features)
         .push_next(&mut accel_features)
-        .push_next(&mut ray_query_features);
+        .push_next(&mut ray_query_features)
+        .push_next(&mut fragment_shader_interlock_features);
     unsafe {
         // SAFETY: `instance` is live and `device` was enumerated from it;
         // `features2` and the four feature structs it chains via pNext are
@@ -640,6 +669,7 @@ fn is_device_suitable(
         vulkan13: &vulkan13_features,
         acceleration_structure: &accel_features,
         ray_query: &ray_query_features,
+        fragment_shader_interlock: &fragment_shader_interlock_features,
     });
     if !missing.is_empty() {
         // #5273/#5120 — bounded accessor; the unbounded from_ptr form this
@@ -785,6 +815,7 @@ fn is_device_suitable(
                         == vk::TRUE,
                     shader_float16_supported,
                     memory_budget_supported,
+                    fragment_shader_interlock_supported,
                 },
             )))
         }
@@ -860,11 +891,12 @@ pub fn create_logical_device(
     device_features =
         device_features.pipeline_statistics_query(caps.fragment_invocation_query_enabled());
 
-    // Build extension list: required + RT (mandatory, #3759) + optional
-    // FidelityFX facilities.
+    // Build extension list: required + RT (mandatory, #3759) + fragment
+    // shader interlock (mandatory, #7958) + optional FidelityFX facilities.
     let mut extensions: Vec<*const i8> = REQUIRED_EXTENSIONS
         .iter()
         .chain(RT_EXTENSIONS)
+        .chain(INTERLOCK_EXTENSIONS)
         .map(|e| e.as_ptr())
         .collect();
     if caps.memory_budget_supported {
@@ -982,6 +1014,10 @@ pub fn create_logical_device(
 
     let mut ray_query_features = vk::PhysicalDeviceRayQueryFeaturesKHR::default().ray_query(true);
 
+    let mut fragment_shader_interlock_features =
+        vk::PhysicalDeviceFragmentShaderInterlockFeaturesEXT::default()
+            .fragment_shader_pixel_interlock(true);
+
     // Vulkan 1.3 core feature chain. `synchronization2` is required
     // (#1437) — `is_device_suitable` already rejected any GPU without
     // it, so this is always `true`. The feature makes
@@ -1009,7 +1045,8 @@ pub fn create_logical_device(
         .push_next(&mut vulkan12_features)
         .push_next(&mut vulkan13_features)
         .push_next(&mut accel_features)
-        .push_next(&mut ray_query_features);
+        .push_next(&mut ray_query_features)
+        .push_next(&mut fragment_shader_interlock_features);
     if coherent_memory_extension {
         create_info = create_info.push_next(&mut coherent_memory_features);
     }
@@ -1130,6 +1167,7 @@ mod caps_tests {
             vulkan13: &vk::PhysicalDeviceVulkan13Features::default(),
             acceleration_structure: &vk::PhysicalDeviceAccelerationStructureFeaturesKHR::default(),
             ray_query: &vk::PhysicalDeviceRayQueryFeaturesKHR::default(),
+            fragment_shader_interlock: &vk::PhysicalDeviceFragmentShaderInterlockFeaturesEXT::default(),
         })
     }
 
@@ -1156,12 +1194,16 @@ mod caps_tests {
         let accel =
             vk::PhysicalDeviceAccelerationStructureFeaturesKHR::default().acceleration_structure(true);
         let ray_query = vk::PhysicalDeviceRayQueryFeaturesKHR::default().ray_query(true);
+        let fragment_shader_interlock =
+            vk::PhysicalDeviceFragmentShaderInterlockFeaturesEXT::default()
+                .fragment_shader_pixel_interlock(true);
         let full = RequiredFeatureProbe {
             core: &core,
             vulkan12: &vulkan12,
             vulkan13: &vulkan13,
             acceleration_structure: &accel,
             ray_query: &ray_query,
+            fragment_shader_interlock: &fragment_shader_interlock,
         };
         assert!(missing_required_features(&full).is_empty());
 
@@ -1205,7 +1247,15 @@ mod caps_tests {
             }),
             ["rayQuery"]
         );
-        assert_eq!(all_required_feature_names().len(), 12);
+        let no_interlock = fragment_shader_interlock.fragment_shader_pixel_interlock(false);
+        assert_eq!(
+            missing_required_features(&RequiredFeatureProbe {
+                fragment_shader_interlock: &no_interlock,
+                ..full
+            }),
+            ["fragmentShaderPixelInterlock"]
+        );
+        assert_eq!(all_required_feature_names().len(), 13);
     }
 
     /// #5273 — every `device_name` / `extension_name` read in this file
