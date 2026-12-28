@@ -38,8 +38,9 @@ pub(crate) fn plugin_basename_lc(path: &str) -> String {
 /// `next_regular`, light masters take a 12-bit sub-index in the `0xFE` space
 /// from `next_light`. So a plugin's load-order **position** equals its slot byte
 /// only while no ESL precedes a regular plugin. Both vectors are indexed by
-/// load-order position and stay parallel; `slots[pos]` is that plugin's slot
-/// (`None` for overflow plugins beyond the game's slot limit, LMC-ID-004).
+/// load-order position and stay parallel; `slots[pos]` is that plugin's slot.
+/// The fold gives every plugin one or refuses the load order (#8133); `None`
+/// is the shape LMC-ID-004 and the virtual legacy index are written against.
 ///
 /// Derefs to the name slice so the many pass-through call sites that only need
 /// `&[String]` are unaffected.
@@ -168,14 +169,14 @@ impl LoadOrder {
         &self.list_merge
     }
 
-    /// The slots in load order, parallel to the names. `None` for overflow plugins (LMC-ID-004).
+    /// The slots in load order, parallel to the names. The fold leaves none `None` (#8133).
     pub(crate) fn slots(&self) -> &[Option<esm::reader::GlobalSlot>] {
         &self.slots
     }
 
     /// Slot → plugin for every plugin in load order, then the engine's Oblivion records when they have a slot: the
     /// identity [`install_form_resolver`] installs, which saved FormIDs translate through (LMC-SAV-002..004).
-    /// Overflow plugins (LMC-ID-004) have no slot and are not included.
+    /// A plugin with no slot is not included.
     pub(crate) fn identity(&self) -> LoadOrderIdentity {
         let mut owners: Vec<_> = self
             .slots
@@ -309,8 +310,8 @@ impl GlobalFormIdResolver {
             }
         };
         // Build virtual legacy index for script compatibility (LMC-ID-005).
-        // Uses the load order's slots (with None for overflow plugins) to assign
-        // game-compatible indices and overflow sentinels.
+        // Uses the load order's slots to assign game-compatible indices; its
+        // overflow sentinels wait on a fold that admits a slotless plugin (LMC-ID-004).
         // Convert plugin's GlobalSlot to SDK's GlobalSlot.
         let sdk_slots: Vec<Option<byroredux_sdk::virtual_legacy_index::GlobalSlot>> = load_order
             .slots()
@@ -592,7 +593,8 @@ pub(super) fn plugin_for_form_id(form_id: u32, load_order: &LoadOrder) -> Option
 /// Returns `Err` when the plugin declares a master that isn't in the
 /// global load order (or loads after it) — a load-order misconfiguration
 /// the caller must fix (every declared master must be present and earlier).
-/// Returns `None` for overflow plugins (LMC-ID-004) which have no global slot.
+/// Returns `Ok(None)` for a plugin with no global slot, which the fold never
+/// produces (#8133).
 pub(crate) fn build_remap_for_plugin(
     plugin_path: &str,
     header: &esm::reader::FileHeader,
@@ -1120,8 +1122,8 @@ where
     // 0xFE byte via a 12-bit sub-index; Starfield medium masters (#4639)
     // share the 0xFD byte via an 8-bit sub-index. Masters precede their
     // dependents, so a single forward pass assigns every slot before it's
-    // referenced. Overflow plugins (beyond the game's slot limit, LMC-ID-004)
-    // get None.
+    // referenced. A plugin past a space's ceiling stops the fold (LMC-ID-004
+    // is not built).
     let mut slots: Vec<Option<esm::reader::GlobalSlot>> = Vec::with_capacity(plugin_paths.len());
     let mut dependencies: Vec<Vec<u32>> = Vec::with_capacity(plugin_paths.len());
     let mut next_regular: u16 = 0;
@@ -1191,26 +1193,19 @@ where
             }
             let game = profile.kind;
 
+            // #8133 — no slot, no load: unremapped records keep their plugin-local mod index, which names whatever
+            // plugin holds that slot, and would silently replace its records.
             let plugin_slot = allocate_global_slot(
                 profile.is_light(header.record_flags),
                 profile.is_medium(header.record_flags),
                 &mut next_regular,
                 &mut next_light,
                 &mut next_medium,
-            );
-            slots.push(plugin_slot);
+            )
+            .map_err(|e| anyhow::anyhow!("Plugin '{}': {}", path, e))?;
+            slots.push(Some(plugin_slot));
 
-            let remap = if let Some(slot) = plugin_slot {
-                Some(build_remap_with_positions(path, &header, game, slot, &positions, &slots)?)
-            } else {
-                // Overflow plugin (LMC-ID-004): no global slot available.
-                // Records stay in their original Form ID space; no remap is built.
-                log::warn!(
-                    "Plugin '{}' exceeds the game's slot limit; its records will not be remapped (LMC-ID-004)",
-                    path
-                );
-                None
-            };
+            let remap = Some(build_remap_with_positions(path, &header, game, plugin_slot, &positions, &slots)?);
             let plugin_dependencies = header
                 .master_files
                 .iter()
@@ -1241,16 +1236,14 @@ where
                 // LMC-REC-010 — keep what no parser decodes of every plugin but the first, the game's own master.
                 // LMC-ID-008 — a light or medium plugin's own records past its object space are masked into it;
                 // say so, since two of them may then share an id.
-                if let Some(slot) = plugin_slot
-                    && !matches!(slot, esm::reader::GlobalSlot::Regular(_))
-                {
+                if !matches!(plugin_slot, esm::reader::GlobalSlot::Regular(_)) {
                     let outside = own_records_outside_object_space(esm::reader::EsmReader::over_file(&file), remap.as_ref().unwrap());
                     if let Some(first) = outside.first() {
                         log::warn!(
                             "plugin '{}' is a {} plugin, but {} of its own records have object ids its space cannot \
                              hold (first {:08X}); they are masked into it and may collide (LMC-ID-008)",
                             path,
-                            if matches!(slot, esm::reader::GlobalSlot::Light(_)) { "light (0xFFF)" } else { "medium (0xFFFF)" },
+                            if matches!(plugin_slot, esm::reader::GlobalSlot::Light(_)) { "light (0xFFF)" } else { "medium (0xFFFF)" },
                             outside.len(),
                             first
                         );
@@ -1290,9 +1283,8 @@ where
     let mut list_merge = esm::records::list_merge::ListMerge::new(policy);
     let requires = transitive_masters(&dependencies);
     let depends_on = |plugin: u32, master: u32| requires.depends_on(plugin, master);
-    // #7250 — each slot's load-order position, once, instead of a scan of `slots` per record (the fold has no plugin
-    // ceiling, LMC-ID-004). The first holder of a slot owns it, as `position` read it.
-    // Overflow plugins (LMC-ID-004) have None slots and are not in this map.
+    // #7250 — each slot's load-order position, once, instead of a scan of `slots` per record. The first holder of a
+    // slot owns it, as `position` read it.
     let mut slot_owner: HashMap<esm::reader::GlobalSlot, usize> = HashMap::with_capacity(slots.len());
     for (position, slot) in slots.iter().enumerate() {
         if let Some(slot) = slot {
@@ -1435,7 +1427,7 @@ fn allocate_global_slot(
     next_regular: &mut u16,
     next_light: &mut u16,
     next_medium: &mut u16,
-) -> Option<esm::reader::GlobalSlot> {
+) -> anyhow::Result<esm::reader::GlobalSlot> {
     const MAX_LIGHT_SLOT: u16 = 0x0FFF;
     const MAX_MEDIUM_SLOT: u16 = 0x00FF;
     // #5988 — `0xFF` is the top byte of the Papyrus VM's synthetic alias-script
@@ -1450,27 +1442,25 @@ fn allocate_global_slot(
     // one or the other); medium wins if a malformed file sets both.
     if medium_master {
         if *next_medium > MAX_MEDIUM_SLOT {
-            return None; // overflow: no medium slot available
+            anyhow::bail!("Load order exceeds the 256 medium-master slot limit (LMC-ID-004)");
         }
         if *next_regular > MAX_REGULAR_SLOT_WITH_MEDIUM {
-            log::error!(
-                "a regular plugin already holds the 0xFD byte the \
-                 medium-master space needs — reorder the medium master \
-                 earlier in the load order (LMC-ID-004)"
+            anyhow::bail!(
+                "a regular plugin already holds the 0xFD byte the medium-master space needs — \
+                 reorder the medium master earlier in the load order (LMC-ID-004)"
             );
-            return None; // configuration error: treat as overflow
         }
         let slot = esm::reader::GlobalSlot::Medium(*next_medium);
-        *next_medium = next_medium.checked_add(1)?;
-        return Some(slot);
+        *next_medium += 1;
+        return Ok(slot);
     }
     if light_master {
         if *next_light > MAX_LIGHT_SLOT {
-            return None; // overflow: no light slot available
+            anyhow::bail!("Load order exceeds the 4096 light-master slot limit (LMC-ID-004)");
         }
         let slot = esm::reader::GlobalSlot::Light(*next_light);
-        *next_light = next_light.checked_add(1)?;
-        return Some(slot);
+        *next_light += 1;
+        return Ok(slot);
     }
     // #4639 — 0xFD belongs to the medium-master space once any medium
     // master has been allocated; shrink the regular ceiling accordingly.
@@ -1480,11 +1470,14 @@ fn allocate_global_slot(
         MAX_REGULAR_SLOT_FULL
     };
     if *next_regular > max_regular {
-        return None; // overflow: no regular slot available
+        anyhow::bail!(
+            "Load order exceeds the {} regular-plugin slot limit (LMC-ID-004)",
+            max_regular + 1
+        );
     }
     let slot = esm::reader::GlobalSlot::Regular(*next_regular as u8);
-    *next_regular = next_regular.checked_add(1)?;
-    Some(slot)
+    *next_regular += 1;
+    Ok(slot)
 }
 
 /// The game-text language token: `BYRO_STRINGS_LANG`, `"english"` by default (#1553). It picks
@@ -1925,7 +1918,7 @@ mod tests {
     }
 
     #[test]
-    fn regular_slot_allocator_returns_none_past_limit() {
+    fn regular_slot_allocator_refuses_past_limit() {
         let mut next_regular = 0;
         let mut next_light = 0;
         let mut next_medium = 0;
@@ -1936,12 +1929,12 @@ mod tests {
                 esm::reader::GlobalSlot::Regular(expected as u8),
             );
         }
-        // 255th plugin (index 254) returns None (overflow)
-        assert!(allocate_global_slot(false, false, &mut next_regular, &mut next_light, &mut next_medium).is_none());
+        // 255th plugin (index 254) is refused
+        assert!(allocate_global_slot(false, false, &mut next_regular, &mut next_light, &mut next_medium).is_err());
     }
 
     #[test]
-    fn light_slot_allocator_returns_none_past_limit() {
+    fn light_slot_allocator_refuses_past_limit() {
         let mut next_regular = 0;
         let mut next_light = 0;
         let mut next_medium = 0;
@@ -1952,8 +1945,32 @@ mod tests {
                 esm::reader::GlobalSlot::Light(expected),
             );
         }
-        // 4097th light plugin returns None (overflow)
-        assert!(allocate_global_slot(true, false, &mut next_regular, &mut next_light, &mut next_medium).is_none());
+        // 4097th light plugin is refused
+        assert!(allocate_global_slot(true, false, &mut next_regular, &mut next_light, &mut next_medium).is_err());
+    }
+
+    /// #8133 — a plugin with no global slot left stops the fold. Folded with no remap its records keep their
+    /// plugin-local mod index, which names whatever plugin holds that slot, and silently replace its records.
+    #[test]
+    fn a_plugin_past_the_regular_slot_ceiling_stops_the_fold() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, masters: &[&str]| {
+            let path = dir.path().join(name);
+            fs::write(&path, build_tes4_with_masters(0, masters)).unwrap();
+            path.to_string_lossy().into_owned()
+        };
+        let mut paths = vec![write("base.esm", &[])];
+        paths.extend((1..254).map(|i| write(&format!("mod{i:03}.esp"), &["base.esm"])));
+        let fold = |paths: &[String]| {
+            let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
+            parse_record_indexes_in_load_order(&refs)
+        };
+        let (_, order) = fold(&paths).expect("254 regular plugins each have a slot");
+        assert_eq!(order.slots().last(), Some(&Some(esm::reader::GlobalSlot::Regular(0xFD))));
+
+        paths.push(write("onetoomany.esp", &["base.esm"]));
+        let error = fold(&paths).err().expect("the 255th regular plugin has no slot").to_string();
+        assert!(error.contains("onetoomany.esp") && error.contains("254"), "{error}");
     }
 
     /// #1553 / SK-D4-02 — end-to-end wiring: a Localized plugin on disk
@@ -2516,7 +2533,7 @@ fn allocate_global_slot_partitions_medium_light_and_regular() {
     let mut r = 0;
     let mut l = 0;
     let mut m = 0;
-    assert!(allocate_global_slot(false, false, &mut r, &mut l, &mut m).is_some());
+    assert!(allocate_global_slot(false, false, &mut r, &mut l, &mut m).is_ok());
     assert_eq!(r, 1);
 
     // Mixed order: regular, medium, light, medium, regular.
@@ -2548,11 +2565,11 @@ fn allocate_global_slot_partitions_medium_light_and_regular() {
     let mut l = 0;
     let mut m = 0;
     for _ in 0..254 {
-        assert!(allocate_global_slot(false, false, &mut r, &mut l, &mut m).is_some());
+        assert!(allocate_global_slot(false, false, &mut r, &mut l, &mut m).is_ok());
     }
     assert_eq!(r, 0xFE); // next would be 0xFE but that's light
-    // 255th regular plugin returns None (overflow)
-    assert!(allocate_global_slot(false, false, &mut r, &mut l, &mut m).is_none());
+    // 255th regular plugin is refused
+    assert!(allocate_global_slot(false, false, &mut r, &mut l, &mut m).is_err());
 
     // With medium masters present, regular stops at 0xFC (253 slots)
     let mut r = 0;
@@ -2560,20 +2577,20 @@ fn allocate_global_slot_partitions_medium_light_and_regular() {
     let mut m = 1; // medium master present
     // Allocate up to 0xFC (253 slots: 0x00..=0xFC)
     for _ in 0..253 {
-        assert!(allocate_global_slot(false, false, &mut r, &mut l, &mut m).is_some());
+        assert!(allocate_global_slot(false, false, &mut r, &mut l, &mut m).is_ok());
     }
     assert_eq!(r, 0xFD); // next would be 0xFD but medium master needs it
-    // Next regular returns None
-    assert!(allocate_global_slot(false, false, &mut r, &mut l, &mut m).is_none());
+    // Next regular is refused
+    assert!(allocate_global_slot(false, false, &mut r, &mut l, &mut m).is_err());
 
     // A medium master arriving after a regular plugin already took 0xFD
-    // returns None (overflow) rather than refusing.
+    // is refused.
     let mut r = 0x00FD; // 253 allocated — a regular plugin holds 0xFD
     let mut l = 0;
     let mut m = 0;
     assert!(
-        allocate_global_slot(false, true, &mut r, &mut l, &mut m).is_none(),
-        "medium allocation returns None when 0xFD is already a regular slot"
+        allocate_global_slot(false, true, &mut r, &mut l, &mut m).is_err(),
+        "medium allocation is refused when 0xFD is already a regular slot"
     );
 }
 
