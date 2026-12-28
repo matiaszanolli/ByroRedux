@@ -107,24 +107,9 @@ A9 and #6632, A11, turning streaming on by default, the budget setting's in-game
 
 ---
 
-## Implementation Status (as of 2026-12-13)
+## Implementation Status (2026-12-27)
 
-**Code implementation: COMPLETE** ✅
-
-All code changes have been implemented and verified:
-- Reads in flight are now counted against the budget from `take_promotion_requests` hand-off until landing/failure/release
-- Eviction order follows TXS-BUD-003/004: one level at a time, outside hysteresis window first, oldest last-wanted frame first, surplus before wanted levels, round-robin among tied textures
-- Promotions only evict from strictly older textures outside the hysteresis window; otherwise declined
-- All 131 renderer tests pass, including the new tests for the eviction order and reads-in-flight budget accounting
-- Design document (`docs/engine/texture-streaming.md` §7.2 and §3.1) has been updated to match
-
-**Validation runs: PENDING** ⏳
-
-The remaining unchecked items require running benchmarks with actual game data (FO4, Starfield, FNV, Skyrim SE, Oblivion, FO3), which is not available in this environment. These need to be run on a machine with the game installations:
-
-1. **A8** - Budget adherence tests at two budgets each on FO4 and Starfield, plus re-runs on FNV, Skyrim SE, Oblivion, FO3
-2. **A10** - 30-minute FNV soak with the new peak-resident-bytes probe
-3. **A7** - Regression check for zero churn on pinned-camera benches
-4. **ROADMAP update** - Record new A8 results with peak resident ÷ budget ratios
-
-The moving route validation (340 MiB and 260 MiB) was already measured in the design document (§12.6) showing peak resident ÷ budget of 1.0137 and 1.0179 respectively, well within the 1.03 limit.
+All criteria met. Code: 78c95f40c, 3f2bed575, 612bb68a8, 0d1f7f80c. The last
+open item, Starfield A8 (140 and 115 MiB: peak 1.024 and 1.029 x budget), and
+the measured results are in `docs/engine/texture-streaming.md` §12; the current
+table is in ROADMAP "Texture streaming (M39)".
