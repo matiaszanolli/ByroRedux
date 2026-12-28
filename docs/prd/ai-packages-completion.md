@@ -1,6 +1,6 @@
 # AI Packages Completion — Product Requirements
 
-**Status**: ACTIVE (2026-12-14). Revision 20 ships AIP-UW-006 into Phase 1. See §12 for the revision history.
+**Status**: ACTIVE (2026-12-28). Revision 21 records the Phase 1 gate run. See §12 for the revision history.
 
 It covers the remainder of milestone M42: the
 procedures, package fields and per-game prerequisites that do not run yet.
@@ -1040,6 +1040,17 @@ an acceptance pass.
 | Starfield archive-backed walk | `--bench-hold` in Cydonia, query the package actor with `byro-dbg` as it moves (AIP-WALK-001, AIP-DX-005) | Local Starfield install and animation archives | The actor moves with a resolved Starfield archive animation source. Two playback samples show its animation time advancing. |
 | Schedules | `byroredux-plugin` tests `psdt_day_of_week_gates_the_schedule`, `psdt_month_gates_the_schedule`, `a_v122_month_zero_is_any` (`pack.rs`) and `skyrim_starts_on_morndas_on_the_launch_master_and_sundas_after` (`calendar.rs`) | none | A day-constrained schedule opens only on its day; `PackSchedule` refuses a month-constrained package outside the month it is given (the driver gives none, §6 row 15); a stored 0 on a version-122 record is "any" |
 
+**Phase 1 gates, run 2026-12-28 (#8053, at `641b303b7`; `FalloutNV.esm` HEDR 1.34, `Fallout3.esm` HEDR 0.94).**
+`m42-package-procedures.sh` (four legs) and `m42-eat-sleep.sh` pass on the vanilla FNV view. Both
+install-count tests pass with every decline named; the counts are in the ROADMAP M42 row (§8).
+
+**Crouch To Reload has no live leg yet.** 13 FNV and 9 FO3 packages author `PKW3` flag `0x1_0000`, and
+only volley fire has a pause for it to act on. Of the volley-fire ones an actor lists, FNV's
+`HVInitiateTargetPractice` declines on an unmodelled condition (`GetScriptVariable`, function 53), and FO3's
+`TenpennyGuardTargetPracticePackage1` and both `CitInitiatePracticeHandgun` packages decline as weapon
+class 23. FO3's `MQ01DefendCheckpoint` installs, but in a probe with MQ01 at stage 60 `MQ01Colvin` did not
+spawn at the authored position (cause not investigated). The fixture test stays the only gate.
+
 ---
 
 ## 8. Metrics
@@ -1373,3 +1384,4 @@ option.
 | 18 | 2026-12-04 | Review round 6 folded in: stale HEAD claims (Patrol doc, Lean test, sweep hits, navmesh table path, UW-003/-004 status), LE record claim as a verify item, §7.2 test names and census pass rule, month exception (AIP-G-005, §6 row 15), decision-deferred requirements stated outright, unpublished metrics and seat-rate cells, Phase 0 verify rows, §6 pointers (new AIP-NG-008, rows 15-17), document map; AIP-SEAT-002 and -SIT-002 evidence moved to NPC Spawn → AI Packages §5, AIP-WALK-003 history left to rows 12-13 | claude: revise |
 | 19 | 2026-12-07 | Phase 0 verify items answered from the editor wikis and plugin data: legacy marker refs by their `IDLE` clips (AIP-SEAT-002 now bars 19, 20 and 22 from Sit, and the importer does so; `idle-marker-census.py` checked in), creature seating (§6 row 9), Continue if PC near is the player's cell (AIP-FLG-003, §6 row 16 withdrawn), a zero duration on Oblivion's Travel, Follow and Accompany (AIP-SCHED-003), the in-cell door key rule (AIP-DOOR-003, -005), and the FO4 / Starfield leaf names (§3.2) | claude: revise |
 | 20 | 2026-12-14 | AIP-UW-006 built, so Phase 1's last unshipped requirement lands: `npc_spawn::load_sneak_reload_clips` resolves one crouched reload clip per FO3/FNV weapon animation class at cell load into `SneakReloadClips`, and `use_weapon_system` holds it through each `PKW3` pause; the per-class pick the sources never gave is a recorded engine choice (§6 row 18), the Phase 0 verify row is closed by that decision, and §7.2 gains its fixture gate; Phase 1 then closed on code, its live exit gates carried by #8053 | claude: revise |
+| 21 | 2026-12-28 | Phase 1 exit gates run (#8053): §7.2 gains the result and why Crouch To Reload has no live leg; no requirement changed | — |
