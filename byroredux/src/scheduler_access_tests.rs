@@ -1371,3 +1371,39 @@ fn object_menu_mode_blocks_run_in_the_update_schedule() {
         .expect("object MenuMode blocks are scheduled, not only run on paused frames (#7293)");
     assert!(objects < menu, "MenuMode runs after the frame's GameMode pass");
 }
+
+/// ECS-2026-12-26-D5-01 — the two rows that reach the death item's leveled-list expansion
+/// (`add_to_corpse` → `globals::live_value` → `try_resource::<Globals>`) must declare the `Globals` read.
+/// The reconciler row runs `reconcile_new_death` → `add_to_corpse`; the damage row runs `damage.rs` →
+/// `add_death_leveled_lists` → `add_to_corpse`. Both are exclusive, so the gap is in `sys.accesses`, not a
+/// runtime hazard, but an under-reported row would mislead any future parallelisation.
+#[test]
+fn death_item_rows_declare_globals_read() {
+    use byroredux_core::ecs::Stage;
+    use std::any::TypeId;
+
+    let report = crate::boot::build_scheduler().access_report();
+    let globals = TypeId::of::<byroredux_scripting::globals::Globals>();
+    for (stage, needle) in [
+        (Stage::Late, "::reconcile_pending_dead_actors_system"),
+        (Stage::Update, "::combat_damage_system"),
+    ] {
+        let rows: Vec<_> = report
+            .stages
+            .iter()
+            .filter(|s| s.stage == stage)
+            .flat_map(|s| s.systems.iter())
+            .filter(|row| row.is_exclusive && row.name.contains(needle))
+            .collect();
+        assert_eq!(rows.len(), 1, "expected exactly one exclusive row for `{needle}` in {stage:?}");
+        let declared = rows[0]
+            .declared
+            .as_ref()
+            .unwrap_or_else(|| panic!("`{needle}` reports a blank access row (#2391)"));
+        assert!(
+            declared.resources_read.iter().any(|entry| entry.type_id == globals),
+            "`{needle}` reaches `globals::live_value` through the death item's leveled-list expansion, \
+             but its declaration does not read `Globals` (ECS-2026-12-26-D5-01)",
+        );
+    }
+}
