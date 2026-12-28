@@ -200,7 +200,7 @@ Not built yet in Phase 1: the mod profile beyond argv (discovery and the import 
 identities for roots), the official/user boundary
 (LMC-REC-008), a per-stage `merge` of quests (LMC-REC-003; a quest merges by member, a location's keywords merge and its
 reference tables follow the last plugin to change them, #7276; partial forms of both are already overlaid, above), lifting the regular-plugin ceiling (LMC-ID-004: a global FormID's top byte is its plugin's slot, so
-regular slots end at `0xFB`) and the virtual legacy index that follows from it (LMC-ID-005).
+regular slots end at `0xFD`, or `0xFC` with medium plugins, and a plugin past a ceiling stops the load) and the virtual legacy index that follows from it (LMC-ID-005).
 
 ## Overview
 

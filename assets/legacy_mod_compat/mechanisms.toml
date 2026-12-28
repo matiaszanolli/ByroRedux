@@ -34,7 +34,7 @@
 #
 # Dispositions: D1 works, D2 redundant, D3 not applicable, D4 port / served by
 # an engine service, D5 unsupported and tracked.
-catalog_version = 10
+catalog_version = 11
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
 
 [[mechanism]]
@@ -738,9 +738,9 @@ name = "Merged plugins, ESL-flagged plugins, 'cleaned' masters: the plugin"
 examples = "load-order management"
 disposition = "D1"
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
-reason = "Loads as any plugin, up to the slot ceilings: 252 regular plugins (0xFC is the alias-script owner range), 4,096 light and 256 medium; the next one stops the fold with an error. The design's lifting of the ceiling (LMC-ID-004) is not built."
+reason = "Loads as any plugin, up to the slot ceilings: 254 regular plugins (253 when medium plugins are present; 0xFE is the light space and 0xFF the alias-script owner range), 4,096 light and 256 medium; the next one stops the fold with an error. The design's lifting of the ceiling (LMC-ID-004) is not built."
 citations = ["docs/prd/legacy-mod-compatibility.md §5.1 LMC-ID-004", "byroredux/src/cell_loader/load_order.rs"]
-version = 2
+version = 3
 
 [[mechanism]]
 id = "T3.necessity"
@@ -750,9 +750,9 @@ examples = "load-order management"
 disposition = "D5"
 target = "D2"
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
-reason = "Not built: the load fails past 252 regular, 4,096 light or 256 medium plugins, so a large list still needs merging or ESL flagging as before; LMC-ID-004 (#6670) is open."
+reason = "Not built: the load fails past 254 regular (253 with medium plugins), 4,096 light or 256 medium plugins, so a large list still needs merging or ESL flagging as before; LMC-ID-004 (#6670) is open."
 citations = ["docs/prd/legacy-mod-compatibility.md §5.1 LMC-ID-004"]
-version = 2
+version = 3
 
 [[mechanism]]
 id = "T4.data"
