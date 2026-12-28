@@ -97,7 +97,8 @@ flags, FOV and rotated axes without constructing a renderer.
 | w | `AttenuationModel` discriminant encoded as `f32` |
 
 `GpuRayBudget` occupies scene descriptor set 1, binding 11. Its first word is
-the atomic glass-ray counter; the remaining words are immutable frame limits.
+the atomic glass-ray counter. The other words are frame limits and shader-written counters
+([word list](shader-pipeline.md#gpuraybudget)).
 
 ## Validation gates
 

@@ -303,7 +303,7 @@ pub const MAX_MATERIALS: usize = 16384;
 /// Each frame's slot must start on a `minStorageBufferOffsetAlignment`
 /// boundary; 256 covers every common desktop / mobile GPU
 /// (NVIDIA = 16, AMD = 4, Intel = 16, mobile up to 256). The actual
-/// payload is currently 80 bytes (`GpuRayBudget::WORDS` = 20 words) — the rest is alignment padding. Total buffer
+/// payload is `GpuRayBudget::WORDS` words; the rest is alignment padding. Total buffer
 /// at MAX_FRAMES_IN_FLIGHT = 2 is 512 bytes.
 pub const RAY_BUDGET_STRIDE: vk::DeviceSize = 256;
 

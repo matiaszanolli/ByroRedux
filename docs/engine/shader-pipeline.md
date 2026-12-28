@@ -891,6 +891,39 @@ the colour from — both go through `byroTerrainBlendCore`). The displaced
 
 ---
 
+### `GpuRayBudget`
+
+The adaptive ray budget, **84 bytes** of `uint` words, one slot per frame in flight
+(`RAY_BUDGET_STRIDE` apart). The struct is in `scene_buffer/ray_budget.rs`; the GLSL block is
+`RayBudgetBuffer` in `include/bindings.glsl`. Each frame the CPU writes every word, the counters as
+zero, and shaders then add to the counters, so a range, flush or barrier sized from one `u32` is short.
+
+| Word | GLSL name | Contents |
+|---|---|---|
+| 0 | `rayBudgetCount` | Atomic counter: glass fragments add their estimated query cost |
+| 1 | `glassRayLimit` | Tier limit |
+| 2 | `directShadowSamples` | Tier limit |
+| 3 | `maxPathSegments` | Tier limit |
+| 4 | `maxShadedHits` | Tier limit |
+| 5 | `volumetricLightCap` | Tier limit |
+| 6 | `qualityTier` | The tier the limits above came from |
+| 7 | `shadowFilterIterations` | PAF-007: shadow-filter iteration count. Only the CPU dispatch reads it |
+| 8 | `cacheUpdateStride` | RCG-UPD-001: one radiance-cache update path per stride × stride pixel block, 0 = none. Set from `CACHE_UPDATE_STRIDE_BY_TIER`, read by `radiance_cache_update.comp` |
+| 9 | `rtLodFragments` | RT-LOD telemetry |
+| 10 | `rtLodBin0` | RT-LOD telemetry |
+| 11 | `rtLodBin1` | RT-LOD telemetry |
+| 12 | `rtLodBin2` | RT-LOD telemetry |
+| 13 | `rtLodBin3` | RT-LOD telemetry |
+| 14 | `rtReflectionTraced` | RT-LOD telemetry |
+| 15 | `rtReflectionLodCulled` | RT-LOD telemetry |
+| 16 | `rtGiTraced` | RT-LOD telemetry |
+| 17 | `rtGiLodCulled` | RT-LOD telemetry |
+| 18 | `rtCacheResolved` | RCG-DBG-002: pixels the radiance cache resolved |
+| 19 | `rtCacheMisses` | RCG-DBG-002 / RCG-COV-003: cache lookups that missed |
+| 20 | `hairWalkExhausted` | HAIR-SHD-008: shadow walks that used every layer inside hair |
+
+---
+
 ## Scene Buffer Capacity Constants
 
 [`constants.rs`](../../crates/renderer/src/vulkan/scene_buffer/constants.rs)
@@ -935,7 +968,7 @@ stage (`PATH_WALK_BINDINGS` in `scene_buffer/buffers.rs`).
 | 1 | 8 | `STORAGE_BUFFER` | Global vertex SSBO (RT UV fetch) | triangle, water (via `ray_hit.glsl::resolveRayHitUV`) |
 | 1 | 9 | `STORAGE_BUFFER` | Global index SSBO (RT UV fetch) | triangle, water (via `ray_hit.glsl::resolveRayHitUV`) |
 | 1 | 10 | `STORAGE_BUFFER` | Terrain tile buffer | triangle |
-| 1 | 11 | `STORAGE_BUFFER` | `GpuRayBudget` — 20 × `u32` (80 B): `rayBudgetCount`, `glassRayLimit`, `directShadowSamples`, `maxPathSegments`, `maxShadedHits`, `volumetricLightCap`, `qualityTier`, `reserved` (the shadow-filter iteration count, CPU-consumed), `cacheUpdateStride` (RCG-UPD-001: one radiance-cache update path per stride × stride pixel block, 0 = none; CPU-written per tier from `CACHE_UPDATE_STRIDE_BY_TIER`, read by no shader yet), plus eleven RT-LOD telemetry words (`lodFragments`, `lodBin0..3`, `reflectionTraced`, `reflectionLodCulled`, `giTraced`, `giLodCulled`, and RCG-DBG-002's `cacheResolved` and `cacheMisses`). Only word 0 is the CPU-zeroed atomic counter; sizing a range/flush/barrier from `u32` is 64 B short | triangle |
+| 1 | 11 | `STORAGE_BUFFER` | `GpuRayBudget` — per-frame ray limits and shader-written counters; see [`GpuRayBudget`](#gpuraybudget) for the words | triangle |
 | 1 | 12 | `STORAGE_BUFFER` | Bone palette (previous frame) | triangle |
 | 1 | 13 | `STORAGE_BUFFER` | Material table (`GpuMaterial[]`) | triangle, water (`materials[inst.materialId]` in the secondary-ray hit path) |
 | 1 | 14 | `UNIFORM_BUFFER` | DALC cube (6-axis ambient) | triangle |

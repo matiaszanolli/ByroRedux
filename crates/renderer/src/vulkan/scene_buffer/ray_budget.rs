@@ -651,6 +651,7 @@ mod tests {
     /// The GLSL `RayBudgetBuffer` block is the other half of this struct's ABI (set 1, binding 11): it must
     /// declare exactly [`GpuRayBudget::WORDS`] `uint` members, in the Rust field order. Read from
     /// `bindings.glsl`, so a field added on one side only fails here and not as a silently shifted counter.
+    /// `shader-pipeline.md`'s `GpuRayBudget` word table must list the same names and size (#7986).
     #[test]
     fn the_glsl_block_declares_the_rust_words_in_order() {
         let bindings = include_str!("../../../shaders/include/bindings.glsl");
@@ -691,6 +692,23 @@ mod tests {
                 "hairWalkExhausted",
             ]
         );
+
+        let doc = include_str!("../../../../../docs/engine/shader-pipeline.md");
+        let section = doc
+            .split_once("\n### `GpuRayBudget`\n")
+            .and_then(|(_, rest)| rest.split_once("\n## "))
+            .expect("shader-pipeline.md has a GpuRayBudget section")
+            .0;
+        assert!(
+            section.contains(&format!("**{} bytes**", GpuRayBudget::WORDS * 4)),
+            "shader-pipeline.md states the wrong GpuRayBudget size"
+        );
+        let documented: Vec<&str> = section
+            .lines()
+            .filter(|line| line.starts_with("| ") && line.contains('`'))
+            .filter_map(|line| line.split('`').nth(1))
+            .collect();
+        assert_eq!(documented, members, "shader-pipeline.md's GpuRayBudget word table");
     }
 
     #[test]
