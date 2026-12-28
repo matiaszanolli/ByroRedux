@@ -180,6 +180,7 @@ fn outdoor_sky_params(
             .as_ref()
             .and_then(|c| c.cloud_type_override)
             .unwrap_or(sky_res.weather.cloud_type),
+        anvil: sky_res.weather.anvil,
         cloud_tints: sky_res.weather.cloud_tints,
         precipitation: sky_res.weather.precipitation,
         thunder_frequency: sky_res.weather.thunder_frequency,

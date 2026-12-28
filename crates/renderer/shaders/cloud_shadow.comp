@@ -53,8 +53,14 @@ float cloud_shadow_overcast(SkyDome dome) {
         return 1.0;
     }
     float coverage = clamp(dome.weather_aurora.z, 0.0, 1.0);
-    return exp(-CLOUD_OVERCAST_OPTICAL_DEPTH
+    float cloud_type = clamp(dome.cloud_state.x, 0.0, 1.0);
+    // CLD-WX-004: at type 0 (stratus) the deck alone covers the ground, so no
+    // additional uniform overcast term — that would dim the ground twice. At
+    // type 1 (cumulus) the deck is broken, so the broad overcast term still
+    // applies. Interpolate between the two by cloud type.
+    float base = exp(-CLOUD_OVERCAST_OPTICAL_DEPTH
         * max(coverage - CLOUD_OVERCAST_ONSET, 0.0) / (1.0 - CLOUD_OVERCAST_ONSET));
+    return mix(1.0, base, cloud_type);
 }
 
 // Direct-sun transmittance of the column above the deck-base point `base_xz`.

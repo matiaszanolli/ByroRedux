@@ -270,6 +270,7 @@ fn weather_sky_finite_fields(
         ),
         ("wind_direction", &state.wind_direction[..]),
         ("wind_speed", std::slice::from_ref(&state.wind_speed)),
+        ("anvil", std::slice::from_ref(&state.anvil)),
     ]
 }
 

@@ -1419,17 +1419,29 @@ mod tests {
     #[test]
     fn overcast_weathers_darken_the_ground_but_pleasant_skies_do_not() {
         use crate::shader_constants::{CLOUD_OVERCAST_ONSET, CLOUD_OVERCAST_OPTICAL_DEPTH};
-        let transmittance = |c: f32| {
-            (-CLOUD_OVERCAST_OPTICAL_DEPTH * (c - CLOUD_OVERCAST_ONSET).max(0.0)
+        // Matches cloud_shadow_overcast() in cloud_shadow.comp:
+        // base * exp(...) then mix(1.0, base, cloud_type) — at type 0 (stratus)
+        // the deck alone covers the ground, so no overcast dimming; at type 1
+        // (cumulus) the full overcast term applies.
+        let transmittance = |c: f32, cloud_type: f32| {
+            let base = (-CLOUD_OVERCAST_OPTICAL_DEPTH * (c - CLOUD_OVERCAST_ONSET).max(0.0)
                 / (1.0 - CLOUD_OVERCAST_ONSET))
-                .exp()
+                .exp();
+            1.0 - cloud_type + base * cloud_type
         };
-        assert_eq!(transmittance(0.40), 1.0, "pleasant weather keeps its sun");
-        assert_eq!(transmittance(0.0), 1.0);
-        assert!(transmittance(0.70) < 0.5 && transmittance(0.70) > transmittance(0.86));
+        assert_eq!(transmittance(0.40, 0.0), 1.0, "pleasant weather keeps its sun");
+        assert_eq!(transmittance(0.0, 0.0), 1.0);
+        // Type 0 (stratus): deck alone covers the ground, no overcast dimming.
+        assert_eq!(transmittance(0.70, 0.0), 1.0, "type 0: no double dimming");
+        // Type 1 (cumulus): deck is broken, overcast term still dims.
+        assert!(transmittance(0.70, 1.0) < 1.0, "type 1: overcast dims");
         assert!(
-            (transmittance(1.0) - (-2.5f32).exp()).abs() < 1e-6,
-            "a full deck leaves the legacy ~8% of the sun"
+            transmittance(0.70, 1.0) > transmittance(0.86, 1.0),
+            "more coverage = more dimming at type 1"
+        );
+        assert!(
+            (transmittance(1.0, 1.0) - (-2.5f32).exp()).abs() < 1e-6,
+            "type 1, full deck: legacy ~8% of the sun"
         );
         let bake = include_str!("../../shaders/cloud_shadow.comp");
         assert!(bake.contains("max(coverage - CLOUD_OVERCAST_ONSET, 0.0) / (1.0 - CLOUD_OVERCAST_ONSET)"));

@@ -497,6 +497,7 @@ fn weather_sky_walk_covers_every_float_field_of_the_structs() {
         wind_direction: _,
         wind_direction_authored: _,
         wind_speed: _,
+        anvil: _,
     } = state;
     // The float fields; the two booleans have no non-finite space.
     let floats = [
@@ -513,6 +514,7 @@ fn weather_sky_walk_covers_every_float_field_of_the_structs() {
         "aurora_intensity",
         "wind_direction",
         "wind_speed",
+        "anvil",
     ];
     let walked: Vec<String> = super::weather_sky_finite_fields(&state)
         .into_iter()

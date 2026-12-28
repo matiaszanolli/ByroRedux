@@ -666,6 +666,18 @@ vec4 cloud_march(
         vec3 field_position = position + field_origin - cloud_lean(dome, height_fraction);
         CloudColumn column = cloud_column_coverage(
             field_position, column_threshold, wind, morphology, base_noise);
+        // #7941 CLD-SHAPE-008: an anvil above zero widens coverage near the top
+        // of the layer (2017 slide 46: coverage = pow(coverage, remap(h, 0.7,
+        // 0.8, 1.0, mix(1.0, 0.5, anvil)))). Only the part above 0.7 of the
+        // layer is affected; below that coverage is unchanged.
+        if (dome.cloud_state.y > 0.0) {
+            float h = height_fraction;
+            float exponent = mix(
+                1.0,
+                mix(1.0, 0.5, dome.cloud_state.y),
+                smoothstep(0.7, 0.8, h));
+            column.coverage = pow(column.coverage, exponent);
+        }
 
         if (!full_mode) {
             float mass;

@@ -861,6 +861,11 @@ pub(crate) struct WeatherSkyState {
     pub(crate) wind_direction_authored: bool,
     /// Normalized WTHR wind speed for precipitation drift.
     pub(crate) wind_speed: f32,
+    /// Anvil in `[0, 1]`: 0 none, 1 full cumulonimbus anvil. Widens coverage
+    /// near the top of the cloud layer (PRD cloud-styles §3.1, CLD-SHAPE-008).
+    /// Derived from thunder frequency by `env_translate::cloud_type_from_weather`'s
+    /// sibling, cross-faded with the weather transition.
+    pub(crate) anvil: f32,
 }
 
 impl Default for WeatherSkyState {
@@ -897,6 +902,8 @@ impl Default for WeatherSkyState {
             wind_direction: [1.0, 0.0],
             wind_direction_authored: false,
             wind_speed: 0.0,
+            // No anvil in fair weather: a cumulonimbus anvil only forms under thunder.
+            anvil: 0.0,
         }
     }
 }

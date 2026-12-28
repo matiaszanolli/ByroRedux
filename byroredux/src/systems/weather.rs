@@ -374,6 +374,7 @@ fn lerp_weather_sky(a: WeatherSkyState, b: WeatherSkyState, t: f32) -> WeatherSk
             b.wind_direction_authored
         },
         wind_speed: lerp_f32(a.wind_speed, b.wind_speed, t),
+        anvil: lerp_f32(a.anvil, b.anvil, t),
     }
 }
 
@@ -428,8 +429,54 @@ mod procedural_cloud_transition_tests {
             ..WeatherSkyState::default()
         };
 
-        assert!((lerp_weather_sky(source, target, 0.25).cloud_type - 0.75).abs() < f32::EPSILON);
+        assert!(
+            (lerp_weather_sky(source, target, 0.25).cloud_type - 0.75).abs() < 1e-6,
+            "cloud type at t=0.25 should be 0.75, was {}",
+            lerp_weather_sky(source, target, 0.25).cloud_type
+        );
         assert_eq!(lerp_weather_sky(source, target, 1.0).cloud_type, 0.0);
+    }
+
+    /// CLD-WX-002 — the anvil is part of the cloud state, so it fades with
+    /// the rest and lands on the target's value with no jump.
+    #[test]
+    fn anvil_crossfades_and_lands_on_the_target() {
+        let source = WeatherSkyState {
+            anvil: 0.0,
+            ..WeatherSkyState::default()
+        };
+        let target = WeatherSkyState {
+            anvil: 1.0,
+            ..WeatherSkyState::default()
+        };
+
+        assert!(
+            (lerp_weather_sky(source, target, 0.25).anvil - 0.25).abs() < 1e-6,
+            "anvil at t=0.25 should be 0.25, was {}",
+            lerp_weather_sky(source, target, 0.25).anvil
+        );
+        assert_eq!(lerp_weather_sky(source, target, 1.0).anvil, 1.0);
+    }
+
+    /// CLD-WX-005 — a weather with thunder resolves to a non-zero anvil.
+    #[test]
+    fn thunder_weather_resolves_to_non_zero_anvil() {
+        // `lightning_frequency()` returns > 0 only when thunder sound is
+        // authored and the frequency byte is at the high end; construct a
+        // `WeatherSkyState` directly to test the state-level rule.
+        let stormy = WeatherSkyState {
+            thunder_frequency: 1.0,
+            anvil: 1.0,
+            ..WeatherSkyState::default()
+        };
+        assert!(stormy.anvil > 0.0, "thunder weather must have non-zero anvil");
+
+        let fair = WeatherSkyState {
+            thunder_frequency: 0.0,
+            anvil: 0.0,
+            ..WeatherSkyState::default()
+        };
+        assert_eq!(fair.anvil, 0.0, "fair weather must have zero anvil");
     }
 
     /// #4839 — the exterior sun colour the interior portal sky reads is

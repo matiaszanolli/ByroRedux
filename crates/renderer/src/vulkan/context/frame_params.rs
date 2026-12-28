@@ -1205,8 +1205,9 @@ fn pack_sky_dome(
             camera_pos[2] / super::super::volumetrics::WORLD_UNITS_PER_METER,
             sky.weather.cloud_drift[1],
         ],
-        // The cloud state's own lanes: x = the cloud type (0 stratus, 1 cumulus).
-        cloud_state: [sky.weather.cloud_type, 0.0, 0.0, 0.0],
+        // The cloud state's own lanes: x = the cloud type (0 stratus, 1 cumulus),
+        // y = the anvil (0 none, 1 full cumulonimbus anvil). z/w reserved.
+        cloud_state: [sky.weather.cloud_type, sky.weather.anvil, 0.0, 0.0],
     }
 }
 
@@ -1634,7 +1635,7 @@ mod composite_params_tests {
         assert_eq!(params.volume_params[0], 4096.0);
         assert_eq!(params.sky_zenith, [0.1, 0.2, 0.3, 0.9998]);
         assert_eq!(params.sky_horizon, [0.4, 0.5, 0.6, 64.0]);
-        // The cloud type is the state's own lane, x only; the rest is reserved.
+        // The cloud state: x = cloud type, y = anvil (0 by default).
         assert_eq!(params.cloud_state, [0.2, 0.0, 0.0, 0.0]);
         // Camera position and height-fog reference must both be
         // render-origin-relative (#markarth-precision / #2225).

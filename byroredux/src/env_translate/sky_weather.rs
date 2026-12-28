@@ -405,6 +405,9 @@ fn weather_sky_state(wthr: &WeatherRecord, tod_slot: usize) -> WeatherSkyState {
         wind_direction: [angle.cos(), angle.sin()],
         wind_direction_authored: wthr.wind_direction_authored,
         wind_speed: wthr.wind_speed as f32 / 255.0,
+        // CLD-WX-005: a weather with thunder resolves to a non-zero anvil.
+        // Thunder frequency is already normalized [0, 1] by lightning_frequency().
+        anvil: thunder_frequency,
     }
 }
 

@@ -622,6 +622,10 @@ pub struct SkyWeatherParams {
     /// of its sheet-versus-heap shape, chosen at the application EXAL
     /// boundary. Packed into `CompositeParams::cloud_state.x`.
     pub cloud_type: f32,
+    /// Anvil in `[0, 1]`: 0 none, 1 full cumulonimbus anvil. Widens coverage
+    /// near the top of the cloud layer (PRD cloud-styles §3.1,
+    /// CLD-SHAPE-008). Packed into `CompositeParams::cloud_state.y`.
+    pub anvil: f32,
     /// `[r, g, b, alpha]` cloud tint for the four compatibility layers.
     pub cloud_tints: [[f32; 4]; 4],
     /// `[rain, snow]` precipitation intensity.
@@ -659,6 +663,8 @@ impl Default for SkyWeatherParams {
         Self {
             cloud_coverage: 0.35,
             cloud_type: 1.0,
+            // No anvil in fair weather.
+            anvil: 0.0,
             cloud_tints: [[1.0, 1.0, 1.0, 1.0]; 4],
             precipitation: [0.0; 2],
             thunder_frequency: 0.0,
