@@ -599,8 +599,8 @@ fn hook_metrics(index: &EsmIndex) -> HookMetrics {
 #[ignore = "needs Fallout3.esm, FalloutNV.esm and Skyrim.esm on disk"]
 fn vanilla_hook_coverage_and_fireability() {
     let games = [
-        ("Fallout3.esm", test_paths::fo3_data_dir(), (28, 42, 23, 10, 22)),
-        ("FalloutNV.esm", test_paths::fnv_data_dir(), (76, 143, 69, 13, 53)),
+        ("Fallout3.esm", test_paths::fo3_data_dir(), (28, 42, 23, 17, 22)),
+        ("FalloutNV.esm", test_paths::fnv_data_dir(), (76, 143, 69, 42, 53)),
         ("Skyrim.esm", test_paths::skyrim_se_data_dir(), (123, 449, 114, 10, 66)),
     ];
     let mut wrong = Vec::new();
@@ -673,4 +673,27 @@ fn vanilla_tab_counts_match_the_catalog_subjects() {
         owner_only.sort();
         assert_eq!(owner_only, ["LightTouch80", "RangeOfMovement", "RangerTakedown", "ScribeCounter"]);
     }
+}
+
+/// §9 A5, over the records: the hooks `FalloutNV.esm` authors that are still Pending are the eight whose
+/// calculation the engine has (PERK-HOOK-014) and the three companion detection hooks (SNK-PERK-006). Composing
+/// one removes it from this list; the criterion holds when the list is empty.
+#[test]
+#[ignore = "needs FalloutNV.esm on disk"]
+fn vanilla_fnv_pending_hooks_are_the_known_ones() {
+    let Some(index) = fnv_index() else {
+        common::require_or_skip("FalloutNV.esm", &"fnv_index()");
+        return;
+    };
+    let pending: std::collections::BTreeSet<u8> = index
+        .perks
+        .values()
+        .flat_map(|perk| &perk.entries)
+        .filter_map(|entry| {
+            let PerkEntryBody::EntryPoint { entry_point_index, .. } = entry.body else { return None };
+            let row = hook(PerkEntryPointDialect::Fallout3NV, entry_point_index).expect("every authored hook has a row");
+            matches!(row.state, HookState::Pending { .. }).then_some(entry_point_index)
+        })
+        .collect();
+    assert_eq!(pending.into_iter().collect::<Vec<_>>(), [2, 4, 12, 25, 42, 43, 44, 55, 69, 70, 71]);
 }
