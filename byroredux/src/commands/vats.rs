@@ -244,15 +244,16 @@ impl ConsoleCommand for VatsQueueCommand {
             return CommandOutput::error(format!("vats.queue: no scanned part named {name:?}"));
         };
         match vats_queue_part(world, matched.0, matched.1) {
-            Ok(()) => CommandOutput::line(format!(
-                "vats.queue: queued {} (ap {:.0}, reserved {:.0})",
-                name,
-                matched.2,
-                world
-                    .try_resource::<VatsState>()
-                    .map(|vats| vats.ap_reserved)
-                    .unwrap_or(0.0)
-            )),
+            // The queued shot's own chance: Concentrated Fire prices a repeat above the scanned one.
+            Ok(()) => {
+                let (hit, reserved) = world.try_resource::<VatsState>().map_or((0.0, 0.0), |vats| {
+                    (vats.queue.last().map_or(0.0, |shot| shot.hit_chance), vats.ap_reserved)
+                });
+                CommandOutput::line(format!(
+                    "vats.queue: queued {name} (hit {hit:.0}%, ap {:.0}, reserved {reserved:.0})",
+                    matched.2
+                ))
+            }
             Err(VatsQueueRefusal::NotInVats) => {
                 CommandOutput::error("vats.queue: not in VATS (vats.enter first)")
             }

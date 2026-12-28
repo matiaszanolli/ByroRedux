@@ -10,13 +10,15 @@
 
 use std::path::PathBuf;
 
-use byroredux_core::character::Perks;
+use byroredux_core::character::{PerkEntryPointDialect, Perks};
 use byroredux_core::ecs::components::{ActorValues, EquippedWeapon, InventoryIndex};
 use byroredux_core::ecs::storage::EntityId;
 use byroredux_core::ecs::world::World;
-use byroredux_plugin::esm::records::EsmIndex;
+use byroredux_plugin::esm::records::{EsmIndex, PerkEntryBody};
 use byroredux_plugin::esm::test_paths;
+use byroredux_scripting::condition::is_modeled;
 use byroredux_scripting::perk_entry_points::{
+    hook, HookState,
 
     compose_damage_threshold, compose_entry_point, compose_entry_point_traced, compose_outgoing_damage, fnv,
     install_perk_entry_points, PerkEntryTable,
@@ -480,4 +482,114 @@ fn vanilla_fo4_experience_perks_compose_as_their_descriptions_say() {
     // Without the perk the base stands.
     let none = samples(&[], 1.0, false);
     assert_eq!(count(&none, 100.0), DRAWS);
+}
+
+/// PRD §8's three hook numbers for one master, as (numerator, denominator) pairs.
+#[derive(Debug, PartialEq, Eq)]
+struct HookMetrics {
+    /// Entries on Consumed hooks ÷ entries on non-Inert hooks.
+    coverage: (usize, usize),
+    /// Entries on Consumed hooks that are Fireable at their call site (§3.2) ÷ entries on Consumed hooks.
+    fireability: (usize, usize),
+    /// Hooks with a vanilla entry and a state other than Pending ÷ hooks with a vanilla entry.
+    classification: (usize, usize),
+}
+
+/// How many tabs above 0 each Consumed hook's call site lends a subject. Read off the call sites; a hook that
+/// is Consumed and has no row here fails the measurement rather than being guessed at.
+fn supplied_tabs(dialect: PerkEntryPointDialect, hook: u8) -> usize {
+    match (dialect, hook) {
+        (PerkEntryPointDialect::Fallout3NV, 9 | 10 | 22 | 31 | 33) => 0,
+        (PerkEntryPointDialect::Fallout3NV, 21 | 27 | 39 | 40) => 1,
+        (PerkEntryPointDialect::Fallout3NV, 0 | 8 | 35 | 56 | 58) => 2,
+        (PerkEntryPointDialect::Skyrim, 10 | 15) => 0,
+        (PerkEntryPointDialect::Skyrim, 8 | 9 | 14 | 47 | 48 | 57 | 60 | 76) => 1,
+        (PerkEntryPointDialect::Skyrim, 0 | 18 | 35) => 2,
+        _ => panic!("hook {hook} is Consumed on {dialect:?} but this measurement lends it no tabs"),
+    }
+}
+
+fn hook_metrics(index: &EsmIndex) -> HookMetrics {
+    // The resources `is_modeled` reads, installed as the engine installs them.
+    let (mut world, _) = actor_with(index, &[]);
+    byroredux_scripting::install_actor_value_names(&mut world, index);
+    let dialect = world.resource::<PerkEntryTable>().dialect();
+
+    let (mut consumed, mut live, mut fireable) = (0, 0, 0);
+    let mut authored = std::collections::BTreeMap::new();
+    for perk in index.perks.values() {
+        for entry in &perk.entries {
+            let PerkEntryBody::EntryPoint { entry_point_index, .. } = entry.body else { continue };
+            let state = hook(dialect, entry_point_index).expect("every authored hook has a catalog row").state;
+            authored.insert(entry_point_index, state);
+            match state {
+                HookState::Inert { .. } => continue,
+                HookState::Consumed { .. } => consumed += 1,
+                HookState::Pending { .. } | HookState::Blocked { .. } => {
+                    live += 1;
+                    continue;
+                }
+            }
+            live += 1;
+            let supplied = supplied_tabs(dialect, entry_point_index);
+            let fires = entry.condition_tabs.iter().filter(|tab| !tab.conditions.is_empty()).all(|tab| {
+                usize::try_from(tab.tab).is_ok_and(|tab| tab <= supplied)
+                    && tab.conditions.iter().all(|condition| is_modeled(&world, condition))
+            });
+            if fires {
+                fireable += 1;
+            } else {
+                let gated: Vec<i8> = entry.condition_tabs.iter()
+                    .filter(|tab| !tab.conditions.is_empty() && !usize::try_from(tab.tab).is_ok_and(|tab| tab <= supplied))
+                    .map(|tab| tab.tab)
+                    .collect();
+                let unmodelled: std::collections::BTreeSet<u32> = entry.condition_tabs.iter()
+                    .flat_map(|tab| &tab.conditions)
+                    .filter(|condition| !is_modeled(&world, condition))
+                    .map(|condition| condition.function_index)
+                    .collect();
+                eprintln!(
+                    "  not fireable: hook {entry_point_index} {} (subject-gated tabs {gated:?}, unmodelled functions {unmodelled:?})",
+                    perk.editor_id
+                );
+            }
+        }
+    }
+    let classified = authored.values().filter(|state| !matches!(state, HookState::Pending { .. })).count();
+    HookMetrics {
+        coverage: (consumed, live),
+        fireability: (fireable, consumed),
+        classification: (classified, authored.len()),
+    }
+}
+
+/// PRD §8 — the hook numbers ROADMAP's M24.2 row publishes for FO3, New Vegas and Skyrim. A wired hook or a
+/// newly modeled condition moves them: update the row with the pin. `--nocapture` lists what cannot fire.
+#[test]
+#[ignore = "needs Fallout3.esm, FalloutNV.esm and Skyrim.esm on disk"]
+fn vanilla_hook_coverage_and_fireability() {
+    let games = [
+        ("Fallout3.esm", test_paths::fo3_data_dir(), (28, 42, 23, 10, 22)),
+        ("FalloutNV.esm", test_paths::fnv_data_dir(), (76, 143, 69, 13, 53)),
+        ("Skyrim.esm", test_paths::skyrim_se_data_dir(), (123, 449, 111, 10, 66)),
+    ];
+    let mut wrong = Vec::new();
+    for (master, dir, (consumed, live, fireable, classified, authored)) in games {
+        let Some(index) = master_index(dir.join(master)) else {
+            common::require_or_skip(master, &dir.join(master).display());
+            continue;
+        };
+        eprintln!("{master}:");
+        let metrics = hook_metrics(&index);
+        eprintln!("  {metrics:?}");
+        let expected = HookMetrics {
+            coverage: (consumed, live),
+            fireability: (fireable, consumed),
+            classification: (classified, authored),
+        };
+        if metrics != expected {
+            wrong.push((master, metrics));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

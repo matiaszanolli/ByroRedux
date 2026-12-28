@@ -3,8 +3,9 @@
 #
 # Drives the targeting loop on FNV or FO3 through the debug console:
 # equip the 10mm, enter VATS (world freezes), price the settler's limb
-# table, queue a torso shot, confirm (AP charged, playback lands the
-# attack through the combat funnel), leave.
+# table, queue two torso shots with Concentrated Fire (the second shows
+# the bonus), confirm (AP charged, playback lands the attacks through the
+# combat funnel), leave.
 #
 # ⚠ PLUMBING SCOPE — what a green run here does and does NOT mean:
 # this gate covers the DATA→MODEL→SCAN→QUEUE→EXECUTION plumbing, not
@@ -163,11 +164,21 @@ EXPERT_HIT=$(torso_hit "$LOG_DIR/02e-expert.out")
 echo "smoke[vats-targeting]: Torso hit: boot ${BOOT_HIT}%, Guns 5 ${GREEN_HIT}%, Guns 100 ${EXPERT_HIT}%"
 (( EXPERT_HIT > GREEN_HIT )) || fail "Guns 100 (${EXPERT_HIT}%) does not beat Guns 5 (${GREEN_HIT}%): the skill is not pricing the shot"
 
-# 4 — Queue the torso and confirm: AP charged, attack executed.
-debug_command "vats.queue Torso
+# 4 — Concentrated Fire (PERK-HOOK-003, A7): with the perk (ConcentratedFire, 0x44CAF in both masters),
+# the second shot queued at one limb is priced above the first. Guns 5 again, so the first is far from
+# the fVATSMaxChance cap that would hide the bonus. Then confirm: AP charged, attacks executed.
+debug_command "perk.add 44CAF
+setav $PLAYER_ENTITY 0x4B9 5
+vats.scan
+vats.queue Torso
+vats.queue Torso
 vats.confirm" "$LOG_DIR/03-confirm.out"
-grep -Fq "queued Torso" "$LOG_DIR/03-confirm.out" || fail "vats.queue Torso did not queue"
-grep -Fq "playback started for 1 queued attack(s)" "$LOG_DIR/03-confirm.out" || fail "vats.confirm did not start playback"
+grep -Fq "perk.add: 00044CAF rank 1" "$LOG_DIR/03-confirm.out" || fail "perk.add did not give Concentrated Fire"
+mapfile -t shots < <(sed -nE 's/.*queued Torso \(hit ([0-9]+)%.*/\1/p' "$LOG_DIR/03-confirm.out")
+(( ${#shots[@]} == 2 )) || fail "expected two queued Torso shots, got ${#shots[@]}"
+echo "smoke[vats-targeting]: queued Torso shots: ${shots[0]}% then ${shots[1]}%"
+(( shots[1] > shots[0] )) || fail "the second shot at the torso (${shots[1]}%) shows no Concentrated Fire bonus over the first (${shots[0]}%)"
+grep -Fq "playback started for 2 queued attack(s)" "$LOG_DIR/03-confirm.out" || fail "vats.confirm did not start playback"
 
 # 5 — Back to the running world once the attack has played (vats-playback.sh checks the playback itself).
 deadline=$((SECONDS + TIMEOUT))
