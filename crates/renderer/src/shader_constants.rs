@@ -297,8 +297,6 @@ mod tests {
         ("caustic_splat.comp", "OCCLUSION_EPS"),
         ("composite.frag", "CAUSTIC_FIREFLY_MAX"),
         ("water.frag", "NORMAL_PLANE_EPS"),
-        // #6844 — a switch for this shader alone until #8129 removes it.
-        ("water.frag", "WATER_CAUSTIC_DEPOSIT"),
         // ── #4052, the EXAL ground-cover §11.1 sampling bench ────────
         // `BENCH_PATH` is a specialization constant, not a value: it exists
         // so one shader compiles into two pipelines (path A / path B), and
@@ -782,13 +780,17 @@ mod tests {
         ));
     }
 
-    /// #6844 — the additive water-side caustic deposit stays off until #8129 makes it move light
-    /// instead of adding it.
+    /// #6844 / #8129 — water caustics redistribute the bed's sunlight as a factor on the refracted colour,
+    /// inside the water column's absorption. Nothing splats or adds light: the additive deposit read as a
+    /// second sun.
     #[test]
-    fn the_additive_water_caustic_deposit_is_off() {
+    fn water_caustics_are_a_factor_on_the_refracted_bed_not_a_deposit() {
         let water = include_str!("../shaders/water.frag");
-        assert!(water.contains("const bool WATER_CAUSTIC_DEPOSIT = false;"));
-        assert!(water.contains("if (WATER_CAUSTIC_DEPOSIT && sunDirection.w > 0.0"));
+        assert!(!water.contains("imageAtomicAdd("));
+        assert!(water.contains("absorbWaterColumn(hitColor * causticFactor, columnDist, cameraUnderwater)"));
+        // The mean factor is 1 only while the swing is clamped symmetrically about it.
+        assert!(water
+            .contains("return 1.0 + clamp(focus, -WATER_CAUSTIC_MAX_SWING, WATER_CAUSTIC_MAX_SWING);"));
     }
 
     #[test]

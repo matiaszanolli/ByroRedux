@@ -7,18 +7,14 @@
 #extension GL_EXT_buffer_reference : require
 #extension GL_ARB_gpu_shader_int64 : require
 
-// Water has storage-image side effects. Force depth/stencil testing before
-// fragment execution so fully occluded water neither runs its ray-query tree
-// nor deposits caustics through the visible foreground surface.
+// Force depth/stencil testing before fragment execution so fully occluded
+// water does not run its ray-query tree.
 layout(early_fragment_tests) in;
 
-// Shared shader-side constants (CAUSTIC_FIXED_SCALE, MAT_FLAG_* bits,
-// INSTANCE_FLAG_* bits, etc.) — generated from
-// `crates/renderer/src/shader_constants_data.rs` by build.rs so the
-// Rust + GLSL sides stay byte-equal. Required for #1256's
-// `imageAtomicAdd` fixed-point scale match against caustic_splat.comp.
+// Shared shader-side constants (MAT_FLAG_* bits, INSTANCE_FLAG_* bits, etc.)
+// — generated from `crates/renderer/src/shader_constants_data.rs` by build.rs
+// so the Rust + GLSL sides stay byte-equal.
 #include "include/shader_constants.glsl"
-#include "include/caustic_kernel.glsl"
 
 // ── Water surface fragment shader ─────────────────────────────────────
 //
@@ -116,9 +112,9 @@ layout(location = 0) out vec4 outColor;
 // foam) as direct light, so the RGB lane is zero and only the alpha lane —
 // the surface's blend coverage — is meaningful. Composite reassembles
 // `direct + indirect * albedo`, so attenuating BOTH 4 and 5 would apply
-// coverage twice ((1-a)^2) and would additionally scale down the
-// `albedo * causticRadiance` term water's own caustic splat feeds; the
-// albedo attachment (5) is therefore left write-masked in the blend table
+// coverage twice ((1-a)^2) and would additionally scale down composite's
+// `albedo * causticRadiance` term (glass caustics on the bed); the albedo
+// attachment (5) is therefore left write-masked in the blend table
 // (`water.rs::create_water_pipeline`) and the attenuation happens exactly
 // once, here.
 layout(location = 4) out vec4 outRawIndirect;
@@ -141,21 +137,10 @@ layout(location = 7) out vec4 outTransparencyAndSun;
 #include "include/shadow_common.glsl"
 #include "include/shadow_transport.glsl"
 
-// #1256 / Phase D of #1210 — water-side caustic accumulator.
-// Per-FIF R32_UINT storage image owned by WaterCausticAccum (#1255),
-// cleared pre-render-pass each frame in `context::draw::draw_frame`,
-// written here via `imageAtomicAdd` (single eta + single bounce per
-// REN-D13-NEW-04), sampled by composite (#1257, Phase E) alongside
-// the existing causticTex. Bound at set 2 binding 0 per the
-// WaterPipeline pipeline-layout shape declared in #1255. Binding 1 is the
-// material SSBO above.
+// Unused since #8129 computes caustics on the refracted bed: nothing writes
+// this image. The declaration keeps the set 2 layout matched until #8154
+// removes the accumulator.
 layout(set = 2, binding = 0, r32ui) uniform uimage2D waterCausticAccum;
-
-// #6844 — off. The deposit added a second sun on a bed that already receives it
-// (2.1-2.3x the radiance inside FO4's creeks, which then read as dry gravel) and
-// stopped in hard edges where the source water pixel left the screen. #8129
-// rebuilds it as a redistribution; the splat below is kept for that.
-const bool WATER_CAUSTIC_DEPOSIT = false;
 
 // #3745 / TD7-2026-08-30-01 — RT_REFLECTION_MAX_DIST / RT_REFRACTION_MAX_DIST
 // / RT_DIST_FALLOFF now come from shader_constants_data.rs via the
@@ -223,7 +208,9 @@ float valueNoise(vec2 p) {
 // simulator's velocity), and scaling the sample position by it moved textured
 // patterns at `0.6 / wave_frequency` of their intended speed, and collapsed
 // the sample to one texel at 0 (#7567).
-vec3 sampleScrollingNormal(uint normalMapIndex, vec2 uvBase, vec2 originOffset, vec2 uvOffset, vec2 drift, float scale, float ampScale, bool offsetNoise) {
+// `filterBU` > 0 asks for the slope averaged over that many world units, for the caustic gather, which samples
+// after the rays and so has no derivative to take a mip from. 0 keeps the surface's own sampling.
+vec3 sampleScrollingNormal(uint normalMapIndex, vec2 uvBase, vec2 originOffset, vec2 uvOffset, vec2 drift, float scale, float ampScale, float filterBU, bool offsetNoise) {
     if (normalMapIndex == 0xFFFFFFFFu) {
         // Procedural fallback — animated six-octave value-noise gradient.
         // The broad first octave carries the swell while the lighter higher
@@ -265,32 +252,29 @@ vec3 sampleScrollingNormal(uint normalMapIndex, vec2 uvBase, vec2 originOffset, 
         // velocity (#7563): a velocity times the session time slews by
         // `time * d(velocity)/dt` under a gusting wind.
         vec2 uv = (uvBase - originOffset) * scale + uvOffset - drift;
-        float h0 = valueNoise(uv * 4.0);
-        float h1 = valueNoise(uv * 9.0 + 17.0);
-        float h2 = valueNoise(uv * 16.0 + 41.0);
-        float h3 = valueNoise(uv * 31.0 + 73.0);
-        float h4 = valueNoise(uv * 52.0 + 113.0);
-        float h5 = valueNoise(uv * 83.0 + 157.0);
-        float h  = h0 * 0.38 + h1 * 0.26 + h2 * 0.16 + h3 * 0.10
-                 + h4 * 0.06 + h5 * 0.04;
+        // A filtered sample drops the octaves whose cells are smaller than the footprint; unfiltered
+        // (`filterBU` 0) every octave keeps its weight.
+        float cells = filterBU * scale;
         const float eps = 1.0;
-        // Use the same octave weights for the finite differences as for h.
-        // The old 0.45/0.30/0.15 prefix made hx/hy carry a different mean
-        // than h, which introduced a persistent diagonal tilt unrelated to
-        // the sampled noise and made the fallback water catch the sun from
-        // one preferred direction.
-        float hx = valueNoise(uv * 4.0 + vec2(eps, 0.0)) * 0.38
-                 + valueNoise(uv * 9.0 + vec2(eps, 0.0) + 17.0) * 0.26
-                 + valueNoise(uv * 16.0 + vec2(eps, 0.0) + 41.0) * 0.16
-                 + valueNoise(uv * 31.0 + vec2(eps, 0.0) + 73.0) * 0.10
-                 + valueNoise(uv * 52.0 + vec2(eps, 0.0) + 113.0) * 0.06
-                 + valueNoise(uv * 83.0 + vec2(eps, 0.0) + 157.0) * 0.04;
-        float hy = valueNoise(uv * 4.0 + vec2(0.0, eps)) * 0.38
-                 + valueNoise(uv * 9.0 + vec2(0.0, eps) + 17.0) * 0.26
-                 + valueNoise(uv * 16.0 + vec2(0.0, eps) + 41.0) * 0.16
-                 + valueNoise(uv * 31.0 + vec2(0.0, eps) + 73.0) * 0.10
-                 + valueNoise(uv * 52.0 + vec2(0.0, eps) + 113.0) * 0.06
-                 + valueNoise(uv * 83.0 + vec2(0.0, eps) + 157.0) * 0.04;
+        const float frequency[6] = float[6](4.0, 9.0, 16.0, 31.0, 52.0, 83.0);
+        const float lattice[6] = float[6](0.0, 17.0, 41.0, 73.0, 113.0, 157.0);
+        const float amplitude[6] = float[6](0.38, 0.26, 0.16, 0.10, 0.06, 0.04);
+        float h = 0.0;
+        float hx = 0.0;
+        float hy = 0.0;
+        // The same octave weights for the finite differences as for h: a different mean would tilt the
+        // fallback water and make it catch the sun from one preferred direction.
+        for (int octave = 0; octave < 6; ++octave) {
+            float freq = frequency[octave];
+            float weight = amplitude[octave] * clamp(2.0 - 2.0 * cells * freq, 0.0, 1.0);
+            if (weight <= 0.0) {
+                continue;
+            }
+            vec2 q = uv * freq + lattice[octave];
+            h  += valueNoise(q) * weight;
+            hx += valueNoise(q + vec2(eps, 0.0)) * weight;
+            hy += valueNoise(q + vec2(0.0, eps)) * weight;
+        }
         return normalize(vec3((h - hx) * 0.12 * ampScale, (h - hy) * 0.12 * ampScale, 1.0));
     }
     // PRECISION BOUND (#2496, following #2240): this branch stays
@@ -307,7 +291,13 @@ vec3 sampleScrollingNormal(uint normalMapIndex, vec2 uvBase, vec2 originOffset, 
     // plus a bounded fractional remainder.
     vec2 o = floor(originOffset * scale);
     vec2 uv = uvBase * scale - o + uvOffset - drift;
-    vec3 n = texture(textures[nonuniformEXT(normalMapIndex)], uv).xyz * 2.0 - 1.0;
+    vec3 n;
+    if (filterBU > 0.0) {
+        float texels = filterBU * scale * float(textureSize(textures[nonuniformEXT(normalMapIndex)], 0).x);
+        n = textureLod(textures[nonuniformEXT(normalMapIndex)], uv, log2(max(texels, 1.0))).xyz * 2.0 - 1.0;
+    } else {
+        n = texture(textures[nonuniformEXT(normalMapIndex)], uv).xyz * 2.0 - 1.0;
+    }
     // `WaterNormalEncoding::OffsetNoise` (FO3/FNV): the texel is an offset
     // on the surface up axis, not a unit normal — FNV's WATER000.pso builds
     // `normalize(n * depthFactor + (0, 0, 1))`; at full depth that is
@@ -329,12 +319,12 @@ vec3 sampleScrollingNormal(uint normalMapIndex, vec2 uvBase, vec2 originOffset, 
 // the whole uptime) and is SUBTRACTED like `sampleScrollingNormal`'s
 // drift term, so features travel along +flow (#4728). `phaseBlend == 0`
 // (no flow map, or the instant phase 1 resets) costs a single sample.
-vec3 sampleFlowAdvectedNormal(uint normalMapIndex, vec2 uvBase, vec2 originOffset, vec2 uvOffset, vec2 flowOffset0, vec2 flowOffset1, float phaseBlend, vec2 drift, float scale, float ampScale, bool offsetNoise) {
-    vec3 n0 = sampleScrollingNormal(normalMapIndex, uvBase, originOffset, uvOffset - flowOffset0, drift, scale, ampScale, offsetNoise);
+vec3 sampleFlowAdvectedNormal(uint normalMapIndex, vec2 uvBase, vec2 originOffset, vec2 uvOffset, vec2 flowOffset0, vec2 flowOffset1, float phaseBlend, vec2 drift, float scale, float ampScale, float filterBU, bool offsetNoise) {
+    vec3 n0 = sampleScrollingNormal(normalMapIndex, uvBase, originOffset, uvOffset - flowOffset0, drift, scale, ampScale, filterBU, offsetNoise);
     if (phaseBlend <= 0.0) {
         return n0;
     }
-    vec3 n1 = sampleScrollingNormal(normalMapIndex, uvBase, originOffset, uvOffset - flowOffset1, drift, scale, ampScale, offsetNoise);
+    vec3 n1 = sampleScrollingNormal(normalMapIndex, uvBase, originOffset, uvOffset - flowOffset1, drift, scale, ampScale, filterBU, offsetNoise);
     return normalize(mix(n0, n1, phaseBlend));
 }
 
@@ -345,6 +335,120 @@ vec2 sampleFlowMap(uint flowMapIndex, vec2 uv) {
     vec2 flow = texture(textures[nonuniformEXT(flowMapIndex)], uv).rg * 2.0 - 1.0;
     float lengthSq = dot(flow, flow);
     return lengthSq > 1.0e-5 ? flow * inversesqrt(lengthSq) : vec2(0.0);
+}
+
+// ── Wave layers ───────────────────────────────────────────────────────
+//
+// What one fragment knows about its waves, so the surface normal and the caustic gather (#8129) read the
+// same ones. The layer scales, drifts and authored weights come from `push`.
+struct WaveLayers {
+    vec2 uvOrigin;
+    vec2 uvOffset;
+    vec2 flowA0;
+    vec2 flowA1;
+    vec2 flowB0;
+    vec2 flowB1;
+    vec2 flowC0;
+    vec2 flowC1;
+    float flowPhaseBlend;
+    float ampScale;
+    bool offsetNoise;
+    uint kind;
+    float normalFade;
+};
+
+// Tangent-space wave normal at `uvWorld`; `filterBU` as `sampleScrollingNormal`.
+vec3 waveNormal(WaveLayers w, vec2 uvWorld, float filterBU) {
+    uint noiseMapA = push.noise_indices.x;
+    uint noiseMapB = push.noise_indices.y;
+    uint noiseMapC = push.noise_indices.z;
+    bool offsetNoise = w.offsetNoise;
+    vec3 nA = sampleFlowAdvectedNormal(noiseMapA, uvWorld, w.uvOrigin, w.uvOffset, w.flowA0, w.flowA1, w.flowPhaseBlend, push.drift_ab.xy, push.tune.x, w.ampScale * max(push.detail.y, 0.05) * max(push.depth.z, 0.0), filterBU, offsetNoise);
+    vec3 nB = sampleFlowAdvectedNormal(noiseMapB, uvWorld, w.uvOrigin, w.uvOffset, w.flowB0, w.flowB1, w.flowPhaseBlend, push.drift_ab.zw, push.tune.y, w.ampScale * max(push.detail.z, 0.05) * max(push.depth.z, 0.0), filterBU, offsetNoise);
+
+    // A distinct authored NAM4 layer contributes on every horizontal water
+    // kind. Rapids uses the faster flow-biased path for whitewater; calm and
+    // river surfaces use the slower primary scroll so legacy sentinel slots
+    // (where all three indices are identical) remain exact no-ops.
+    vec3 nMix;
+    // Skyrim WATR.FNAM bit 0x10 controls whether authored normal layers are
+    // blended. The SSBO carries this gate in noise_falloff.y; legacy records
+    // use the canonical `1.0` default and retain the layered path.
+    bool blendAuthoredNormals = push.noise_falloff.y > 0.5;
+    bool hasAuthoredThirdLayer = noiseMapC != noiseMapA && noiseMapC != noiseMapB;
+    if (blendAuthoredNormals && (w.kind == WATER_RAPIDS || hasAuthoredThirdLayer)) {
+        // #4929 — Rapids shares the authored third-layer rate
+        // (layer C's drift, flow-biased on the CPU side like layer A).
+        // The former `flow.xz * flow.w * 2.0` arm read the current's
+        // BU/s directly as UV/s — 44x the translate's intent (8 BU/s
+        // scrolled 16 UV/s) — strobing the whitewater and leaving the
+        // cross-current wind scroll as the only coherent motion.
+        vec2 thirdDrift = push.drift_c.xy;
+        float thirdWeight = w.kind == WATER_RAPIDS ? 0.7 : 0.35;
+        vec3 nC = sampleFlowAdvectedNormal(
+            noiseMapC,
+            uvWorld,
+            w.uvOrigin,
+            w.uvOffset,
+            w.flowC0,
+            w.flowC1,
+            w.flowPhaseBlend,
+            thirdDrift,
+            push.detail.x,
+            w.ampScale * max(push.detail.w, 0.05) * max(push.depth.z, 0.0),
+            filterBU,
+            offsetNoise
+        );
+        nMix = normalize(nA + nB + nC * thirdWeight);
+    } else {
+        nMix = normalize(nA + nB);
+    }
+    if (w.normalFade < 1.0) {
+        nMix = normalize(mix(vec3(0.0, 0.0, 1.0), nMix, w.normalFade));
+    }
+    // Bethesda's physical water layouts author independent multipliers for
+    // shallow, deep, and surface-effect normal response. A zero triplet is
+    // the legacy sentinel; otherwise apply the authored factors directly to
+    // each normal contribution before normalising.
+    if (push.normal_falloff.x > 0.0 || push.normal_falloff.y > 0.0 || push.normal_falloff.z > 0.0) {
+        float shallowNormalScale = push.normal_falloff.x > 0.0 ? push.normal_falloff.x : 1.0;
+        float deepNormalScale = push.normal_falloff.y > 0.0 ? push.normal_falloff.y : 1.0;
+        float surfaceNormalScale = push.normal_falloff.z > 0.0 ? push.normal_falloff.z : 1.0;
+        vec3 layered = nMix * surfaceNormalScale
+            + nA * (shallowNormalScale - 1.0)
+            + nB * (deepNormalScale - 1.0);
+        nMix = normalize(layered);
+    }
+    return nMix;
+}
+
+// ── Caustics ──────────────────────────────────────────────────────────
+//
+// #8129 — how much the waves above focus (> 1) or spread (< 1) the sunlight that reaches `bed`. The sun's ray
+// to the bed entered the flat plane at `entry`; a surface slope there shifts the landing point by
+// `(1 - 1/ior) * path * slope`, so the light gathers by the divergence of that shift. A factor rather than a
+// deposit: its mean over a tiling wave field is 1 (the divergence of a periodic field integrates to zero and
+// the swing is clamped symmetrically), so it moves the sunlight on the bed and adds none.
+float waterCausticFactor(
+    WaveLayers w, vec3 surfacePos, vec3 Nsurface, vec3 bed, vec3 sunDir, float ior, float footprint
+) {
+    vec3 refractDir = refract(-sunDir, Nsurface, 1.0 / max(ior, 1.0));
+    float down = -dot(refractDir, Nsurface);
+    float below = dot(surfacePos - bed, Nsurface);
+    if (down <= 1.0e-3 || below <= 0.0) {
+        return 1.0;
+    }
+    float path = below / down;
+    vec2 entry = (bed - refractDir * path).xz;
+    float step = max(WATER_CAUSTIC_STEP_BU, footprint);
+    // Tangent-space x and y are the slopes along the wave UV, which is world XZ on flat water.
+    vec2 here = waveNormal(w, entry, step).xy;
+    float alongX = waveNormal(w, entry + vec2(step, 0.0), step).x;
+    float alongZ = waveNormal(w, entry + vec2(0.0, step), step).y;
+    float divergence = (alongX - here.x + alongZ - here.y) / step;
+    float focus = WATER_CAUSTIC_GAIN * (1.0 - 1.0 / max(ior, 1.0))
+        * min(path, WATER_CAUSTIC_FOCUS_DEPTH_BU) * divergence;
+    return 1.0 + clamp(focus, -WATER_CAUSTIC_MAX_SWING, WATER_CAUSTIC_MAX_SWING);
 }
 
 // ── RT reflection / refraction ────────────────────────────────────────
@@ -664,9 +768,6 @@ void main() {
     float ior  = push.timing.w;
     uint  normalMapIndex = floatBitsToUint(push.misc.z);
     uint  flowMapIndex = floatBitsToUint(push.uv_offset.z);
-    uint  noiseMapA = push.noise_indices.x;
-    uint  noiseMapB = push.noise_indices.y;
-    uint  noiseMapC = push.noise_indices.z;
     // WATR.ANAM is packed into the otherwise-unused fourth noise-index slot
     // so the compact 22-vec4 SSBO ABI remains stable.
     float authoredOpacity = clamp(uintBitsToFloat(push.noise_indices.w), 0.0, 1.0);
@@ -846,70 +947,19 @@ void main() {
     // `WaterNormalEncoding` rides `optical.y` (0 = unit tangent normal,
     // 1 = FO3/FNV offset noise).
     bool offsetNoise = push.optical.y > 0.5;
-    vec3 nA = sampleFlowAdvectedNormal(noiseMapA, uvWorld, uvOrigin, normalUvOffset, flowOffset0 + riverAdvectA * advectTime0, flowOffset1 + riverAdvectA * advectTime1, flowPhaseBlend, push.drift_ab.xy, push.tune.x, ampScale * max(push.detail.y, 0.05) * max(push.depth.z, 0.0), offsetNoise);
-    vec3 nB = sampleFlowAdvectedNormal(noiseMapB, uvWorld, uvOrigin, normalUvOffset, flowOffset0 + riverAdvectB * advectTime0, flowOffset1 + riverAdvectB * advectTime1, flowPhaseBlend, push.drift_ab.zw, push.tune.y, ampScale * max(push.detail.z, 0.05) * max(push.depth.z, 0.0), offsetNoise);
-
-    // A distinct authored NAM4 layer contributes on every horizontal water
-    // kind. Rapids uses the faster flow-biased path for whitewater; calm and
-    // river surfaces use the slower primary scroll so legacy sentinel slots
-    // (where all three indices are identical) remain exact no-ops.
-    vec3 nMix;
-    // Skyrim WATR.FNAM bit 0x10 controls whether authored normal layers are
-    // blended. The SSBO carries this gate in noise_falloff.y; legacy records
-    // use the canonical `1.0` default and retain the layered path.
-    bool blendAuthoredNormals = push.noise_falloff.y > 0.5;
-    bool hasAuthoredThirdLayer = noiseMapC != noiseMapA && noiseMapC != noiseMapB;
-    if (blendAuthoredNormals && (kind == WATER_RAPIDS || hasAuthoredThirdLayer)) {
-        // #4929 — Rapids shares the authored third-layer rate
-        // (layer C's drift, flow-biased on the CPU side like layer A).
-        // The former `flow.xz * flow.w * 2.0` arm read the current's
-        // BU/s directly as UV/s — 44x the translate's intent (8 BU/s
-        // scrolled 16 UV/s) — strobing the whitewater and leaving the
-        // cross-current wind scroll as the only coherent motion.
-        vec2 thirdDrift = push.drift_c.xy;
-        float thirdWeight = kind == WATER_RAPIDS ? 0.7 : 0.35;
-        vec3 nC = sampleFlowAdvectedNormal(
-            noiseMapC,
-            uvWorld,
-            uvOrigin,
-            normalUvOffset,
-            flowOffset0 + riverAdvectC * advectTime0,
-            flowOffset1 + riverAdvectC * advectTime1,
-            flowPhaseBlend,
-            thirdDrift,
-            push.detail.x,
-            ampScale * max(push.detail.w, 0.05) * max(push.depth.z, 0.0),
-            offsetNoise
-        );
-        nMix = normalize(nA + nB + nC * thirdWeight);
-    } else {
-        nMix = normalize(nA + nB);
-    }
-    // Skyrim's Noise Falloff fades high-frequency normals by camera distance.
-    // A zero value is the legacy sentinel and keeps normals active at every
-    // distance for older layouts and hand-authored defaults.
     float noiseFalloff = push.noise_falloff.x;
-    if (noiseFalloff > 0.0) {
-        float normalFade = clamp(
-            1.0 - distance(vWorldPos, cameraPos.xyz) / noiseFalloff,
-            0.0,
-            1.0
-        );
-        nMix = normalize(mix(vec3(0.0, 0.0, 1.0), nMix, normalFade));
-    }
-    // Bethesda's physical water layouts author independent multipliers for
-    // shallow, deep, and surface-effect normal response. A zero triplet is
-    // the legacy sentinel; otherwise apply the authored factors directly to
-    // each normal contribution before normalising.
-    if (push.normal_falloff.x > 0.0 || push.normal_falloff.y > 0.0 || push.normal_falloff.z > 0.0) {
-        float shallowNormalScale = push.normal_falloff.x > 0.0 ? push.normal_falloff.x : 1.0;
-        float deepNormalScale = push.normal_falloff.y > 0.0 ? push.normal_falloff.y : 1.0;
-        float surfaceNormalScale = push.normal_falloff.z > 0.0 ? push.normal_falloff.z : 1.0;
-        vec3 layered = nMix * surfaceNormalScale
-            + nA * (shallowNormalScale - 1.0)
-            + nB * (deepNormalScale - 1.0);
-        nMix = normalize(layered);
-    }
+    // Skyrim's Noise Falloff fades high-frequency normals by camera distance. A zero value is the legacy
+    // sentinel and keeps normals active at every distance for older layouts and hand-authored defaults.
+    float normalFade = noiseFalloff > 0.0
+        ? clamp(1.0 - distance(vWorldPos, cameraPos.xyz) / noiseFalloff, 0.0, 1.0)
+        : 1.0;
+    WaveLayers waves = WaveLayers(
+        uvOrigin, normalUvOffset,
+        flowOffset0 + riverAdvectA * advectTime0, flowOffset1 + riverAdvectA * advectTime1,
+        flowOffset0 + riverAdvectB * advectTime0, flowOffset1 + riverAdvectB * advectTime1,
+        flowOffset0 + riverAdvectC * advectTime0, flowOffset1 + riverAdvectC * advectTime1,
+        flowPhaseBlend, ampScale, offsetNoise, kind, normalFade);
+    vec3 nMix = waveNormal(waves, uvWorld, 0.0);
 
     // Surface-interaction ripple. `RippleEvent` is emitted on the water
     // plane for the same frame as the particle/audio disturbance. Keep the
@@ -971,18 +1021,11 @@ void main() {
 
     // Tangent → world space.
     vec3 Nperturbed = normalize(TBN * nMix);
-    // Caustics are sunlight entering the water from the authored top side;
-    // keep that wave normal before the camera-facing orientation below. The
-    // view normal is intentionally flipped for underwater shading, but using
-    // that flipped value for Snell transport makes the caustic footprint
-    // change when the camera crosses the waterline.
-    vec3 causticNormal = Nperturbed;
-
     // Orient the shading surface toward the viewer. Water is transmissive
     // from both sides: reflection stays on the camera side (+N), refraction
     // crosses to the opposite side (-N), and eta reverses below the surface.
     // Keeping `Nsurface` separate preserves the authored above→below
-    // convention for shoreline and sunlight-caustic rays.
+    // convention for shoreline and sunlight-caustic rays (#8129).
     bool viewFromPositiveSide = dot(Nsurface, V) >= 0.0;
     vec3 N = viewFromPositiveSide ? Nsurface : -Nsurface;
     if (!viewFromPositiveSide) {
@@ -1027,16 +1070,6 @@ void main() {
     }
     if (dot(Nperturbed, V) <= 0.0) {
         Nperturbed = N;
-    }
-
-    // Keep caustic transport in the top-side half-space even when a strongly
-    // tilted normal map sample points below the geometric plane. This mirrors
-    // the shading stability clamp without coupling it to the camera side.
-    float causticNormalDotSurface = dot(causticNormal, Nsurface);
-    if (causticNormalDotSurface < NORMAL_PLANE_EPS) {
-        causticNormal = normalize(
-            causticNormal + Nsurface * (NORMAL_PLANE_EPS - causticNormalDotSurface)
-        );
     }
 
     // ── Fresnel ──
@@ -1115,6 +1148,28 @@ void main() {
     // energy is all reflection by definition.
     reflColor = mix(push.tint_reflect.rgb, reflColor, clamp(push.tint_reflect.w, 0.0, 1.0));
 
+    // ── Sun visibility at the surface ──
+    // One query, shared by the caustics on the refracted bed and the glint below.
+    float sunVisibility = 0.0;
+    vec3 sunDir = vec3(0.0, 1.0, 0.0);
+    if (sunDirection.w > 0.0) {
+        sunDir = normalize(sunDirection.xyz);
+        sunVisibility = 1.0;
+        if (waterRaysEnabled()) {
+            vec3 sunTransmission = traceShadowTransmittance(
+                offsetRayOrigin(vWorldPos, Nsurface),
+                sunDir,
+                DIRECTIONAL_SHADOW_TRACE_DISTANCE,
+                0.0,
+                VISIBILITY_MASK_FULL
+            );
+            sunVisibility = dot(sunTransmission, LUMA_REC709);
+        }
+        // The glint is a reflection of the sun itself, so the clouds in
+        // front of it dim it exactly as they dim the direct light (SKYAL).
+        sunVisibility *= exteriorCloudSunTransmittance(vWorldPos, sunDir);
+    }
+
     // ── Refraction ray (skipped for waterfalls) ──
     vec3 refrColor;
     float refrDist = push.deep.a; // default: full deep tint on skip
@@ -1132,6 +1187,9 @@ void main() {
     // re-admit scatter-tinted refraction through a Reflectivity-scaled
     // share.
     bool tirReflection = false;
+    // The `water_caustic` view's lanes: refracted luminance without and with caustics, and whether
+    // caustics applied here.
+    vec3 causticProbe = vec3(0.0);
     // A negative refraction-magnitude lane is WATAL's compact canonical
     // "authored refractions disabled" sentinel for mesh water. Zero remains
     // the legacy/default fully perturbed-normal path.
@@ -1164,11 +1222,30 @@ void main() {
                 refrDist,
                 refrHit
             );
-            refrColor = absorbWaterColumn(
-                hitColor,
-                refrHit ? refrDist : push.deep.a,
-                cameraUnderwater
-            );
+            // #8129 — caustics brighten or darken what the refraction ray found, before the column
+            // absorbs it, so they fade with the water and cannot drive a trough to black. Only the sun's
+            // share of the bed's light is redistributed.
+            float causticFactor = 1.0;
+            bool causticLit = refrHit && !cameraUnderwater && sunDirection.w > 0.0
+                && sunVisibility > 0.001 && dot(sunDir, Nsurface) > 0.0;
+            if (causticLit) {
+                // World units one pixel covers on the plane, from the projection: no derivative here.
+                float projectionY = length(vec3(viewProj[0][1], viewProj[1][1], viewProj[2][1]));
+                float footprint = 2.0 * distance(cameraPos.xyz, vWorldPos)
+                    / max(screen.y * projectionY * max(abs(dot(Nsurface, V)), 0.2), 1.0e-3);
+                float focus = waterCausticFactor(waves, vWorldPos, Nsurface,
+                    vWorldPos + Tdir * refrDist, sunDir, ior, footprint);
+                float sunShare = sunVisibility * clamp(sunDirection.w, 0.0, 1.0) * dot(sunDir, Nsurface);
+                causticFactor = mix(1.0, focus, clamp(sunShare, 0.0, 1.0));
+            }
+            float columnDist = refrHit ? refrDist : push.deep.a;
+            refrColor = absorbWaterColumn(hitColor * causticFactor, columnDist, cameraUnderwater);
+            if (renderDebug.x == RENDER_DEBUG_WATER_CAUSTIC && causticLit) {
+                causticProbe = vec3(
+                    dot(absorbWaterColumn(hitColor, columnDist, cameraUnderwater), LUMA_REC709),
+                    dot(refrColor, LUMA_REC709),
+                    1.0);
+            }
         } else {
             refrColor = reflColor;
             fresnel = 1.0;
@@ -1236,25 +1313,6 @@ void main() {
     // make calm water sparkle in a tight moving lobe while low values
     // spread the highlight over rough/choppy water. `sunDirection.w`
     // carries the active sun intensity and is zero for interiors/night.
-    float sunVisibility = 0.0;
-    vec3 sunDir = vec3(0.0, 1.0, 0.0);
-    if (sunDirection.w > 0.0) {
-        sunDir = normalize(sunDirection.xyz);
-        sunVisibility = 1.0;
-        if (waterRaysEnabled()) {
-            vec3 sunTransmission = traceShadowTransmittance(
-                offsetRayOrigin(vWorldPos, Nsurface),
-                sunDir,
-                DIRECTIONAL_SHADOW_TRACE_DISTANCE,
-                0.0,
-                VISIBILITY_MASK_FULL
-            );
-            sunVisibility = dot(sunTransmission, LUMA_REC709);
-        }
-        // The glint is a reflection of the sun itself, so the clouds in
-        // front of it dim it exactly as they dim the direct light (SKYAL).
-        sunVisibility *= exteriorCloudSunTransmittance(vWorldPos, sunDir);
-    }
     vec3 sunHalfVector = V + sunDir;
     float sunHalfLength = length(sunHalfVector);
     float NdotSunHalf = sunHalfLength > 1e-5
@@ -1404,6 +1462,11 @@ void main() {
         outRawIndirect.a = 1.0;
         return;
     }
+    if (renderDebug.x == RENDER_DEBUG_WATER_CAUSTIC) {
+        outColor = vec4(causticProbe, 1.0);
+        outRawIndirect.a = 1.0;
+        return;
+    }
     if (renderDebug.x == RENDER_DEBUG_WATER_NORMAL) {
         outColor = vec4(Nperturbed * 0.5 + 0.5, 1.0);
         outRawIndirect.a = 1.0;
@@ -1421,239 +1484,4 @@ void main() {
     // `(1 - alpha) * dst`. RGB stays zero: water adds no indirect of its
     // own (all of its light is already in `surfaceColor` above).
     outRawIndirect.a = alpha;
-
-    // ── #1256 / Phase D of #1210 — water-side caustic splat ─────────
-    //
-    // Cast a shadow ray toward the sun. On miss (sun visible above
-    // this water fragment) refract sunlight through the bumped water
-    // normal into the underwater medium, find the floor by tracing
-    // the refracted ray against the TLAS, project the world-space
-    // hit back to screen-space, and `imageAtomicAdd` a fixed-point
-    // luminance contribution to `waterCausticAccum`. Composite
-    // (Phase E, #1257) samples + adds it to direct lighting.
-    //
-    // Constraints per REN-D13-NEW-04 (audit 2026-05-09):
-    //   • Single eta — no per-channel chromatic split (no
-    //     wavelength dispersion). η = 1.0/ior (air → water), reading the
-    //     SAME authored `WaterMaterial::ior` the primary refraction ray
-    //     uses (#4010). It was hardcoded to the 1.33 clean-water default
-    //     here, so any authored or tuned index made the caustic focus
-    //     disagree with the refraction seen through the same surface.
-    //   • Single bounce — no reflection-then-refraction chains.
-    //
-    // Magnitude pinning: the fixed-point scale matches
-    // caustic_splat.comp's so the two accumulators sum on a
-    // shared luminance basis (composite divides each by the same
-    // CAUSTIC_FIXED_SCALE). `clamp_max = 0xFFFFFFFFu / scale`
-    // mirrors the #1099 anchor — prevents wraparound when a hot
-    // sun + perpendicular surface fragment dumps a large value.
-    // #1561 — `waterRaysEnabled()` gates the caustic shadow + floor ray
-    // queries below (mirrors the helper gates): no RT / unwritten TLAS ⇒ no
-    // caustic projection rather than a trace against an absent / stale TLAS.
-    if (WATER_CAUSTIC_DEPOSIT && sunDirection.w > 0.0 && waterRaysEnabled()) {
-        // INVARIANT (REG-03 / #1635, #1459): `sunDirection.xyz` points TO the
-        // sun (light-incoming), matching GpuLight.direction_angle /
-        // triangle.frag's directional `L` AND the caustic_splat.comp
-        // directional branch. The light-*travel* direction (sun → surface) is
-        // therefore `-sunDir`. Flipping this sign suppresses caustics for an
-        // overhead sun (the #1459 bug) — keep it consistent with
-        // caustic_splat.comp.
-        // The surface-glint block above already evaluated the shared,
-        // material-aware sun visibility, so caustics reuse it without a
-        // second shadow query per water fragment.
-        bool sunVisible = sunVisibility > 0.001;
-        if (sunVisible) {
-            // 2. Snell refraction. refract() takes the incident *propagation*
-            // direction (light travel = sun → surface = `-sunDir`), NOT the
-            // to-sun direction. refract() returns vec3(0) on total-internal-
-            // reflection, which can't happen for light entering the denser
-            // medium from above — but length-gate anyway in case grazing.
-            //
-            // #REN-D15-01 — refract through the wave-perturbed normal, not
-            // the flat plane normal. Nsurface is constant (0,1,0) for every
-            // fragment of a flat water plane, so refracting through it
-            // produces a rigid, structureless translation of the water
-            // plane's screen footprint instead of a focused caustic — the
-            // same Nperturbed already fed to the primary refraction
-            // `refract(-V, refractionNormal, eta)` above is required to
-            // focus light into a caustic pattern.
-            vec3 refractDir = refract(-sunDir, causticNormal, 1.0 / max(ior, 1.0));
-            if (length(refractDir) > 1e-4) {
-                // 3. Find floor via TLAS ray (single bounce).
-                //
-                // Select the transmission side from refractDir and advance
-                // by representable floats. This starts below the surface
-                // without a fixed engine-unit epsilon and shares the same
-                // zero-tMin contract as triangle and caustic transport.
-                rayQueryEXT floorRq;
-                vec3 floorOrigin = offsetRayOriginForDirection(
-                    vWorldPos, Nsurface, refractDir);
-                rayQueryInitializeEXT(
-                    floorRq, topLevelAS,
-                    gl_RayFlagsOpaqueEXT, 0xFF,
-                    floorOrigin, 0.0, refractDir, 5000.0
-                );
-                while (rayQueryProceedEXT(floorRq)) {}
-                if (rayQueryGetIntersectionTypeEXT(floorRq, true)
-                    != gl_RayQueryCommittedIntersectionNoneEXT) {
-                    float floorT = rayQueryGetIntersectionTEXT(floorRq, true);
-                    vec3 floorWorld = vWorldPos + refractDir * floorT;
-                    // #4545 — occlusion gate. The deposit below lands at the
-                    // floor hit's SCREEN projection, but the surface that
-                    // actually owns that pixel can be anything between the
-                    // camera and the bed: the Riverwood bridge's deck and
-                    // beams occlude the riverbed, and without this test they
-                    // inherited the bed's caustic net (live-reported with a
-                    // screenshot). One terminate-on-first-hit ray back toward
-                    // the camera is a pure boolean visibility query — the
-                    // cheapest ray the pipeline can issue. Water planes are
-                    // not TLAS-eligible (the reflection/refraction rays above
-                    // already rely on that), so the surface itself cannot
-                    // occlude this ray from either side. The origin backs off
-                    // along the ray so the bed triangle the floor query just
-                    // hit cannot self-report at t≈0.
-                    vec3 toCamera = cameraPos.xyz - floorWorld;
-                    float cameraDist = length(toCamera);
-                    toCamera /= max(cameraDist, 1.0e-4);
-                    // #4589 — the mask excludes GLASS and EFFECT layers:
-                    // the compute twin (caustic_splat.comp's depth gate)
-                    // deliberately lets caustics show through glass because
-                    // depthTex is opaque-only, so this ray must not decide
-                    // the opposite; and effect cards (spray, mist, splash)
-                    // sit between the bed and the camera precisely where
-                    // the water is being viewed through them. Whole-quad
-                    // alpha-tested foliage (reeds, lily pads) remains a
-                    // documented approximation: a coverage-aware candidate
-                    // loop (shadow_transport.glsl's rayHitHasCoverage shape)
-                    // would cost the cheap boolean query its
-                    // terminate-on-first-hit form for a marginal gain.
-                    rayQueryEXT occlRq;
-                    rayQueryInitializeEXT(
-                        occlRq, topLevelAS,
-                        gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT,
-                        VISIBILITY_MASK_ALL_OPAQUE,
-                        floorWorld + toCamera * 1.0, 0.0, toCamera,
-                        max(cameraDist - 2.0, 0.0)
-                    );
-                    while (rayQueryProceedEXT(occlRq)) {}
-                    bool causticOccluded = rayQueryGetIntersectionTypeEXT(
-                        occlRq, true)
-                        != gl_RayQueryCommittedIntersectionNoneEXT;
-                    if (!causticOccluded) {
-                    // 4. Project floor hit to screen-space.
-                    // #markarth-precision / #1488 — `floorWorld` is ABSOLUTE
-                    // (vWorldPos arrives absolute for the TLAS trace) but
-                    // `viewProj` is camera-RELATIVE; rebase before projecting
-                    // or the uv01 guard below drops every deposit whenever
-                    // render_origin != 0.
-                    vec4 floorClip = viewProj * vec4(floorWorld - renderOrigin.xyz, 1.0);
-                    if (floorClip.w > 0.0) {
-                        vec2 ndc = floorClip.xy / floorClip.w;
-                        vec2 uv01 = ndc * 0.5 + 0.5;
-                        // #2784 (REN-D15-03) — reject on the INTEGER pixel
-                        // against the image size, the way `caustic_splat.comp`
-                        // does, instead of on the float uv. The old guard was
-                        // `lessThanEqual(uv01, vec2(1.0))`, so `uv01.x == 1.0`
-                        // exactly produced `pixel.x == screen.x` — one past the
-                        // last texel. Harmless in practice only because Vulkan
-                        // defines out-of-range image writes as discarded, and
-                        // that robustness rule was also the sole thing keeping
-                        // the wholesale conversion in bounds when the pass runs
-                        // against the 1x1 `placeholder_caustic_sink` fallback.
-                        // Making the bound explicit means the splat no longer
-                        // depends on it, and the two caustic writers now state
-                        // the same rule.
-                        //
-                        // #3820 (REN-WD-D2-01) — `causticSize` must be the
-                        // BOUND IMAGE's own extent, not `screen.xy` (the
-                        // render extent). They usually match, but
-                        // `resize.rs` deliberately rebinds this image to the
-                        // 1x1 `placeholder_caustic_sink` when the real
-                        // accumulator failed to (re)create — exactly the
-                        // case the comment above says no longer needs
-                        // Vulkan's out-of-range-write discard rule. An
-                        // out-of-range image ATOMIC (unlike a plain store)
-                        // is not covered by that rule, so bounding on
-                        // `screen.xy` still let every water fragment issue
-                        // `imageAtomicAdd` far outside the 1x1 fallback.
-                        ivec2 pixel = ivec2(uv01 * screen.xy);
-                        ivec2 causticSize = imageSize(waterCausticAccum);
-                        if (all(greaterThanEqual(pixel, ivec2(0)))
-                            && all(lessThan(pixel, causticSize))) {
-                            // 5. Directional weighting — caustic
-                            // intensity scales with how
-                            // perpendicular the water surface is
-                            // to the sun (Lambert cosine on the
-                            // light side). Grazing sun = dim
-                            // caustic; noon sun overhead = full.
-                            // Travel falloff matches caustic_splat
-                            // (1 / (1 + t²·k)) — caustics fade with
-                            // depth as the refracted column spreads.
-                            // Matches the refraction normal above (Nperturbed) —
-                            // using the flat Nsurface here would weight the
-                            // caustic by the plane's macro facing instead of
-                            // the same wave-perturbed geometry that focused it.
-                            float NdotSun = max(dot(causticNormal, sunDir), 0.0);
-                            float travelFall = 1.0 / (1.0 + floorT * floorT * 1e-4);
-                            // A caustic needs water to focus through: where
-                            // the bed is within a few tens of units of the
-                            // surface the light is just the sun, which the bed
-                            // already receives, so a full-strength deposit
-                            // there doubles it into a white strip along the
-                            // waterline (measured on FO3's Potomac shore: 240+
-                            // with the deposit, ~150 without). It builds up
-                            // over the first WATER_CAUSTIC_SHALLOW_FADE_BU.
-                            float shallowFade = smoothstep(
-                                0.0, WATER_CAUSTIC_SHALLOW_FADE_BU, floorT);
-                            // The splat lands at the floor hit's screen pixel,
-                            // so a floor face the camera sees edge-on piles
-                            // many water pixels into a few screen pixels and
-                            // drew a thin bright line (the Skyrim shore
-                            // streak: a distant terrain tile's steep face).
-                            // Weight by how much more foreshortened the floor
-                            // face is than the water plane the deposit came
-                            // from; a floor parallel to the surface is 1.
-                            vec3 floorN = getHitTriNormal(
-                                uint(rayQueryGetIntersectionInstanceCustomIndexEXT(floorRq, true)),
-                                uint(rayQueryGetIntersectionPrimitiveIndexEXT(floorRq, true)));
-                            float waterFacing = abs(dot(Nsurface,
-                                normalize(cameraPos.xyz - vWorldPos)));
-                            float floorFacing = smoothstep(
-                                WATER_CAUSTIC_FACING_MIN, WATER_CAUSTIC_FACING_FULL,
-                                abs(dot(floorN, toCamera)) / max(waterFacing, 1.0e-3));
-                            float contrib = sunDirection.w * sunVisibility
-                                * NdotSun * travelFall * shallowFade * floorFacing;
-                            float scale = CAUSTIC_FIXED_SCALE;
-                            float clamp_max = float(0xFFFFFFFFu) / scale;
-                            // Match the glass writer's normalised 5x5
-                            // footprint. Water intentionally starts from a
-                            // clear accumulator every frame: its perturbed
-                            // normals animate even while the camera is parked,
-                            // so the glass path's static-scene EMA would leave
-                            // moving, misregistered trails here.
-                            for (int ky = -2; ky <= 2; ++ky) {
-                                for (int kx = -2; kx <= 2; ++kx) {
-                                    ivec2 q = pixel + ivec2(kx, ky);
-                                    if (any(lessThan(q, ivec2(0)))
-                                        || any(greaterThanEqual(q, causticSize))) {
-                                        continue;
-                                    }
-                                    float depositF = clamp(
-                                        contrib * causticGauss5Weight(kx, ky) * scale,
-                                        0.0,
-                                        clamp_max
-                                    );
-                                    uint fixedVal = uint(depositF);
-                                    if (fixedVal != 0u) {
-                                        imageAtomicAdd(waterCausticAccum, q, fixedVal);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    } // !causticOccluded (#4545)
-                }
-            }
-        }
-    }
 }

@@ -325,7 +325,7 @@ is not named here.
                             vertex stage with `triangle_early.frag.spv`
                             (`layout(early_fragment_tests)`); everything
                             else binds `pipeline`
-     water.vert / .frag     water + caustic imageAtomicAdd
+     water.vert / .frag     water; caustics shade the refracted bed (#8129)
      groundcover_blade.vert /
      .frag (+ debug)        blade ribbons consume step 5c's indirect
                             list — opaque, depth-write, two-sided STATIC
@@ -986,7 +986,7 @@ stage (`PATH_WALK_BINDINGS` in `scene_buffer/buffers.rs`).
 | 1 | 26 | `STORAGE_BUFFER` (read-only) | `EnvBrdfLutBuffer` — the split-sum environment BRDF, (A, B) at a `ENV_BRDF_LUT_SIZE`² grid over (NdotV, roughness), integrated exactly by `scripts/gen_env_brdf_lut.py` and written once at scene-buffer creation (M-LIGHT RLT-IBL-003). Read through `envBRDFLut` (`include/env_brdf_lut.glsl`) by the environment specular term | triangle |
 | 1 | 27 | `STORAGE_BUFFER` (read-only) | `SkyAperturePlanes` — `uvec4` header (`x` = count) and up to `MAX_COMPOSITE_SKY_APERTURES` aperture source planes (`GpuSkyAperturePlane`: centre relative to the render origin, half extents, world-to-aperture rotation), the openings a GI path must cross to read the portal sky in a bounded-aperture interior (M-LIGHT RLT-IBL-006, `pathCrossesSkyAperture`). Written every frame by `upload_sky_apertures`; zero count elsewhere | triangle |
 | 2 | 0 | `STORAGE_BUFFER` | `RadianceCacheBuffer` — the RCG hash-grid cache SSBO (header + 2^20 entries, see [Memory Budget](memory-budget.md#radiance-cache-rcg-mem-001)), one per frame in flight pointing at the same buffer (`RadianceCachePipeline::triangle_cache_set`) | triangle.frag, radiance_cache_update.comp (`radiance_cache.glsl`) |
-| 2 | 0 | `STORAGE_IMAGE` (`R32_UINT`) | Water caustic accumulator | water.frag (atomic add) |
+| 2 | 0 | `STORAGE_IMAGE` (`R32_UINT`) | Water caustic accumulator, unused since #8129 (removal: #8154) | water.frag (declared, never written) |
 | 2 | 1 | `STORAGE_BUFFER` (std430, growable) | Unsized `GpuWaterParams[]` table, 400 B per active water draw | water.vert, water.frag |
 
 `caustic_splat.comp` likewise uses its own private `set = 0` layout — one

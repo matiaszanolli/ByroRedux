@@ -246,7 +246,8 @@ void main() {
     // The water oracles are drawn by water.frag; everything else recedes.
     bool viewWaterDebug = debugMode == RENDER_DEBUG_WATER_TERM
         || debugMode == RENDER_DEBUG_WATER_NORMAL
-        || debugMode == RENDER_DEBUG_WATER_REFL;
+        || debugMode == RENDER_DEBUG_WATER_REFL
+        || debugMode == RENDER_DEBUG_WATER_CAUSTIC;
     bool viewRtLod = debugMode == RENDER_DEBUG_RT_LOD
         || (legacyDebugMode && (vizFlags & DBG_VIZ_RT_LOD) == DBG_VIZ_RT_LOD);
 

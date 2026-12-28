@@ -1534,18 +1534,11 @@ fn triangle_shaders_keep_the_render_origin_relative_varying_convention() {
 /// writers must rebase by `renderOrigin` inside the projection.
 #[test]
 fn caustic_writers_rebase_render_origin_before_reprojection() {
-    let cases = [
-        (
-            "caustic_splat.comp",
-            include_str!("../../../shaders/caustic_splat.comp"),
-            "viewProj * vec4(P - renderOrigin.xyz, 1.0)",
-        ),
-        (
-            "water.frag",
-            include_str!("../../../shaders/water.frag"),
-            "viewProj * vec4(floorWorld - renderOrigin.xyz, 1.0)",
-        ),
-    ];
+    let cases = [(
+        "caustic_splat.comp",
+        include_str!("../../../shaders/caustic_splat.comp"),
+        "viewProj * vec4(P - renderOrigin.xyz, 1.0)",
+    )];
     for (name, src, needle) in cases {
         assert!(
             src.contains(needle),
@@ -2703,6 +2696,8 @@ fn every_shader_struct_is_classified() {
             "WaterParams",
             Guarded("gpu_water_params_rust_and_glsl_copies_stay_in_lockstep"),
         ),
+        // Assembled and read inside `water.frag`; never crosses the boundary.
+        ("WaveLayers", ShaderLocal),
         (
             "GpuFogVolume",
             Guarded("gpu_fog_volume_glsl_field_order_matches_rust_struct"),
@@ -8800,6 +8795,11 @@ fn explicit_bindless_lods_are_view_relative_under_streaming() {
             "include/sky.glsl",
             "cloud_layer_lod(base_lod, tile_scale, texture_index)",
             "built from `textureSize(textures[i], 0)`, the view's own level 0: already view-relative",
+        ),
+        (
+            "water.frag",
+            "log2(max(texels, 1.0))",
+            "the caustic gather's footprint in texels of `textureSize(textures[i], 0)`: view-relative",
         ),
         (
             "include/material_sampling.glsl",

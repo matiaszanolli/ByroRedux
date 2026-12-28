@@ -59,10 +59,12 @@ pub enum RenderDebugMode {
     /// SMM-OBS-003 — the material-occlusion value the ambient terms receive after the SMM-AO-001
     /// combine with screen-space occlusion and the floors, unlit.
     MaterialOcclusion = crate::shader_constants::RENDER_DEBUG_MATERIAL_OCCLUSION,
+    /// #8129 — refracted water luminance without (red) and with (green) caustics; blue where they apply.
+    WaterCaustic = crate::shader_constants::RENDER_DEBUG_WATER_CAUSTIC,
 }
 
 impl RenderDebugMode {
-    pub const USER_MODES: [Self; 28] = [
+    pub const USER_MODES: [Self; 29] = [
         Self::Final,
         Self::ShadowVisibility,
         Self::SelectedLight,
@@ -91,6 +93,7 @@ impl RenderDebugMode {
         Self::MaterialMetalness,
         Self::HairTangent,
         Self::MaterialOcclusion,
+        Self::WaterCaustic,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -124,6 +127,7 @@ impl RenderDebugMode {
             Self::MaterialMetalness => "material_metalness",
             Self::HairTangent => "hair_tangent",
             Self::MaterialOcclusion => "material_occlusion",
+            Self::WaterCaustic => "water_caustic",
         }
     }
 
@@ -181,6 +185,7 @@ impl FromStr for RenderDebugMode {
             "material_metalness" | "metalness" => Ok(Self::MaterialMetalness),
             "hair_tangent" => Ok(Self::HairTangent),
             "material_occlusion" | "occlusion" => Ok(Self::MaterialOcclusion),
+            "water_caustic" => Ok(Self::WaterCaustic),
             _ => Err(format!(
                 "unknown render debug mode '{value}' (expected {})",
                 Self::user_mode_names()
@@ -473,9 +478,10 @@ mod tests {
         assert_eq!("occlusion".parse(), Ok(RenderDebugMode::MaterialOcclusion));
         assert_eq!("material_occlusion".parse(), Ok(RenderDebugMode::MaterialOcclusion));
         // The newest view: `RENDER_DEBUG_MODE_MAX` names it.
-        assert_eq!(RenderDebugMode::USER_MODES.last(), Some(&RenderDebugMode::MaterialOcclusion));
+        assert_eq!("water_caustic".parse(), Ok(RenderDebugMode::WaterCaustic));
+        assert_eq!(RenderDebugMode::USER_MODES.last(), Some(&RenderDebugMode::WaterCaustic));
         assert_eq!(
-            RenderDebugMode::MaterialOcclusion.shader_value(),
+            RenderDebugMode::WaterCaustic.shader_value(),
             crate::shader_constants::RENDER_DEBUG_MODE_MAX
         );
         let frag = include_str!("../../shaders/triangle.frag");

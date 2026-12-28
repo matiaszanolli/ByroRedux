@@ -47,7 +47,7 @@ extracts fine — that framing was a stale premise, closed by #699.)
 | **Texture streaming (M39)** | ~ On by default for BA2 DX10 | `render.texture_streaming` (Auto / On / Off): floor levels first, promotions and demotions per frame under a VRAM budget; BSA and loose default-on waits on Phase 4 ([doc](engine/texture-streaming.md)) |
 | **Normal mapping** | ✓ All games | Authored tangents (Skyrim+/FO4) or synthesized (FO3/FNV/Oblivion) |
 | **Terrain splatting** | ✓ FO3/FNV/Skyrim/FO4/Starfield | LTEX/TXST splat; `INSTANCE_FLAG_TERRAIN_SPLAT` path |
-| **Water + RT caustics** | ✓ All games | Vertex displacement, Fresnel, RT reflection/refraction; caustic splat compute (M38) |
+| **Water + RT caustics** | ✓ All games | Vertex displacement, Fresnel, RT reflection/refraction; energy-neutral caustics on the refracted bed (#8129); glass caustic splat compute (M38) |
 | **Bloom** | ✓ All games | Dual-pass pyramid (downsample + upsample) |
 | **SSAO** | ✓ All games | Screen-space, sampled in `triangle.frag` |
 | **Volumetrics** | ~ Partial | Froxel-grid fog, local fog volumes, exterior sun shafts and per-cell weather selection from `REGN` tables are shipped. Interior shafts and sky apertures have a [vertical slice](engine/interior-godrays-status.md). M55 follow-ups include FO4/FO76 far height fog and high-density scale, using Skyrim SE `VOLI` and FO4 `GDRY` profiles to drive the medium, and conditional aerial-perspective LUT work. [M55 inventory](prd/volumetric-lighting.md#3-core-model). The combustion solver and its world-space local grid (#6531, Phases 1–3) are built and await review. |

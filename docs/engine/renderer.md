@@ -141,9 +141,9 @@ Source: `crates/renderer/src/vulkan/`
   [Material table](#material-table-r1).
 - **Disney BSDF** (#1248–#1257, 2026-05): IOR-derived Fresnel F0, Burley +
   HK + sheen diffuse lobe, anisotropic GGX, input-domain clamps.
-- **Water + water-side caustics** (M38 / #1210 Phases A–E, 2026-05-22/23):
-  `water_caustic_accum` per-FIF image cleared before the main render pass,
-  written by `water.frag`'s `imageAtomicAdd`, sampled by composite.
+- **Water + water-side caustics** (M38 / #1210, 2026-05; rebuilt by #8129,
+  2026-12-28): a mean-1 factor on the refracted bed in `water.frag`. The
+  `water_caustic_accum` image the old splat wrote is unused (#8154).
 - **Material-feature flag rename** (Stage 3, `ae364e29`): the per-material
   feature bits dropped their `BGSM_` prefix; the shader reads game-agnostic
   `MAT_FLAG_*` names. All shader-visible material flags now come from the
@@ -780,15 +780,14 @@ is a draw variant of the main scene render pass:
 Water flow class is one of `WATER_CALM` / `WATER_RIVER` / `WATER_RAPIDS` /
 `WATER_WATERFALL`.
 
-Water-side caustics (#1210, Phases A–E) use a dedicated per-FIF R32_UINT
-accumulator in [`vulkan/water_caustic.rs`](../../crates/renderer/src/vulkan/water_caustic.rs)
-— cleared **before** the main render pass (the inverse ordering of the
-glass-caustic pipeline) so `water.frag`'s `imageAtomicAdd` accumulates
-in-pass; composite then samples it alongside the glass `causticTex`. The sun
-direction + intensity is plumbed through `CameraUBO` so `water.frag` can
-shoot a shadow ray to the sun and synthesize caustics on a miss.
-**The deposit is switched off (#6844, `WATER_CAUSTIC_DEPOSIT`):** it added light
-instead of moving it. #8129 rebuilds it; the accumulator and composite read stay.
+Water-side caustics are a mean-1 factor on the refraction ray's hit colour,
+computed in `water.frag` from the divergence of the wave slope where the sun ray
+reaching the bed entered the surface (#8129; see [watal.md](watal.md)). The
+earlier splat (#1210) added light and was switched off by #6844. Its per-FIF
+R32_UINT accumulator
+([`vulkan/water_caustic.rs`](../../crates/renderer/src/vulkan/water_caustic.rs),
+cleared before the main render pass and sampled by composite) is now never
+written; #8154 removes it.
 
 ## Bloom (M58)
 
@@ -888,7 +887,7 @@ The operator-facing path is `render.debug <mode>` rather than a compound flag
 word. Modes are `final`, `shadow_visibility`, `selected_light`, `direct_only`,
 `indirect_only`, `material_lobe`, `composite_term`, `rt_lod`, `material_role`,
 `volumetric_term` (froxel radiance floored by opacity, so a dense unlit medium reads as bright),
-`volumetric_radiance` (the froxel radiance alone, no opacity floor, #6727), `water_term`, `water_normal`, `terrain_lod`, `water_refl`,
+`volumetric_radiance` (the froxel radiance alone, no opacity floor, #6727), `water_term`, `water_normal`, `water_caustic` (bed luminance without and with water caustics, #8129), `terrain_lod`, `water_refl`,
 `facing_ratio`, `restir_light`, `traced_share` (the traced GI share as it
 enters `indirectLight`, M-LIGHT RLT-GI-009), `filtered_direct` (`direct_only`
 with the shadow filter's correction, RLT-SHD-009), `shadow_filter_radius`

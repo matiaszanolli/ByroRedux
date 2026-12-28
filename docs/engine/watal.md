@@ -763,12 +763,27 @@ cell (Tamriel 13,7) at sea level facing both shores after the 128-unit-lattice
 water mesh (`4a56fd9c7`) and the LOD skirts: both island bases meet the water
 along the terrain's own contour with breaker foam, no ruled line.
 
-**The water-side caustic deposit is off (2026-12-27, #6844).** It added a second
-sun on a bed already lit: mean linear radiance inside FO4's creek water was
-2.1-2.3x the value with it off, the creek read as dry gravel, and the added light
-ended in hard rectangles where the source water pixel left the screen.
-`WATER_CAUSTIC_DEPOSIT` in `water.frag` gates it; #8129 tracks an energy-neutral
-replacement. The two tunings below apply to that splat.
+**Water caustics redistribute the bed's light (2026-12-28, #8129).** `water.frag`
+scales the refraction hit's colour, before the water column absorbs it, by a
+factor whose mean is 1: it follows the sun ray back from the bed to the surface,
+takes the divergence of the wave slope there, and brightens where the waves
+converge and darkens where they spread (`waterCausticFactor`, clamped
+symmetrically by `WATER_CAUSTIC_MAX_SWING`, weighted by the sun's share of the
+light). Nothing is splatted, so there is no grid pattern and no dependence on
+which water pixels are on screen. `WATER_CAUSTIC_GAIN` is a look setting, not a
+derived value. Two limits: the pattern is softer than true focusing, and a camera
+under water sees no caustics on the bed. The `water_caustic` debug view holds the
+bed's luminance without and with the factor per pixel;
+[`water-caustics.sh`](../smoke-tests/water-caustics.sh) requires the two means to
+agree within 5 % (measured 1.007 and 0.996 at two FO4 poses).
+
+The splat it replaces was switched off by #6844 (2026-12-27): it added a second
+sun on a bed already lit (mean linear radiance inside FO4's creek water was
+2.1-2.3x the value with it off) and ended in hard rectangles where the source
+water pixel left the screen. The two splat tunings below (`shallowFade`, the
+floor-facing weight) are history; the splat, both constants and the deposit
+switch are gone. Its accumulator image and composite read remain unused until
+#8154 removes them.
 
 **The white strip along lake shores was mostly the water-side caustic deposit
 (2026-10-26).** Measured on FO3's Potomac shore (cell 14,-24): with the deposit the

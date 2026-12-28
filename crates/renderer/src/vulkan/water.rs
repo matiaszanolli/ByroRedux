@@ -1403,13 +1403,6 @@ mod tests {
             "alpha *= smoothstep(0.0, WATER_SHORE_FADE_DEPTH_BU, vShore.x);",
             "alpha *= smoothstep(0.0, WATER_SHORE_FADE_DEPTH_BU, refrDist);",
             "shoreFoam *= smoothstep(0.4, 0.72, lace) * WATER_SHORE_FOAM_MAX;",
-            // The caustic deposit builds up with depth; at the waterline it
-            // would only double the sun the bed already receives.
-            "* NdotSun * travelFall * shallowFade * floorFacing;",
-            // A floor face the camera sees edge-on piles many deposits into
-            // a few screen pixels (the Skyrim shore streak); it counts only
-            // as far as it is as foreshortened as the water plane.
-            "WATER_CAUSTIC_FACING_MIN, WATER_CAUSTIC_FACING_FULL,",
         ] {
             assert!(frag.contains(needle), "water.frag lost `{needle}`");
         }
@@ -1424,31 +1417,6 @@ mod tests {
         assert!(src.contains("dot(cameraPos.xyz - vWorldPos, Nsurface) < 0.0"));
         assert!(src.contains("push.scroll_c.z"));
         assert!(src.contains("push.underwater.rgb"));
-    }
-
-    /// #4589 — the #4545 camera-visibility ray must mask to the
-    /// opaque-only layers, not 0xFF: glass and effect cards must not
-    /// occlude (the compute twin shows caustics through glass; spray and
-    /// mist cards sit exactly in the viewing path). Source-shape pin,
-    /// same family as the neighbours above.
-    #[test]
-    fn caustic_visibility_ray_masks_to_opaque_layers() {
-        let src = include_str!("../../shaders/water.frag");
-        let ray = src
-            .split_once("rayQueryInitializeEXT(")
-            .and_then(|(_, rest)| rest.split_once("VISIBILITY_MASK_ALL_OPAQUE"))
-            .expect("the #4545 occlusion ray must initialize with a named mask");
-        // The mask argument sits in the same call as the first-hit flags.
-        assert!(
-            src.contains("gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT,\n                        VISIBILITY_MASK_ALL_OPAQUE,"),
-            "the occlusion ray must combine terminate-on-first-hit with \
-             VISIBILITY_MASK_ALL_OPAQUE (excludes GLASS and EFFECT, #4589)"
-        );
-        assert!(
-            !src.contains("gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT,\n                        0xFF,"),
-            "the 0xFF full-layers mask reappeared on a visibility ray (#4589)"
-        );
-        let _ = ray;
     }
 
     #[test]
@@ -1470,7 +1438,7 @@ mod tests {
         let src = include_str!("../../shaders/water.frag");
         assert!(src.contains("float noiseFalloff = push.noise_falloff.x"));
         assert!(src.contains("distance(vWorldPos, cameraPos.xyz) / noiseFalloff"));
-        assert!(src.contains("mix(vec3(0.0, 0.0, 1.0), nMix, normalFade)"));
+        assert!(src.contains("mix(vec3(0.0, 0.0, 1.0), nMix, w.normalFade)"));
         assert!(src.contains("push.normal_falloff.x"));
         assert!(src.contains("shallowNormalScale"));
         assert!(src.contains("surfaceNormalScale"));
@@ -1540,7 +1508,7 @@ mod tests {
         let src = include_str!("../../shaders/water.frag");
         assert!(src.contains("push.noise_falloff.y > 0.5"));
         assert!(src.contains(
-            "if (blendAuthoredNormals && (kind == WATER_RAPIDS || hasAuthoredThirdLayer))"
+            "if (blendAuthoredNormals && (w.kind == WATER_RAPIDS || hasAuthoredThirdLayer))"
         ));
         assert!(!src.contains("if (!blendAuthoredNormals)"));
     }
@@ -1680,9 +1648,9 @@ mod tests {
     fn water_shader_procedural_normals_use_consistent_gradient_weights() {
         let src = include_str!("../../shaders/water.frag");
         assert!(
-            src.contains("float hx = valueNoise(uv * 4.0 + vec2(eps, 0.0)) * 0.38")
-                && src.contains("float hy = valueNoise(uv * 4.0 + vec2(0.0, eps)) * 0.38")
-                && src.contains("The old 0.45/0.30/0.15 prefix"),
+            src.contains("h  += valueNoise(q) * weight;")
+                && src.contains("hx += valueNoise(q + vec2(eps, 0.0)) * weight;")
+                && src.contains("hy += valueNoise(q + vec2(0.0, eps)) * weight;"),
             "procedural water gradients must differentiate the same weighted height field"
         );
     }
@@ -1695,52 +1663,6 @@ mod tests {
                 && src.contains("* (sunSpecularPower + 2.0) * 0.15915494")
                 && src.contains("float sunSpecular = sunLobe * fresnel"),
             "water sun glint must be front-face and Fresnel constrained"
-        );
-    }
-
-    #[test]
-    fn water_caustics_keep_the_top_side_wave_normal_below_the_surface() {
-        let src = include_str!("../../shaders/water.frag");
-        let normal_decl = src
-            .find("vec3 causticNormal = Nperturbed;")
-            .expect("water.frag must preserve the pre-view-flip wave normal");
-        let orientation = src
-            .find("if (!viewFromPositiveSide)")
-            .expect("water.frag must retain the camera-side orientation branch");
-        let caustic_refract = src
-            .find("refract(-sunDir, causticNormal")
-            .expect("water caustic transport must use the top-side normal");
-        assert!(
-            normal_decl < orientation && orientation < caustic_refract,
-            "camera-side normal flipping must not feed water caustic Snell transport"
-        );
-        assert!(
-            src.contains("dot(causticNormal, Nsurface)"),
-            "water caustic normal needs a top-side stability clamp"
-        );
-    }
-
-    /// #3820 (REN-WD-D2-01) — the water-side caustic splat must bound its
-    /// `imageAtomicAdd` against the actual bound accumulator image, not
-    /// `screen.xy` (the render extent). `resize.rs` deliberately rebinds
-    /// this image to the 1x1 `placeholder_caustic_sink` when the real
-    /// accumulator fails to (re)create, and an out-of-range image atomic —
-    /// unlike a plain store — is not covered by Vulkan's out-of-range-write
-    /// discard guarantee, so a `screen.xy` bound stays wrong exactly when
-    /// the fallback needs it to be right.
-    #[test]
-    fn water_caustic_splat_bounds_against_the_accumulator_image_not_screen_extent() {
-        let src = include_str!("../../shaders/water.frag");
-        assert!(
-            src.contains("ivec2 causticSize = imageSize(waterCausticAccum);"),
-            "water.frag's caustic-splat causticSize must be imageSize(waterCausticAccum), \
-             not derived from screen.xy — an out-of-range imageAtomicAdd against the 1x1 \
-             placeholder_caustic_sink fallback is not covered by Vulkan's discard-on-OOB-store \
-             guarantee"
-        );
-        assert!(
-            !src.contains("ivec2 causticSize = ivec2(screen.xy);"),
-            "the old screen.xy-derived caustic bound must not be reintroduced"
         );
     }
 
@@ -1763,7 +1685,7 @@ mod tests {
              the caustic assertion below is only meaningful while it does"
         );
         assert!(
-            src.contains("refract(-sunDir, causticNormal, 1.0 / max(ior, 1.0))"),
+            src.contains("refract(-sunDir, Nsurface, 1.0 / max(ior, 1.0))"),
             "water.frag's caustic refraction must use the authored `ior`, matching the \
              primary refraction ray's `1.0 / max(ior, 1.0)` eta"
         );
@@ -2370,14 +2292,6 @@ mod absorption_ramp_tests {
             "water.frag.spv must encode EarlyFragmentTests (regenerate it with glslangValidator)"
         );
 
-        // #2789 — both caustic writers use one normalized spatial
-        // footprint; water must not regress to a single-pixel atomic.
-        assert!(
-            src.contains("#include \"include/caustic_kernel.glsl\"")
-                && src.contains("causticGauss5Weight(kx, ky)"),
-            "water caustics must use the shared 5x5 Gaussian footprint"
-        );
-
         // FO3/FNV noise maps are offsets on +Z, not unit normals; the
         // encoding rides `optical.y` and every textured layer honours it.
         assert!(
@@ -2387,7 +2301,7 @@ mod absorption_ramp_tests {
                 // `sampleFlowAdvectedNormal` (#4930) that every layer —
                 // nC included — routes through.
                 && src.matches(", offsetNoise);").count() == 4
-                && src.matches("drift, scale, ampScale, offsetNoise);").count() == 2,
+                && src.matches("drift, scale, ampScale, filterBU, offsetNoise);").count() == 2,
             "water.frag must decode WaterNormalEncoding::OffsetNoise on every normal layer"
         );
 
@@ -2428,9 +2342,8 @@ mod absorption_ramp_tests {
             "authored water reflection-width controls must soften geometry-hit reflections"
         );
         assert!(
-            src.contains("float h4 = valueNoise")
-                && src.contains("float h5 = valueNoise")
-                && src.contains("h5 * 0.04"),
+            src.contains("const float amplitude[6] = float[6](0.38, 0.26, 0.16, 0.10, 0.06, 0.04);")
+                && src.contains("for (int octave = 0; octave < 6; ++octave)"),
             "procedural legacy water must retain the full six-octave chop fallback"
         );
         assert!(
@@ -2459,21 +2372,6 @@ mod absorption_ramp_tests {
                 .count(),
             1,
             "surface glint and caustics must share one sun-visibility query"
-        );
-
-        // #2784 — the caustic splat bound.
-        assert!(
-            src.contains("&& all(lessThan(pixel, causticSize))"),
-            "the caustic splat must reject the upper edge on the integer \
-             pixel (mirrors caustic_splat.comp's `greaterThanEqual(pixel, size)`)"
-        );
-        // The active-code form, not the bare call: the shader comment
-        // quotes the retired guard while explaining what replaced it, and a
-        // looser needle would match that prose and fail a correct file.
-        assert!(
-            !src.contains("&& all(lessThanEqual(uv01, vec2(1.0)))"),
-            "the inclusive float guard is the #2784 off-by-one: uv01 == 1.0 \
-             maps to pixel == screen, one past the last texel"
         );
     }
 
@@ -2832,36 +2730,4 @@ mod reflection_intensity_contract_tests {
         );
     }
 
-    /// #4545 — every caustic deposit must pass the camera-visibility gate.
-    ///
-    /// The deposit lands at the floor hit's SCREEN projection, so without
-    /// an occlusion test any surface between the camera and the riverbed
-    /// (the Riverwood bridge's deck and beams) inherits the bed's caustic
-    /// net. The gate is one terminate-on-first-hit ray from the hit back
-    /// toward the camera; this pins that the deposit loop stays inside the
-    /// `!causticOccluded` arm and that the gate actually traces.
-    #[test]
-    fn caustic_deposits_are_gated_on_camera_visibility() {
-        let gate = WATER_FRAG_SRC
-            .find("bool causticOccluded")
-            .expect("water.frag lost the #4545 caustic occlusion gate");
-        let deposit = WATER_FRAG_SRC
-            .find("imageAtomicAdd(waterCausticAccum")
-            .expect("water.frag lost its caustic deposit");
-        let gate_close = WATER_FRAG_SRC[gate..]
-            .find("} // !causticOccluded (#4545)")
-            .map(|offset| gate + offset)
-            .expect("water.frag lost the closing brace of the occlusion arm");
-        assert!(
-            gate < deposit && deposit < gate_close,
-            "water.frag deposits caustics outside the camera-visibility \
-             arm (#4545 relapse) — occluded riverbed hits must not write \
-             the accumulator"
-        );
-        assert!(
-            WATER_FRAG_SRC.contains("gl_RayFlagsTerminateOnFirstHitEXT"),
-            "the #4545 occlusion query must stay a terminate-on-first-hit \
-             boolean ray, not a full closest-hit trace"
-        );
-    }
 }

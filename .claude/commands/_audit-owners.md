@@ -453,6 +453,7 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `docs/smoke-tests/fo4-ragdoll.sh` | runtime, physics; fo4 | LOW |
 | `docs/smoke-tests/{vats-targeting,vats-playback,vats-menu}.sh` | runtime, gameplay, character, ui; fnv, fo3 | LOW |
 | `docs/smoke-tests/w2-dynamic-water.sh` | runtime, physics, exterior | LOW |
+| `docs/smoke-tests/water-caustics.sh` | runtime, renderer, exterior; fo4 | LOW |
 | `docs/smoke-tests/{exterior,interior}-shafts` | runtime, renderer, exterior | LOW |
 | `docs/smoke-tests/fog-grid-seam.sh` | runtime, renderer, exterior | LOW |
 | `docs/smoke-tests/perk-entry-points.sh` | runtime, scripting, character | LOW |

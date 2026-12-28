@@ -2354,18 +2354,18 @@ pub const WATER_BREAKER_FOAM_FULL_AMPLITUDE: f32 = 8.0;
 /// Depth over which the water's coverage fades to nothing at the waterline, so
 /// the shore merges with the land (about a third of a metre at 70 BU/m).
 pub const WATER_SHORE_FADE_DEPTH_BU: f32 = 20.0;
-/// Distance under the surface over which the water-side caustic deposit builds
-/// up from nothing: a caustic cannot focus in a film of water, and at zero
-/// depth it only doubled the sun the bed already receives.
-pub const WATER_CAUSTIC_SHALLOW_FADE_BU: f32 = 96.0;
-/// Foreshortening ratio (floor face against the water plane, both seen from
-/// the camera) below which a water-side caustic deposit is dropped, and above
-/// which it counts in full. The deposit splats at the floor hit's screen
-/// pixel, so a face the camera sees edge-on collects many water pixels into a
-/// few screen pixels and drew a thin bright line (the Skyrim shore streak,
-/// bisected to a distant terrain tile's steep face); flat floors sit near 1.
-pub const WATER_CAUSTIC_FACING_MIN: f32 = 0.5;
-pub const WATER_CAUSTIC_FACING_FULL: f32 = 1.0;
+/// Smallest world distance the water caustics measure the wave slope's divergence over (#8129). A wider
+/// pixel footprint replaces it.
+pub const WATER_CAUSTIC_STEP_BU: f32 = 8.0;
+/// Path length under water past which caustics stop gaining contrast: deeper, the focal lines blur into each
+/// other.
+pub const WATER_CAUSTIC_FOCUS_DEPTH_BU: f32 = 256.0;
+/// Contrast of the water caustics over the thin-lens estimate, which alone moves a creek bed by only a few
+/// percent. A look setting; it scales brightening and darkening alike, so the mean factor stays 1.
+pub const WATER_CAUSTIC_GAIN: f32 = 4.0;
+/// Largest share the caustics add to or take from the sunlight on the bed. Symmetric, so the clamp keeps the
+/// mean factor at 1.
+pub const WATER_CAUSTIC_MAX_SWING: f32 = 0.6;
 /// World size of the larger lace patch in shore foam.
 pub const WATER_SHORE_LACE_SCALE_BU: f32 = 24.0;
 /// Strongest the shore foam gets, so it never becomes an opaque white strip.
@@ -2633,7 +2633,9 @@ pub const RENDER_DEBUG_HAIR_TANGENT: u32 = 26;
 // SMM-OBS-003 — the material-occlusion value the ambient terms receive after the SMM-AO-001 combine with
 // screen-space occlusion and the floors; white where nothing darkens.
 pub const RENDER_DEBUG_MATERIAL_OCCLUSION: u32 = 27;
-pub const RENDER_DEBUG_MODE_MAX: u32 = RENDER_DEBUG_MATERIAL_OCCLUSION;
+/// #8129 — water pixels: R = refracted luminance without caustics, G = with them, B = 1 where they apply.
+pub const RENDER_DEBUG_WATER_CAUSTIC: u32 = 28;
+pub const RENDER_DEBUG_MODE_MAX: u32 = RENDER_DEBUG_WATER_CAUSTIC;
 pub const RENDER_DEBUG_LEGACY_FLAGS: u32 = u32::MAX;
 
 // The interior sky mode (TD7-2026-11-28-03), packed as a float into the composite's `sky_lower.w` and the camera's
@@ -3786,9 +3788,10 @@ pub const SHADER_DEFINES: &[HeaderLine] = &[
     shader_define!(Float WATER_BREAKER_FOAM_DEPTH),
     shader_define!(Float WATER_BREAKER_FOAM_FULL_AMPLITUDE),
     shader_define!(Float WATER_SHORE_FADE_DEPTH_BU),
-    shader_define!(Float WATER_CAUSTIC_SHALLOW_FADE_BU),
-    shader_define!(Float WATER_CAUSTIC_FACING_MIN),
-    shader_define!(Float WATER_CAUSTIC_FACING_FULL),
+    shader_define!(Float WATER_CAUSTIC_STEP_BU),
+    shader_define!(Float WATER_CAUSTIC_FOCUS_DEPTH_BU),
+    shader_define!(Float WATER_CAUSTIC_GAIN),
+    shader_define!(Float WATER_CAUSTIC_MAX_SWING),
     shader_define!(Float WATER_SHORE_LACE_SCALE_BU),
     shader_define!(Float WATER_SHORE_FOAM_MAX),
     shader_define!(Float WATER_RIVER_BANK_DEPTH),
@@ -3861,6 +3864,7 @@ pub const SHADER_DEFINES: &[HeaderLine] = &[
     shader_define!(Uint RENDER_DEBUG_MATERIAL_METALNESS),
     shader_define!(Uint RENDER_DEBUG_HAIR_TANGENT),
     shader_define!(Uint RENDER_DEBUG_MATERIAL_OCCLUSION),
+    shader_define!(Uint RENDER_DEBUG_WATER_CAUSTIC),
     shader_define!(Uint RENDER_DEBUG_MODE_MAX),
     shader_define!(Uint INTERIOR_SKY_NONE),
     shader_define!(Uint INTERIOR_SKY_SHOW_SKY),
