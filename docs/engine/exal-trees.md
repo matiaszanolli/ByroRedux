@@ -680,10 +680,14 @@ it, which changes this table by a recorded row.
 2. ~~What is the per-vertex layout?~~ **Moot:** no vertices are stored.
 3. ~~Do texture counts match geometry blocks?~~ **Moot.**
 4. **World height** — which of the definition's size, `BNAM`, `OBND` or `MODB`
-   fixes it (#7459, Phase 3). The height check uses the PRD's provisional
-   target, and the generator never sees it. A candidate reading may scale to a
-   record field; the default scales from the definition's size, which the
-   tuning-set fit supports within limits (§8.7).
+   fixes it (#7459, Phase 3). **Declared gap:** no external source or original
+   game observation settles which size fixes world height. The height check
+   uses the PRD's provisional target — framing height (the record's `OBND`
+   height where it has one, else `BNAM` height) multiplied by the share of the
+   reference billboard's height from the ground to its highest opaque pixel —
+   and the generator never sees it: the generator scales from the definition's
+   size times the length curves times a world scale of 10, fitted on the
+   tuning set (§8.7).
 5. **Curves and reused leaf slots** (#7460, Phase 3), including the unit of
    6012 above: the rivals tried are in §8.7, and no name is verified.
 6. **Fronds and per-placement seeds** (#7461, Phase 3).
