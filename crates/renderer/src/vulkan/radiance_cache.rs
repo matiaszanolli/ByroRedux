@@ -891,6 +891,23 @@ mod tests {
         assert!(!shader.contains("uvec2 block = gl_GlobalInvocationID.xy;"));
     }
 
+    /// #8084 — the shader and its Rust mirror must agree on every constant.
+    /// `updateBlockOfThread` writes `h = frame * 2654435761u; h ^= h >> 15;
+    // h *= 2246822519u; h ^= h >> 13;` — if either hash multiplier drifts,
+    // the bijection between `frame` and `h` breaks and blocks can be
+    // dropped or repeated. The mirror checks `a` multipliers; this test
+    // checks the two `h` multipliers.
+    #[test]
+    fn the_update_hash_multipliers_are_in_the_shader() {
+        let shader = include_str!("../../shaders/radiance_cache_update.comp");
+        for h in [2654435761u32, 2246822519u32] {
+            assert!(
+                shader.contains(&format!("{h}u")),
+                "the shader lost the hash multiplier {h}u for `h` in updateBlockOfThread"
+            );
+        }
+    }
+
     /// What the order is for: the thread the GPU launches late must not always trace a late row.
     /// Launch order is the index `l`; the last quarter of it, as built, traces the last quarter of
     /// the rows (mean row 0.875 of the grid). Averaged over 64 frames the mean row of that quarter
