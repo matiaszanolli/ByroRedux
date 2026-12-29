@@ -47,6 +47,8 @@ const CACHE_HEADER_WORDS: u64 = 6; // entryCount, frame, levelCount, staleFrames
 // Where `entries[]` starts: std430 rounds the 24 B header up to the entry's
 // 16 B alignment.
 const CACHE_ENTRIES_OFFSET: u64 = (CACHE_HEADER_WORDS * 4).next_multiple_of(16);
+// `cacheOccupancy` is header word 4 (0-based), i.e. byte offset 4*4=16.
+pub(crate) const CACHE_OCCUPANCY_OFFSET: u64 = 4 * 4;
 const CACHE_LEVEL_COUNT: u32 = 8; // logarithmic levels 0..=7
 
 /// Binding of the RadianceCacheBuffer in the resolve pass (set 0).
@@ -608,7 +610,7 @@ impl RadianceCachePipeline {
                 vk::AccessFlags::TRANSFER_READ,
             );
             let region = [vk::BufferCopy::default()
-                .src_offset(16) // cacheOccupancy at word 4
+                .src_offset(CACHE_OCCUPANCY_OFFSET) // cacheOccupancy at word 4
                 .dst_offset(telemetry_slot_offset(frame))
                 .size(TELEMETRY_SLOT_BYTES)]; // cacheOccupancy + cacheEvictions
             device.cmd_copy_buffer(cmd, cache.buffer, telemetry.buffer, &region);

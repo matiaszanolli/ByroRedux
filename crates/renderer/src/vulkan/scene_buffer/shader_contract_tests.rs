@@ -8776,6 +8776,60 @@ fn radiance_cache_entry_glsl_is_the_host_stride() {
     }
 }
 
+/// #8085 — both shader copies declare `RadianceCacheBuffer` as six header words
+/// (`cacheEntryCount`, `cacheFrame`, `cacheLevelCount`, `cacheStaleFrames`,
+/// `cacheOccupancy`, `cacheEvictions`) followed by `entries[]`. The host
+/// mirrors that three ways: `CACHE_HEADER_WORDS = 6` with `write_header`'s
+/// positional `[u32; 6]` (field order only in a comment),
+/// `CACHE_ENTRIES_OFFSET = (6 * 4).next_multiple_of(16)`, and
+/// `CACHE_OCCUPANCY_OFFSET = 4 * 4` = 16 used by the telemetry readback.
+/// Nothing parses the header block, so adding or reordering a word in a
+/// shader shifts `entries[]` and the occupancy/eviction offsets without any
+/// test or validation error catching it (the set-2 layout is not reflected).
+/// Pin the header layout in both shader copies.
+#[test]
+fn radiance_cache_header_glsl_is_the_host_layout() {
+    let copies = [
+        ("include/radiance_cache.glsl", include_str!("../../../shaders/include/radiance_cache.glsl")),
+        ("radiance_cache_resolve.comp", include_str!("../../../shaders/radiance_cache_resolve.comp")),
+    ];
+    let mut first: Option<Vec<(String, String)>> = None;
+    for (name, src) in copies {
+        let body = extract_struct_body(src, "buffer RadianceCacheBuffer")
+            .unwrap_or_else(|| panic!("source must declare `buffer RadianceCacheBuffer` in {name}"));
+        let fields = parse_glsl_member_list_typed(body);
+        assert!(
+            fields.len() == 6,
+            "parsed only {} RadianceCacheBuffer field(s) in {name} — parser likely broke or header changed",
+            fields.len()
+        );
+        let expected: Vec<(String, String)> = [
+            ("uint".to_string(), "cacheEntryCount".to_string()),   // word 0
+            ("uint".to_string(), "cacheFrame".to_string()),        // word 1
+            ("uint".to_string(), "cacheLevelCount".to_string()),   // word 2
+            ("uint".to_string(), "cacheStaleFrames".to_string()),  // word 3
+            ("uint".to_string(), "cacheOccupancy".to_string()),    // word 4
+            ("uint".to_string(), "cacheEvictions".to_string()),    // word 5
+        ]
+        .to_vec();
+        assert_eq!(
+            fields, expected,
+            "RadianceCacheBuffer header fields in {name} are {fields:?} — expected {expected:?} in order"
+        );
+        // `cacheOccupancy` is word 4 (0-based index 3), so its byte offset is 4*4 = 16,
+        // which must match CACHE_OCCUPANCY_OFFSET.
+        assert_eq!(
+            crate::vulkan::radiance_cache::CACHE_OCCUPANCY_OFFSET,
+            4 * 4,
+            "CACHE_OCCUPANCY_OFFSET must be 4*4=16 to match cacheOccupancy at word 4"
+        );
+        match &first {
+            None => first = Some(fields),
+            Some(want) => assert_eq!(&fields, want, "{name} declares the header differently from the include"),
+        }
+    }
+}
+
 /// M39 (A11) — a partly resident streamed texture's view starts at chain level
 /// `first_resident`, so an absolute LOD counted from the full chain (the
 /// roughness·8 reflection blur, the refraction mip floor, the glass blurs)
