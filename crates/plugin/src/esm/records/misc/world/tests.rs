@@ -533,7 +533,7 @@ fn fnv_terminal_reads_desc_body_and_itxt_rnam_menu_pairs() {
         sub(b"ANAM", [0x00]),
         sub(b"SCRI", 0x0004_2CD2u32.to_le_bytes()),
     ];
-    let t = parse_term(0x0004_2424, &subs, &None);
+    let t = parse_term(0x0004_2424, &subs, &None, GameKind::Fallout3NV);
     assert_eq!(t.editor_id, "P04CompanionFireTerminal");
     assert_eq!(t.body_text, "Welcome, Courier.");
     assert_eq!(t.script_form_id, 0x0004_2CD2);
@@ -613,7 +613,7 @@ fn fo4_terminal_resolves_btxt_and_itxt_through_the_lstring_reader() {
         sub(b"ANAM", [0x08]),
         sub(b"ITID", 2u16.to_le_bytes()),
     ];
-    let t = parse_term(0x0002_5001, &subs, &None);
+    let t = parse_term(0x0002_5001, &subs, &None, GameKind::Fallout4);
     assert_eq!(t.full_name, "Jukebox");
     assert_eq!(
         t.body_text, "Select a track.",
@@ -672,7 +672,7 @@ fn fo4_term_decodes_nam0_wnam_unam_and_conditional_btxt_bodies() {
         // The item's own condition — must land on the item.
         sub(b"CTDA", ctda(72, 0x0002_0DEF)),
     ];
-    let t = parse_term(0x0002_6001, &subs, &None);
+    let t = parse_term(0x0002_6001, &subs, &None, GameKind::Fallout4);
     assert_eq!(t.header_text, "ROBCO TERMLINK");
     assert_eq!(t.welcome_text, "Welcome to RobCo Industries");
 
@@ -722,7 +722,7 @@ fn anam_dnam_and_mnam_never_contribute_terminal_text() {
         sub(b"DNAM", [0x00, 0x02, 0x04, 0x00]),
         sub(b"ANAM", [0x08]),
     ];
-    let t = parse_term(0x0008_1111, &subs, &None);
+    let t = parse_term(0x0008_1111, &subs, &None, GameKind::Fallout3NV);
     assert!(
         t.menu_items.is_empty(),
         "MNAM/ANAM must not synthesize menu items: {:?}",
@@ -730,6 +730,30 @@ fn anam_dnam_and_mnam_never_contribute_terminal_text() {
     );
     assert!(t.body_text.is_empty(), "DNAM is not body text");
     assert_eq!(t.body_size, 0);
+}
+
+/// #8144 — FO3/FNV `TERM` `DNAM` carries the base hacking difficulty and the
+/// Leveled / Unlocked flags, and `PNAM` the password note. Fallout 4's `PNAM`
+/// is marker colour bytes, not a FormID, and it authors no `DNAM`.
+#[test]
+fn fnv_term_decodes_dnam_hack_difficulty_and_password_note() {
+    let subs = vec![
+        sub(b"EDID", b"Vault22Terminal\0"),
+        sub(b"DESC", b"Terminal.\0"),
+        sub(b"PNAM", 0x0012_3456u32.to_le_bytes()),
+        sub(b"DNAM", [3, 0x02, 0x00, 0x00]),
+    ];
+    let t = parse_term(0x0008_1112, &subs, &None, GameKind::Fallout3NV);
+    assert_eq!(t.hack_difficulty, Some(HackDifficulty::Hard));
+    assert!(t.unlocked);
+    assert!(!t.leveled);
+    assert_eq!(t.password_note, Some(0x0012_3456));
+    assert_eq!(HackDifficulty::Hard.lock_level(), 75);
+    assert_eq!(HackDifficulty::RequiresKey.lock_level(), 255);
+
+    let fo4 = parse_term(0x0008_1112, &subs, &None, GameKind::Fallout4);
+    assert_eq!(fo4.hack_difficulty, None);
+    assert_eq!(fo4.password_note, None);
 }
 
 /// Regression: #4171. A terminal with no menu at all must stay empty
@@ -743,7 +767,7 @@ fn terminal_without_a_menu_parses_to_an_empty_menu() {
         sub(b"FULL", b"School Terminal\0"),
         sub(b"DESC", b"Primer by Mr. Goodsprings.\0"),
     ];
-    let t = parse_term(0x0008_1111, &subs, &None);
+    let t = parse_term(0x0008_1111, &subs, &None, GameKind::Fallout3NV);
     assert_eq!(t.body_text, "Primer by Mr. Goodsprings.");
     assert!(t.menu_items.is_empty());
     assert_eq!(t.body_size, 0);
@@ -773,7 +797,7 @@ fn parse_term_decodes_vmad_into_script_instance() {
         sub(b"MODL", b"setdressing\\workshop\\terminal01.nif\0"),
         sub(b"VMAD", &vmad),
     ];
-    let t = parse_term(0x0002_5001, &subs, &None);
+    let t = parse_term(0x0002_5001, &subs, &None, GameKind::Fallout4);
     assert_eq!(t.editor_id, "VRWorkshopShared_VRTerminalMusicSubMenu");
     let inst = t
         .script_instance

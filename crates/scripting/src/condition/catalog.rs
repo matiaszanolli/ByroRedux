@@ -403,8 +403,9 @@ pub enum ConditionFunction {
     /// `IsInList(form_list) → f32` (#6460): 1.0 when the Run-On actor's base is in `param_1`. FO3 /
     /// FNV index **372**; the ObScript getter's body.
     IsInList,
-    /// `GetLocked → f32` (#6460): 1.0 while the Run-On reference is locked. FO3 / FNV and Oblivion
-    /// (#6554) index **5**; the ObScript getter's body.
+    /// `GetLocked → f32` (#6460): 1.0 while the Run-On reference is locked, 2.0 once a failed hack
+    /// locked a terminal out or a failed pick broke a lock (#8144). FO3 / FNV and Oblivion (#6554)
+    /// index **5**; the ObScript getter's body.
     GetLocked,
     /// `GetCurrentTime → f32` (#6460): the game clock's hour (4:30 am = 4.5). FO3 / FNV and
     /// Oblivion (#6554) index **18**; the ObScript getter's body. Reads no Run-On.

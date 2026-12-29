@@ -272,8 +272,7 @@ pub struct PlayerMoveRequest(pub Option<u32>);
 
 impl Resource for PlayerMoveRequest {}
 
-/// One reference's scripted lock state, as recorded by
-/// [`ReferenceLockState`].
+/// One reference's lock state, as recorded by [`ReferenceLockState`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "save", derive(serde::Serialize, serde::Deserialize))]
 pub enum LockOverride {
@@ -291,6 +290,25 @@ pub enum LockOverride {
     /// script has touched this reference, so the plugin's authored `XLOC`
     /// stands.
     Unlocked,
+    /// #8144 — a failed pick broke the lock. Still locked (its key still opens it);
+    /// picking again needs the *Ignore Broken Lock* hook (PERK-HOOK-014), once, and
+    /// `retried` marks that extra chance spent.
+    Broken {
+        lock_level: u8,
+        #[cfg_attr(feature = "save", serde(with = "byroredux_core::stable_form_id::option"))]
+        key_form_id: Option<u32>,
+        retried: bool,
+    },
+    /// #8144 — a failed hack locked a terminal out. Still locked (its password note
+    /// still opens it and a script `Unlock` clears it); hacking again needs the
+    /// *Ignore Locked Terminal* hook (PERK-HOOK-014), once, and `retried` marks that
+    /// extra chance spent.
+    LockedOut {
+        lock_level: u8,
+        #[cfg_attr(feature = "save", serde(with = "byroredux_core::stable_form_id::option"))]
+        key_form_id: Option<u32>,
+        retried: bool,
+    },
 }
 
 /// Persistent scripted lock/unlock state for placed references, keyed by
@@ -324,20 +342,69 @@ pub struct ReferenceLockState {
 impl Resource for ReferenceLockState {}
 
 impl ReferenceLockState {
-    /// Record that a script locked `form_id`.
+    /// Record that a script locked `form_id`. A broken lock or locked-out terminal keeps that state
+    /// (the GECK *Lock* page: re-locking a terminal the player failed to hack leaves them locked out);
+    /// only an unlock clears it.
     pub fn set_locked(&mut self, form_id: u32, lock_level: u8, key_form_id: Option<u32>) {
-        self.overrides.insert(
-            form_id,
-            LockOverride::Locked {
-                lock_level,
-                key_form_id,
-            },
-        );
+        match self.overrides.get_mut(&form_id) {
+            Some(
+                LockOverride::Broken { lock_level: l, key_form_id: k, .. }
+                | LockOverride::LockedOut { lock_level: l, key_form_id: k, .. },
+            ) => {
+                *l = lock_level;
+                *k = key_form_id;
+            }
+            _ => {
+                self.overrides.insert(
+                    form_id,
+                    LockOverride::Locked {
+                        lock_level,
+                        key_form_id,
+                    },
+                );
+            }
+        }
     }
 
     /// Record that a script unlocked `form_id`.
     pub fn set_unlocked(&mut self, form_id: u32) {
         self.overrides.insert(form_id, LockOverride::Unlocked);
+    }
+
+    /// #8144 — record that a pick attempt broke `form_id`'s lock (the first
+    /// failure, so the perk's extra chance is still unspent).
+    pub fn set_broken(&mut self, form_id: u32, lock_level: u8, key_form_id: Option<u32>) {
+        self.overrides.insert(
+            form_id,
+            LockOverride::Broken {
+                lock_level,
+                key_form_id,
+                retried: false,
+            },
+        );
+    }
+
+    /// #8144 — record that a hack attempt locked terminal `form_id` out.
+    pub fn set_locked_out(&mut self, form_id: u32, lock_level: u8, key_form_id: Option<u32>) {
+        self.overrides.insert(
+            form_id,
+            LockOverride::LockedOut {
+                lock_level,
+                key_form_id,
+                retried: false,
+            },
+        );
+    }
+
+    /// #8144 — the re-attempt the *Ignore Broken Lock* / *Ignore Locked Terminal*
+    /// hook granted failed too: spend the one extra chance.
+    pub fn spend_retry(&mut self, form_id: u32) {
+        let retried = match self.overrides.get_mut(&form_id) {
+            Some(LockOverride::Broken { retried, .. }) => retried,
+            Some(LockOverride::LockedOut { retried, .. }) => retried,
+            _ => return,
+        };
+        *retried = true;
     }
 
     /// Update only the difficulty of an already-recorded lock, mirroring
@@ -351,8 +418,17 @@ impl ReferenceLockState {
     /// outranks the authored `XLOC` on the next load. The dispatcher records
     /// a first difficulty change as the component's full outcome through
     /// [`Self::set_locked`] instead.
+    ///
+    /// A broken lock or locked-out terminal keeps its state: the GECK *Lock*
+    /// page says changing the level of a terminal the player is locked out of
+    /// leaves them locked out.
     pub fn set_lock_level(&mut self, form_id: u32, lock_level: u8) {
-        if let Some(LockOverride::Locked { lock_level: l, .. }) = self.overrides.get_mut(&form_id) {
+        if let Some(
+            LockOverride::Locked { lock_level: l, .. }
+            | LockOverride::Broken { lock_level: l, .. }
+            | LockOverride::LockedOut { lock_level: l, .. },
+        ) = self.overrides.get_mut(&form_id)
+        {
             *l = lock_level;
         }
     }
@@ -1161,6 +1237,66 @@ mod reference_lock_state_tests {
         let state = ReferenceLockState::default();
         assert!(state.is_empty());
         assert_eq!(state.len(), 0);
+    }
+
+    /// #8144 — a broken lock or locked-out terminal records its level and key, its
+    /// one perk-granted retry spends exactly once, and a level change keeps the state.
+    #[test]
+    fn broken_and_locked_out_states_record_and_spend_their_retry_once() {
+        let mut state = ReferenceLockState::default();
+        state.set_broken(DOOR, 50, Some(0x1234));
+        assert_eq!(
+            state.override_for(DOOR),
+            Some(LockOverride::Broken { lock_level: 50, key_form_id: Some(0x1234), retried: false })
+        );
+        state.spend_retry(DOOR);
+        assert_eq!(
+            state.override_for(DOOR),
+            Some(LockOverride::Broken { lock_level: 50, key_form_id: Some(0x1234), retried: true })
+        );
+        state.set_lock_level(DOOR, 75);
+        assert_eq!(
+            state.override_for(DOOR),
+            Some(LockOverride::Broken { lock_level: 75, key_form_id: Some(0x1234), retried: true }),
+            "a level change keeps the broken state and its spent retry"
+        );
+
+        const TERMINAL: u32 = 0x0001_ABCE;
+        state.set_locked_out(TERMINAL, 25, None);
+        assert_eq!(
+            state.override_for(TERMINAL),
+            Some(LockOverride::LockedOut { lock_level: 25, key_form_id: None, retried: false })
+        );
+        state.set_lock_level(TERMINAL, 100);
+        assert_eq!(
+            state.override_for(TERMINAL),
+            Some(LockOverride::LockedOut { lock_level: 100, key_form_id: None, retried: false }),
+            "a level change keeps a terminal locked out"
+        );
+        state.spend_retry(TERMINAL);
+        assert_eq!(
+            state.override_for(TERMINAL),
+            Some(LockOverride::LockedOut { lock_level: 100, key_form_id: None, retried: true })
+        );
+        state.set_unlocked(TERMINAL);
+        assert_eq!(state.override_for(TERMINAL), Some(LockOverride::Unlocked));
+
+        // A script Lock on a broken/locked-out reference updates its level and key but keeps the state.
+        let mut state = ReferenceLockState::default();
+        state.set_broken(DOOR, 50, None);
+        state.set_locked(DOOR, 75, Some(0x4321));
+        assert_eq!(
+            state.override_for(DOOR),
+            Some(LockOverride::Broken { lock_level: 75, key_form_id: Some(0x4321), retried: false }),
+            "Lock does not repair a broken lock"
+        );
+        state.set_locked_out(TERMINAL, 25, None);
+        state.set_locked(TERMINAL, 50, None);
+        assert_eq!(
+            state.override_for(TERMINAL),
+            Some(LockOverride::LockedOut { lock_level: 50, key_form_id: None, retried: false }),
+            "Lock does not clear a terminal lockout"
+        );
     }
 }
 

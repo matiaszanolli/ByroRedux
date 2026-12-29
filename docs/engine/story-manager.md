@@ -396,9 +396,15 @@ already has the surface:
   AOBJ`).
 - **`HACK`, Hack Terminal** (M43, `lockpick.rs`): a locked terminal (a reference whose base is a `TERM`) at lock
   level 0-100 in a game whose tree has a `HACK` root is hacked on activation — no item and no word game, so it
-  always succeeds (engine policy; the Hacker perk ranks are not modelled). It unlocks and raises
-  `OnStoryHackTerminal(akComputer, abSucceeded)`: the terminal in `R1`, success in `V1`. The terminal's menu
-  and body text are a separate surface and are not built. Unit-tested and **live-gated** by
+  always succeeds on Fallout 4 and later (engine policy; the Hacker perk ranks are not modelled). It unlocks and
+  raises `OnStoryHackTerminal(akComputer, abSucceeded)`: the terminal in `R1`, success in `V1`. On Fallout 3 /
+  New Vegas (**#8144**) a terminal's lock is its `TERM` record's `DNAM` base hacking difficulty (mapped to the
+  0/25/50/75/100 tiers; a `DNAM` *Unlocked* flag stamps no lock, and `PNAM` is its password note), the player's
+  Science skill gates the attempt (the Hacking page's 0/25/50/75/100 thresholds), and an attempt under the tier
+  **locks the terminal out** instead of opening it (`LockOverride::LockedOut`, persisted in
+  `ReferenceLockState`). Computer Whiz's *Ignore Locked Terminal* (FO3 / FNV hook 20) grants one extra attempt,
+  spent on a second failure; `GetLocked` reports 2 while locked out. The terminal's menu and body text are a
+  separate surface and are not built. Unit-tested and **live-gated** on Fallout 4 by
   [`m43-fo4-actions.sh`](../smoke-tests/m43-fo4-actions.sh) (2026-10-31, FO4 `GNN01`: `lock.status` listed the
   cell's locked terminal as `bypass hack`, `lock.open` hacked it and the engine logged `raising HACK`).
 - **`TMEE`, Mine Explosion** (M43, `systems/mines.rs`). `OnStoryMineExplosion(akVictim, akAttacker)`. The
@@ -425,7 +431,12 @@ already has the surface:
   holding a pick (the misc item whose editor id is `BobbyPin`, or `Lockpick` in older games — checked
   against `Fallout4.esm`); no minigame, the pick is not used up, no tier needs a perk, and it applies only
   on a title whose tree has a `LOCK` root. A picked lock is recorded like a key unlock and raises `LOCK`
-  (`OnStoryPickLock`: player in `R1`, the lock's reference in `R2`). `systems/iron_sights.rs`: holding the secondary-attack button (right mouse, `Block`)
+  (`OnStoryPickLock`: player in `R1`, the lock's reference in `R2`). On Fallout 3 / New Vegas (**#8144**) the
+  instantaneous pick is the force attempt over the charal ruleset's deterministic Lockpick tiers (0/25/50/75/100):
+  at or above the lock level it opens, under it **the lock breaks** (`LockOverride::Broken`, persisted in
+  `ReferenceLockState`; its key still opens it), and Infiltrator's *Ignore Broken Lock* (FO3 / FNV hook 32) grants
+  one extra attempt, spent on a second failure. `GetIsLockBroken` reads that state, returning 0 for an unspent
+  Infiltrator second chance. `systems/iron_sights.rs`: holding the secondary-attack button (right mouse, `Block`)
   with an equipped weapon that uses ammo is aiming, and the rising edge raises `IRON` (player in `R1`); no
   zoom, spread or camera change. Unit-tested and **live-gated** by `m43-fo4-actions.sh` (the same run: bobby pin from
   `Fallout4.esm`'s `BobbyPin`, a level-50 lock read `bypass pick` and opened — `raising LOCK` — then a 10mm pistol

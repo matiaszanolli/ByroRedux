@@ -145,12 +145,19 @@ fn pre_reload_ledgers_follow_their_plugin_across_a_changed_load_order() {
     let mut locks = ReferenceLockState::default();
     locks.set_locked(0x0000_0400, 50, Some(0x0200_0401));
     locks.set_locked(0x0000_0402, 25, Some(0x0100_0403));
+    // #8144 — a broken lock's key is a FormID too.
+    locks.set_broken(0x0000_0404, 75, Some(0x0200_0405));
     let (loaded, _) = shift(&locks, &[]);
     assert_eq!(loaded.override_for(0x0000_0400), Some(LockOverride::Locked { lock_level: 50, key_form_id: Some(0x0100_0401) }));
     assert_eq!(
         loaded.override_for(0x0000_0402),
         Some(LockOverride::Locked { lock_level: 25, key_form_id: None }),
         "the lock stands; its absent key is cleared"
+    );
+    assert_eq!(
+        loaded.override_for(0x0000_0404),
+        Some(LockOverride::Broken { lock_level: 75, key_form_id: Some(0x0100_0405), retried: false }),
+        "the broken state follows its key across a load-order shift"
     );
 
     let mut factions = ScriptedFactionChanges::default();

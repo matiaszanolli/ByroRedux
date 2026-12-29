@@ -131,6 +131,26 @@ fn lock_and_unlock_set_the_lock_and_lock_zero_keeps_the_level() {
     assert_eq!(getter(&world, CMD_GET_LOCK_LEVEL, &[], &context(Some(ACTOR))), Action::number(0.0));
 }
 
+/// #8144 — `GetLocked` reports 2 for a broken lock or a locked-out terminal, as the GECK page documents.
+#[test]
+fn get_locked_reports_2_for_a_broken_lock_or_locked_out_terminal() {
+    let (mut world, actor, _) = world();
+    world.insert_resource(crate::ReferenceLockState::default());
+    assert!(done(&run(&world, CMD_LOCK, &[ObScriptValue::Num(50.0)], &context(Some(ACTOR)))));
+    assert_eq!(getter(&world, CMD_GET_LOCKED, &[], &context(Some(ACTOR))), Action::number(1.0));
+    world.resource_mut::<crate::ReferenceLockState>().set_broken(ACTOR, 50, None);
+    assert_eq!(getter(&world, CMD_GET_LOCKED, &[], &context(Some(ACTOR))), Action::number(2.0), "broken lock");
+    world.resource_mut::<crate::ReferenceLockState>().set_locked_out(ACTOR, 50, None);
+    assert_eq!(
+        getter(&world, CMD_GET_LOCKED, &[], &context(Some(ACTOR))),
+        Action::number(2.0),
+        "locked-out terminal"
+    );
+    world.resource_mut::<crate::ReferenceLockState>().set_unlocked(ACTOR);
+    world.query_mut::<byroredux_core::ecs::components::Locked>().unwrap().remove(actor);
+    assert_eq!(getter(&world, CMD_GET_LOCKED, &[], &context(Some(ACTOR))), Action::number(0.0));
+}
+
 #[test]
 fn actor_value_commands_translate_the_code_and_set_mod_damage_and_restore() {
     let (world, actor, _) = world();

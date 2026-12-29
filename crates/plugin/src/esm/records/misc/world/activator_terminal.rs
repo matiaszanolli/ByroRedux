@@ -4,7 +4,7 @@
 use byroredux_core::bytes::le_u32_at;
 use super::super::super::common::{read_lstring_field, read_lstring_or_zstring, remap_fid, CommonNamedFields};
 use super::super::super::condition::{push_ctda, ConditionList};
-use crate::esm::reader::{FormIdRemap, SubRecord};
+use crate::esm::reader::{FormIdRemap, GameKind, SubRecord};
 use crate::esm::sub_reader::SubReader;
 
 /// `ACTI` activator record. FO3/FNV/Oblivion wall switches, buttons,
@@ -151,6 +151,48 @@ pub struct TerminalBody {
     pub conditions: ConditionList,
 }
 
+/// A Fallout 3 / New Vegas terminal's `DNAM` base hacking difficulty, in the
+/// order xEdit's `wbDefinitionsFNV.pas` (`TERM.DNAM`) lists it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HackDifficulty {
+    VeryEasy,
+    Easy,
+    Average,
+    Hard,
+    VeryHard,
+    /// `Requires Key`: the terminal cannot be hacked, only opened with its password note.
+    RequiresKey,
+}
+
+impl HackDifficulty {
+    /// The tier byte, or `None` for a value the enum does not define.
+    pub fn from_byte(byte: u8) -> Option<Self> {
+        Some(match byte {
+            0 => Self::VeryEasy,
+            1 => Self::Easy,
+            2 => Self::Average,
+            3 => Self::Hard,
+            4 => Self::VeryHard,
+            5 => Self::RequiresKey,
+            _ => return None,
+        })
+    }
+
+    /// The lock level the engine's lock gate and `Lock` use for this tier: the
+    /// GECK *Lock* page's 25 = easy, 50 = average, 75 = hard, 100 = very hard,
+    /// 255 = impossible, with Very Easy at 0.
+    pub fn lock_level(self) -> u8 {
+        match self {
+            Self::VeryEasy => 0,
+            Self::Easy => 25,
+            Self::Average => 50,
+            Self::Hard => 75,
+            Self::VeryHard => 100,
+            Self::RequiresKey => 255,
+        }
+    }
+}
+
 /// `TERM` terminal record — FO3/FNV computer consoles. Carries a
 /// menu tree (MNAM entries), password (ANAM), body text (DNAM), and
 /// the NIF model of the physical terminal. MNAM text is collected
@@ -209,9 +251,18 @@ pub struct TermRecord {
     /// M47.2 — the `Fragment_Terminal_NN` bindings of a Fallout 4 / Starfield
     /// terminal's `VMAD` ([`parse_indexed_fragments`]), keyed by menu item id.
     pub script_fragments: Vec<super::super::super::script_instance::IndexedScriptFragment>,
+    /// FO3/FNV `DNAM` byte 0 — base hacking difficulty. `None` on Fallout 4 and
+    /// later, whose terminal lock is the placed reference's `XLOC` instead.
+    pub hack_difficulty: Option<HackDifficulty>,
+    /// FO3/FNV `DNAM` byte 1 bit 0 — the terminal's difficulty is leveled.
+    pub leveled: bool,
+    /// FO3/FNV `DNAM` byte 1 bit 1 — the terminal starts unlocked and needs no hack.
+    pub unlocked: bool,
+    /// FO3/FNV `PNAM` — the password `NOTE` that opens the terminal without hacking.
+    pub password_note: Option<u32>,
 }
 
-pub fn parse_term(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>) -> TermRecord {
+pub fn parse_term(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>, game: GameKind) -> TermRecord {
     // EDID / FULL / MODL / SCRI / VMAD via the shared helper (TD2-109 /
     // #2068). TERM is NOT FO3/FNV-only — FO4 ships 207 VMAD-bearing TERM
     // records — so the helper's VMAD arm fires there; #2663 fixed
@@ -320,6 +371,24 @@ pub fn parse_term(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>)
                 if let Some(item) = out.menu_items.last_mut() {
                     item.display_text = read_lstring_or_zstring(&sub.data);
                 }
+            }
+            // #4641 left DNAM unread because its layout was unsourced. xEdit's
+            // FNV definition (`wbDefinitionsFNV.pas`, `TERM` -> `DNAM`) has it
+            // now: byte 0 is the `HackDifficulty` enum, byte 1 its flags (bit 0
+            // Leveled, bit 1 Unlocked, bit 2 Alternate Colors, bit 3 Hide
+            // Welcome Text), byte 2 the server type, byte 3 unused. Fallout 4
+            // authors no DNAM on TERM and puts the lock on the placed REFR.
+            b"DNAM" if game == GameKind::Fallout3NV && sub.data.len() >= 4 => {
+                out.hack_difficulty = HackDifficulty::from_byte(sub.data[0]);
+                out.leveled = sub.data[1] & 0x01 != 0;
+                out.unlocked = sub.data[1] & 0x02 != 0;
+            }
+            // FO3/FNV PNAM is the password `NOTE`; Fallout 4's PNAM is marker
+            // colour bytes, so only the older layout is a FormID.
+            b"PNAM" if game == GameKind::Fallout3NV && sub.data.len() >= 4 => {
+                let raw = le_u32_at(&sub.data, 0).unwrap_or_default();
+                let note = remap_fid(raw, remap);
+                out.password_note = (note != 0).then_some(note);
             }
             // #4641 — conditions attach to the most recently opened
             // element (body or menu item), matching the xEdit FO4

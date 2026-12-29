@@ -1,6 +1,6 @@
 # Perk Entry Points — Product Requirements
 
-**Status**: ACTIVE (2026-12-28). Revisions 11 to 15 (PERK-HOOK-013 with its condition 214 follow-ups, then Skyrim's tab subjects and Phase 3's state) are approved by revision 16. Revision 17 (PERK-HOOK-014) is approved by revision 18. Revision 19, which records PERK-HOOK-014's hooks composed and corrects its account of hook 12, is approved by revision 20. Revision 21, which blocks the three companion perception hooks and records Phase 3's exit, is approved by revision 22; revision 10 recorded the owner's approval of revision 9, which folds in review round 5; the history is §12. Statements
+**Status**: ACTIVE (2026-12-29). Revisions 11 to 15 (PERK-HOOK-013 with its condition 214 follow-ups, then Skyrim's tab subjects and Phase 3's state) are approved by revision 16. Revision 17 (PERK-HOOK-014) is approved by revision 18. Revision 19, which records PERK-HOOK-014's hooks composed and corrects its account of hook 12, is approved by revision 20. Revision 21, which blocks the three companion perception hooks and records Phase 3's exit, is approved by revision 22; revision 23 records hooks 20 and 32 composed and awaits the owner's approval of that wording; revision 10 recorded the owner's approval of revision 9, which folds in review round 5; the history is §12. Statements
 about how an original engine, format or tool behaves cite external sources
 (the Creation Kit and GECK wikis in their local dumps, xEdit's record
 definitions); a claim that could not be verified is marked **Phase 0:
@@ -551,10 +551,17 @@ these close the Phase 0 verify rows they name):
     speed. Attack animations outside VATS are not sped up;
   - *Modify Radiation Consumed* (44), on the radiation a used item carries (its damage to `RadiationRads`);
   - *Modify Light Items* (55), a flag on the total carried weight. "A weight of 2 or less weigh half as much" is
-    the perk's own description; no game setting for either number was found.
+    the perk's own description; no game setting for either number was found;
+  - *Ignore Locked Terminal* (20), when the player attempts a locked-out terminal: a Fallout 3 / New Vegas
+    terminal's hack difficulty is its `TERM` `DNAM` tier (0/25/50/75/100/Requires Key), the player's Science is
+    gated against it, a failed hack locks the terminal out (`LockOverride::LockedOut`), and this flag grants one
+    extra attempt (Computer Whiz), spent on a second failure;
+  - *Ignore Broken Lock* (32), when the player attempts a broken lock: a Fallout 3 / New Vegas pick under the
+    lock's Lockpick tier breaks the lock (`LockOverride::Broken`), and this flag grants one extra attempt
+    (Infiltrator), spent on a second failure.
 
   Blocked: hooks 1, 36 and 52 (#8139); 29, 61, 62, 64, 65 and 66 (#8140); 28, 41, 46 and 67 (#8141); 34, 37, 38,
-  53 and 54 (#8142); 59 and 72 (#8143); 20 and 32 (#8144); 23 (#8145); 11 (#8146); 48 and 68 (#8147); 57 (#8148);
+  53 and 54 (#8142); 59 and 72 (#8143); 23 (#8145); 11 (#8146); 48 and 68 (#8147); 57 (#8148);
   47 (#8149); 51 (#8150); *Modify Recovered Health* (12), which the GECK runs on the natural healing rate, and
   nothing regenerates Health (#8151); the companion perception hooks 69, 70 and 71, which need compass enemy
   markers and target and item highlighting (#8152). SNK-PERK-006 held those three Pending until the sneak
@@ -1034,3 +1041,4 @@ Each needs the project owner. The recommendation is the first option.
 | 20 | 2026-12-28 | Owner approved revision 19 | owner: approved |
 | 21 | 2026-12-28 | #6657: the companion perception hooks 69, 70 and 71 added to PERK-HOOK-014's Blocked list (#8152); PERK-HOOK-009's unbuilt rows filed as #8153; Phase 3 recorded shipped, with §7.2 scenario 8's live leg run from `perk-entry-points.sh` | claude: revise |
 | 22 | 2026-12-28 | Owner approved revision 21 | owner: approved |
+| 23 | 2026-12-29 | #8144: PERK-HOOK-014's hooks 20 (*Ignore Locked Terminal*, Computer Whiz) and 32 (*Ignore Broken Lock*, Infiltrator) composed over the Fallout 3 / New Vegas terminal-lockout and lock-breaking mechanics; the `TERM` DNAM hack-difficulty decode and the 0/25/50/75/100 Science and Lockpick gates are recorded in `charal-fnv-fo3-ruleset.md` | claude: revise |

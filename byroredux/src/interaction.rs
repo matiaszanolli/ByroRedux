@@ -838,9 +838,9 @@ pub(crate) fn key_held_by(world: &World, target: EntityId, holder: EntityId) -> 
 /// #5865 — `commit == false` only answers whether the key would open it, so an
 /// activation that is going to be refused anyway does not spend the lock.
 fn unlock_with_carried_key(world: &World, target: EntityId, commit: bool) -> bool {
-    if world.get::<Locked>(target).is_none() {
+    let Some(lock) = world.get::<Locked>(target).map(|lock| *lock) else {
         return true;
-    }
+    };
     // M43 — no key: a pick may open it (engine policy, see `lockpick.rs`).
     let key = carried_unlock_key(world, target);
     let keyless = key.is_none();
@@ -863,6 +863,24 @@ fn unlock_with_carried_key(world: &World, target: EntityId, commit: bool) -> boo
     }
     if !commit {
         return true;
+    }
+    // #8144 — on Fallout 3 / New Vegas the instantaneous pick / hack is skill-gated: an attempt
+    // under the lock's level breaks the lock / locks the terminal out instead of opening it.
+    if let Some(bypass) = bypass
+        && !crate::lockpick::attempt_clears_skill_gate(world, bypass, lock.lock_level)
+    {
+        crate::lockpick::record_failed_attempt(world, target, bypass, lock);
+        match bypass {
+            crate::lockpick::Bypass::Pick => {
+                log::info!("lockpick: lock on {target:?} broke");
+                crate::notifications::push(world, "The lock broke");
+            }
+            crate::lockpick::Bypass::Hack => {
+                log::info!("terminal locked out: {target:?}");
+                crate::notifications::push(world, "The terminal is locked out");
+            }
+        }
+        return false;
     }
     if let Some(mut locks) = world.query_mut::<Locked>() {
         locks.remove(target);

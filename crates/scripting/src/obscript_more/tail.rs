@@ -517,12 +517,26 @@ fn cmd_10f0(world: &World, _fallout: bool, _cmd: u16, args: &[ObScriptValue], ct
     }
 }
 
-// GECK *GetIsLockBroken*: the engine has no way to break a lock, so none is.
+// GECK *GetIsLockBroken*: 1 once a failed pick broke the lock. The page adds that with the
+// "Ignore Broken Locks" perk entry point non-zero and the break the first one, the player still has a
+// second chance, so the lock does not report as broken until that chance is spent or the hook is 0.
 fn get_is_lock_broken(world: &World, _fallout: bool, _cmd: u16, _args: &[ObScriptValue], ctx: &Context) -> Action {
-    match caller(world, ctx) {
-        Some(_) => flag(false),
-        None => Action::Declined,
+    let Some((form, _)) = caller(world, ctx) else { return Action::Declined };
+    let Some(state) = world
+        .try_resource::<crate::ReferenceLockState>()
+        .and_then(|state| state.override_for(form))
+    else {
+        return flag(false);
+    };
+    let crate::LockOverride::Broken { retried, .. } = state else {
+        return flag(false);
+    };
+    if retried {
+        return flag(true);
     }
+    let second_chance = player(world)
+        .is_some_and(|player| crate::perk_entry_points::ignores_broken_lock(world, player));
+    flag(!second_chance)
 }
 
 // GECK *ClearDestruction*: "resets everything related to destruction on a specified reference".

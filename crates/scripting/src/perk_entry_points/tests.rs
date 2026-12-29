@@ -595,6 +595,37 @@ fn concentrated_fire_is_a_flag_the_perk_sets() {
     assert!(!has_concentrated_fire(&world, actor), "entry 33 is not this hook outside FO3/FNV");
 }
 
+/// #8144 — vanilla `ComputerWhiz` and `Infiltrator` (FO3 / FNV) each author one entry: hook 20 and
+/// hook 32, function 1 (Set), 1.0, no conditions. Held, each turns its flag on; unheld, or on a game
+/// without the FO3/FNV dialect, both stay off.
+#[test]
+fn computer_whiz_and_infiltrator_are_flags_the_perks_set() {
+    let idx = index(
+        GameKind::Fallout3NV,
+        vec![
+            perk(0x31DC4, vec![entry_point(0, 0, fnv::IGNORE_LOCKED_TERMINAL, 1, float(1.0), vec![])]),
+            perk(0x44CB0, vec![entry_point(0, 0, fnv::IGNORE_BROKEN_LOCK, 1, float(1.0), vec![])]),
+        ],
+    );
+    let (held, actor) = world_with(&idx, &[(0x31DC4, 1), (0x44CB0, 1)]);
+    assert!(ignores_locked_terminal(&held, actor), "Computer Whiz: Ignore Locked Terminal");
+    assert!(ignores_broken_lock(&held, actor), "Infiltrator: Ignore Broken Lock");
+    let (unheld, actor) = world_with(&idx, &[]);
+    assert!(!ignores_locked_terminal(&unheld, actor), "no perk, no flag");
+    assert!(!ignores_broken_lock(&unheld, actor), "no perk, no flag");
+
+    let skyrim = index(
+        GameKind::Skyrim,
+        vec![
+            perk(0x31DC4, vec![entry_point(0, 0, fnv::IGNORE_LOCKED_TERMINAL, 1, float(1.0), vec![])]),
+            perk(0x44CB0, vec![entry_point(0, 0, fnv::IGNORE_BROKEN_LOCK, 1, float(1.0), vec![])]),
+        ],
+    );
+    let (world, actor) = world_with(&skyrim, &[(0x31DC4, 1), (0x44CB0, 1)]);
+    assert!(!ignores_locked_terminal(&world, actor), "hooks 20 and 32 are FO3/FNV only");
+    assert!(!ignores_broken_lock(&world, actor), "hooks 20 and 32 are FO3/FNV only");
+}
+
 /// #6760 -- the entry-point dialect is the profile's row, not a `GameKind`
 /// match: an index whose game and profile disagree decodes by the profile.
 #[test]
@@ -1040,7 +1071,9 @@ mod catalog {
                 let body = function_text(&src, &format!("fn {function}("));
                 let calls_a_composer = body.contains("compose_")
                     || body.contains("has_concentrated_fire(")
-                    || body.contains("ignores_running_during_detection(");
+                    || body.contains("ignores_running_during_detection(")
+                    || body.contains("ignores_broken_lock(")
+                    || body.contains("ignores_locked_terminal(");
                 assert!(calls_a_composer, "{dialect:?} hook {} ({}): `{site}` calls no compose_* function", row.index, row.name);
             }
         }
@@ -1104,11 +1137,11 @@ mod catalog {
     #[test]
     fn vanilla_fnv_hooks_without_a_calculation_are_blocked_on_an_owning_issue() {
         let state = |index| hook(PerkEntryPointDialect::Fallout3NV, index).unwrap().state;
-        for index in [1, 11, 12, 20, 23, 28, 29, 32, 34, 36, 37, 38, 41, 46, 47, 48, 51, 52, 53, 54, 57, 59, 61, 62, 64, 65, 66, 67, 68, 69, 70, 71, 72] {
+        for index in [1, 11, 12, 23, 28, 29, 34, 36, 37, 38, 41, 46, 47, 48, 51, 52, 53, 54, 57, 59, 61, 62, 64, 65, 66, 67, 68, 69, 70, 71, 72] {
             let HookState::Blocked { owner, .. } = state(index) else { panic!("hook {index}: {:?}", state(index)) };
             assert!(owner.starts_with('#'), "hook {index} names an issue: {owner}");
         }
-        for index in [2, 4, 25, 42, 43, 44, 55] {
+        for index in [2, 4, 20, 25, 32, 42, 43, 44, 55] {
             assert!(matches!(state(index), HookState::Consumed { .. }), "hook {index}: {:?}", state(index));
         }
     }

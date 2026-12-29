@@ -135,6 +135,65 @@ fn every_listed_id_has_an_arm_in_its_game() {
     }
 }
 
+/// #8144 — `GetIsLockBroken` reads the broken state, and the GECK page's exception holds: with
+/// Infiltrator's *Ignore Broken Lock* (hook 32) non-zero the first break still has its second chance,
+/// so it reports 0 until that chance is spent.
+#[test]
+fn get_is_lock_broken_reads_the_broken_state_and_the_infiltrators_second_chance() {
+    use byroredux_core::character::{CharacterRulesProfile, Perks};
+    use byroredux_plugin::esm::records::{PerkEntry, PerkEntryBody, PerkFunctionData, PerkRecord};
+    let (mut world, .., player) = world(GameKind::Fallout3NV);
+    world.insert_resource(crate::ReferenceLockState::default());
+    let get = |w: &World| value(run(w, 0x120a, &[], &ctx(Some(ACTOR))));
+    assert_eq!(get(&world), 0.0, "no break recorded");
+    world.resource_mut::<crate::ReferenceLockState>().set_broken(ACTOR, 50, None);
+    assert_eq!(get(&world), 1.0, "broken with no Ignore Broken Lock perk");
+    world.resource_mut::<crate::ReferenceLockState>().spend_retry(ACTOR);
+    assert_eq!(get(&world), 1.0, "a spent second chance reports broken");
+
+    let mut index = byroredux_plugin::esm::records::EsmIndex {
+        game: GameKind::Fallout3NV,
+        character_rules: CharacterRulesProfile::FALLOUT_NEW_VEGAS,
+        ..Default::default()
+    };
+    index.perks.insert(
+        0x44CB0,
+        PerkRecord {
+            form_id: 0x44CB0,
+            editor_id: "Infiltrator".into(),
+            entries: vec![PerkEntry {
+                rank: 0,
+                priority: 0,
+                body: PerkEntryBody::EntryPoint {
+                    entry_point_index: 32,
+                    function: 1,
+                    tab_count: 1,
+                    param_type: 1,
+                    function_data: PerkFunctionData::Float(1.0),
+                    formatter: Vec::new(),
+                    extra_flags: Vec::new(),
+                    details: Default::default(),
+                },
+                condition_tabs: Vec::new(),
+            }],
+            ..Default::default()
+        },
+    );
+    crate::perk_entry_points::install_perk_entry_points(&mut world, &index);
+    world.register::<Perks>();
+    let mut perks = Perks::default();
+    perks.set_rank(0x44CB0, 1);
+    world.insert(player, perks);
+    world.resource_mut::<crate::ReferenceLockState>().set_broken(ACTOR, 50, None);
+    assert_eq!(
+        get(&world),
+        0.0,
+        "Infiltrator still holds the second chance, so GetIsLockBroken returns 0"
+    );
+    world.resource_mut::<crate::ReferenceLockState>().spend_retry(ACTOR);
+    assert_eq!(get(&world), 1.0, "once the second chance is spent, the lock reports broken");
+}
+
 /// #7292 — CS *SetPackDuration* sets the running package's duration; nothing reads a per-package
 /// duration, so it declines. It must not request an explicit EvaluatePackage (which ends a Must
 /// Complete package) nor store a value no one reads.

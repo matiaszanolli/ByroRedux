@@ -985,7 +985,21 @@ pub(super) fn spawn_synth_child(
         // #3098 — same primary-synth gating as `teleport` above: XLOC is
         // REFR-level data, not per-synthetic-child, so only the first
         // SCOL/PKIN-expansion child carries it.
-        is_primary_synth.then_some(placed_ref.lock).flatten(),
+        //
+        // #8144 — on Fallout 3 / New Vegas a terminal's lock is its `TERM`
+        // record's `DNAM` hack difficulty (the placed reference authors no
+        // XLOC on any shipped terminal), so a terminal placement takes its
+        // lock from the base record when the REFR carries none.
+        is_primary_synth
+            .then(|| {
+                placed_ref.lock.or_else(|| {
+                    record_index
+                        .terminals
+                        .get(&child_form_id)
+                        .and_then(|term| crate::lockpick::terminal_lock(term, game))
+                })
+            })
+            .flatten(),
         mat_provider,
         interior,
         placement_disabled,

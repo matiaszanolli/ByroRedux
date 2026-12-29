@@ -1470,6 +1470,8 @@ fn reference_lock_state_survives_save_load_round_trip() {
     const UNLOCKED_DOOR: u32 = 0x0001_0A0A;
     const RELOCKED_DOOR: u32 = 0x0001_0B0B;
     const UNTOUCHED: u32 = 0x0001_0C0C;
+    const BROKEN_DOOR: u32 = 0x0001_0D0D;
+    const LOCKED_OUT_TERMINAL: u32 = 0x0001_0E0E;
 
     let reg = build_save_registry();
     let mut src = World::new();
@@ -1481,6 +1483,11 @@ fn reference_lock_state_survives_save_load_round_trip() {
         let mut state = src.resource_mut::<ReferenceLockState>();
         state.set_unlocked(UNLOCKED_DOOR);
         state.set_locked(RELOCKED_DOOR, 90, Some(0xDEAD));
+        // #8144 — a broken lock whose Infiltrator retry was spent, and a locked-out
+        // terminal still holding its Computer Whiz retry.
+        state.set_broken(BROKEN_DOOR, 50, Some(0xBEEF));
+        state.spend_retry(BROKEN_DOOR);
+        state.set_locked_out(LOCKED_OUT_TERMINAL, 25, None);
     }
 
     let snapshot = save_world(&src, &reg).unwrap();
@@ -1516,6 +1523,24 @@ fn reference_lock_state_survives_save_load_round_trip() {
         None,
         "a reference no script touched must stay absent, so the cell loader \
          still applies its authored XLOC"
+    );
+    assert_eq!(
+        restored.override_for(BROKEN_DOOR),
+        Some(LockOverride::Broken {
+            lock_level: 50,
+            key_form_id: Some(0xBEEF),
+            retried: true,
+        }),
+        "a broken lock and its spent Infiltrator retry must survive a save/load"
+    );
+    assert_eq!(
+        restored.override_for(LOCKED_OUT_TERMINAL),
+        Some(LockOverride::LockedOut {
+            lock_level: 25,
+            key_form_id: None,
+            retried: false,
+        }),
+        "a locked-out terminal and its unspent Computer Whiz retry must survive a save/load"
     );
 }
 

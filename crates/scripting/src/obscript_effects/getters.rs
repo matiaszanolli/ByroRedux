@@ -168,9 +168,24 @@ pub(super) fn get_player_teammate(world: &World, _fallout: bool, _cmd: u16, _arg
     )
 }
 
+/// GECK *GetLocked*: 0 unlocked, 1 locked, 2 locked out (a failed hack or, since #8144, a broken
+/// lock — the terminal-facing return the page documents; a broken lock is also 2 here so a script
+/// can tell "locked" from "no longer pickable").
 pub(super) fn get_locked(world: &World, _fallout: bool, _cmd: u16, _args: &[ObScriptValue], context: &Context) -> Action {
     let caller = caller_of(context);
     let Some(subject) = live(world, caller) else { return Action::Declined };
+    let unavailable = world
+        .try_resource::<crate::ReferenceLockState>()
+        .and_then(|state| state.override_for(caller))
+        .is_some_and(|state| {
+            matches!(
+                state,
+                crate::LockOverride::Broken { .. } | crate::LockOverride::LockedOut { .. }
+            )
+        });
+    if unavailable {
+        return Action::number(2.0);
+    }
     Action::number(f32::from(u8::from(world.get::<byroredux_core::ecs::components::Locked>(subject).is_some())))
 }
 

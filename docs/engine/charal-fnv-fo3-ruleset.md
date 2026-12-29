@@ -219,6 +219,16 @@ open item, distinct from the picking-minigame path (which is skill-gated access 
 roll once the gate passes) and from Skyrim/FO3's *Sneak Detection* "real formula, wrong
 layer" cases (this one has no formula captured at all yet, wrong-layer doesn't apply).
 
+**Engine policy (2026-12-29, #8144).** The engine has no minigame, so its instantaneous
+pick is the force attempt over the deterministic gate above: it opens when the player's
+Lockpick clears the lock level and **breaks the lock** otherwise. Terminal hacking has the
+same five tiers on Science from the Fallout Wiki *Hacking (Fallout: New Vegas)* table
+(0/25/50/75/100); a terminal's tier is its `TERM` `DNAM` base hacking difficulty, and a
+failed hack locks it out. Infiltrator's *Ignore Broken Lock* (hook 32) and Computer Whiz's
+*Ignore Locked Terminal* (hook 20) each grant one extra attempt, spent on the next failure
+(PERK-HOOK-014). The force-lock *chance* stays PENDING and unused: the engine's gate is
+deterministic.
+
 ### Survival skill — consumable effect multiplier (FNV) — LOCKED, fourth skill-chained formula
 
 Source: fandom *Survival (Fallout: New Vegas)*, 2026-07-04. Survival's base value

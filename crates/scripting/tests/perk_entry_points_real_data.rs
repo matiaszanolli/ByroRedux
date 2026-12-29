@@ -215,6 +215,25 @@ fn vanilla_fnv_perk_hook_014_entries_compose() {
     close(compose_run_speed_mult(&world, owner), 1.0, "Travel Light, a listed armor");
 }
 
+/// #8144 on the real records: ComputerWhiz's Ignore Locked Terminal (20) and Infiltrator's Ignore
+/// Broken Lock (32) compose as flags from the shipped masters' Set-to-1.0 entries.
+#[test]
+#[ignore = "needs FalloutNV.esm and Fallout3.esm on disk"]
+fn vanilla_fnv_ignore_lock_hooks_compose() {
+    for (master, dir) in [("FalloutNV.esm", test_paths::fnv_data_dir()), ("Fallout3.esm", test_paths::fo3_data_dir())] {
+        let Some(index) = master_index(dir.join(master)) else {
+            common::require_or_skip(master, &dir.join(master).display());
+            continue;
+        };
+        let (world, actor) = actor_with(&index, &[(perk_id(&index, "ComputerWhiz"), 1), (perk_id(&index, "Infiltrator"), 1)]);
+        assert!(byroredux_scripting::perk_entry_points::ignores_locked_terminal(&world, actor), "{master}: ComputerWhiz");
+        assert!(byroredux_scripting::perk_entry_points::ignores_broken_lock(&world, actor), "{master}: Infiltrator");
+        let (bare, actor) = actor_with(&index, &[]);
+        assert!(!byroredux_scripting::perk_entry_points::ignores_locked_terminal(&bare, actor), "{master}: without the perk");
+        assert!(!byroredux_scripting::perk_entry_points::ignores_broken_lock(&bare, actor), "{master}: without the perk");
+    }
+}
+
 /// PERK-SUB-002 on the real records: each perk does what its description says, with the real weapons.
 #[test]
 #[ignore = "needs FalloutNV.esm on disk"]
@@ -600,7 +619,7 @@ struct HookMetrics {
 /// is Consumed and has no row here fails the measurement rather than being guessed at.
 fn supplied_tabs(dialect: PerkEntryPointDialect, hook: u8) -> usize {
     match (dialect, hook) {
-        (PerkEntryPointDialect::Fallout3NV, 9 | 10 | 22 | 25 | 31 | 33 | 42 | 44 | 55) => 0,
+        (PerkEntryPointDialect::Fallout3NV, 9 | 10 | 20 | 22 | 25 | 31 | 32 | 33 | 42 | 44 | 55) => 0,
         (PerkEntryPointDialect::Fallout3NV, 4 | 21 | 27 | 39 | 40 | 43) => 1,
         (PerkEntryPointDialect::Fallout3NV, 0 | 2 | 8 | 35 | 56 | 58) => 2,
         (PerkEntryPointDialect::Skyrim, 10 | 15) => 0,
@@ -670,8 +689,8 @@ fn hook_metrics(index: &EsmIndex) -> HookMetrics {
 #[ignore = "needs Fallout3.esm, FalloutNV.esm and Skyrim.esm on disk"]
 fn vanilla_hook_coverage_and_fireability() {
     let games = [
-        ("Fallout3.esm", test_paths::fo3_data_dir(), (32, 42, 27, 20, 22)),
-        ("FalloutNV.esm", test_paths::fnv_data_dir(), (96, 143, 89, 53, 53)),
+        ("Fallout3.esm", test_paths::fo3_data_dir(), (34, 42, 29, 20, 22)),
+        ("FalloutNV.esm", test_paths::fnv_data_dir(), (98, 143, 91, 53, 53)),
         ("Skyrim.esm", test_paths::skyrim_se_data_dir(), (123, 449, 114, 10, 66)),
     ];
     let mut wrong = Vec::new();

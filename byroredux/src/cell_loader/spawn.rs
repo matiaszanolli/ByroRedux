@@ -1235,10 +1235,25 @@ fn spawn_placement_root(
     // `Enable`/`Disable` above (#3278/#3789).
     match scripted_lock_override(world, placement_form_id_pair) {
         Some(byroredux_scripting::LockOverride::Unlocked) => {}
-        Some(byroredux_scripting::LockOverride::Locked {
-            lock_level,
-            key_form_id,
-        }) => {
+        Some(
+            byroredux_scripting::LockOverride::Locked {
+                lock_level,
+                key_form_id,
+            }
+            // #8144 — a broken lock or locked-out terminal is still locked: the
+            // ledger's state is consulted by the pick/hack path and `GetLocked`,
+            // while the component keeps the activation gate closed.
+            | byroredux_scripting::LockOverride::Broken {
+                lock_level,
+                key_form_id,
+                ..
+            }
+            | byroredux_scripting::LockOverride::LockedOut {
+                lock_level,
+                key_form_id,
+                ..
+            },
+        ) => {
             world.insert(
                 placement_root,
                 Locked {

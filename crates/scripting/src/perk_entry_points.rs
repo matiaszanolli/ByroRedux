@@ -115,6 +115,14 @@ pub mod fnv {
     /// `Ignore Running During Detection`: "If the value is modified to be non-zero, running will be ignored"
     /// (GECK *Entry Point*); vanilla Silent Running authors one entry here (M65, SNK-PERK-003).
     pub const IGNORE_RUNNING_DURING_DETECTION: u8 = 31;
+    /// `Ignore Locked Terminal`: "Run when the player attempts to activate a locked terminal; if the value is
+    /// modified to be non-zero, another chance will be granted" (GECK *Entry Point*). Vanilla `ComputerWhiz`
+    /// authors one Set-to-1.0 entry here.
+    pub const IGNORE_LOCKED_TERMINAL: u8 = 20;
+    /// `Ignore Broken Lock`: "Run when the player attempts to open a broken lock; if the value is modified to be
+    /// non-zero, another chance will be granted" (GECK *Entry Point*). Vanilla `Infiltrator` authors one
+    /// Set-to-1.0 entry here.
+    pub const IGNORE_BROKEN_LOCK: u8 = 32;
 }
 
 /// Skyrim entry-point indices (`wbEntryPointsEnum`, xEdit `wbDefinitionsTES5`).
@@ -220,6 +228,12 @@ pub enum PerkCalculation {
     /// *Ignore Running During Detection* (FO3 / FNV 31, Skyrim 15; M65 SNK-PERK-003): a flag composed from 0, a
     /// non-zero result removes the running term from the owner's detection value.
     IgnoreRunningDuringDetection,
+    /// Whether a locked-out terminal grants the player another hack attempt (FO3 / FNV 20, *Ignore Locked
+    /// Terminal*): a flag composed from 0.
+    IgnoreLockedTerminal,
+    /// Whether a broken lock grants the player another pick attempt (FO3 / FNV 32, *Ignore Broken Lock*): a flag
+    /// composed from 0.
+    IgnoreBrokenLock,
     /// A sneak attack's multiplier (Skyrim *Mod Sneak Attack Mult*, 18; M65 SNK-PERK-005).
     SneakAttackMult,
     /// The light level the owner is detected in (Skyrim 47; M65 SNK-PERK-004).
@@ -274,6 +288,8 @@ impl PerkCalculation {
             (Self::IgnoreRunningDuringDetection, Fallout3NV) => Some(fnv::IGNORE_RUNNING_DURING_DETECTION),
             (Self::IgnoreRunningDuringDetection, Skyrim) => Some(skyrim::IGNORE_RUNNING_DURING_DETECTION),
             (Self::IgnoreRunningDuringDetection, Fallout4) => Some(fo4::IGNORE_RUNNING_DURING_DETECTION),
+            (Self::IgnoreLockedTerminal, Fallout3NV) => Some(fnv::IGNORE_LOCKED_TERMINAL),
+            (Self::IgnoreBrokenLock, Fallout3NV) => Some(fnv::IGNORE_BROKEN_LOCK),
             (Self::SneakAttackMult, Skyrim) => Some(skyrim::MOD_SNEAK_ATTACK_MULT),
             (Self::SneakAttackMult, Fallout4) => Some(fo4::MOD_SNEAK_ATTACK_MULT),
             (Self::DetectionLight, Skyrim) => Some(skyrim::MOD_DETECTION_LIGHT),
@@ -883,6 +899,18 @@ pub fn compose_max_carry_weight(world: &World, actor: EntityId, base: f32) -> f3
 /// *Ignore Running During Detection* hook composed from 0, non-zero meaning ignore.
 pub fn ignores_running_during_detection(world: &World, actor: EntityId) -> bool {
     compose_calculation(world, actor, PerkCalculation::IgnoreRunningDuringDetection, 0.0, &[None, None]) != 0.0
+}
+
+/// #8144 — whether `actor`'s perks grant another pick attempt on a broken lock (Infiltrator; FO3 / FNV
+/// *Ignore Broken Lock*, 32), a flag composed from 0.
+pub fn ignores_broken_lock(world: &World, actor: EntityId) -> bool {
+    compose_calculation(world, actor, PerkCalculation::IgnoreBrokenLock, 0.0, &[]) != 0.0
+}
+
+/// #8144 — whether `actor`'s perks grant another hack attempt on a locked-out terminal (Computer Whiz; FO3 /
+/// FNV *Ignore Locked Terminal*, 20), a flag composed from 0.
+pub fn ignores_locked_terminal(world: &World, actor: EntityId) -> bool {
+    compose_calculation(world, actor, PerkCalculation::IgnoreLockedTerminal, 0.0, &[]) != 0.0
 }
 
 /// M65 (SNK-PERK-005) — `attacker`'s sneak-attack multiplier on `target`: `base` (the weapon class's) through

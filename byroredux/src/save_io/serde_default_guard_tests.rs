@@ -1445,7 +1445,12 @@ fn saved_type_shape_changes_require_format_major_bump() {
     // from the hashed text gives back the previous value exactly.
     // #7857 — v162: `StreamStateSnapshots` (and its `ActorStreamSnapshot` rows) joined the saved registry as a NEW
     // resource column, refreshed WITH the major bump above.
-    const BASELINE_SHAPE_FINGERPRINT: u64 = 0x15b5_5e1d_83f0_1a06;
+    // #8144 — refreshed WITHOUT a major bump: `LockOverride` gained the `Broken` and `LockedOut` variants (a
+    // broken lock / a locked-out terminal and whether its perk-granted retry was spent). Enums serialize
+    // tagged by variant name, so no earlier save contains either tag and every prior document still decodes
+    // — an old save's absence is "no failed attempt", which is exactly right for a save taken before the
+    // mechanic existed.
+    const BASELINE_SHAPE_FINGERPRINT: u64 = 0x01ef_be79_d1e0_6373;
     // #6715 — refreshed WITHOUT a major bump: `CurrentCellContext` and
     // `CurrentExteriorContext` moved from `cell_loader/transition.rs` to
     // `components/indices.rs`, and each shape string is keyed by its file path.

@@ -76,6 +76,39 @@ fn a_scripted_lock_overrides_with_its_recorded_level_and_key() {
     );
 }
 
+/// #8144 — a broken lock and a locked-out terminal keep their level and key in the
+/// same ledger, so the next cell load still stamps a locked reference (the pick/hack
+/// path reads the state from the ledger).
+#[test]
+fn a_broken_lock_and_locked_out_terminal_keep_their_level_and_key() {
+    let mut state = ReferenceLockState::default();
+    state.set_broken(DOOR, 50, Some(0xDEAD));
+    state.set_locked_out(NEIGHBOUR, 25, None);
+    let world = world_with(state);
+    assert_eq!(
+        scripted_lock_override(&world, Some(pair(DOOR))),
+        Some(LockOverride::Broken { lock_level: 50, key_form_id: Some(0xDEAD), retried: false })
+    );
+    assert_eq!(
+        scripted_lock_override(&world, Some(pair(NEIGHBOUR))),
+        Some(LockOverride::LockedOut { lock_level: 25, key_form_id: None, retried: false })
+    );
+}
+
+/// #8144 — the stamp matches the two new override states (they stay locked), and a
+/// Fallout 3 / New Vegas terminal takes its lock from the base `TERM` record's DNAM.
+#[test]
+fn the_spawn_path_keeps_broken_and_locked_out_references_locked_and_derives_terminal_locks() {
+    let spawn_src = include_str!("spawn.rs");
+    assert!(spawn_src.contains("byroredux_scripting::LockOverride::Broken {"));
+    assert!(spawn_src.contains("byroredux_scripting::LockOverride::LockedOut {"));
+    let synth_src = include_str!("references/synth_child.rs");
+    assert!(
+        synth_src.contains("crate::lockpick::terminal_lock(term, game)"),
+        "spawn_synth_child must derive a FO3/FNV terminal's lock from its TERM record"
+    );
+}
+
 /// Absent must mean "fall back to the authored XLOC", which is what keeps
 /// every untouched placement in every cell behaving exactly as before.
 #[test]

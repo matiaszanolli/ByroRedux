@@ -76,7 +76,7 @@ pub(super) fn dispatch_misc_gameplay_b_group(
             index.placed_object_keywords.insert(fid, kwda_keywords(subs, &remap));
         })?,
         b"TERM" => extract_records_with_modl(reader, end, b"TERM", statics, &mut |fid, subs| {
-            index.terminals.insert(fid, parse_term(fid, subs, &remap));
+            index.terminals.insert(fid, parse_term(fid, subs, &remap, game));
         })?,
         // FLST FormID lists — flat arrays referenced by
         // `IsInList <flst>` perk-entry-point conditions, COBJ
