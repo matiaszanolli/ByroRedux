@@ -568,13 +568,16 @@ Kernel prediction is the first family to try, for these reasons:
   same render extent for both stages
   ([How to run a bench](../../ROADMAP.md#how-to-run-a-bench)); a number
   added to the reference bench table MUST use that table's invocation shape.
-- **NDN-MEAS-006.** **Phase 0: verify** the à-trous stage's cost on the bench
-  scenes before the dedicated bracket exists, two ways on one `--bench-hold`
-  run: `gpu_svgf − gpu_shadow_filter` (temporal plus à-trous, an upper
-  bound), and the `gpu_svgf` difference between `r.dbg -0x4000` and
-  `r.dbg +0x4000` (filter cost minus copy cost, a lower bound). Phase 0
-  MUST publish both as a row under ROADMAP's bench methodology; a budget
-  derived from the lower bound is conservative.
+- **NDN-MEAS-006.** **Settled** ([design §6](../engine/neural-denoiser.md#6-the-budget-ndn-meas-011)):
+  the à-trous stage's cost was measured on all five bench scenes before the
+  dedicated bracket exists, two ways on one `--bench-hold` run:
+  `gpu_svgf − gpu_shadow_filter` (temporal plus à-trous, an upper bound) and
+  the `gpu_svgf` difference between `r.dbg -0x4000` and `r.dbg +0x4000`
+  (filter cost minus copy cost, a lower bound). Phase 0 MUST publish both as a
+  row under [ROADMAP's bench methodology](../../ROADMAP.md#how-to-run-a-bench);
+  both are published there (2026-12-12, `b58e9f687`), and the conservative
+  70 %-of-lower-bound budgets are 0.162 / 0.173 / 0.168 / 0.158 / 0.120 ms for
+  Cornell / Prospector / Whiterun / MedTek / Dugout Inn.
 - **NDN-MEAS-007.** **Phase 0: verify** that a candidate topology fits
   NDN-G-002's budget: NDN-MEAS-010's measured time per layer at the layer's
   width, times the layer count, plus any work that is not a matrix multiply,
@@ -928,3 +931,4 @@ the record of what was considered.
 | 6 | 2026-12-12 | Review round 3 folded in: runtime budget checked early (NDN-MEAS-010, NDN-MEAS-011, NDN-MEAS-007 rewritten, §6 row 8), kernel prediction added as a candidate family (§3.4, NDN-NET-007, NDN-NET-009), CPU devices and CI (NDN-INF-003, A3, §7.2), history-age spread (NDN-DATA-015, NDN-DATA-016), moving-camera instability (NDN-TMP-007, §8), tolerance on pass rules (NDN-MEAS-012), float-average target that does not wait for #8014 (NDN-MEAS-013, §9), mesh id mask (NDN-PASS-013), Işık and Bako claims marked unread (NDN-NET-010); R1 row, §3.1 row 2 and the Phase 0 text corrected, Status shortened. Numbered 6 because rev 5 is the approval | claude: revise |
 | 7 | 2026-12-12 | APPROVED → ACTIVE: tracking #8023, phases #8015 (0), #8024–#8027 (1–4); Phase 0's verify items filed as #8016–#8022; no requirement changed | — |
 | 8 | 2026-12-29 | NDN-INF-006 settled from the standalone fixture ([design §12](../engine/neural-denoiser.md#12-shader-toolchain-fixture-ndn-inf-006), #8016): plain `-V` needs `--target-env vulkan1.1` or later to validate, the reflection gap is recorded, and both pinned glslang versions give the same result. No requirement changed | — |
+| 9 | 2026-12-29 | NDN-MEAS-006 settled (#8019): both à-trous cost bounds are measured on all five bench scenes and published in ROADMAP § How to run a bench, with the conservative budgets in [design §6](../engine/neural-denoiser.md#6-the-budget-ndn-meas-011). No requirement changed | — |
