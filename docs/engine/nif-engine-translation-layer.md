@@ -10,10 +10,7 @@ already in progress) + the new geometry/transform axis defined below.
 
 ## 1. Thesis
 
-ByroRedux already states the right invariant — *translate every game's native
-data into one canonical representation at the parser→engine boundary; the
-renderer/shader stays game-agnostic* (`feedback_format_translation.md`,
-`format_abstraction.md`). That invariant is **realised for the shader** (verified:
+ByroRedux already states the right invariant — *translate every game's native data into one canonical representation at the parser→engine boundary; the renderer/shader stays game-agnostic* (see [`architecture.md`](architecture.md) §7 and [`per-game-translation-survey.md`](per-game-translation-survey.md)). That invariant is **realised for the shader** (verified:
 zero `if (game == …)` branches in `triangle.frag`) but **not for the translation
 layer that feeds it**. The canonical `Material` *and* the canonical
 `Transform`/geometry are populated by per-game paths that converge for Skyrim and

@@ -115,8 +115,7 @@ every `SCEN` action's package list:
   package authoring at all.
 - Top ambient-only packages by NPC-reference count are entirely
   `DefaultSandbox*`/`DefaultSleep*`/`DefaultEat*` template instances
-  (`DefaultSandboxEditorLocation512` alone: 307 NPCs). This matches
-  `ai_packages_procedures.md`'s "Package Templates" description and confirms
+  (`DefaultSandboxEditorLocation512` alone: 307 NPCs). This matches the "Package Templates" description *(private note)* and confirms
   Sandbox-family behavior is the highest-value first target here, same as it
   was for FO3/FNV (M42.0, 56% of FNV NPCs).
 - Checked separately: none of these packages' legacy `procedure_type` byte
@@ -197,7 +196,7 @@ procedure type, per-frame re-evaluation of the Skyrim+ shape specifically
 (the M42.9 `ambient_ai_package_system` reevaluation path already covers it
 for free, since it calls the same `AmbientBehavior::from_package`), and
 quest-alias-sourced ambient packages (Radiant Story injection onto arbitrary
-actors — a real Bethesda mechanic, `ai_packages_procedures.md` §Packages, but
+actors — a real Bethesda mechanic, *"Package Procedures"* §Packages *(private note)*, but
 a separate resolution path from PKID-authored ones).
 
 ---

@@ -561,7 +561,7 @@ inherently incompatible.
 - [CELL record (Fallout 4 CK Wiki)](https://falloutck.uesp.net/wiki/Cell)
 - [Lighting Template (CK Wiki)](https://falloutck.uesp.net/wiki/Lighting_Template)
 - Spherical Harmonics for ambient: Ramamoorthi & Hanrahan, 2001
-- Cell record structure saved in memory: `cell_record_structure.md`
+- Cell record structure saved in memory: *(private note)*
 - Per-mesh light parser: [`crates/nif/src/blocks/light.rs`](../../crates/nif/src/blocks/light.rs)
 - Scene-graph light extraction: [`crates/nif/src/import/walk/mod.rs`](../../crates/nif/src/import/walk/mod.rs)
 - Cell-load light spawn: [`byroredux/src/cell_loader/spawn.rs`](../../byroredux/src/cell_loader/spawn.rs)

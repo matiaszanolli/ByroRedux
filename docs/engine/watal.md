@@ -45,10 +45,7 @@ drowning) consume the canonical representation **identically for every game** �
 per-game branches downstream, no `Option` "resolve-it-later" fallbacks, no
 render-time heuristics.
 
-This is the same doctrine NIFAL formalises (`feedback_format_translation.md`:
-"never per-game branches in the shader; translate at the parser→Material
-boundary"; `format_abstraction.md`: the GameVariant pattern), now applied to the
-water pipeline. WATAL is **double-ended** like PHYSAL: water authoring feeds two
+This is the same doctrine NIFAL formalises (never per-game branches in the shader; translate at the parser→Material boundary — see [`architecture.md`](architecture.md) §7; the GameVariant pattern in [`per-game-translation-survey.md`](per-game-translation-survey.md)), now applied to the water pipeline. WATAL is **double-ended** like PHYSAL: water authoring feeds two
 distinct sinks (renderer + solver), so the boundary resolves both concerns into
 one canonical spec.
 

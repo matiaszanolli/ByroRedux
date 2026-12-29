@@ -28,10 +28,7 @@ simulation, writeback, and gameplay layers consume the canonical spec
 authored data as a *baseline* and simulating it on our own solver to **fix what
 the original engines never did right** (link separation, jitter, clunky limits).
 
-This is the same doctrine NIFAL formalises
-([`feedback_format_translation.md`](../../) — "never per-game branches downstream;
-translate at the parser boundary"; the `format_abstraction.md` GameVariant
-pattern), now applied to the physics pipeline.
+This is the same doctrine NIFAL formalises (never per-game branches downstream; translate at the parser boundary — see [`architecture.md`](architecture.md) §7; the GameVariant pattern in [`per-game-translation-survey.md`](per-game-translation-survey.md)), now applied to the physics pipeline.
 
 ---
 

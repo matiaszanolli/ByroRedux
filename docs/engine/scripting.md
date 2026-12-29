@@ -3529,4 +3529,4 @@ Ground-truth milestone state: always confirm against [ROADMAP.md](../../ROADMAP.
 - Internal: [`docs/engine/m47-0-design.md`](m47-0-design.md) (event-hooks runtime design)
 - Internal: [`docs/r5-evaluation.md`](../r5-evaluation.md) + [`docs/r5/source/`](../r5/source/) (R5 prototype evaluation + hand-written `.psc` test scripts)
 - Code: [`crates/scripting/`](../../crates/scripting/), [`crates/papyrus/`](../../crates/papyrus/)
-- Memory: `papyrus_reference.md`, `papyrus_events_catalog.md`, `scripting_as_ecs.md`
+- Memory: *(private note)*

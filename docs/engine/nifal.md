@@ -18,10 +18,7 @@ canonical, fully-resolved representation** through a single explicit
 canonical representation **identically for every game** — no per-game branches
 downstream, no `Option` "resolve-it-later" fallbacks, no render-time heuristics.
 
-This formalises the long-standing directives (`feedback_format_translation.md`:
-"never per-game branches in the shader; translate at the parser→Material boundary";
-`format_abstraction.md`: the GameVariant pattern) — which were documented but only
-partially realised.
+This formalises the long-standing directives (never per-game branches in the shader; translate at the parser→Material boundary — see [`architecture.md`](architecture.md) §7; the GameVariant pattern in [`per-game-translation-survey.md`](per-game-translation-survey.md)) — which were documented but only partially realised.
 
 ---
 

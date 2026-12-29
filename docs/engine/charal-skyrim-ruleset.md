@@ -76,7 +76,7 @@ NPC's Scariness     = NpcLevel × fIntimidateConfidenceMult_<NpcConfidenceLevel>
 Success requires Player's Scariness > NPC's Scariness. One GMST per NPC
 confidence tier (Cowardly/Cautious/Average/Brave/Foolhardy). Player's
 Scariness is further modifiable by perks with the "Mod Player Intimidation"
-entry point (same entry-point-table pattern as `perk_entry_points.md`).
+entry point (same entry-point-table pattern as [`perk-entry-points.md`](../prd/perk-entry-points.md)).
 
 **Bribe:**
 ```
