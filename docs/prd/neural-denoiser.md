@@ -192,7 +192,8 @@ Kernel prediction is the first family to try, for these reasons:
   networks it compares against at 1 sample per pixel, and 55.00 ms for the
   recurrent autoencoder on a Titan X (Table 3). These are other GPUs and
   other software, so they are background. Whether a network fits NDN-G-002
-  on this GPU is what NDN-MEAS-010 measures (**Phase 0: verify**).
+  on this GPU is what NDN-MEAS-010 measured; the fit check is
+  [design §5](../engine/neural-denoiser.md#5-fit-check-ndn-meas-007).
 
 ---
 
@@ -597,12 +598,15 @@ Kernel prediction is the first family to try, for these reasons:
   NDN-MEAS-013). R1 has no presented form;
   against R1 the metric is relMSE (NDN-MEAS-008).
 
-- **NDN-MEAS-010.** **Phase 0: verify** the cost of cooperative-matrix
-  inference on the development GPU with a throwaway microbenchmark of one
-  candidate layer (for example a 3×3 convolution at FP16), run at the default
-  render extent and reported in milliseconds with the layer's channel counts.
-  It uses NDN-INF-006's fixture toolchain, is not engine code and is not kept.
-  It MUST publish its result before the capture mode (NDN-DATA-001) starts.
+- **NDN-MEAS-010.** **Settled** ([design §13](../engine/neural-denoiser.md#13-cooperative-matrix-layer-microbenchmark-ndn-meas-010)):
+  the cost of cooperative-matrix inference was measured on the development
+  GPU with a throwaway microbenchmark of a 3 × 3 convolution at FP16, run at
+  the default render extent (853 × 480, and 1280 × 720) and reported in
+  milliseconds with the layer's channel counts. It used NDN-INF-006's fixture
+  toolchain (`--target-env vulkan1.2`), is not engine code and was not kept.
+  It MUST publish its result before the capture mode (NDN-DATA-001) starts;
+  the 16→16 through 128→128 and mixed-shape results are recorded in design
+  §13 (published 2026-12-12).
 - **NDN-MEAS-011.** Once NDN-MEAS-006 has published the à-trous spatial-stage
   time, the owning design MUST state NDN-G-002 in absolute terms as well: a
   time budget in milliseconds per bench scene at the default render extent on
@@ -932,3 +936,4 @@ the record of what was considered.
 | 7 | 2026-12-12 | APPROVED → ACTIVE: tracking #8023, phases #8015 (0), #8024–#8027 (1–4); Phase 0's verify items filed as #8016–#8022; no requirement changed | — |
 | 8 | 2026-12-29 | NDN-INF-006 settled from the standalone fixture ([design §12](../engine/neural-denoiser.md#12-shader-toolchain-fixture-ndn-inf-006), #8016): plain `-V` needs `--target-env vulkan1.1` or later to validate, the reflection gap is recorded, and both pinned glslang versions give the same result. No requirement changed | — |
 | 9 | 2026-12-29 | NDN-MEAS-006 settled (#8019): both à-trous cost bounds are measured on all five bench scenes and published in ROADMAP § How to run a bench, with the conservative budgets in [design §6](../engine/neural-denoiser.md#6-the-budget-ndn-meas-011). No requirement changed | — |
+| 10 | 2026-12-29 | NDN-MEAS-010 settled (#8018): the throwaway cooperative-matrix layer microbenchmark is recorded in [design §13](../engine/neural-denoiser.md#13-cooperative-matrix-layer-microbenchmark-ndn-meas-010), with 853 × 480 and 1280 × 720 per-layer costs and the toolchain. No requirement changed | — |

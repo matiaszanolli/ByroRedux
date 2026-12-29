@@ -20,6 +20,7 @@ until those are closed.
 | Moving-camera instability frames (NDN-TMP-007) | Chosen | [§10](#10-moving-camera-instability-frames-ndn-tmp-007) |
 | Filter-weight test name (NDN-NET-009) | Named | [§4](#4-topology-ndn-net-007) |
 | Shader toolchain fixture (NDN-INF-006, #8016) | **Checked: plain `-V` compiles but does not validate; `--target-env vulkan1.1`+ validates; reflection cannot parse the module today** | [§12](#12-shader-toolchain-fixture-ndn-inf-006) |
+| Cooperative-matrix layer microbenchmark (NDN-MEAS-010, #8018) | **Checked** (throwaway, not kept): per-layer costs at 853 × 480 and 1280 × 720, 16→16 through 128→128 and mixed shapes | [§13](#13-cooperative-matrix-layer-microbenchmark-ndn-meas-010) |
 | Device shape table (NDN-INF-005, #8017), R0 coverage (NDN-DATA-014, #8020) | Not done; this document does not depend on their results yet | [§11](#11-open-items) |
 
 ## 2. Stage table
@@ -895,4 +896,130 @@ workspace depends on 0.12.
   lists shaders explicitly, so the neural shader stays out of it unless added.
 - Reflection needs either an `rspirv` bump (a locked-dependency change the
   owner may want to approve) or an exemption path for that shader.
-- Running the fixture on a device belongs to NDN-MEAS-010, not NDN-INF-006.
+- Running the fixture on a device and timing a layer there is NDN-MEAS-010's
+  microbenchmark ([§13](#13-cooperative-matrix-layer-microbenchmark-ndn-meas-010)), not
+  NDN-INF-006.
+
+## 13. Cooperative-matrix layer microbenchmark (NDN-MEAS-010)
+
+Measured 2026-12-12 outside the engine for #8018; throwaway code, not kept
+(nothing in the repository changed). Built with the NDN-INF-006 toolchain
+([§12](#12-shader-toolchain-fixture-ndn-inf-006)):
+`glslangValidator -V --target-env vulkan1.2`.
+
+**What was timed.** One 3 × 3 convolution plus ReLU on FP16 NHWC activations
+with a one-pixel zero border, written as an implicit GEMM on cooperative
+matrices (16 × 16 × 16, subgroup scope): the A tile is a 16-pixel ×
+16-input-channel slice shifted by the tap, the B tile is a 16 × 16 slice of
+the `[tap][C_in][C_out]` weights, and the accumulator is stored back as FP16.
+Matrix loads read straight from storage buffers (no shared memory). Each
+subgroup computes `16·MT` pixels × `16·NT` output channels; for every layer
+shape the sweep tried `MT ∈ {1, 2, 4}` × `NT ∈ {1, 2, 3, 4}` (those that
+divide the width) and reports the fastest. Both accumulator types in the
+device's shape list were run: FP32 and FP16 accumulate with FP16 inputs. Bias,
+skip connections, resampling and input packing are not included.
+
+**Correctness first.** All 156 kernel variants were checked against a CPU
+reference on a 64 × 8 extent: maximum error relative to the largest output
+3.6 × 10⁻⁴ with FP32 accumulate and 4.6 × 10⁻³ with FP16 accumulate (the FP16
+output rounding is about 1 × 10⁻³).
+
+**Host.** About 350 lines of throwaway Rust on `ash`: a Vulkan 1.3 device with
+`VK_KHR_cooperative_matrix`, `vulkanMemoryModel`, `shaderFloat16` and
+`storageBuffer16BitAccess`, device-local buffers, and one compute pipeline per
+variant. It printed the device's `VkCooperativeMatrixPropertiesKHR` list: 11
+entries, including M16 N16 K16 with FP16 inputs and either FP16 or FP32
+accumulate, which is what the kernel uses. Neither the kernel nor the host is
+kept; the full kernel source is in the #8018 measurement comment.
+
+**Method.** RTX 4070 Ti, driver 580.196.07 (Vulkan 1.4.312, subgroup size 32,
+timestamp period 1 ns). Per layer shape, 40 dependent dispatches (ping-pong
+buffers when in = out, a compute→compute memory barrier after each) between
+two timestamp queries; 25 repetitions, the first 6 discarded; the figure is
+the per-layer mean of a repetition, and the tables give the median with
+min–max over the remaining 19. Weights use He initialisation so activations
+stay in range. During the runs the SM clock sampled at a median of 2835 MHz
+(minimum 2610), power about 260 W, temperature at most 68 °C, so there was no
+throttling. The GPU was not dedicated to the run: the desktop session was
+running on it (22 % utilisation in one sample before the runs). Two full
+sweeps at 853 × 480 (all shapes except widths 48 and 96, which the first sweep
+lacked) agreed to within 14 % per row (for example 32→32 with FP32 accumulate:
+median 0.116 ms in one, 0.131 ms in the other, minima 0.110 and 0.111), so
+differences under about 15 % are noise.
+
+**Extents.** The default render extent is **853 × 480**: the engine's default
+output is 1280 × 720 and the default upscaler is FSR 3.1 Quality, whose render
+extent the FSR plan lists as 853 × 480. **1280 × 720** is also given (Native
+AA, or a 1920 × 1080 output at Quality). Rows are padded to a multiple of
+`16·MT` pixels (853 → 864, or 896 for MT = 4), so the times include up to 5 %
+of padding work; TFLOPS use the true pixel count. The copy floor is a plain
+buffer copy of the same number of activation bytes, a lower bound for any
+layer of that width.
+
+**853 × 480** (milliseconds per layer, median of the best tile variant; min–max
+over the 19 timed repetitions in brackets):
+
+| Layer (in→out) | FP32 accumulate | FP16 accumulate | FP32-acc TFLOPS | Copy floor | Tile variants tried |
+|---|---|---|---|---|---|
+| 16→16 | 0.030 (0.030–0.035) | 0.025 (0.025–0.026) | 62 | 0.011 | 3 |
+| 16→32 | 0.057 (0.054–0.071) | 0.048 (0.048–0.070) | 66 | — | 6 |
+| 32→16 | 0.071 (0.066–0.083) | 0.068 (0.066–0.078) | 53 | — | 3 |
+| 32→32 | 0.131 (0.111–0.135) | 0.112 (0.111–0.115) | 58 | 0.063 | 6 |
+| 16→64 | 0.148 (0.147–0.151) | 0.147 (0.146–0.150) | 51 | — | 9 |
+| 32→64 | 0.248 (0.245–0.255) | 0.190 (0.189–0.203) | 61 | — | 9 |
+| 64→16 | 0.245 (0.241–0.255) | 0.240 (0.237–0.248) | 31 | — | 3 |
+| 64→32 | 0.386 (0.364–0.457) | 0.370 (0.366–0.391) | 39 | — | 6 |
+| 48→48 | 0.256 (0.238–0.315) | 0.210 (0.208–0.212) | 66 | 0.188 | 6 |
+| 64→64 | 0.504 (0.500–0.592) | 0.441 (0.423–0.489) | 60 | 0.263 | 9 |
+| 96→96 | 1.465 (1.412–1.531) | 1.287 (1.284–1.298) | 46 | 0.370 | 9 |
+| 128→128 | 2.142 (2.042–2.356) | 1.854 (1.818–1.880) | 56 | 0.514 | 9 |
+
+**1280 × 720** (same method):
+
+| Layer (in→out) | FP32 accumulate | FP16 accumulate | FP32-acc TFLOPS | Copy floor | Tile variants tried |
+|---|---|---|---|---|---|
+| 16→16 | 0.096 (0.094–0.101) | 0.095 (0.094–0.098) | 44 | 0.080 | 3 |
+| 16→32 | 0.209 (0.202–0.222) | 0.203 (0.200–0.210) | 41 | — | 6 |
+| 32→16 | 0.207 (0.200–0.214) | 0.214 (0.198–0.227) | 41 | — | 3 |
+| 32→32 | 0.280 (0.267–0.295) | 0.270 (0.267–0.289) | 61 | 0.274 | 6 |
+| 16→64 | 0.340 (0.331–0.345) | 0.354 (0.347–0.377) | 50 | — | 9 |
+| 32→64 | 0.551 (0.540–0.579) | 0.420 (0.403–0.431) | 62 | — | 9 |
+| 64→16 | 0.566 (0.546–0.580) | 0.553 (0.534–0.581) | 30 | — | 3 |
+| 64→32 | 0.777 (0.765–0.794) | 0.862 (0.839–0.896) | 44 | — | 6 |
+| 48→48 | 0.502 (0.500–0.512) | 0.449 (0.449–0.465) | 76 | 0.440 | 6 |
+| 64→64 | 1.137 (1.049–1.225) | 0.894 (0.893–0.916) | 60 | 0.547 | 9 |
+| 96→96 | 2.978 (2.909–3.182) | 2.882 (2.847–2.910) | 51 | 0.820 | 9 |
+| 128→128 | 4.087 (3.979–4.667) | 3.909 (3.840–3.949) | 66 | 1.172 | 9 |
+
+**Reading the numbers.**
+
+- At the default extent a square layer costs about 0.11–0.13 ms at 32
+  channels, 0.44–0.50 ms at 64 and 1.85–2.14 ms at 128. A first layer from 16
+  feature channels costs 0.057 ms into 32 channels and 0.148 ms into 64; a
+  last layer to 16 channels costs 0.071 ms from 32 and 0.245 ms from 64.
+- Time grows roughly with the square of the width (32→32 to 64→64 is 3.8×,
+  64→64 to 128→128 is 4.2×) and with pixel count: 853 × 480 → 1280 × 720 is
+  2.25× the pixels and the square layers of 32 to 128 channels grow 1.9–2.3×;
+  16→16 grows 3.2× because at 853 × 480 its activations fit in cache.
+- Square widths of 16, 32, 48, 64 and 128 reach 56–66 TFLOPS with FP32
+  accumulate at 853 × 480 (44–76 at 1280 × 720). 96 and the mixed 64→16 and
+  64→32 shapes reach 30–50. At 1280 × 720 the 32→32 layer sits on its copy
+  floor, so it is memory-bound, not matrix-bound.
+- At 853 × 480 the 16-channel activations (13 MB per buffer) fit in the
+  4070 Ti's L2 cache across the chain and the 32-channel ones (26 MB per
+  buffer, 53 MB for the pair) are near its limit; wider layers stream from
+  memory.
+- FP16 accumulate was within the noise of FP32 accumulate on most shapes and
+  up to about 25 % faster on 32→64 and 64→64; one row, 64→32 at 1280 × 720,
+  was 11 % slower.
+
+**For NDN-MEAS-007 and NDN-MEAS-011.** These are per-layer costs at one
+extent. The fit check multiplies them by the layer count of a candidate and
+adds the work that is not a matrix multiply (feature packing from the G-buffer
+formats, bias and activation if not fused, any resampling, the final weighting
+or output stage); the budget they are compared with is 70 % of the à-trous
+stage's time ([§6](#6-the-budget-ndn-meas-011)). This section does not state a
+verdict on the 70 % budget. The existing `gpu_svgf` timer covers SVGF
+temporal, the à-trous stage and the shadow filter together (NDN-MEAS-001), so
+the à-trous time alone was not isolated for this microbenchmark; #8019
+measured it afterwards.
