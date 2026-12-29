@@ -35,6 +35,38 @@ pub(crate) const DESTROY_CALLBACK: &str = "__byroBGSCodeObjDestroy";
 pub(crate) const DESTROYED_EVENT: &str = "__byroBGSCodeObjDestroyed";
 const ADAPTER_NAME: &str = "byroredux.fallout4.BGSCodeObj";
 
+// M48 GUI-GFX-002/-003 — the Fallout 4 `scaleform.gfx.Extensions` members the
+// AVM2 profile serves, from docs/data/game-ui/gfx-extensions-fallout4.tsv.
+// H1 members compute real answers; H2 members return fixed values. Both need
+// forwarders so the movie's stub class doesn't silently swallow calls.
+// GUI-GFX-004: an extension member a movie reads that the profile lacks
+// produces one diagnostic per (menu, member).
+pub(crate) const EXTENSION_MEMBERS: &[&str] = &[
+    "Extensions.visibleRect",
+    "Extensions.enabled",
+    "Extensions.isScaleform",
+    "Extensions.numControllers",
+    "Extensions.noInvisibleAdvance",
+    "Extensions.getMouseTopMostEntity",
+    "FocusManager.alwaysEnableArrowKeys",
+    "FocusManager.disableFocusKeys",
+    "FocusManager.findFocus",
+    "FocusManager.getControllerFocusGroup",
+    "FocusManager.getControllerMaskByFocusGroup",
+    "FocusManager.getFocus",
+    "FocusManager.numFocusGroups",
+    "FocusManager.setFocus",
+    "FocusManager.setModalClip",
+    "TextFieldEx.TEXTAUTOSZ_SHRINK",
+    "TextFieldEx.TEXTAUTOSZ_NONE",
+    "TextFieldEx.VALIGN_BOTTOM",
+    "TextFieldEx.VALIGN_CENTER",
+    "TextFieldEx.setTextAutoSize",
+    "TextFieldEx.setVerticalAlign",
+    "TextFieldEx.appendHtml",
+    "TextFieldEx.setNoTranslate",
+];
+
 /// Preparation state for a profile's native ActionScript host object.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ScaleformHostObjectState {
@@ -277,8 +309,14 @@ pub(crate) fn inject_into_parsed_movie(
         );
     }
 
-    let adapter = build_adapter_abc(catalog, &uncataloged, has_create_trait, has_destroy_trait)
-        .map_err(|error| format!("building Fallout 4 AVM2 adapter: {error}"))?;
+    let adapter = build_adapter_abc(
+        catalog,
+        &uncataloged,
+        EXTENSION_MEMBERS,
+        has_create_trait,
+        has_destroy_trait,
+    )
+    .map_err(|error| format!("building Fallout 4 AVM2 adapter: {error}"))?;
     let replacement = match &tags[root_abc_index] {
         Tag::DoAbc(_) => Tag::DoAbc(&patched_root_abc),
         Tag::DoAbc2(do_abc) => Tag::DoAbc2(DoAbc2 {
@@ -794,6 +832,7 @@ where
 fn build_adapter_abc(
     catalog: ScaleformHostCatalog,
     uncataloged: &[String],
+    extension_members: &[&str],
     has_create_trait: bool,
     has_destroy_trait: bool,
 ) -> std::io::Result<Vec<u8>> {
@@ -802,7 +841,7 @@ fn build_adapter_abc(
         .expect("AVM2 adapter requires a host-object profile");
     let (mut pools, names) = build_adapter_pools(&object, has_destroy_trait);
     let installed = installed_method_names(catalog, uncataloged);
-    let mut out = AdapterMethods::with_capacity(installed.len() + 4);
+    let mut out = AdapterMethods::with_capacity(installed.len() + extension_members.len() + 4);
     out.traits.push(Trait {
         name: names.root_slot,
         kind: TraitKind::Slot {
@@ -817,6 +856,18 @@ fn build_adapter_abc(
 
     let forwarders = add_forwarding_helpers(&mut pools, &names, object.property, &installed, &mut out)?;
     let mut next_disp_id = installed.len() as u32 + 1;
+    // M48 GUI-GFX-002 — forwarders for the `scaleform.gfx.Extensions` members,
+    // installed on `root.Extensions.<member>` (the movie defines `Extensions`
+    // as an SDK stub; the forwarders replace its stub members with real ones).
+    let extension_forwarders = add_extension_forwarders(
+        &mut pools,
+        &names,
+        extension_members,
+        next_disp_id,
+        installed.len(),
+        &mut out,
+    )?;
+    next_disp_id += extension_members.len() as u32;
     let ready_method = add_ready_method(&names, &mut out)?;
     out.traits.push(method_trait(names.ready_helper, ready_method, next_disp_id));
     next_disp_id += 1;
@@ -834,7 +885,14 @@ fn build_adapter_abc(
     // M48 GUI-PATH-001 — the path service's get / set / call: their pool entries now (the installer
     // registers them), their methods after the fixed tail, which keeps its indices.
     let paths = path_helpers::prepare(&mut pools, &names);
-    let installer_method = add_installer_method(&names, &forwarders, &paths.registrations, has_create_trait, &mut out)?;
+    let installer_method = add_installer_method(
+        &names,
+        &forwarders,
+        &extension_forwarders,
+        &paths.registrations,
+        has_create_trait,
+        &mut out,
+    )?;
     out.traits.push(method_trait(names.install_helper, installer_method, next_disp_id));
     let init_method = add_init_method(&names, &mut out)?;
     next_disp_id += 1;
@@ -891,6 +949,14 @@ struct AdapterNames {
     add_callback: Index<Multiname>,
     ready_helper: Index<Multiname>,
     root_slot: Index<Multiname>,
+    /// The `Extensions` class object multiname (M48 GUI-GFX-002), used by the
+    // installer to set `Extensions.<member> = forwarder` for each extension
+    // forwarder.
+    extensions_class: Index<Multiname>,
+    /// The `_global` object multiname, used by the installer to store
+    // the movie root on the global object so path helpers can find it
+    // regardless of `this` binding.
+    _global: Index<Multiname>,
     install_helper_string: Index<String>,
     ready_helper_string: Index<String>,
     ready_callback_string: Index<String>,
@@ -909,7 +975,10 @@ struct DestroyNames {
 }
 
 /// The fixed constant-pool entries, in the order the emitted ABC has always carried them.
-fn build_adapter_pools(object: &crate::catalog::ScaleformHostObject, has_destroy_trait: bool) -> (AdapterPools, AdapterNames) {
+fn build_adapter_pools(
+    object: &crate::catalog::ScaleformHostObject,
+    has_destroy_trait: bool,
+) -> (AdapterPools, AdapterNames) {
     // #2724 / #2725 — every constant-pool entry is *derived* from the push that
     // creates it, never transcribed as a positional `Index::new(N)` literal. The
     // pools are 1-based (ABC index 0 is the "any" sentinel), so an off-by-one or
@@ -931,7 +1000,26 @@ fn build_adapter_pools(object: &crate::catalog::ScaleformHostObject, has_destroy
     let ready_helper_string = add_string(&mut strings, READY_HELPER.as_bytes().to_vec());
     let ready_callback_string = add_string(&mut strings, READY_CALLBACK.as_bytes().to_vec());
     let loaded_callback_string = add_string(&mut strings, LOADED_CALLBACK.as_bytes().to_vec());
-    // #2963 — these four only feed the destroy helper. A movie whose
+    // Two namespaces: the public (empty-name) package every helper lives in,
+    // and `flash.external` for `ExternalInterface` (#2725).
+    let mut namespaces = Vec::new();
+    let public_namespace = add_namespace(&mut namespaces, Namespace::Package(empty_string));
+    let flash_external_namespace =
+        add_namespace(&mut namespaces, Namespace::Package(flash_external_string));
+
+    let mut multinames = Vec::new();
+    let external_interface = add_multiname(
+        &mut multinames,
+        qname(flash_external_namespace, external_interface_string),
+    );
+    let call = add_multiname(&mut multinames, qname(public_namespace, call_string));
+    let apply = add_multiname(&mut multinames, qname(public_namespace, apply_string));
+    let unshift = add_multiname(&mut multinames, qname(public_namespace, unshift_string));
+    let code_object = add_multiname(&mut multinames, qname(public_namespace, code_object_string));
+    let on_create = add_multiname(&mut multinames, qname(public_namespace, on_create_string));
+    let install_helper = add_multiname(&mut multinames, qname(public_namespace, install_helper_string));
+    let add_callback = add_multiname(&mut multinames, qname(public_namespace, add_callback_string));
+    let ready_helper = add_multiname(&mut multinames, qname(public_namespace, ready_helper_string));
     // lifecycle class never declared `onCodeObjDestruction` gets no destroy
     // machinery at all: emitting a `CallPropVoid` against a property the
     // class doesn't have would just move the "menu fails to load" failure into
@@ -966,6 +1054,21 @@ fn build_adapter_pools(object: &crate::catalog::ScaleformHostObject, has_destroy
     let install_helper = add_multiname(&mut multinames, qname(public_namespace, install_helper_string));
     let add_callback = add_multiname(&mut multinames, qname(public_namespace, add_callback_string));
     let ready_helper = add_multiname(&mut multinames, qname(public_namespace, ready_helper_string));
+    // M48 GUI-GFX-002 — the `Extensions` class multiname, used by the
+    // installer to resolve `Extensions.<member>`.
+    let extensions_class_string = add_string(&mut strings, b"Extensions".to_vec());
+    let extensions_class = add_multiname(
+        &mut multinames,
+        qname(public_namespace, extensions_class_string),
+    );
+    // M48 GUI-GFX-002 — the `_global` object multiname, used by the installer
+    // to store the movie root on the global object so path helpers can find it
+    // regardless of `this` binding.
+    let _global_string = add_string(&mut strings, b"_global".to_vec());
+    let _global = add_multiname(
+        &mut multinames,
+        qname(public_namespace, _global_string),
+    );
     let destroy = destroy_strings.map(
         |(on_destroy_string, helper_string, callback_string, destroyed_event_string)| DestroyNames {
             on_destroy: add_multiname(&mut multinames, qname(public_namespace, on_destroy_string)),
@@ -995,6 +1098,8 @@ fn build_adapter_pools(object: &crate::catalog::ScaleformHostObject, has_destroy
             add_callback,
             ready_helper,
             root_slot,
+            extensions_class,
+            _global,
             install_helper_string,
             ready_helper_string,
             ready_callback_string,
@@ -1103,7 +1208,70 @@ fn add_forwarding_helpers(
     Ok(forwarders)
 }
 
-/// The ready helper: answers `true`, so the host can tell the adapter is installed.
+/// One forwarding helper per `scaleform.gfx.Extensions` member (M48 GUI-GFX-002):
+/// it prepends `"Extensions.<member>"` to its arguments and hands them to
+/// `ExternalInterface.call`. Returns each helper's multiname with the property
+/// the installer sets it on (just `<member>`, since `Extensions` is resolved
+/// by `getLex` in the installer).
+///
+/// `first_disp_id` is the first sequential `disp_id` to assign (one past the
+/// last BGSCodeObj forwarder's disp_id). `helper_name_offset` is added to each
+/// helper's index so extension helper names don't collide with BGSCodeObj helper
+/// names.
+fn add_extension_forwarders(
+    pools: &mut AdapterPools,
+    names: &AdapterNames,
+    members: &[&str],
+    first_disp_id: u32,
+    helper_name_offset: usize,
+    out: &mut AdapterMethods,
+) -> std::io::Result<Vec<(Index<Multiname>, Index<Multiname>)>> {
+    let mut forwarders = Vec::with_capacity(members.len());
+    for (index, member) in members.iter().enumerate() {
+        let helper_string = add_string(
+            &mut pools.strings,
+            helper_name(helper_name_offset + index),
+        );
+        let transport_string = add_string(
+            &mut pools.strings,
+            format!("Extensions.{member}").as_bytes().to_vec(),
+        );
+        let method_property_string = add_string(&mut pools.strings, member.as_bytes().to_vec());
+        let helper_multiname =
+            add_multiname(&mut pools.multinames, qname(pools.public_namespace, helper_string));
+        let method_property = add_multiname(
+            &mut pools.multinames,
+            qname(pools.public_namespace, method_property_string),
+        );
+        forwarders.push((helper_multiname, method_property));
+        let code = write_ops(&[
+            Op::GetLocal { index: 0 },
+            Op::PushScope,
+            Op::GetLocal { index: 1 },
+            Op::PushString {
+                value: transport_string,
+            },
+            Op::CallPropVoid {
+                index: names.unshift,
+                num_args: 1,
+            },
+            Op::GetLex {
+                index: names.external_interface,
+            },
+            Op::GetProperty { index: names.call },
+            Op::PushNull,
+            Op::GetLocal { index: 1 },
+            Op::CallProperty {
+                index: names.apply,
+                num_args: 2,
+            },
+            Op::ReturnValue,
+        ])?;
+        let method_index = out.add(helper_string, Vec::new(), MethodFlags::NEED_REST, (3, 2), code);
+        out.traits.push(method_trait(helper_multiname, method_index, first_disp_id + index as u32));
+    }
+    Ok(forwarders)
+}
 fn add_ready_method(names: &AdapterNames, out: &mut AdapterMethods) -> std::io::Result<Index<Method>> {
     let code = write_ops(&[
         Op::GetLocal { index: 0 },
@@ -1152,6 +1320,7 @@ fn add_destroy_method(
 fn add_installer_method(
     names: &AdapterNames,
     forwarders: &[(Index<Multiname>, Index<Multiname>)],
+    extension_forwarders: &[(Index<Multiname>, Index<Multiname>)],
     paths: &path_helpers::PathHelpers,
     has_create_trait: bool,
     out: &mut AdapterMethods,
@@ -1173,6 +1342,20 @@ fn add_installer_method(
     for (helper, property) in forwarders {
         install_ops.extend([
             Op::GetLocal { index: 2 },
+            Op::GetLex { index: *helper },
+            Op::SetProperty { index: *property },
+        ]);
+    }
+    // M48 GUI-GFX-002 — install each extension forwarder on the `Extensions`
+    // class object: `Extensions.<member> = helper`. `getLocal(1)` is the movie
+    // root (the installer's argument), and `getProperty(Extensions)` resolves
+    // the movie's stub class from it.
+    for (helper, property) in extension_forwarders {
+        install_ops.extend([
+            Op::GetLocal { index: 1 },
+            Op::GetProperty {
+                index: names.extensions_class,
+            },
             Op::GetLex { index: *helper },
             Op::SetProperty { index: *property },
         ]);
@@ -1469,17 +1652,27 @@ mod tests {
     #[test]
     fn generated_adapter_is_valid_abc_with_one_helper_per_method() {
         let catalog = ScaleformHostCatalog::for_profile(ScaleformProfile::Fallout4Avm2);
-        let bytes = build_adapter_abc(catalog, &[], true, true).unwrap();
+        let bytes = build_adapter_abc(catalog, &[], super::EXTENSION_MEMBERS, true, true).unwrap();
         let abc = Reader::new(&bytes).read().unwrap();
 
         // + the M48 path service's walker and get / set / call, after the fixed tail.
         let path = super::path_helpers::PATH_ADAPTER_METHODS;
+        let ext = super::EXTENSION_MEMBERS.len();
         assert_eq!(abc.scripts.len(), 1);
-        assert_eq!(abc.scripts[0].traits.len(), catalog.len() + 4 + path);
-        assert_eq!(abc.methods.len(), catalog.len() + 3 + path + 1);
-        assert_eq!(abc.method_bodies.len(), catalog.len() + 4 + path);
+        assert_eq!(
+            abc.scripts[0].traits.len(),
+            catalog.len() + ext + 4 + path
+        );
+        assert_eq!(
+            abc.methods.len(),
+            catalog.len() + ext + 3 + path + 1
+        );
+        assert_eq!(
+            abc.method_bodies.len(),
+            catalog.len() + ext + 4 + path
+        );
 
-        let installer = &abc.method_bodies[catalog.len() + 2];
+        let installer = &abc.method_bodies[catalog.len() + ext + 2];
         let mut reader = Reader::new(&installer.code);
         let mut installed_properties = 0;
         let mut void_calls = 0;
@@ -1490,11 +1683,14 @@ mod tests {
                 _ => {}
             }
         }
-        assert_eq!(installed_properties, catalog.len() + 1);
+        assert_eq!(
+            installed_properties,
+            catalog.len() + ext + 1
+        );
         // on_create + addCallback(ready) + addCallback(destroy) + the four path callbacks.
         assert_eq!(void_calls, 3 + 4);
 
-        let destroy = &abc.method_bodies[catalog.len() + 1];
+        let destroy = &abc.method_bodies[catalog.len() + ext + 1];
         let mut reader = Reader::new(&destroy.code);
         let mut void_calls = 0;
         while !reader.as_slice().is_empty() {
@@ -1512,7 +1708,7 @@ mod tests {
             .iter()
             .any(|string| string.as_slice() == DESTROYED_EVENT.as_bytes()));
 
-        let init = &abc.method_bodies[catalog.len() + 3];
+        let init = &abc.method_bodies[catalog.len() + ext + 3];
         let mut reader = Reader::new(&init.code);
         let mut callback_names = Vec::new();
         while !reader.as_slice().is_empty() {
@@ -1542,15 +1738,16 @@ mod tests {
     #[test]
     fn generated_adapter_omits_destroy_helper_when_class_lacks_the_trait() {
         let catalog = ScaleformHostCatalog::for_profile(ScaleformProfile::Fallout4Avm2);
-        let bytes = build_adapter_abc(catalog, &[], true, false).unwrap();
+        let bytes = build_adapter_abc(catalog, &[], super::EXTENSION_MEMBERS, true, false).unwrap();
         let abc = Reader::new(&bytes).read().unwrap();
 
         // One fewer method/body/trait than the has-destroy-trait case: no
         // destroy helper.
         let path = super::path_helpers::PATH_ADAPTER_METHODS;
-        assert_eq!(abc.scripts[0].traits.len(), catalog.len() + 3 + path);
-        assert_eq!(abc.methods.len(), catalog.len() + 3 + path);
-        assert_eq!(abc.method_bodies.len(), catalog.len() + 3 + path);
+        let ext = super::EXTENSION_MEMBERS.len();
+        assert_eq!(abc.scripts[0].traits.len(), catalog.len() + ext + 3 + path);
+        assert_eq!(abc.methods.len(), catalog.len() + ext + 3 + path);
+        assert_eq!(abc.method_bodies.len(), catalog.len() + ext + 3 + path);
 
         for absent in [DESTROYED_EVENT, DESTROY_CALLBACK] {
             assert!(
@@ -1562,10 +1759,10 @@ mod tests {
             );
         }
 
-        // The installer (now at `catalog.len() + 1`, since the destroy
+        // The installer (now at `catalog.len() + ext + 1`, since the destroy
         // helper that used to sit before it is gone) registers exactly one
         // callback — `READY_CALLBACK` — not two.
-        let installer = &abc.method_bodies[catalog.len() + 1];
+        let installer = &abc.method_bodies[catalog.len() + ext + 1];
         let mut reader = Reader::new(&installer.code);
         let mut add_callback_calls = 0;
         while !reader.as_slice().is_empty() {
@@ -1605,7 +1802,7 @@ mod tests {
         let extra = vec!["ZetaExtra".to_string(), "AlphaExtra".to_string()];
         let names = installed_method_names(catalog, &extra);
         for destroy in [false, true] {
-            let bytes = build_adapter_abc(catalog, &extra, true, destroy).unwrap();
+            let bytes = build_adapter_abc(catalog, &extra, super::EXTENSION_MEMBERS, true, destroy).unwrap();
             let abc = Reader::new(&bytes).read().unwrap();
             let strings = &abc.constant_pool.strings;
             let string = |i: Index<String>| strings[i.as_u30() as usize - 1].clone();
@@ -1720,7 +1917,7 @@ mod tests {
     #[test]
     fn generated_adapter_pool_carries_no_abandoned_loader_strategy() {
         let catalog = ScaleformHostCatalog::for_profile(ScaleformProfile::Fallout4Avm2);
-        let bytes = build_adapter_abc(catalog, &[], true, true).unwrap();
+        let bytes = build_adapter_abc(catalog, &[], super::EXTENSION_MEMBERS, true, true).unwrap();
         let abc = Reader::new(&bytes).read().unwrap();
 
         // `flash.display` is not here: since #7036 the path service's attach names
@@ -1749,9 +1946,14 @@ mod tests {
         // (helper, installed property); public + `flash.external` namespaces.
         // + the M48 path service's entries, its two namespaces (#7036 attach) and its one
         // namespace set (`o[k]`).
+        // + M48 GUI-GFX-002: `Extensions` class name (1 string, 1 multiname) +
+        //   `_global` (1 string, 1 multiname) + per extension member:
+        //   transport string, property string (2 strings) and helper + property
+        //   multinames (2 multinames).
         use super::path_helpers::{PATH_ADAPTER_MULTINAMES, PATH_ADAPTER_NAMESPACES, PATH_ADAPTER_STRINGS};
-        assert_eq!(abc.constant_pool.strings.len(), 18 + catalog.len() * 3 + PATH_ADAPTER_STRINGS);
-        assert_eq!(abc.constant_pool.multinames.len(), 12 + catalog.len() * 2 + PATH_ADAPTER_MULTINAMES);
+        let ext = super::EXTENSION_MEMBERS.len();
+        assert_eq!(abc.constant_pool.strings.len(), 20 + catalog.len() * 3 + ext * 3 + PATH_ADAPTER_STRINGS);
+        assert_eq!(abc.constant_pool.multinames.len(), 14 + catalog.len() * 2 + ext * 2 + PATH_ADAPTER_MULTINAMES);
         assert_eq!(abc.constant_pool.namespaces.len(), 2 + PATH_ADAPTER_NAMESPACES);
         assert_eq!(abc.constant_pool.namespace_sets.len(), 1);
     }
@@ -1978,16 +2180,17 @@ mod tests {
     fn an_uncataloged_method_gets_its_own_installed_forwarder() {
         let catalog = ScaleformHostCatalog::for_profile(ScaleformProfile::Fallout4Avm2);
         let extra = vec!["SomeUnknownFO4Method".to_string()];
-        let bytes = build_adapter_abc(catalog, &extra, true, true).unwrap();
+        let bytes = build_adapter_abc(catalog, &extra, super::EXTENSION_MEMBERS, true, true).unwrap();
         let abc = Reader::new(&bytes).read().unwrap();
         let installed = catalog.len() + extra.len();
+        let ext = super::EXTENSION_MEMBERS.len();
 
         let path = super::path_helpers::PATH_ADAPTER_METHODS;
-        assert_eq!(abc.methods.len(), installed + 4 + path);
-        assert_eq!(abc.method_bodies.len(), installed + 4 + path);
-        assert_eq!(abc.scripts[0].traits.len(), installed + 4 + path);
+        assert_eq!(abc.methods.len(), installed + ext + 4 + path);
+        assert_eq!(abc.method_bodies.len(), installed + ext + 4 + path);
+        assert_eq!(abc.scripts[0].traits.len(), installed + ext + 4 + path);
 
-        let installer = &abc.method_bodies[installed + 2];
+        let installer = &abc.method_bodies[installed + ext + 2];
         let mut reader = Reader::new(&installer.code);
         let mut installed_properties = 0;
         while !reader.as_slice().is_empty() {
@@ -1998,8 +2201,8 @@ mod tests {
                 installed_properties += 1;
             }
         }
-        // One per installed method, plus the root-slot store.
-        assert_eq!(installed_properties, installed + 1);
+        // One per installed method (BGSCodeObj + extension members), plus the root-slot store.
+        assert_eq!(installed_properties, installed + ext + 1);
 
         for expected in ["SomeUnknownFO4Method", "BGSCodeObj.SomeUnknownFO4Method"] {
             assert!(
