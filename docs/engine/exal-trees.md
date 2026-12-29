@@ -514,7 +514,7 @@ Fallback naming the tag (TREE-DEC-010).
 ### 8.6 The generator as built (Phase 2, `byroredux-spt` `generate`)
 
 Steps 1 to 5 exist, with the library boundary of §4.1, the texture rules of
-§4.2 and the outcomes. Fronds, the detail level and §4.5 do not; the engine route
+§4.2 and the outcomes. The detail level and §4.5 do not; the engine route
 of §4.3 and §4.4 exists behind the preview setting (**as built**, below). These are the points
 §8.2–§8.4 left open; each is a **reading** or a **choice**. Of these, the
 world scale was fitted to reference billboards, the gravity angle was fitted

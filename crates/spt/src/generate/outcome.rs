@@ -28,7 +28,7 @@ impl fmt::Display for Missing {
         f.write_str(match self {
             Self::BarkTexture => "the bark texture does not resolve",
             Self::LeafCards => "foliage is enabled and no leaf card was placed",
-            Self::FrondGeometry => "fronds are enabled and frond geometry is not built yet",
+            Self::FrondGeometry => "fronds are enabled and no frond could be placed",
         })
     }
 }
