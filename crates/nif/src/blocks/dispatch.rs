@@ -260,9 +260,9 @@ fn geometry(type_name: &str, stream: &mut NifStream, block_size: Option<u32>) ->
         // NiAdditionalGeometryData + BSPackedAdditionalGeometryData: per-vertex
         // aux channels (tangents / bitangents / blend weights) referenced by
         // NiGeometryData.additional_data_ref. 4,039 FO3+FNV vanilla blocks
-        // fell into NiUnknown pre-fix. The packed variant appears only in
+        // fell into NiUnknown. #547 — the packed variant appears only in
         // older FNV DLC (nvdlc01vaultposter01.nif) and serializes two extra
-        // u32s per data block. See issue #547.
+        // u32s per data block.
         "NiAdditionalGeometryData" => Ok(Box::new(tri_shape::NiAdditionalGeometryData::parse(
             stream,
         )?)),
@@ -286,14 +286,14 @@ fn shader(type_name: &str, stream: &mut NifStream, block_size: Option<u32>) -> D
         // `Lighting30ShaderProperty` legitimately uses the PPLighting wire
         // layout (nif.xml:6367 inherit="BSShaderPPLightingProperty") — do NOT
         // move it into the base-only arm below.
-        // and `TallGrassShaderProperty` were here but over-read; split out
-        // below. Pre-#713 `BSSkyShaderProperty` / `BSWaterShaderProperty`
-        // (Skyrim-era variants) shared the same problem; now dedicated.
+        // `TallGrassShaderProperty` was here but over-read; split out below.
+        // #713 — `BSSkyShaderProperty` / `BSWaterShaderProperty` (Skyrim-era
+        // variants) shared the same problem; now dedicated.
         "BSShaderPPLightingProperty"
         | "Lighting30ShaderProperty" => Ok(Box::new(BSShaderPPLightingProperty::parse(stream)?)),
         // Zero-field BSShaderProperty subclasses (nif.xml lines 6346, 6350,
         // 6359, 6363): only NET + BSShaderPropertyData base, no additional
-        // fields. Pre-#717 these were in the PPLighting arm above and over-read
+        // fields. #717 — these were in the PPLighting arm above and over-read
         // up to 24 bytes (texture_clamp_mode + texture_set_ref + refraction +
         // parallax), masked by block_sizes recovery.
         "HairShaderProperty" => Ok(Box::new(BSShaderPropertyBaseOnly::parse(stream, "HairShaderProperty")?)),
@@ -306,8 +306,8 @@ fn shader(type_name: &str, stream: &mut NifStream, block_size: Option<u32>) -> D
         // Skyrim shader-flags base (Shader Flags 1/2 u32 pair on
         // BSVER < 132, CRC32 arrays on BSVER >= 132), then UV
         // Offset/Scale, then a per-block tail (sky filename + sky
-        // object type, or a single Water Shader Flags u32). Pre-#713
-        // both fell into the FO3 `BSShaderPPLightingProperty::parse`
+        // object type, or a single Water Shader Flags u32). #713 — both
+        // fell into the FO3 `BSShaderPPLightingProperty::parse`
         // arm above and over-consumed 12-28 bytes (`texture_clamp_mode
         // + texture_set_ref + refraction + parallax`). The per-block
         // tail never reached the importer.
@@ -320,7 +320,7 @@ fn shader(type_name: &str, stream: &mut NifStream, block_size: Option<u32>) -> D
         "BSWaterShaderProperty" => Ok(Box::new(BSWaterShaderProperty::parse(stream)?)),
         // FO3/FNV `SkyShaderProperty` — inherits `BSShaderLightingProperty`
         // + `File Name: SizedString` + `Sky Object Type: u32` (nif.xml
-        // line 6335). Pre-#550 aliased to BSShaderPPLightingProperty::parse
+        // line 6335). #550 — aliased to BSShaderPPLightingProperty::parse
         // which over-read 20-28 bytes (texture_set_ref + refraction +
         // parallax) and dropped the actual sky filename + object type on
         // the floor — every sky NIF rendered with default cloud scroll
@@ -335,7 +335,7 @@ fn shader(type_name: &str, stream: &mut NifStream, block_size: Option<u32>) -> D
         // a SizedString File Name — see nif.xml line 6354 and issue #474.
         "TallGrassShaderProperty" => Ok(Box::new(TallGrassShaderProperty::parse(stream)?)),
         // FO3-only `TileShaderProperty` — inherits `BSShaderLightingProperty`
-        // + File Name SizedString. Pre-#455 was aliased to
+        // + File Name SizedString. #455 — was aliased to
         // BSShaderPPLightingProperty::parse, which over-read 20-28
         // bytes (texture_set_ref + refraction + parallax) and dropped
         // the actual filename on the floor. HUD overlays (stealth
@@ -406,13 +406,13 @@ fn extra_data(type_name: &str, stream: &mut NifStream, block_size: Option<u32>) 
         | "NiStringsExtraData"
         | "NiIntegersExtraData"
         // NiFloatExtraData / NiFloatsExtraData: single-float + float-array
-        // metadata tags (nif.xml lines 4264, 4269). Pre-#553 absent from
+        // metadata tags (nif.xml lines 4264, 4269). #553 — absent from
         // dispatch — 1,492 SE + 156 FO3/FNV blocks fell into NiUnknown
         // and every tool-authored FOV/scale/wetness knob was lost.
         | "NiFloatExtraData"
         | "NiFloatsExtraData"
         // BSBoneLODExtraData (Skyrim+): bone-LOD distance thresholds for
-        // skeleton mesh swapping. Pre-#614 every Skyrim SE skeleton.nif
+        // skeleton mesh swapping. #614 — every Skyrim SE skeleton.nif
         // (52 files in vanilla Meshes0.bsa) fell into NiUnknown because
         // the type name had no dispatch arm; the fallback consumed the
         // bytes via block_size recovery but recorded the file as
@@ -430,7 +430,7 @@ fn extra_data(type_name: &str, stream: &mut NifStream, block_size: Option<u32>) 
         "BSBound" => Ok(Box::new(BsBound::parse(stream)?)),
         // #710 / NIF-D5-03 — FO4 / FO76 BSPositionData. Per-vertex
         // blend factor array for procedural cloth / dismemberment
-        // morphing. Pre-fix 2,961 instances across vanilla
+        // morphing. #710 — 2,961 instances across vanilla
         // `Fallout4 - Meshes.ba2` (372) + `SeventySix - Meshes.ba2`
         // (2,589) fell into NiUnknown and lost their per-vertex
         // data — capes / flags / dismemberment effects reverted to
@@ -438,7 +438,7 @@ fn extra_data(type_name: &str, stream: &mut NifStream, block_size: Option<u32>) 
         "BSPositionData" => Ok(Box::new(BsPositionData::parse(stream)?)),
         // #720 / NIF-D5-04 — FO4 / FO76 BSEyeCenterExtraData. Eye-pivot
         // positions consumed by FaceGen + dialogue-camera framing.
-        // Pre-fix 625 vanilla instances (623 in `Fallout4 - Meshes.ba2`,
+        // #720 — 625 vanilla instances (623 in `Fallout4 - Meshes.ba2`,
         // 2 in `SeventySix - Meshes.ba2`) fell into NiUnknown — close-up
         // dialogue framing pointed at the NIF origin instead of the
         // eye centroid (cross-eyed NPCs in cinematics).
@@ -472,7 +472,7 @@ fn extra_data(type_name: &str, stream: &mut NifStream, block_size: Option<u32>) 
         }
         // #942 / NIF-D5-NEW-03 — SSE-only `Large Ref` flag attached to
         // worldspace objects scheduled through the precombined-LOD pool.
-        // Pre-fix the block fell into NiUnknown and the flag was lost,
+        // #942 — the block fell into NiUnknown and the flag was lost,
         // so the renderer treated large refs as plain refs and
         // re-uploaded their geometry per-cell instead of binding the
         // pre-merged batch.
@@ -480,7 +480,7 @@ fn extra_data(type_name: &str, stream: &mut NifStream, block_size: Option<u32>) 
             Ok(Box::new(BsDistantObjectLargeRefExtraData::parse(stream)?))
         }
         // #3461 / NIF-2026-08-27-D3-01 — FO76-only per-object distant-LOD
-        // flags word on `.bto` distant-terrain meshes. Pre-fix the block
+        // flags word on `.bto` distant-terrain meshes. #3461 — the block
         // fell into NiUnknown (112,716 instances measured across the
         // `GeneratedMeshes*` / `*UpdateMain` archives), losing the flags
         // word the same way #942 above lost `Large Ref` before its fix.
@@ -584,7 +584,7 @@ fn controllers(type_name: &str, stream: &mut NifStream, _block_size: Option<u32>
         // Inherits NiFloatInterpController → NiSingleInterpController
         // with no additional fields (nif.xml line 6279). Wrapped in a
         // dedicated newtype so telemetry preserves the RTTI name.
-        // 751 Skyrim SE vanilla blocks pre-#552.
+        // #552 — 751 Skyrim SE vanilla blocks.
         "BSNiAlphaPropertyTestRefController" => Ok(Box::new(
             BsNiAlphaPropertyTestRefController::parse(stream)?,
         )),
@@ -592,7 +592,7 @@ fn controllers(type_name: &str, stream: &mut NifStream, _block_size: Option<u32>
         // (FOV multipliers, scale overrides, wetness levels). nif.xml
         // line 3797 — NiTimeController base + interpolator_ref +
         // extra_data_name. 1,312 data + 180 controller blocks on SE
-        // plus smaller FO3/FNV counts pre-#553.
+        // plus smaller FO3/FNV counts. #553 — those fell into NiUnknown
         "NiFloatExtraDataController" => {
             Ok(Box::new(NiFloatExtraDataController::parse(stream)?))
         }
@@ -715,7 +715,7 @@ fn interpolators(type_name: &str, stream: &mut NifStream, _block_size: Option<u3
         // interpolators. Wherever a transform B-spline ships on a
         // NiControllerSequence (Skyrim+ KFs, FO3/FNV idle animations),
         // alpha / scale floats and color / translation Vec3s usually ride
-        // alongside. Pre-fix both fell into NiUnknown and the channels
+        // alongside. #936 — both fell into NiUnknown and the channels
         // collapsed to constant or rest pose.
         "NiBSplineCompFloatInterpolator" => {
             Ok(Box::new(NiBSplineCompFloatInterpolator::parse(stream)?))
@@ -732,7 +732,7 @@ fn interpolators(type_name: &str, stream: &mut NifStream, _block_size: Option<u3
         // over-read. Uncompressed B-splines appear in older Gamebryo
         // content (Civ IV, Empire Earth) and some FO3/FNV idle KFs
         // where the animator chose verbatim control points over
-        // quantization. Pre-fix the parse fell into NiUnknown on FO3+
+        // quantization. #978 — the parse fell into NiUnknown on FO3+
         // (channel silently collapsed to rest pose) and cascaded the
         // file on Oblivion (no block_sizes recovery).
         "NiBSplineTransformInterpolator" => {
@@ -748,7 +748,7 @@ fn interpolators(type_name: &str, stream: &mut NifStream, _block_size: Option<u3
         "NiBSplineBasisData" => Ok(Box::new(NiBSplineBasisData::parse(stream)?)),
         // #941 / NIF-D5-NEW-02 — FO3+ Bethesda tread / wheel rolling
         // animation interpolator (Liberty Prime, Vertibird treads,
-        // Power Armor wheels, mammoth rolling-stone). Pre-fix
+        // Power Armor wheels, mammoth rolling-stone). #941 —
         // landed on `NiUnknown` via block_size recovery so wheel /
         // tread animation imported as static.
         "BSTreadTransfInterpolator" => Ok(Box::new(BsTreadTransfInterpolator::parse(stream)?)),
@@ -774,7 +774,7 @@ fn interpolators(type_name: &str, stream: &mut NifStream, _block_size: Option<u3
         // used by every BSEffectShaderPropertyColorController /
         // BSLightingShaderPropertyColorController and historical
         // NiMaterialColorController authored with a color interpolator.
-        // Pre-#431 both landed as NiUnknown and every animated emissive
+        // #431 — both landed as NiUnknown and every animated emissive
         // silently played with a default color. See #431.
         "NiColorInterpolator" => Ok(Box::new(NiColorInterpolator::parse(stream)?)),
         "NiColorData" => Ok(Box::new(NiColorData::parse(stream)?)),
@@ -795,7 +795,7 @@ fn interpolators(type_name: &str, stream: &mut NifStream, _block_size: Option<u3
         "NiFlipController" => Ok(Box::new(NiFlipController::parse(stream)?)),
         // NiBSBoneLODController — Bethesda creature-skeleton LOD
         // switcher. 34 vanilla Oblivion creature NIFs trip this
-        // block; pre-#394 every block after it was discarded
+        // block; #394 — every block after it was discarded
         // because Oblivion has no block_sizes recovery. See audit
         // OBL-D5-H2.
         "NiBSBoneLODController" => Ok(Box::new(NiBsBoneLodController::parse(stream)?)),
@@ -803,7 +803,7 @@ fn interpolators(type_name: &str, stream: &mut NifStream, _block_size: Option<u3
         // NiBoolTimelineInterpolator — same wire layout as NiBoolInterpolator
         // (nif.xml line 3287 adds no fields); only the semantics differ
         // (ensures no key is missed between updates). 8,450 blocks across
-        // FO3 + FNV + Skyrim SE fell into NiUnknown pre-fix. #548.
+        // FO3 + FNV + Skyrim SE fell into NiUnknown. #548 —
         "NiBoolTimelineInterpolator" => {
             Ok(Box::new(NiBoolInterpolator::parse_timeline(stream)?))
         }
@@ -910,7 +910,7 @@ fn particle(type_name: &str, stream: &mut NifStream, _block_size: Option<u32>) -
         // to a dedicated downcastable struct so the importer can fold
         // the authored gravity / vortex / drag / turbulence / air /
         // radial force into the ECS `ParticleEmitter.force_fields`
-        // list. Pre-#984 every field modifier collapsed onto the
+        // list. #984 — every field modifier collapsed onto the
         // opaque `NiPSysBlock` and the simulator ignored them all.
         "NiPSysGravityFieldModifier" => {
             Ok(Box::new(particle::NiPSysGravityFieldModifier::parse(stream)?))
@@ -993,7 +993,7 @@ fn havok(type_name: &str, stream: &mut NifStream, block_size: Option<u32>) -> Di
         "bhkBlendCollisionObject" => Ok(Box::new(BhkCollisionObject::parse(stream, true)?)),
         // bhkBlendController: Havok ragdoll blend-weight controller on
         // FO3 + FNV skeletons. nif.xml line 3927 — NiTimeController base
-        // + trailing `Keys: uint`. 1,427 vanilla blocks pre-#551. See #551.
+        // + trailing `Keys: uint`. #551 — 1,427 vanilla blocks. See #551.
         "bhkBlendController" => Ok(Box::new(BhkBlendController::parse(stream)?)),
         "bhkRigidBody" => Ok(Box::new(BhkRigidBody::parse(stream)?)),
         "bhkRigidBodyT" => {
@@ -1050,7 +1050,7 @@ fn havok(type_name: &str, stream: &mut NifStream, block_size: Option<u32>) -> Di
         }
         // #979 / NIF-D5-NEW-03 — multi-segment ball-socket joint chain
         // (Havok spine / neck / tail ragdolls). Every Oblivion+ humanoid
-        // NPC references this; the missing dispatch arm pre-#979 either
+        // NPC references this; the missing dispatch arm #979 — either
         // cascaded the rest of the NIF on Oblivion (no block_sizes) or
         // silently dropped the constraint on FO3+ via block_size recovery
         // — visible as detached-head ragdolls on death.
@@ -1094,7 +1094,7 @@ fn havok(type_name: &str, stream: &mut NifStream, block_size: Option<u32>) -> Di
             stream,
             "bhkRagdollSystem",
         )?)),
-        // FO3+ ragdoll extensions (#980 / NIF-D5-NEW-04). Pre-fix the
+        // FO3+ ragdoll extensions (#980 / NIF-D5-NEW-04). #980 — the
         // three types fell through to NiUnknown and the death-pose /
         // canned-ragdoll system was silently disabled — every dead
         // raider / molerat collapsed into the same generic spine-null
