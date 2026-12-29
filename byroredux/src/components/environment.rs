@@ -866,6 +866,15 @@ pub(crate) struct WeatherSkyState {
     /// Derived from thunder frequency by `env_translate::cloud_type_from_weather`'s
     /// sibling, cross-faded with the weather transition.
     pub(crate) anvil: f32,
+    /// Base cloud coverage from the zone profile (CLD-ZONE-001), before weather
+    /// signals adjust it. Printed by `sky.weather` (CLD-ZONE-007).
+    pub(crate) zone_coverage: f32,
+    /// Base cloud type from the zone profile (CLD-ZONE-001).
+    pub(crate) zone_cloud_type: f32,
+    /// Base anvil from the zone profile (CLD-ZONE-001).
+    pub(crate) zone_anvil: f32,
+    /// Whether a zone profile row matched this worldspace (CLD-ZONE-001/003).
+    pub(crate) zone_matched: bool,
 }
 
 impl Default for WeatherSkyState {
@@ -904,6 +913,11 @@ impl Default for WeatherSkyState {
             wind_speed: 0.0,
             // No anvil in fair weather: a cumulonimbus anvil only forms under thunder.
             anvil: 0.0,
+            // No zone profile match until `weather_sky_state` resolves one.
+            zone_coverage: 0.0,
+            zone_cloud_type: 0.0,
+            zone_anvil: 0.0,
+            zone_matched: false,
         }
     }
 }

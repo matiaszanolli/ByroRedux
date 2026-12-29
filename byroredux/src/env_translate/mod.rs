@@ -47,6 +47,7 @@ mod region_weather;
 mod sky_weather;
 mod tod;
 mod water;
+mod zone_profile;
 
 pub(crate) use climate::*;
 pub(crate) use fallback::*;

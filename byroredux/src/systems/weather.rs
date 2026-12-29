@@ -375,6 +375,10 @@ fn lerp_weather_sky(a: WeatherSkyState, b: WeatherSkyState, t: f32) -> WeatherSk
         },
         wind_speed: lerp_f32(a.wind_speed, b.wind_speed, t),
         anvil: lerp_f32(a.anvil, b.anvil, t),
+        zone_coverage: lerp_f32(a.zone_coverage, b.zone_coverage, t),
+        zone_cloud_type: lerp_f32(a.zone_cloud_type, b.zone_cloud_type, t),
+        zone_anvil: lerp_f32(a.zone_anvil, b.zone_anvil, t),
+        zone_matched: if t < 0.5 { a.zone_matched } else { b.zone_matched },
     }
 }
 

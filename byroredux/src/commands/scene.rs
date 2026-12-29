@@ -493,9 +493,23 @@ impl ConsoleCommand for CloudTypeCommand {
         if let Some(next) = next {
             world_resource_set::<CloudSimState>(world, |sim| sim.cloud_type_override = next);
         }
-        let chosen = world
-            .try_resource::<SkyParamsRes>()
-            .map(|sky| sky.weather.cloud_type);
+        // Copy the weather fields we need out of the resource guard before it
+        // drops, so we can print them without borrowing restrictions.
+        let weather_copy = world.try_resource::<SkyParamsRes>().map(|w| {
+            (
+                w.weather.cloud_coverage,
+                w.weather.cloud_type,
+                w.weather.anvil,
+                w.weather.zone_coverage,
+                w.weather.zone_cloud_type,
+                w.weather.zone_anvil,
+                w.weather.zone_matched,
+                w.weather.precipitation,
+                w.weather.thunder_frequency,
+                w.weather.wind_speed,
+            )
+        });
+        let chosen = weather_copy.map(|w| w.1);
         let line = |chosen: Option<f32>| match (world.resource::<CloudSimState>().cloud_type_override, chosen) {
             (Some(forced), Some(chosen)) => {
                 format!("sky.cloud_type: {forced:.3} forced (the weather chose {chosen:.3})")
@@ -504,7 +518,27 @@ impl ConsoleCommand for CloudTypeCommand {
             (None, Some(chosen)) => format!("sky.cloud_type: {chosen:.3} chosen by the weather (no override)"),
             (None, None) => "sky.cloud_type: no override, and no exterior weather loaded".to_string(),
         };
-        CommandOutput::lines(vec![line(chosen)])
+        let mut lines = vec![line(chosen)];
+        if let Some((coverage, cloud_type, anvil, zone_cov, zone_type, zone_anvil, zone_matched, precipitation, thunder, wind)) = weather_copy
+        {
+            lines.push(format!(
+                "  coverage={:.3} type={:.3} anvil={:.3}",
+                coverage, cloud_type, anvil
+            ));
+            if zone_matched {
+                lines.push(format!(
+                    "  zone coverage={:.3} type={:.3} anvil={:.3}",
+                    zone_cov, zone_type, zone_anvil
+                ));
+            } else {
+                lines.push("  zone: no profile matched (default)".to_string());
+            }
+            lines.push(format!(
+                "  precipitation=[{:.3},{:.3}] thunder={:.3} wind_speed={:.3}",
+                precipitation[0], precipitation[1], thunder, wind
+            ));
+        }
+        CommandOutput::lines(lines)
     }
 }
 

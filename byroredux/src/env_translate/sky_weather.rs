@@ -6,16 +6,18 @@
 use std::collections::HashMap;
 
 use byroredux_core::ecs::components::groundcover::GroundCoverDimmer;
-use byroredux_renderer::shader_constants::{CLOUD_STRATIFORM_FULL, CLOUD_STRATIFORM_START};
 use byroredux_plugin::esm::cell::WorldspaceRecord;
+use byroredux_plugin::esm::reader::GameKind;
 use byroredux_plugin::esm::records::weather::SKY_TIME_SLOTS;
 use byroredux_plugin::esm::records::{ClimateRecord, WeatherRecord};
+use byroredux_renderer::shader_constants::{CLOUD_STRATIFORM_FULL, CLOUD_STRATIFORM_START};
 
 use crate::components::{
     CellLightingRes, DalcCubeYup, SkyParamsRes, WeatherDataRes, WeatherSkyState,
 };
 use super::fallback::FB_TOD_HOURS;
 use super::{inherit_up_chain, pnam};
+use super::zone_profile::{ZONE_PROFILES, resolve_zone_profile};
 
 // ───────────────────────────────────────────────────────────────────────
 // Exterior sky / sun / weather / lighting translation (EXAL step 3)
@@ -141,11 +143,17 @@ pub(crate) fn translate_exterior_cell_lighting(
 /// WTHR + pre-resolved [`SkyTextures`] → [`SkyParamsRes`]. `current_dalc_cube`
 /// is seeded `None`; `weather_system` populates it per-frame from
 /// [`WeatherDataRes::skyrim_dalc_per_tod`] (#993).
+///
+/// # CLD-ZONE-001/003 — `game`, `worldspace_key` and `worldspaces` select the
+/// zone profile row; when any is `None`, no profile is matched.
 pub(crate) fn translate_sky(
     wthr: &WeatherRecord,
     sun_dir: [f32; 3],
     textures: SkyTextures,
     tod_hours: [f32; 4],
+    game: Option<GameKind>,
+    worldspace_key: Option<&str>,
+    worldspaces: Option<&HashMap<String, WorldspaceRecord>>,
 ) -> SkyParamsRes {
     use byroredux_plugin::esm::records::weather::{
         SKY_HORIZON, SKY_LOWER, SKY_SUN, SKY_UPPER, TOD_DAY,
@@ -177,7 +185,7 @@ pub(crate) fn translate_sky(
         // the pre-first-tick frame reads the worldspace's dawn/dusk bands;
         // `weather_system` republishes (blending during a cross-fade).
         tod_hours,
-        weather: weather_sky_state(wthr, TOD_DAY),
+        weather: weather_sky_state(wthr, TOD_DAY, game, worldspace_key, worldspaces),
     }
 }
 
@@ -318,7 +326,19 @@ pub(crate) const NEUTRAL_SUN_GLARE: f32 = 1.0;
 /// Translate the authored non-colour WTHR controls into normalized render
 /// values. Per-TOD cloud tint is sampled by `weather_system`; this seed is
 /// useful for the first frame before that system has run.
-fn weather_sky_state(wthr: &WeatherRecord, tod_slot: usize) -> WeatherSkyState {
+///
+/// # CLD-ZONE-001/003 — when `game`, `worldspace_key` and `worldspaces` are
+/// all `Some`, the zone profile table is consulted for the base coverage,
+/// type and anvil; weather signals then move that base (CLD-WX-001). When
+/// any is `None` (procedural fallback, no worldspace context), no zone
+/// profile is matched and `zone_matched` stays `false` (CLD-ZONE-003).
+fn weather_sky_state(
+    wthr: &WeatherRecord,
+    tod_slot: usize,
+    game: Option<GameKind>,
+    worldspace_key: Option<&str>,
+    worldspaces: Option<&HashMap<String, byroredux_plugin::esm::cell::WorldspaceRecord>>,
+) -> WeatherSkyState {
     use crate::systems::weather::fold_to_four_tod_slots;
     use byroredux_plugin::esm::records::weather::{
         SKY_STARS, SKY_SUNLIGHT, WTHR_AURORA_ALWAYS_VISIBLE, WTHR_AURORA_FOLLOWS_SUN,
@@ -374,16 +394,56 @@ fn weather_sky_state(wthr: &WeatherRecord, tod_slot: usize) -> WeatherSkyState {
     // #7808 — the byte covers the whole circle, not degrees.
     let angle = f32::from(wthr.wind_direction) * (std::f32::consts::TAU / 256.0);
 
-    let cloud_coverage = fog_coverage_from_weather(wthr.classification);
+    // CLD-ZONE-001/003 — resolve the zone profile for this (game, worldspace),
+    // chasing the WNAM parent chain. When no row matches, fall back to the
+    // default profile (coverage 0.35, type 1.0 cumulus, anvil 0.0).
+    let zone = game.and_then(|g| worldspace_key.map(|k| (g, k)))
+        .and_then(|(g, k)| worldspaces.map(|ws| (g, k, ws)))
+        .and_then(|(g, k, ws)| resolve_zone_profile(g, k, ws, &ZONE_PROFILES));
+
+    // CLD-WX-001 — the weather part of the cloud state comes from the §3.3
+    // signals (coverage → precipitation → thunder), applied on top of the
+    // zone profile base. Precipitation lowers the type (toward stratus);
+    // thunder raises the anvil (CLD-WX-005).
     let precipitation = precipitation_components(wthr.classification);
     let thunder_frequency = lightning_frequency(wthr);
+    let zone_matched = zone.is_some();
+    let zone = zone.unwrap_or_default();
+
+    // Coverage: zone profile base when matched; weather-based otherwise.
+    let cloud_coverage = if zone_matched {
+        zone.coverage
+    } else {
+        fog_coverage_from_weather(wthr.classification)
+    };
+    // Start from the zone profile's type, then let precipitation pull toward
+    // stratus (lower type) and the stratiform blend push further that way.
+    let zone_type = zone.cloud_type;
+    let t = ((cloud_coverage - CLOUD_STRATIFORM_START)
+        / (CLOUD_STRATIFORM_FULL - CLOUD_STRATIFORM_START))
+        .clamp(0.0, 1.0);
+    let stratiform = t * t * (3.0 - 2.0 * t);
+    let storm = precipitation[0]
+        .max(precipitation[1])
+        .max(thunder_frequency)
+        .max(stratiform);
+    let cloud_type = if zone_matched {
+        // Zone profile type, adjusted downward by precipitation toward stratus.
+        (zone_type * (1.0 - storm)).clamp(0.0, 1.0)
+    } else {
+        // No zone match — use the weather-derived type as before.
+        cloud_type_from_weather(cloud_coverage, precipitation, thunder_frequency)
+    };
+    // CLD-WX-005: anvil from zone base, raised by thunder frequency.
+    let anvil = if zone_matched {
+        zone.anvil.max(thunder_frequency).clamp(0.0, 1.0)
+    } else {
+        thunder_frequency.clamp(0.0, 1.0)
+    };
 
     WeatherSkyState {
-        // The same WTHR classification that controls atmospheric occupancy
-        // is the stable cross-game signal for broad cloud cover. Individual
-        // PNAM/JNAM alpha tables still shape the authored detail layers.
         cloud_coverage,
-        cloud_type: cloud_type_from_weather(cloud_coverage, precipitation, thunder_frequency),
+        cloud_type,
         cloud_tints,
         precipitation,
         thunder_frequency,
@@ -405,9 +465,11 @@ fn weather_sky_state(wthr: &WeatherRecord, tod_slot: usize) -> WeatherSkyState {
         wind_direction: [angle.cos(), angle.sin()],
         wind_direction_authored: wthr.wind_direction_authored,
         wind_speed: wthr.wind_speed as f32 / 255.0,
-        // CLD-WX-005: a weather with thunder resolves to a non-zero anvil.
-        // Thunder frequency is already normalized [0, 1] by lightning_frequency().
-        anvil: thunder_frequency,
+        anvil,
+        zone_coverage: if zone_matched { zone.coverage } else { 0.0 },
+        zone_cloud_type: if zone_matched { zone.cloud_type } else { 0.0 },
+        zone_anvil: if zone_matched { zone.anvil } else { 0.0 },
+        zone_matched,
     }
 }
 
@@ -458,6 +520,7 @@ pub(crate) fn translate_weather(
     wthr: &WeatherRecord,
     climate: Option<&ClimateRecord>,
     imgs: &ImageSpaceSources<'_>,
+    game: Option<GameKind>,
 ) -> WeatherDataRes {
     use byroredux_plugin::esm::records::weather::{SKY_COLOR_GROUPS, SKY_TIME_SLOTS, TOD_DAY};
     let mut sky_colors = [[[0.0f32; 3]; SKY_TIME_SLOTS]; SKY_COLOR_GROUPS];
@@ -549,7 +612,13 @@ pub(crate) fn translate_weather(
         // #5178 — the named constant, not a bare literal: both seed callers
         // seed at DAY, and a magic index is how the third TOD reduction
         // beside `fold_to_four_tod_slots` grew in the first place.
-        weather: weather_sky_state(wthr, TOD_DAY),
+        weather: weather_sky_state(
+            wthr,
+            TOD_DAY,
+            game,
+            Some(imgs.worldspace_key),
+            Some(&imgs.worldspaces),
+        ),
         // #4057 — `HNAM` is Oblivion-only, and its absence must be neutral:
         // FNV / FO3 / Skyrim+ ground cover has to render exactly as it did
         // before this field existed.
@@ -881,7 +950,7 @@ mod tests {
             image_spaces: &image_spaces,
             modifiers: &HashMap::new(),
         };
-        let wd = translate_weather(&weather, None, &sources);
+        let wd = translate_weather(&weather, None, &sources, None);
         assert_eq!(wd.image_space[0].saturation, 0.5);
         assert_eq!(wd.image_space[2].tint_color, [0.9, 0.8, 0.7, 0.3]);
         assert_eq!(
@@ -891,7 +960,7 @@ mod tests {
         );
 
         // The empty sources reproduce the pre-#4914 fallback: identity.
-        let fallback = translate_weather(&weather, None, &ImageSpaceSources::empty());
+        let fallback = translate_weather(&weather, None, &ImageSpaceSources::empty(), None);
         assert_eq!(fallback.image_space, [ImageSpace::default(); 6]);
     }
 
@@ -979,7 +1048,15 @@ mod tests {
             sun_sprite: 99,
         };
         let sun_dir = [0.0, 1.0, 0.0];
-        let sky = translate_sky(&w, sun_dir, textures, crate::env_translate::FB_TOD_HOURS);
+        let sky = translate_sky(
+            &w,
+            sun_dir,
+            textures,
+            crate::env_translate::FB_TOD_HOURS,
+            None,
+            None,
+            None,
+        );
 
         // Colour slot routing.
         assert_eq!(sky.zenith_color, [10.0 / 255.0, 0.0, 0.0]);
@@ -1043,7 +1120,7 @@ mod tests {
             ..Default::default()
         });
 
-        let wd = translate_weather(&w, None, &ImageSpaceSources::empty());
+        let wd = translate_weather(&w, None, &ImageSpaceSources::empty(), None);
         assert!(
             (wd.fog_media[0].scale_height_meters - 10_000.0 / UNITS_PER_METER).abs() < 1e-3,
             "day medium must adopt the authored day range, got {}",
@@ -1077,7 +1154,7 @@ mod tests {
             }),
             ..Default::default()
         };
-        let wd = translate_weather(&w, None, &ImageSpaceSources::empty());
+        let wd = translate_weather(&w, None, &ImageSpaceSources::empty(), None);
         assert!(
             (wd.sunlight_dimmer - 0.5).abs() < 1e-6,
             "an authored HNAM dim must translate verbatim, got {}",
@@ -1087,7 +1164,7 @@ mod tests {
         // No HDR block — every non-Oblivion game, and Oblivion weathers
         // without HNAM — keeps the neutral multiplier.
         let plain = WeatherRecord::default();
-        assert_eq!(translate_weather(&plain, None, &ImageSpaceSources::empty()).sunlight_dimmer, 1.0);
+        assert_eq!(translate_weather(&plain, None, &ImageSpaceSources::empty(), None).sunlight_dimmer, 1.0);
     }
 
     /// #3956 — the no-authored-data fallback. Every non-FO4/FO76 game, and the
@@ -1106,7 +1183,7 @@ mod tests {
             "fixture sanity: no authored profile"
         );
 
-        let wd = translate_weather(&w, None, &ImageSpaceSources::empty());
+        let wd = translate_weather(&w, None, &ImageSpaceSources::empty(), None);
         for (slot, medium) in wd.fog_media.iter().enumerate() {
             assert_eq!(
                 medium.scale_height_meters,
@@ -1140,7 +1217,7 @@ mod tests {
                 ..Default::default()
             });
             assert_eq!(
-                translate_weather(&w, None, &ImageSpaceSources::empty()).fog_media[0].scale_height_meters,
+                translate_weather(&w, None, &ImageSpaceSources::empty(), None).fog_media[0].scale_height_meters,
                 crate::fog::FogMedium::DEFAULT_SCALE_HEIGHT_METERS,
                 "authored range {bad} must be declined, not forwarded"
             );
@@ -1181,7 +1258,7 @@ mod tests {
                 classification,
                 ..WeatherRecord::default()
             };
-            translate_weather(&weather, None, &ImageSpaceSources::empty())
+            translate_weather(&weather, None, &ImageSpaceSources::empty(), None)
                 .weather
                 .cloud_type
         };
@@ -1259,7 +1336,7 @@ mod tests {
             a: 255,
         };
 
-        let wd = translate_weather(&w, None, &ImageSpaceSources::empty());
+        let wd = translate_weather(&w, None, &ImageSpaceSources::empty(), None);
         assert_eq!(wd.fog, [100.0, 200.0, 300.0, 400.0]);
         let mut expected_day = crate::fog::FogMedium::from_legacy_ramp(100.0, 200.0, Some(0.9));
         let mut expected_night = crate::fog::FogMedium::from_legacy_ramp(300.0, 400.0, Some(0.4));
@@ -1292,7 +1369,7 @@ mod tests {
         assert!((wd.weather.wind_direction[1] - 1.0).abs() < 1e-6);
         // #7808 — headings past 255 degrees are expressible: 192 is 270°.
         w.wind_direction = 192;
-        let back = translate_weather(&w, None, &ImageSpaceSources::empty()).weather;
+        let back = translate_weather(&w, None, &ImageSpaceSources::empty(), None).weather;
         assert!(back.wind_direction[0].abs() < 1e-6);
         assert!((back.wind_direction[1] + 1.0).abs() < 1e-6);
         assert_eq!(wd.weather.aurora_intensity, 1.0);
@@ -1340,7 +1417,7 @@ mod tests {
         w.cloud_layer_alphas[0][TOD_DAY] = 0.75;
         w.cloud_layer_alphas[0][TOD_NIGHT] = 0.25;
 
-        let seeded = weather_sky_state(&w, TOD_HIGH_NOON);
+        let seeded = weather_sky_state(&w, TOD_HIGH_NOON, None, None, None);
         assert_eq!(
             &seeded.cloud_tints[0][..3],
             &[200.0 / 255.0, 210.0 / 255.0, 220.0 / 255.0],
@@ -1358,7 +1435,7 @@ mod tests {
         // did not).
         let mut out_of_range = w.clone();
         out_of_range.cloud_layer_alphas[0][TOD_DAY] = 1.5;
-        let wd = translate_weather(&out_of_range, None, &ImageSpaceSources::empty());
+        let wd = translate_weather(&out_of_range, None, &ImageSpaceSources::empty(), None);
         let sampled = crate::systems::weather::sample_weather_sky(&wd, TOD_DAY, TOD_DAY, 0.0);
         assert_eq!(
             sampled.cloud_tints[0], wd.weather.cloud_tints[0],
@@ -1388,7 +1465,7 @@ mod tests {
                 classification,
                 ..WeatherRecord::default()
             };
-            let translated = translate_weather(&weather, None, &ImageSpaceSources::empty());
+            let translated = translate_weather(&weather, None, &ImageSpaceSources::empty(), None);
             assert_eq!(translated.fog_media[0].coverage, expected);
             assert_eq!(translated.fog_media[1].coverage, expected);
             assert_eq!(translated.weather.cloud_coverage, expected);

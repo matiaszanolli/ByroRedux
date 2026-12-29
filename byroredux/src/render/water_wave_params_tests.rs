@@ -105,6 +105,7 @@ fn water_precipitation_uses_the_weather_transition_fraction_at_any_frame_rate() 
             &WeatherRecord { classification, ..Default::default() },
             None,
             &ImageSpaceSources::empty(),
+            None,
         )
     };
     for steps in [1, 8, 240] {

@@ -498,6 +498,10 @@ fn weather_sky_walk_covers_every_float_field_of_the_structs() {
         wind_direction_authored: _,
         wind_speed: _,
         anvil: _,
+        zone_coverage: _,
+        zone_cloud_type: _,
+        zone_anvil: _,
+        zone_matched: _,
     } = state;
     // The float fields; the two booleans have no non-finite space.
     let floats = [

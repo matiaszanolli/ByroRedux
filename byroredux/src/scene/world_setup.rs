@@ -9,6 +9,7 @@
 use byroredux_core::ecs::components::groundcover::WindField;
 use byroredux_core::ecs::storage::EntityId;
 use byroredux_core::ecs::World;
+use byroredux_plugin::esm::reader::GameKind;
 use byroredux_core::math::Vec3;
 use byroredux_renderer::VulkanContext;
 use std::hash::{BuildHasher, Hasher};
@@ -289,6 +290,7 @@ fn apply_environment(
         source,
         &wctx.record_index.weathers,
         &image_spaces,
+        Some(wctx.record_index.game),
     );
 }
 
@@ -307,6 +309,7 @@ fn install_environment(
     source: crate::env_translate::WeatherSource,
     weathers: &std::collections::HashMap<u32, byroredux_plugin::esm::records::WeatherRecord>,
     image_spaces: &crate::env_translate::ImageSpaceSources<'_>,
+    game: Option<GameKind>,
 ) {
     let weather = forced_or(world, weathers, default_weather);
     // The record chain's own source is kept as given, a force or not: a re-apply hands it back in
@@ -318,7 +321,7 @@ fn install_environment(
         forced_weather: forced_weather_form(world),
         source,
     });
-    apply_environment_with_sources(world, ctx, tex_provider, climate, weather, image_spaces);
+    apply_environment_with_sources(world, ctx, tex_provider, climate, weather, image_spaces, game);
 }
 
 /// Whether the weather a script has forced differs from the one the installed environment was
@@ -483,6 +486,7 @@ pub(crate) fn apply_forced_weather_in_interior(
             installed.source,
             &index.weathers,
             &image_spaces,
+            Some(index.game),
         );
     }
     room.restore(world);
@@ -533,6 +537,7 @@ fn apply_environment_with_sources(
     climate: Option<&byroredux_plugin::esm::records::ClimateRecord>,
     default_weather: Option<&byroredux_plugin::esm::records::WeatherRecord>,
     image_spaces: &crate::env_translate::ImageSpaceSources<'_>,
+    game: Option<GameKind>,
 ) {
     // Bootstrap sun direction from the canonical sun model (EXAL step 4):
     // `tod_hours` + the engine south-tilt drive `compute_sun_arc` — the same
@@ -623,6 +628,11 @@ fn apply_environment_with_sources(
             // the first frame (`weather_system` keeps them republished,
             // blending across a WTHR cross-fade).
             crate::env_translate::climate_tod_hours(climate),
+            // CLD-ZONE-001/003 — zone profile lookup by (game, worldspace),
+            // inheriting through the WNAM chain.
+            game,
+            Some(image_spaces.worldspace_key),
+            Some(&image_spaces.worldspaces),
         );
         log::info!(
             "WTHR '{}': zenith={:?} horizon={:?} sun={:?} ambient={:?} sunlight={:?} fog_color={:?} fog_day={:.0}\u{2013}{:.0}",
@@ -668,6 +678,7 @@ fn apply_environment_with_sources(
             wthr,
             climate,
             image_spaces,
+            game,
         );
         // First-time bootstrap: insert directly. A subsequent worldspace
         // change (door-walking interior↔exterior, M40 Phase 2) will
@@ -849,6 +860,7 @@ pub(crate) fn apply_show_sky_interior_climate(
         source,
         &index.weathers,
         &image_spaces,
+        Some(index.game),
     );
     true
 }
