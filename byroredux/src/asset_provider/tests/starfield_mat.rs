@@ -706,7 +706,7 @@ fn unresolvable_bgsm_still_falls_back_to_cdb_pbr() {
 #[test]
 fn the_cdb_resolve_tail_has_one_home() {
     let merge_src = byroredux_core::source_scan::strip_test_modules(include_str!(
-        "../material/merge.rs"
+        "../material/cdb.rs"
     ));
     for needle in ["lookup_cdb_material(", "apply_cdb_pbr_fallback(material"] {
         let needle = format!("{}{}", needle.split('(').next().unwrap_or(needle), {

@@ -3265,13 +3265,16 @@ fn nif_first_precedence_stands_when_the_probe_cannot_flip_it() {
 #[test]
 fn every_parsed_sidecar_field_is_merged_or_in_the_ledger() {
     use byroredux_core::source_scan::{strip_comments, strip_test_modules};
-    let merge = strip_test_modules(include_str!("../material/merge.rs"));
+    let bgsm = strip_test_modules(include_str!("../material/merge/bgsm.rs"));
+    let bgem = strip_test_modules(include_str!("../material/merge/bgem.rs"));
     let material = [
-        merge.clone(),
+        bgsm.clone(),
+        bgem.clone(),
         strip_test_modules(include_str!("../material/provider.rs")),
         strip_test_modules(include_str!("../material/mod.rs")),
     ]
     .concat();
+    let merge = bgsm;
     let code = strip_comments(&material);
     let start = merge.find("#2704 (FO4-D7-02) — Deferred: no consumer").expect("the ledger opens");
     let end = start + merge[start..].find("neither read here nor named in this").expect("the ledger closes");

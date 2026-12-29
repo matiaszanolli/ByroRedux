@@ -64,7 +64,10 @@ pub(crate) const SOURCES: &str = concat!(
     include_str!("mod.rs"),
     include_str!("cdb.rs"),
     include_str!("provider.rs"),
-    include_str!("merge.rs"),
+    include_str!("merge/mod.rs"),
+    include_str!("merge/cdb.rs"),
+    include_str!("merge/bgsm.rs"),
+    include_str!("merge/bgem.rs"),
 );
 
 use super::*;
@@ -302,9 +305,9 @@ pub(crate) fn bgem_uses_thin_glass_behavior(bgem: &BgemFile) -> bool {
     bgem.base.non_occluder && bgem_uses_glass_behavior(bgem)
 }
 
-// #6712 — the near-mirror roughness constants live in `material_translate`, the
-// canonical boundary that owns the authored-but-unresolvable half of the same rule.
-use crate::material_translate::{NEAR_MIRROR_NEUTRAL_ROUGHNESS, NEAR_MIRROR_ROUGHNESS_FLOOR};
+// #6712 — the near-mirror roughness constants live in `material_translate`,
+// the canonical boundary that owns the authored-but-unresolvable half of the
+// same rule.
 
 /// Narrow a BGSM/BGEM `src_blend`/`dst_blend` value to the `u8` the
 /// Gamebryo `NiAlphaProperty` blend-factor field (and
