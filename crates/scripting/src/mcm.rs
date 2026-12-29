@@ -17,6 +17,7 @@ use std::sync::{Arc, OnceLock};
 
 use byroredux_core::ecs::resource::Resource;
 use byroredux_core::ecs::World;
+use byroredux_core::format::format_slider_value;
 use byroredux_papyrus::ast::Script;
 
 use crate::quest_stages::QuestFormId;
@@ -122,7 +123,7 @@ impl McmOption {
     /// number with N decimals), a toggle's mark, a colour, a key code, or the text.
     pub fn value_text(&self) -> String {
         match self.kind {
-            McmKind::Slider => format_slider(&self.text, self.number),
+            McmKind::Slider => format_slider_value(&self.text, self.number),
             McmKind::Toggle => if self.number != 0.0 { "ON" } else { "OFF" }.to_owned(),
             McmKind::Color => format!("#{:06X}", self.number as u32 & 0xFF_FFFF),
             McmKind::KeyMap => format!("{}", self.number as i32),
@@ -130,26 +131,6 @@ impl McmOption {
             McmKind::Text | McmKind::Menu | McmKind::Input => self.text.clone(),
         }
     }
-}
-
-/// A slider value through SkyUI's format string: `{N}` is the value with N decimals.
-pub fn format_slider(format: &str, value: f32) -> String {
-    let mut out = String::new();
-    let mut rest = format;
-    while let Some(open) = rest.find('{') {
-        let Some(close) = rest[open..].find('}') else { break };
-        let digits = &rest[open + 1..open + close];
-        match digits.parse::<usize>() {
-            Ok(decimals) if decimals <= 6 => {
-                out.push_str(&rest[..open]);
-                out.push_str(&format!("{value:.decimals$}"));
-            }
-            _ => out.push_str(&rest[..=open + close]),
-        }
-        rest = &rest[open + close + 1..];
-    }
-    out.push_str(rest);
-    out
 }
 
 /// A dialog an option opened, with what the script's open event set.

@@ -19,6 +19,7 @@ pub mod combat;
 pub mod combustion;
 pub mod console;
 pub mod ecs;
+pub mod format;
 pub mod form_id;
 #[cfg(feature = "inspect")]
 pub mod stable_form_id;

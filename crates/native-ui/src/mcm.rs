@@ -8,6 +8,7 @@
 //! (GUI-PAGE-005, `native-page-strings.tsv`, page `mcm`).
 
 use byroredux_core::ui_labels::UiLabels;
+pub use byroredux_core::format::format_slider_value;
 use egui::{Color32, RichText};
 
 use crate::{
@@ -274,29 +275,6 @@ fn seed(draft: &mut McmDraft, dialog: &McmDialogView, key: (u32, &'static str)) 
     }
 }
 
-/// A slider's value as its format string shows it (`{0}` whole, `{1}` one decimal, `{2}` two, …;
-/// SkyUI's `formatString`). A format without a placeholder shows the number after it.
-pub fn format_slider_value(format: &str, value: f32) -> String {
-    let mut out = String::new();
-    let mut rest = format;
-    let mut used = false;
-    while let Some(open) = rest.find('{') {
-        let Some(close) = rest[open..].find('}') else { break };
-        let digits = &rest[open + 1..open + close];
-        match digits.parse::<usize>() {
-            Ok(decimals) => {
-                out.push_str(&rest[..open]);
-                out.push_str(&format!("{value:.decimals$}"));
-                used = true;
-            }
-            Err(_) => out.push_str(&rest[..open + close + 1]),
-        }
-        rest = &rest[open + close + 1..];
-    }
-    out.push_str(rest);
-    if used || format.is_empty() { out } else { format!("{value} {out}") }
-}
-
 fn draw_dialog(
     ctx: &egui::Context,
     labels: &UiLabels,
@@ -518,8 +496,8 @@ mod tests {
         assert_eq!(format_slider_value("{2}", 3.0), "3.00");
         assert_eq!(format_slider_value("{0} of {0}", 4.0), "4 of 4");
         assert_eq!(format_slider_value("", 7.0), "");
-        assert_eq!(format_slider_value("seconds", 7.0), "7 seconds");
-        assert_eq!(format_slider_value("{x}", 7.0), "7 {x}");
+        assert_eq!(format_slider_value("seconds", 7.0), "seconds");
+        assert_eq!(format_slider_value("{x}", 7.0), "{x}");
     }
 
     #[test]
