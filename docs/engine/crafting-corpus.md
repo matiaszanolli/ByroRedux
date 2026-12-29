@@ -579,23 +579,216 @@ Each PRD verify item is settled above or filed as a follow-up under #7655.
 | Starfield reachable bench and the research-gated equipment recipe | Settled | [§5](#5-fallout-4-starfield-and-fallout-76): bench references pinned in `POI064RedDevilHq01`, and the dependent recipe `co_mod_Backpack_Slot02_Medic` ([#7667](https://github.com/matiaszanolli/ByroRedux/issues/7667)) |
 | Script entry points for preflight (CRFT-DATA-008) | Settled | [§9](#9-script-entry-points); the Starfield row stays a verify item (no readable source) ([#7668](https://github.com/matiaszanolli/ByroRedux/issues/7668)) |
 | FO76 recipe sub-record meanings | Settled except two fields | [§5](#5-fallout-4-starfield-and-fallout-76), from [xEdit's FO76 definitions](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsFO76.pas#L12757-L12801); `RECF` and a created count of 0 stay unknown ([#7669](https://github.com/matiaszanolli/ByroRedux/issues/7669)) |
-| CRAFT framework paths (Q2) | Filed | [#7670](https://github.com/matiaszanolli/ByroRedux/issues/7670), [§8](#8-the-craft-framework-q2) |
+| CRAFT framework paths (Q2) | Settled | [§8](#8-the-craft-framework-q2), the pinned 1.25 files ([#7670](https://github.com/matiaszanolli/ByroRedux/issues/7670)) |
 
 ## 8. The CRAFT framework (Q2)
 
-Profiled from public Nexus listings (a search, 2026-11-30); the files
-themselves were not readable (the site served a bot challenge), so the
-dialogue and script paths are not inventoried.
+Profiled 2026-12-29 from the CRAFT 1.25 release files. The files were obtained
+by hand (the Nexus site served a bot challenge) from the `modgames.net`
+mirror at `https://modgames.net/download/377/`; the archive and every shipped
+file are pinned below. The files are not committed to the repository. The
+listings in the earlier Phase 0 pass (`CRAFT` is a master, add-ons state a
+minimum version, the workbench uses dialogue) are confirmed by the files.
 
-| Observation | Source |
-|---|---|
-| CRAFT is a master file; add-ons need it loaded first | [CRAFT docs](https://www.nexusmods.com/fallout3/mods/4447?tab=docs), [add-on 19161](https://www.nexusmods.com/fallout3/mods/19161) |
-| Add-ons list a minimum CRAFT version (one needs 1.25) | [add-on 20552](https://www.nexusmods.com/fallout3/mods/20552?tab=docs) |
-| It has workbench dialogue (a changelog fixes dialogue that vanished) | [CRAFT changelog](https://www.nexusmods.com/fallout3/mods/4447/.popup-topic) |
-| A port of New Vegas' recipe menu is a separate framework | [mod 23762](https://nexusmods.com/fallout3/mods/23762) |
+### 8.1 Pinned inputs
 
-The paths CRAFT needs are [#7670](https://github.com/matiaszanolli/ByroRedux/issues/7670); as Q2
-requires, wave 2 ships without it.
+| File | Bytes | SHA-256 |
+|---|---|---|
+| `CRAFT1.25.zip` (archive) | 9 006 | `6d7c4241865e53531a313c257da6f05db773b7de5b52556d9b36473e66588dae` |
+| `CRAFT.esm` | 3 188 | `bf953f05a5196afbaee90ecc0eee0b646bd27e88cd8e5a695404178e833b5414` |
+| `CRAFT - Activation Perk.esp` | 2 365 | `75afab159faffef2e2f49cdf764d54e453cbd9f63857e10ecde84c3763636059` |
+| `Stealthboy Recon Armor - CRAFT.esp` | 8 782 | `62e11068db3f5b23c7e84f03a906f198b002f1faac8cc87ce844f06d865d0b01` |
+| `CRAFT_Rus.esp` | 2 059 | `f2f0f35dbfd8c94893ea71fc493df56cedef064ceb2982b37ac502c1b366cb06` |
+| `Readme (Or you'll never learn).txt` | 3 128 | `5af9f11abef6b8556356390e7ff7a140d81925be118e2274468c59ce2bfa932d` |
+| `Readme_rus.txt` | 565 | `14cb0cbe7b306688f99281a5b4eae6007e642fd7ecb43cc0679e28a3897ad77e` |
+
+All four plugins are Fallout 3 format (`HEDR` 0.94). `CRAFT.esm` has the ESM
+flag (`0x1`) and the single master `Fallout3.esm`. `CRAFT - Activation
+Perk.esp`, `Stealthboy Recon Armor - CRAFT.esp`, and `CRAFT_Rus.esp` are
+ESPs with masters `Fallout3.esm` and `CRAFT.esm`. The Form IDs below are
+master-relative as parsed with a plugin's own masters loaded: CRAFT.esm's
+records use `01…` (it loads directly after Fallout 3), while Activation
+Perk's and the sample add-on's own records use `02…` when each is the third
+plugin (they share that prefix; in a combined load order each takes the index
+of its own slot). `CRAFT_Rus.esp` is an optional Russian localization
+overriding `GREETING`, `CRAFTCancel`, their INFOs, and `CRAFTWorkBenchTACT`;
+it is not a framework dependency.
+
+### 8.2 Framework records and scripts
+
+`CRAFT.esm` adds:
+
+| Record | Form ID | Fields |
+|---|---|---|
+| `SCPT` | `0100369F` | `CRAFTWorkbenchTACTScript`, object script; one local `short forcegreet`; refs `Player` and `GREETING` |
+| `TACT` | `01000EA8` | `CRAFTWorkBenchTACT`, `FULL` "Workbench", model `Furniture\workbench.nif`, script `0100369F`, `VNAM` `00019FDA` (`RobotProtectron`) |
+| `CELL` | `01004A92` | `CRAFTWorkBenchTACTCell`, interior dummy cell |
+| `REFR` | `01004A93` | `CRAFTWorkBenchTACTRef`, persistent (`flags 0x400`) reference to `01000EA8`, in `01004A92` |
+| `QUST` | `01000EA6` | `CRAFTWorkbenchQuest`, flags `0x15` (Start Game Enabled among them), delay 0, no script/stages/objectives/aliases, dialogue condition `GetIsID 01000EA8 == 1` |
+| `DIAL` | `000000C8` | overrides Fallout 3's `GREETING`, adding `QSTI 01000EA6`; adds INFO `01000EA7`, response "What would you like to build?", `QSTI 01000EA6`, condition `GetIsID 01000EA8 == 1` |
+| `DIAL` | `0100154F` | `CRAFTCancel`, `FULL` "Done", `QSTI 01000EA6`, category Topic, top-level flag (`DATA` byte 1 `0x02`); INFO `0100229C`, response "Thank you for using the Workbench 3000.", condition `GetIsID 01000EA8 == 1`, INFO `flags1` bit 0 (Goodbye) |
+
+`CRAFTWorkbenchTACTScript` (`0100369F`) is the periodic workbench driver:
+
+```text
+scn CRAFTWorkbenchTACTScript
+
+short forcegreet
+
+Begin OnActivate
+	Activate
+End
+
+Begin GameMode
+	if ( forcegreet == 1 )
+		set forcegreet to 0
+		StartConversation Player, GREETING
+	endif
+End
+```
+
+`CRAFT - Activation Perk.esp` adds:
+
+| Record | Form ID | Fields |
+|---|---|---|
+| `SCPT` | `02000805` | `CRAFTAddHiddenPerksOnStartQuestScript`, quest script: `Begin GameMode`: `player.AddPerk CRAFTWorkbenchActivation`; `StopQuest CRAFTAddHiddenPerksOnStartQuest` |
+| `QUST` | `02000806` | `CRAFTAddHiddenPerksOnStartQuest`, flags `0x11` (Start Game Enabled among them), delay 0, script `02000805`, no stages/objectives/aliases/conditions |
+| `SCPT` | `0200229F` | `CRAFTPerkUninstallQuestScript`, quest script: `Begin GameMode`: `player.RemovePerk CRAFTWorkbenchActivation`; `ShowMessage CRAFTPerkUninstallMsg`; `StopQuest CRAFTPerkUninstall` |
+| `QUST` | `020022A0` | `CRAFTPerkUninstall`, flags 0, delay 0.1, script `0200229F`, no stages/objectives/aliases/conditions |
+| `PERK` | `02000802` | `CRAFTWorkbenchActivation`, hidden, not playable, 1 rank, level 0; entry point 27 (Activate), function 9 (Add Activate Choice), priority 0, `EPF2` label "CRAFT"; tab 1 condition `GetIsID 00075005 == 1` (the vanilla `WorkBench` base); embedded script below |
+| `MESG` | `02002947` | `CRAFTPerkUninstallMsg`, `FULL` "CRAFT is ready to be uninstalled", message-box flag (`DNAM` bit 0), no `ITXT` buttons; text tells the player to save and uninstall or run `startquest CRAFTAddHiddenPerksOnStartQuest` |
+
+The embedded activation-choice script has no standalone `SCPT` record; it is
+stored in the PERK's entry (`SCDA`/`SCTX`) and names the hidden reference and
+the local it sets:
+
+```text
+CRAFTWorkBenchTACTRef.MoveTo Player, 0, 0, -20000
+set CRAFTWorkBenchTACTRef.forcegreet to 1
+```
+
+Flow: the start-game-enabled quest grants the hidden perk. Activating any
+reference whose base is the vanilla `WorkBench` (`00075005`) offers the
+normal activation plus a "CRAFT" button. Choosing "CRAFT" does not run the
+workbench's own activation: it moves the hidden talking activator near the
+player and sets its `forcegreet` local. The activator's `GameMode` then calls
+`StartConversation Player, GREETING`; CRAFT's `GREETING` override supplies the
+speaker line and the top-level `CRAFTCancel` ("Done") and add-on recipe topics
+owned by `CRAFTWorkbenchQuest` form the menu. `CRAFTCancel` is a Goodbye
+line. The vanilla workbench script remains reachable through the default
+activation choice; 1.25 removed the old workbench-replacement plugin and the
+vanilla message list now belongs to the default activation path.
+
+### 8.3 How an add-on registers a recipe
+
+CRAFT has no recipe form (`RCPE`, `COBJ`, or workbench keyword). An add-on
+registers by adding dialogue records under `CRAFTWorkbenchQuest`; it does not
+edit a CRAFT recipe record:
+
+- **DIAL**: a Topic-category, top-level (`DATA` byte 1 `0x02`) topic with
+  `QSTI 01000EA6` and an `INFO` also carrying `QSTI 01000EA6`.
+- **INFO conditions**: `GetIsID 01000EA8 == 1` (the `CRAFTWorkBenchTACT`
+  speaker) plus whatever item/note gates the recipe wants. The shipped sample
+  uses three OR-chained `GetHasNote` (index 382) conditions on its base,
+  `…Note10`, and `…Note20` notes, after the `GetIsID` (which is ANDed with the
+  OR block).
+- **INFO result script**: a Begin result script on the line. The shipped
+  sample's script declares `short item1..item4` and `float weaponCondition`,
+  reads `GetAV Repair`, checks `GetItemCount` on four ingredients, shows a
+  success or failure `MESG`, removes the four ingredients with `RemoveItem`,
+  scales the output condition by its `countStealthArmorBonus` global (clamped
+  at 100), calls `AddItemHealthPercent` for its `ArmorReconStealth` armor,
+  plays `UIRepairWeapon`, increments `Weapons Created` with `ModPCMiscStat`,
+  and increments its `countStealthArmor` global.
+
+The sample `Stealthboy Recon Armor - CRAFT.esp` shows the complete add-on
+shape. Its registration records are `DIAL 02080B70`
+(`CreateStealthboyReconArmor`, `FULL` "Stealthboy Recon Armor", `QSTI
+01000EA6`, `DATA 00 02`) and `INFO 02080B71` (response "Creating...", `QSTI
+01000EA6`, conditions as above). Its other records are its own forms:
+`SCPT 0207F0D1` on `MISC 0207F7B8` (`SchematicsStealthArmorItem`),
+`NOTE 0207F7DE`/`0207F7E7`/`0207F7DF` (base/v2/v3), `GLOB 0207FEBE`
+(`countStealthArmor`, short) and `0207FEBB` (`countStealthArmorBonus`,
+float), `MESG 02080B72`/`0207F7A3` (success/failure text),
+`ARMO 0207F7BD` (`ArmorReconStealth`), `ENCH 0207F80D`
+(`EnchReconArmorStealth`), `CONT 02080C25`, and `REFR`s
+`02080C3C`/`02080C2E`/`02080C28` placed in vanilla cells. It overrides three
+vanilla cells (`zDCint12RangerCompound` `000314AE`, `FortIndependence02`
+`0003D444`, `CitadelLab` `00015157`) to place its schematic/container; that
+is distribution, not recipe registration. Its item script `0207F0D1` is an
+`OnAdd player` script: the first schematic adds the base note and removes the
+item, a second upgrades to v2 (`countStealthArmorBonus = 1`), and a third
+upgrades to v3 (`1.25`), each via `AddNote`/`RemoveNote` and `RemoveMe`.
+
+### 8.4 Engine host catalog match
+
+| CRAFT part | Engine host | Match |
+|---|---|---|
+| ESM/ESP master lists, FormID remap, load order | plugin parser and load-order merge | **Hosted.** CRAFT 1.25's four plugins and the add-on masters load in the stated order. |
+| `TACT` base record `01000EA8`, `SCRI`, `OnActivate`/`GameMode` script | `TACT` is parsed into `cells.statics` (`crates/plugin/src/esm/records/parse.rs`), `EsmIndex::base_record_script` finds its `SCRI`, and `obscript_objects` attaches/runs the `SCPT`; `Activate` is the `obscript_actions` command | **Hosted for a spawned TACT.** The engine has no `TACT`-specific map, but the world-placement record carries its model, script, and base identity, so a loaded/spawned TACT runs both blocks. |
+| Persistent `CRAFTWorkBenchTACTRef` `01004A93` in unloaded interior cell `01004A92` | `byroredux/src/cell_loader/references` spawns references of loaded interiors and worldspace persistent cells; it has no logical entity for a persistent REFR in an unloaded interior | **Gap / fixture prerequisite.** `MoveTo`, `set CRAFTWorkBenchTACTRef.forcegreet`, and the activator's `GameMode` need this reference to exist while the player is in a real cell. A fixture requires a persistent-reference host entity (or an equivalent loaded logical placement) for this record. |
+| Hidden perk `CRAFTWorkbenchActivation` `02000802` | `crates/scripting/src/perk_entry_points.rs`, `perk_entry_points/activate.rs`, `byroredux/src/perk_activate.rs`; `PerkEntryTable` keeps the Activate/Add Activate Choice body and its embedded `ScriptRecord`; `compose_activate_choices`/`run_activate_choice` offer "CRAFT" and run the script in place of default activation | **Hosted.** Hook 27/function 9, `EPF2` label, tab 1 `GetIsID` target condition, and the embedded script's `MoveTo` offset and remote local-variable `Set` (`obscript_vm`) are modeled. The `GetIsID 00075005` condition means the choice appears only on references whose base is the vanilla `WorkBench`. |
+| Start-game quest scripts `02000806` and `020022A0` | `crates/scripting/src/quest_stages.rs` (`install_start_game_quests`), `obscript_quests.rs` (`install_quest_scripts`, tick), `obscript_effects/actor_state.rs` (`AddPerk`/`RemovePerk`), `obscript_quests.rs` (`StopQuest`), `messages.rs` (`ShowMessage`) | **Hosted.** The start-game-enabled grant quest runs and stops itself; uninstall's quest script runs when started (e.g. `obscript.cmd 0x1036` in the debug console). `CRAFTPerkUninstallMsg` is a box with no authored buttons; `messages.rs` supplies its default "Done" button. |
+| `GREETING` override, `CRAFTWorkbenchQuest`, `CRAFTCancel`, add-on DIAL/INFO | `crates/scripting/src/dialogue.rs` (`DialogueQuestConditions`, `select_first_info`), `byroredux/src/systems/npc_dialogue.rs` (FO3/FNV GREETING opening, top-level menu, Goodbye, INFO result scripts), `condition/catalog.rs` (`GetIsID` 72, `GetHasNote` 382), `obscript_results.rs` | **Hosted.** `GREETING`'s override merges the CRAFT INFO and quest edge, the quest condition gates INFOs on the speaker, top-level `CRAFTCancel`/add-on topics appear only with a passing INFO, and the Begin result script runs with the speaker as implicit reference. `StartConversation Player, GREETING` is also hosted (`obscript_effects/presentation.rs` → `systems/forcegreet.rs`), **provided the TACT reference exists**; the force-greet path accepts a non-actor speaker with a transform. |
+| Sample add-on's item script, `GetAV Repair`, `GetItemCount`, `RemoveItem`, `AddItemHealthPercent`, `ShowMessage`, `PlaySound`, `ModPCMiscStat`, `AddNote`, `RemoveNote`, `GetHasNote`, `RemoveMe` | `obscript_actor_values.rs` (code 39 `Repair` → `AVRepair`), `obscript_effects/*`, `obscript_more/actions.rs`, `obscript_actions.rs`, `obscript_state.rs`, `obscript_objects.rs` (`OnAdd` item events) | **Hosted.** The sample's result and item scripts are ordinary ObScript; no CRAFT-only native is used. |
+| Add-on forms `NOTE`/`MISC`/`ARMO`/`ENCH`/`GLOB`/`MESG`/`CONT`, cell overrides and `REFR`s | item/global/enchantment records, `messages.rs`, `cell_loader` reference merge/spawn | **Hosted as ordinary records.** They need only the existing item, global, message, and cell-placement loaders. |
+
+### 8.5 What a CRAFT promotion fixture needs
+
+Q2 promotes CRAFT only when its own fixture passes; wave 2's gate does not
+depend on it. A fixture is `Fallout3.esm` + pinned `CRAFT.esm` + pinned
+`CRAFT - Activation Perk.esp` + an add-on (the pinned `Stealthboy Recon Armor
+- CRAFT.esp` or an independently authored add-on using the 8.3 shape), loaded
+after Fallout 3 in that order. Before it can pass:
+
+1. **Host the unloaded-interior persistent activator.** `CRAFTWorkBenchTACTRef`
+   (`01004A93`) must exist with `FormID`, `Transform`, `SceneAliasCandidate`
+   base `01000EA8`, and its attached `CRAFTWorkbenchTACTScript` while the
+   player is in a real cell. Without this the "CRAFT" choice's `MoveTo` and
+   remote local-variable write cannot reach it, and `GameMode` cannot call
+   `StartConversation`. This is the only host item §8.4 finds missing; the
+   fixture should pin it explicitly.
+2. **Add-on recipe shape.** The add-on's recipe topic is top-level, owned by
+   `CRAFTWorkbenchQuest` (`01000EA6`), with an INFO owned by the same quest
+   whose conditions include `GetIsID 01000EA8 == 1` and its note/material
+   gate; its Begin result script uses only hosted ObScript. The sample uses
+   the note trio and `AddItemHealthPercent`; a minimal independent fixture can
+   use one note and a `RemoveItem`/`AddItem` exchange. Because the hidden
+   perk's condition is `GetIsID 00075005`, the fixture's station must be a
+   reference whose base is the vanilla `WorkBench` (`00075005`) (the pinned
+   `MegatonCratersideSupply` workbench `000BB001` is one).
+3. **Expected authored path.** On load, `CRAFTAddHiddenPerksOnStartQuest`
+   grants `CRAFTWorkbenchActivation` and stops; activating the workbench
+   offers both the default choice and "CRAFT". The default choice still runs
+   the vanilla workbench script. Choosing "CRAFT" does not run the workbench's
+   `OnActivate`; it moves the activator and opens `GREETING` with the CRAFT
+   speaker line. With no add-on note, only `CRAFTCancel` is offered; with a
+   note, the add-on topic appears. Selecting the recipe line runs its Begin
+   result script: a shortfall shows the failure message with exact counts and
+   spends nothing; a success removes the exact ingredients, adds the output
+   with the authored condition/count, plays the sound, raises `Weapons
+   Created`, and updates the authored globals. `CRAFTCancel` is a Goodbye line
+   that closes the conversation.
+4. **Persistence and repeat use.** Hidden perk, note ownership, globals,
+   inventory counts, item condition, and running/stopped quest state survive
+   save and load, including an add-on whose FormIDs shift when another plugin
+   loads ahead of it. Re-activating the workbench offers "CRAFT" again.
+   `CRAFTPerkUninstall` removes the perk, shows the uninstall message, and
+   stops its quest; after it, "CRAFT" is no longer offered.
+5. **Transaction boundary.** CRAFT recipes are dialogue result scripts, not
+   catalog recipes: `CRAFT.esm` defines no `RCPE`/`COBJ`/workbench keyword and
+   its result scripts mutate inventory directly. Passing Q2's dialogue/script
+   fixture verifies the authored CRAFT path through the ObScript runtime; it
+   does not by itself make CRAFT add-ons appear in the engine's `craft`
+   catalog. If promotion is to include catalog participation or the common
+   crafting transaction, a separate recognizer/translator for CRAFT INFO
+   result scripts is required (the existing `obscript_schematics` recognizer
+   covers the vanilla `ShowMessage` workbench script, not these dialogue
+   scripts).
+
+Until both the persistent-activator host and the fixture pass, CRAFT is
+profiled but not promoted, and wave 2 continues to ship on the independently
+authored schematic fixture as Q2 decided.
 
 ## 9. Script entry points
 
