@@ -22,7 +22,7 @@ until those are closed.
 | Shader toolchain fixture (NDN-INF-006, #8016) | **Checked: plain `-V` compiles but does not validate; `--target-env vulkan1.1`+ validates; reflection cannot parse the module today** | [§12](#12-shader-toolchain-fixture-ndn-inf-006) |
 | Cooperative-matrix layer microbenchmark (NDN-MEAS-010, #8018) | **Checked** (throwaway, not kept): per-layer costs at 853 × 480 and 1280 × 720, 16→16 through 128→128 and mixed shapes | [§13](#13-cooperative-matrix-layer-microbenchmark-ndn-meas-010) |
 | Cooperative-matrix shape table (NDN-INF-005, #8017) | **Checked**: RTX 4070 Ti reports 11 shapes including 16×16×16 FP16/F32; RADV Raphael lists no extension; llvmpipe reports 4 8×8×8 shapes | [§14](#14-cooperative-matrix-shape-table-ndn-inf-005) |
-| R0 coverage (NDN-DATA-014, #8020) | Not done; this document does not depend on its result yet | [§11](#11-open-items) |
+| R0 coverage (NDN-DATA-014, #8020) | **Checked:** R0 matches SVGF temporal's input only on plain lit opaque pixels and zero-clear background; alpha-blended, early-return, water and particle-billboard pixels are excluded by the `r0_valid` mask. R0 uses zero projection jitter and a pinhole (no aperture jitter) | [§15](#15-r0-coverage-ndn-data-014) |
 
 ## 2. Stage table
 
@@ -716,6 +716,7 @@ several named layers in one OpenEXR file per frame, not a second writer:
 | `normal`, `depth`, `albedo`, `motion`, `meshid` | The feature buffers the stage reads |
 | `output` | The spatial stage's output |
 | `target` | The target image, with `target_tier` and `target_frames` |
+| `r0_valid` | 1 where the pixel is in R0's valid set ([§15](#15-r0-coverage-ndn-data-014)), 0 elsewhere; written with `target=R0` |
 
 Metadata rides in the file header (string attributes) and in the
 `run-metadata.txt` / `manifest.tsv` pair of
@@ -803,11 +804,10 @@ Closing these closes #8021:
    only for the smaller variants.
 2. **Işık 2021** is unread ([§3](#3-the-papers-ndn-net-010)). The PRD's
    statements about it stay marked verify until someone supplies the text.
-3. **#8020** (R0 coverage, NDN-DATA-014) is open. [§4](#4-topology-ndn-net-007)
-   uses 16 × 16 × 16 FP16, which the RTX 4070 Ti reports
-   ([§14](#14-cooperative-matrix-shape-table-ndn-inf-005)); the RADV Raphael
-   lists no `VK_KHR_cooperative_matrix` extension and llvmpipe reports only
-   8 × 8 × 8 shapes.
+3. **[§4](#4-topology-ndn-net-007) uses 16 × 16 × 16 FP16**, which the RTX
+   4070 Ti reports ([§14](#14-cooperative-matrix-shape-table-ndn-inf-005)); the
+   RADV Raphael lists no `VK_KHR_cooperative_matrix` extension and llvmpipe
+   reports only 8 × 8 × 8 shapes.
 4. **The ROADMAP row** says "~1–2 MB" of weights while the budget allows
    about 20 KB ([§4](#4-topology-ndn-net-007)); the row is not edited here.
 
@@ -1096,3 +1096,102 @@ neural stage therefore uses the à-trous fallback there (NDN-INF-003).
 - These three classes are the devices present on the reference host. No other
   GPU class was available to probe; a new class is added by extending the TSV
   from its own `vulkaninfo`/query dump.
+
+## 15. R0 coverage (NDN-DATA-014)
+
+Checked 2026-12-29 for #8020. R0 reads attachment 0 (`outColor`) in
+`--render-debug-mode indirect_only`; SVGF temporal reads attachment 4
+(`raw_indirect`) through `currIndirectTex` (`svgf_temporal.comp`, binding 0).
+The two carry the same estimator `indirectLight`, but they are written by
+different shader branches and different blend states. R0 therefore matches
+SVGF temporal's input only on the pixels below. The valid set is a per-pixel
+`r0_valid` mask in the capture (§7): every `0` pixel is excluded from the
+R0 target (written as zero) and from training and scoring.
+
+### Which pixels R0 uses
+
+| Pixel class | R0 (`outColor`, attachment 0) | SVGF temporal input (`raw_indirect`, attachment 4) | `r0_valid` |
+|---|---|---|---|
+| Opaque lit surface that reaches `triangle.frag`'s lit tail (including alpha-tested cut-outs that survive the discard) | `viewIndirectOnly` writes `outColor = (indirectLight, 1)` (`triangle.frag` lines 5402-5410); composite returns it unmodified in `rawDebug` (`composite.frag` lines 1037-1052); capture is `RGBA16F` | the normal tail writes `outRawIndirect = (indirectLight, 1)` (`triangle.frag` lines 5432-5435); attachment is `B10G11R11_UFLOAT` | **1** — same estimator up to the RGBA16F vs B10G11R11 precision; both drop non-finite current samples to zero (`svgf_temporal.comp` lines 75-82; `linear_capture.rs::accumulate_rgba16f`) |
+| Alpha-blended lit draw reaching the tail | `viewIndirectOnly` sets alpha 1.0, so the HDR blend writes the draw's `indirectLight` unweighted; an additive blend adds it to the receiver instead of covering it | the auxiliary blend (`pipeline.rs` lines 642-654) uses `SRC_ALPHA` / `ONE_MINUS_SRC_ALPHA` with `finalAlpha`, so SVGF sees `a · I_draw + (1 - a) · I_behind`; mesh-id bit 31 also sends the pixel through SVGF's no-history path | **0** |
+| Refractive glass (`BlendGBuffer::PreserveOpaque`) and portal windows | the glass early return (`triangle.frag` lines 3002-3019) writes `glassSurface` with `resolvedAlpha` to `outColor`; the portal-window return (lines 2332-2335) writes the transmitted sky/glass | `PreserveOpaque` masks `raw_indirect` and `albedo` `no_write` (`pipeline.rs` lines 733-763), so SVGF keeps the opaque receiver's `raw_indirect`; a portal window's `outRawIndirect` carries its own coverage | **0** |
+| Other early returns: `MATERIAL_KIND_EFFECT_SHADER` (effect meshes and particle billboards), `FIRE_REFRACTION`, `DAYLIGHT_BACKDROP`, `MATERIAL_KIND_NO_LIGHTING` | these return before `viewIndirectOnly` (`triangle.frag` lines 1370-1383, 1452-1466, 1476-1481, 1511-1523) and write emit, distorted scene, outdoor sky or unlit surface to `outColor` | their `outRawIndirect` is zero; a blended zero-alpha write preserves the receiver's `raw_indirect`, an opaque write overwrites it with zero, and none writes the R0 colour | **0** |
+| Water | `water.frag` takes `renderDebugSurfaceRecedes` for every raw view except its own water views (lines 1477-1480) and writes flat `RENDER_DEBUG_NON_PARTICIPANT_GREY` (0.08) with alpha 1 | the normal water path writes `outRawIndirect.a = alpha` with RGB zero (line 1486); the coverage blend yields `(1 - alpha) · receiver_indirect` | **0** |
+| Particles (billboards vs converted volumes) | a billboard particle is an alpha-blended `MATERIAL_KIND_EFFECT_SHADER` quad (`render/particles.rs`) and takes the effect-shader return, so R0 carries its emit. A smoke/fog/thermal emitter converted at the NIF→ECS boundary to a `FogVolume` draws no triangle and writes nothing to either main-pass attachment | a billboard writes `outRawIndirect = 0` with alpha 0, preserving the receiver's `raw_indirect`; a converted volume also leaves `raw_indirect` to the receiver (volumetrics run after SVGF and raw debug returns before them) | billboard **0**; a pixel covered only by a converted volume takes the mask of the underlying surface/background below |
+| Background | `rawDebug` returns the HDR clear colour. The host clears to transparent black for exterior, Show Sky and portal-sky scenes and to `clear_color` otherwise (black in interiors; `begin_frame_recording.rs` lines 130-155). RGB is zero whenever the clear RGB is zero | `raw_indirect` clears to zero (same file); `svgf_temporal.comp` passes `(0, 0, 0)` through when `mesh_id == 0` | **1** where the HDR clear RGB is zero and `mesh_id == 0`; **0** where a non-interior scene keeps a non-black `clear_color` RGB |
+| Edge pixels | with zero jitter both halves rasterize pixel centres, so an edge pixel has the same surface owner in both halves; N-frame R0 then averages only the stochastic GI estimator, not geometric coverage. With projection jitter, the N-frame average mixes surfaces across the edge while one frame's feature buffers have one owner | same | **1** under the zero-jitter setting below with a frozen scene clock (`--bench-mode renderer-static`) at the parked pose; **0** if the paired input half is jittered or geometry moves between frames |
+
+The classification of the ordinary rows is the code contract in
+`triangle.frag`, `water.frag`, `pipeline.rs` and `begin_frame_recording.rs`;
+the capture's validity mask has to be produced by the Phase 1 capture mode
+(NDN-DATA-001) in the same pass as the feature buffers, from the material /
+coverage state that wrote each pixel, not inferred from the noisy target.
+The existing `--linear-capture` CLI does not write `r0_valid` yet.
+
+### Which jitter setting R0 uses
+
+R0 uses **zero projection jitter (pixel centres) and no depth-of-field
+aperture jitter (pinhole)**.
+
+- `indirect_only` is a raw-output view (`render_debug_requires_raw_output` is
+  true for any mode except `final` and the legacy pass-through modes,
+  `shader_constants.rs` lines 61-67). Under TAA, `taa_jitter_gate` returns
+  false (`assemble_camera_and_lights.rs` lines 308-319). Under FSR,
+  `is_fsr_dispatch_active` is false because raw debug forces the native blit
+  (`draw.rs` lines 67-76), the FSR arm takes its zero-jitter branch
+  (`assemble_camera_and_lights.rs` lines 323-346), and FSR's projection
+  jitter is not uploaded. The temporary `BYRO_TMP_JITTER_IN_DEBUG` override
+  is a noise-bisection aid and must not be set for a capture.
+- The legacy DOF aperture jitter is not gated by raw-output mode:
+  `fsr_gated_dof(dof, self.is_fsr_dispatch_active())` passes the authored
+  aperture through when FSR is inactive (`assemble_camera_and_lights.rs`
+  lines 390-401). No producer sets `Camera::aperture` non-zero today (the
+  default in `crates/core/src/ecs/components/camera.rs` is 0 and the only
+  writer is the loading-screen zero), so R0 is pinhole in practice; Phase 1's
+  capture mode must force/assert `aperture == 0` on an R0 run so a future DOF
+  path cannot introduce lens jitter.
+- The paired input half must be captured at the same zero projection jitter.
+  Today TAA is the one path that can switch it off while keeping the frame
+  path (`--upscaler taa --rt-test-no-jitter`, `cli_args.rs` lines 268-272);
+  FSR needs its jitter for reconstruction and has no such flag. Phase 1's
+  capture mode must pin projection jitter off for both halves of an R0 pair,
+  or reject the pair; an input half captured at FSR's live jitter has no
+  valid edge pixels.
+
+### Checks on scenes that have the classes
+
+- **Water:** Fallout: New Vegas `WastelandNV` grid `(19, 13)`, camera
+  `84000,2700,-55000`, 1280 × 720, `--upscaler taa --bench-mode
+  renderer-static --render-debug-mode indirect_only --linear-capture ...
+  --linear-capture-frames 4`: 406,663 of 921,600 pixels are exactly
+  `(0.08, 0.08, 0.08)`, the water recede colour, where SVGF temporal's
+  `raw_indirect` carries `(1 - alpha) · receiver_indirect`. The bench line
+  reports `gpu_taa=0.000` and lists `taa` in `gpu_inactive` despite
+  `--upscaler taa`.
+- **Alpha-blended draws:** `--game skyrim_se --cornell-glass-dragon` in
+  `material_lobe` shows 60,572 glass pixels (patch size 1280 × 720). The
+  dragon is on the alpha-blended `PreserveOpaque` glass path, whose
+  `raw_indirect` is masked off while R0 writes the glass surface; the general
+  tail alpha-blend case follows the `auxiliary_blend_attachment` /
+  `viewIndirectOnly` alpha rows above.
+- **Particles:** Skyrim SE `WhiterunBanneredMare` at the hearth pose
+  `-121,140,520`, forward `0,-0.51,-0.86`, with `BYRO_FIRE_VOLUMES=0` logs
+  `alpha-over particle emitter kept on billboard path` for
+  `FlamesSmall01-Emitter`, `FlamesSmall03-Emitter` and
+  `Firearticles-Emitter`; those quads are the alpha-blended effect-shader
+  early return above (by default thermal/smoke emitters are converted to
+  `FogVolume` primitives instead).
+- **Edge pixels:** the same runs establish the jitter side: even with
+  `--upscaler taa` requested, the raw-output view reports `gpu_taa=0.000` and
+  `taa` in `gpu_inactive`, so the capture has no sub-pixel jitter. Under that
+  setting and a static camera, an edge pixel is rasterized at the same pixel
+  centre in R0 and in a zero-jitter input frame (its surface owner comes from
+  one triangle in both), and only the GI estimator noise is averaged; a
+  jittered input frame flips some edge pixels to the other surface, which is
+  why the paired input must stay zero-jitter.
+
+**Decision.** R0 uses zero projection jitter and a pinhole camera, is
+restricted to `r0_valid == 1` (the opaque lit tail and zero-clear background
+rows), and excludes every alpha-blended draw, early-return material, water
+surface and particle billboard. Edge pixels are valid because both halves are
+zero-jitter and the scene clock is frozen.
