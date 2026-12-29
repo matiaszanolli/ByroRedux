@@ -1,6 +1,6 @@
 # Neural Denoiser — Product Requirements
 
-**Status**: ACTIVE (2026-12-12). The revision history is in §12. This
+**Status**: ACTIVE (2026-12-29). The revision history is in §12. This
 document states the M54 promise: a small learned spatial filter that replaces
 the SVGF à-trous stage for indirect lighting, the data it is trained on, how
 it runs on Vulkan without a vendor SDK, and how it is measured. The owner's
@@ -349,18 +349,16 @@ Kernel prediction is the first family to try, for these reasons:
   `VK_KHR_cooperative_matrix` revision 2; the RADV Raphael integrated GPU on
   the same machine does not. Phase 0 MUST settle it with a checked-in table
   of `VkCooperativeMatrixPropertiesKHR` dumps per device class.
-- **NDN-INF-006.** **Phase 0: verify** that the installed
-  `glslangValidator` (16.4.0 on the development machine) compiles a
-  `GL_KHR_cooperative_matrix` fixture to SPIR-V that passes `spirv-val` and
-  that the engine's SPIR-V reflection (`crates/renderer/src/vulkan/reflect.rs`)
-  accepts, **under the exact invocation `scripts/check-shader-artifacts.sh`
-  uses for every shader** (`glslangValidator -V -I<shader_root>`, no
-  `--target-env`). The fixture declares the Vulkan memory model, which the
-  `CooperativeMatrixKHR` capability requires (§11). The GLSL extension
-  specifies its mapping against
-  SPIR-V 1.5 (§11), so whether plain `-V` emits a valid module, or the
-  script needs a per-shader target environment, is the open point. Phase 0
-  MUST settle it by compiling a standalone fixture outside the engine.
+- **NDN-INF-006.** **Settled** ([design §12](../engine/neural-denoiser.md#12-shader-toolchain-fixture-ndn-inf-006)):
+  Phase 0 MUST settle the shader toolchain from a standalone fixture compiled
+  outside the engine; the `GL_KHR_cooperative_matrix` fixture does not
+  validate under the script's plain `-V` invocation (SPIR-V 1.0 declaring
+  `SPV_KHR_vulkan_memory_model` is rejected by `spirv-val`), while
+  `--target-env vulkan1.1` (SPIR-V 1.3), `vulkan1.2` (1.5) or `vulkan1.3`
+  (1.6) validates. The engine's reflection is a stated gap: locked `rspirv`
+  0.12 cannot parse `OpTypeCooperativeMatrixKHR`. Both pinned compiler
+  versions, 16.2.0 and 16.4.0, give the same result and byte-identical SPIR-V
+  per invocation.
 - **NDN-INF-007.** For a fixed device, driver, weights file and input, two
   runs of the §7.2 A4 Cornell capture MUST produce neural-stage output that
   is byte-identical or differs by no more than the tolerance the owning
@@ -929,3 +927,4 @@ the record of what was considered.
 | 5 | 2026-12-12 | PROPOSED → APPROVED: Q1–Q7 decided; ROADMAP's Tier 8 note and M54 row edited for Q5 (M54 starts on engine-owned scenes against a float-average target and needs M51 for its exit only) | owner: approved |
 | 6 | 2026-12-12 | Review round 3 folded in: runtime budget checked early (NDN-MEAS-010, NDN-MEAS-011, NDN-MEAS-007 rewritten, §6 row 8), kernel prediction added as a candidate family (§3.4, NDN-NET-007, NDN-NET-009), CPU devices and CI (NDN-INF-003, A3, §7.2), history-age spread (NDN-DATA-015, NDN-DATA-016), moving-camera instability (NDN-TMP-007, §8), tolerance on pass rules (NDN-MEAS-012), float-average target that does not wait for #8014 (NDN-MEAS-013, §9), mesh id mask (NDN-PASS-013), Işık and Bako claims marked unread (NDN-NET-010); R1 row, §3.1 row 2 and the Phase 0 text corrected, Status shortened. Numbered 6 because rev 5 is the approval | claude: revise |
 | 7 | 2026-12-12 | APPROVED → ACTIVE: tracking #8023, phases #8015 (0), #8024–#8027 (1–4); Phase 0's verify items filed as #8016–#8022; no requirement changed | — |
+| 8 | 2026-12-29 | NDN-INF-006 settled from the standalone fixture ([design §12](../engine/neural-denoiser.md#12-shader-toolchain-fixture-ndn-inf-006), #8016): plain `-V` needs `--target-env vulkan1.1` or later to validate, the reflection gap is recorded, and both pinned glslang versions give the same result. No requirement changed | — |

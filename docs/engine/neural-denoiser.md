@@ -19,6 +19,7 @@ until those are closed.
 | History-age buckets (NDN-DATA-015) | Stated | [§9](#9-history-age-buckets-ndn-data-015) |
 | Moving-camera instability frames (NDN-TMP-007) | Chosen | [§10](#10-moving-camera-instability-frames-ndn-tmp-007) |
 | Filter-weight test name (NDN-NET-009) | Named | [§4](#4-topology-ndn-net-007) |
+| Shader toolchain fixture (NDN-INF-006, #8016) | **Checked: plain `-V` compiles but does not validate; `--target-env vulkan1.1`+ validates; reflection cannot parse the module today** | [§12](#12-shader-toolchain-fixture-ndn-inf-006) |
 | Device shape table (NDN-INF-005, #8017), R0 coverage (NDN-DATA-014, #8020) | Not done; this document does not depend on their results yet | [§11](#11-open-items) |
 
 ## 2. Stage table
@@ -806,3 +807,92 @@ Closing these closes #8021:
    class has been checked.
 4. **The ROADMAP row** says "~1–2 MB" of weights while the budget allows
    about 20 KB ([§4](#4-topology-ndn-net-007)); the row is not edited here.
+
+## 12. Shader toolchain fixture (NDN-INF-006)
+
+Checked 2026-12-12 outside the engine for #8016 (no repository file changed);
+recorded here 2026-12-29. The tools are the two versions
+`scripts/check-shader-artifacts.sh` pins (`expected_versions`): **glslang
+16.4.0** with SPIRV-Tools v2026.3 on the development machine, and **glslang
+16.2.0** with SPIRV-Tools v2026.1 in an `ubuntu:26.04` container installed as
+the CI `shader-artifacts` job installs it.
+
+The standalone fixture is one 16 × 16 × 16 FP16 cooperative-matrix
+multiply-add at subgroup scope, loaded from and stored to storage buffers:
+
+```glsl
+#version 450
+#pragma use_vulkan_memory_model
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+
+layout(local_size_x = 32, local_size_y = 1, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) buffer ABuf { float16_t a[]; };
+layout(set = 0, binding = 1) buffer BBuf { float16_t b[]; };
+layout(set = 0, binding = 2) buffer CBuf { float16_t c[]; };
+
+void main() {
+    coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> ma;
+    coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> mb;
+    coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> mc =
+        coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(float16_t(0.0));
+    coopMatLoad(ma, a, 0, 16, gl_CooperativeMatrixLayoutRowMajor);
+    coopMatLoad(mb, b, 0, 16, gl_CooperativeMatrixLayoutRowMajor);
+    mc = coopMatMulAdd(ma, mb, mc);
+    coopMatStore(mc, c, 0, 16, gl_CooperativeMatrixLayoutRowMajor);
+}
+```
+
+**Plain `-V` (the script's invocation) compiles but the module is invalid.**
+`glslangValidator -V -I<shader_root>` exits 0 and emits SPIR-V 1.0 declaring
+`OpExtension "SPV_KHR_vulkan_memory_model"`, `OpCapability VulkanMemoryModel`
+and `OpCapability CooperativeMatrixKHR` on both compiler versions. Removing
+the `#pragma` changes nothing: glslang adds the capabilities itself.
+`spirv-val` rejects the module with `SPV_KHR_vulkan_memory_model extension
+requires SPIR-V version 1.3 or later.` under its default environment and under
+`--target-env` vulkan1.0, 1.1, 1.2, 1.3 and spv1.5 on 16.4.0; 16.2.0 gives
+the same module and the same error under the default environment.
+
+**A per-shader target environment validates.**
+
+| Invocation | SPIR-V | glslang 16.2.0 `spirv-val` | glslang 16.4.0 `spirv-val` |
+|---|---|---|---|
+| `-V` (plain) | 1.0 | Rejected (default env) | Rejected (default env and vulkan1.0–1.3 / spv1.5 target env) |
+| `--target-env vulkan1.1` | 1.3 | **Passes** (default env) | **Passes** (default env and matching `--target-env vulkan1.1`) |
+| `--target-env vulkan1.2` | 1.5 | **Passes** (default env) | **Passes** (default env and matching `--target-env vulkan1.2`) |
+| `--target-env vulkan1.3` | 1.6 | **Passes** (default env) | **Passes** (default env and matching `--target-env vulkan1.3`) |
+
+`vulkan1.1` is the lowest target that validates; `vulkan1.2` gives the
+SPIR-V 1.5 mapping the extension specifies. For each of the four invocations
+(plain, 1.1, 1.2, 1.3), the 16.2.0 and 16.4.0 outputs have the same SHA-256
+(the first 16 hex digits were compared), so the script's compiler-parity pin
+is not an obstacle to a neural shader built with a target environment.
+
+**Reflection cannot parse the module with the locked `rspirv`.** Running
+`reflect_bindings` and `spirv_version` from
+`crates/renderer/src/vulkan/reflect.rs` (built against the locked
+dependencies) fails on all four modules with `SPIR-V parse failed:
+ConsumerError(DetachedInstruction(… TypeCooperativeMatrixKHR …))`. A probe of
+the same build parses the committed `taa.comp.spv` and returns its ten
+bindings. The cause is the locked `rspirv` 0.12.0+sdk-1.3.268.0: its
+hand-written `grammar::reflect::is_type` does not list
+`OpTypeCooperativeMatrixKHR`, so its loader refuses the instruction.
+`rspirv` 0.13.0+sdk-1.4.341.0 takes `Op::is_type` from the generated `spirv`
+0.4 crate, which lists it, and parsed all four modules. `validate_set_layout`
+goes through `reflect_bindings`, so a pipeline built from a cooperative-matrix
+shader fails at startup until reflection handles it. Not checked: whether
+`reflect.rs` compiles unchanged against `rspirv` 0.13, and what else in the
+workspace depends on 0.12.
+
+**Consequences for Phase 3 (not changed here).**
+- `scripts/check-shader-artifacts.sh` compiles every `.comp` with plain `-V`
+  and byte-compares, so a neural shader built with `--target-env` would report
+  `DRIFT`; the script needs a per-shader target environment.
+- The `reflect.rs` test that requires listed shaders to be SPIR-V 1.0 (#1929)
+  lists shaders explicitly, so the neural shader stays out of it unless added.
+- Reflection needs either an `rspirv` bump (a locked-dependency change the
+  owner may want to approve) or an exemption path for that shader.
+- Running the fixture on a device belongs to NDN-MEAS-010, not NDN-INF-006.
