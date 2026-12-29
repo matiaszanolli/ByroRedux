@@ -371,7 +371,7 @@ float cloud_base_shape(
     // Perlin-Worley with the web between the Worley cells taken out, which
     // rounds the body into billows (2017 slide 36).
     vec4 low = texture(base_noise, base_uvw);
-    float web = 1.0 - dot(low.gba, vec3(0.625, 0.25, 0.125));
+    float web = 1.0 - dot(low.gba, CLOUD_WORLEY_FBM_WEIGHTS);
     float base = cloud_remap(low.r, web * CLOUD_BASE_BILLOW_EROSION, 1.0, 0.0, 1.0);
 
     // Coverage is SUBTRACTED, not multiplied (see `cloud_remap`). `coverage`
@@ -388,7 +388,7 @@ float cloud_base_shape(
         vec4 level = texture(base_noise, vec3(
             cloud_field_xz(position, wind_offset, morphology) * CLOUD_SHEET_FREQUENCY,
             -evolution * CLOUD_SHEET_FREQUENCY));
-        mass = mix(level.r, dot(level.gba, vec3(0.625, 0.25, 0.125)), 0.6);
+        mass = mix(level.r, dot(level.gba, CLOUD_WORLEY_FBM_WEIGHTS), 0.6);
         // A column the weather map holds short of the host's threshold opens
         // where the mass is small, and one above it stays shut, at every
         // coverage. The sheet thins toward an opening, so its edge tapers. The
@@ -445,7 +445,7 @@ float cloud_density(
     // steeply for the cut to move it, which keeps it flat.
     vec3 cells = texture(base_noise, vec3(
         field_xz * CLOUD_LUMP_FREQUENCY, (position.y - evolution) * CLOUD_LUMP_FREQUENCY)).gba;
-    float crease = max(1.0 - dot(cells, vec3(0.625, 0.25, 0.125)) - CLOUD_LUMP_CREASE, 0.0)
+    float crease = max(1.0 - dot(cells, CLOUD_WORLEY_FBM_WEIGHTS) - CLOUD_LUMP_CREASE, 0.0)
         * CLOUD_LUMP_STRENGTH * cumulus;
     shaped = cloud_remap(shaped, crease, 1.0, 0.0, 1.0);
     if (shaped <= 0.0) {

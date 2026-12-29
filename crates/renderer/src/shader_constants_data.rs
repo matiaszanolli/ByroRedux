@@ -1899,6 +1899,11 @@ pub const CLOUD_LUMP_STRENGTH: f32 = 0.9;
 /// How far from a Worley cell centre the crease starts: cutting from the centre
 /// out shrank the clouds by two fifths.
 pub const CLOUD_LUMP_CREASE: f32 = 0.35;
+/// Weights for the three Worley fBm octaves (cells at 8/16/32 cells → ~260/130/65 m),
+/// shared by the host's `billow_fbm` (detail volume R channel) and the shader's
+/// `dot(…, CLOUD_WORLEY_FBM_WEIGHTS)` recombination of GBA at three sites. Kept
+/// in lockstep so retuning the host weights can't desync the shader's recipe.
+pub const CLOUD_WORLEY_FBM_WEIGHTS: [f32; 3] = [0.625, 0.25, 0.125];
 /// How much of the sky light a point deep in a cumulus loses.
 pub const CLOUD_AMBIENT_OCCLUSION: f32 = 0.65;
 /// The share of the cloud layer sheet cloud stands in: about 630 m. This and
@@ -3633,6 +3638,7 @@ pub const SHADER_DEFINES: &[HeaderLine] = &[
     shader_define!(Float CLOUD_LUMP_FREQUENCY),
     shader_define!(Float CLOUD_LUMP_STRENGTH),
     shader_define!(Float CLOUD_LUMP_CREASE),
+    shader_define!(Vec3 CLOUD_WORLEY_FBM_WEIGHTS),
     shader_define!(Float CLOUD_AMBIENT_OCCLUSION),
     shader_define!(Float CLOUD_SHEET_TOP),
     shader_define!(Float CLOUD_SHEET_FREQUENCY),

@@ -15,6 +15,7 @@
 
 use crate::shader_constants::{
     CLOUD_WEATHER_SECOND_OFFSET_U, CLOUD_WEATHER_SECOND_OFFSET_V, CLOUD_WEATHER_SECOND_SCALE,
+    CLOUD_WORLEY_FBM_WEIGHTS,
 };
 use crate::vulkan::volumetrics::noise::{
     BASE_BILLOW_SEED, billow, fill_volume, perlin_fbm3, tileable_perlin,
@@ -28,9 +29,9 @@ pub(crate) const CLOUD_DETAIL_SIZE: u32 = 32;
 pub(crate) const CLOUD_WEATHER_SLICE: u32 = CLOUD_BASE_SIZE / 2;
 
 fn billow_fbm(uvw: [f32; 3], cells: i32, seed: u32) -> f32 {
-    billow(uvw, cells, seed) * 0.625
-        + billow(uvw, cells * 2, seed ^ 0x9e37_79b9) * 0.25
-        + billow(uvw, cells * 4, seed ^ 0x7f4a_7c15) * 0.125
+    billow(uvw, cells, seed) * CLOUD_WORLEY_FBM_WEIGHTS[0]
+        + billow(uvw, cells * 2, seed ^ 0x9e37_79b9) * CLOUD_WORLEY_FBM_WEIGHTS[1]
+        + billow(uvw, cells * 4, seed ^ 0x7f4a_7c15) * CLOUD_WORLEY_FBM_WEIGHTS[2]
 }
 
 fn base_texel(uvw: [f32; 3]) -> [f32; 4] {
@@ -261,5 +262,23 @@ mod tests {
             );
         }
         assert!(differing > 80, "only {differing} of 400 columns differ one tile away");
+    }
+
+    /// CLD-WEIGHTS-001: the host's fBm weights match the shader constant, so
+    /// retuning the host recipe cannot desync the shader's `dot(gba, …)`
+    /// recombination (issue #7997). The three weights sum to 1.0 and each
+    /// component matches `CLOUD_WORLEY_FBM_WEIGHTS`.
+    #[test]
+    fn billow_fbm_weights_match_the_shared_constant() {
+        let w = CLOUD_WORLEY_FBM_WEIGHTS;
+        assert!((w[0] + w[1] + w[2] - 1.0).abs() < 1e-6, "weights must sum to 1");
+        assert!((w[0] - 0.625).abs() < 1e-6);
+        assert!((w[1] - 0.25).abs() < 1e-6);
+        assert!((w[2] - 0.125).abs() < 1e-6);
+
+        // billow_fbm is a convex combination of three billow values in [0, 1].
+        let uvw = [0.37, 0.52, 0.81];
+        let v = billow_fbm(uvw, 8, 0x1234_5678);
+        assert!(v >= 0.0 && v <= 1.0, "billow_fbm({uvw:?}, 8, _) = {v}");
     }
 }
