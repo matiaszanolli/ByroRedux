@@ -409,8 +409,7 @@ fn expand_game_profile_args_from(
         },
     };
     // `--games-root` CLI wins; else the config `[defaults].games_root`.
-    let games_root_cli =
-        parse_string_arg(&args, "--games-root").or_else(|| defaults.games_root.clone());
+    let cli_games_root = parse_string_arg(&args, "--games-root");
 
     // Strip the two new flags + their values from the returned
     // args; downstream code doesn't recognise them.
@@ -433,7 +432,10 @@ fn expand_game_profile_args_from(
         }
     };
 
-    let games_root = crate::game_profiles::resolve_games_root(games_root_cli.as_deref());
+    let games_root = crate::game_profiles::resolve_launch_games_root(
+        cli_games_root.as_deref(),
+        defaults,
+    );
     let data_dir = crate::game_profiles::resolve_profile_root(&entry, &games_root);
 
     if data_dir.as_os_str().is_empty() {

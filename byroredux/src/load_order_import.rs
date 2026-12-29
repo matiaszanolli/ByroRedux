@@ -64,7 +64,9 @@ pub(crate) fn run(args: &[String]) -> anyhow::Result<()> {
         // `--game` was consumed by the profile expander; read it from the command line as typed.
         let typed: Vec<String> = std::env::args().collect();
         let key = parse_string_arg(&typed, "--game");
-        let profile_dir = |profile: &str| profile_data_dir(profile, parse_string_arg(&typed, "--games-root").as_deref());
+        let defaults = crate::game_profiles::load_launch_defaults();
+        let typed_games_root = parse_string_arg(&typed, "--games-root");
+        let profile_dir = |profile: &str| profile_data_dir(profile, typed_games_root.as_deref(), &defaults);
         write_request(Path::new(&path), &imported, &given, &profile_name(&sources), key.as_deref(), &data_dir, &profile_dir)?;
         println!("load-order import: wrote [mods] to {path}; launch with --boot {path}");
     }
@@ -145,12 +147,29 @@ fn write_request(
     Ok(())
 }
 
-/// The Data directory profile `key` resolves to, as `--game` would resolve it (`games_root` is a typed
-/// `--games-root`). `None` for a key the registry does not hold.
-fn profile_data_dir(key: &str, games_root: Option<&str>) -> Option<PathBuf> {
+/// The Data directory profile `key` resolves to, as `--game` would resolve it: `games_root` is a typed
+/// `--games-root` and `defaults` supplies `[defaults].games_root` before the environment/default tiers.
+/// `None` for a key the registry does not hold.
+fn profile_data_dir(
+    key: &str,
+    games_root: Option<&str>,
+    defaults: &byroredux_game_detect::profiles::LaunchDefaults,
+) -> Option<PathBuf> {
     let registry = crate::game_profiles::load_default();
+    profile_data_dir_from(key, games_root, defaults, &registry)
+}
+
+/// [`profile_data_dir`] with the registry handed in, so tests can pin the games-root tiers without
+/// reading the machine's profiles file (#8055).
+fn profile_data_dir_from(
+    key: &str,
+    games_root: Option<&str>,
+    defaults: &byroredux_game_detect::profiles::LaunchDefaults,
+    registry: &byroredux_core::ecs::GameProfileRegistry,
+) -> Option<PathBuf> {
     let entry = registry.get(key).or_else(|| registry.get(&key.to_ascii_lowercase()))?;
-    let dir = crate::game_profiles::resolve_profile_root(entry, &crate::game_profiles::resolve_games_root(games_root));
+    let root = crate::game_profiles::resolve_launch_games_root(games_root, defaults);
+    let dir = crate::game_profiles::resolve_profile_root(entry, &root);
     (!dir.as_os_str().is_empty()).then_some(dir)
 }
 
@@ -187,6 +206,39 @@ mod tests {
     /// A profile registry that holds nothing.
     fn no_profiles(_: &str) -> Option<PathBuf> {
         None
+    }
+
+    /// #8055 — the no-`--game` ownership check resolves the stored profile through the same
+    /// games-root tiers as `--game`: `--games-root` first, then `[defaults].games_root`.
+    #[test]
+    fn the_stored_profile_resolves_through_the_config_default_games_root() {
+        use std::collections::BTreeMap;
+
+        let registry = byroredux_core::ecs::GameProfileRegistry::new(BTreeMap::from([(
+            "skyrim_se".to_owned(),
+            byroredux_core::ecs::GameProfileEntry {
+                name: "Skyrim Special Edition".into(),
+                subdir: "Skyrim Special Edition/Data".into(),
+                ..Default::default()
+            },
+        )]));
+        let defaults = byroredux_game_detect::profiles::LaunchDefaults {
+            games_root: Some("/config/games".to_owned()),
+            ..Default::default()
+        };
+        assert_eq!(
+            profile_data_dir_from("skyrim_se", None, &defaults, &registry),
+            Some(PathBuf::from("/config/games/Skyrim Special Edition/Data"))
+        );
+        assert_eq!(
+            profile_data_dir_from("skyrim_se", Some("/cli/games"), &defaults, &registry),
+            Some(PathBuf::from("/cli/games/Skyrim Special Edition/Data")),
+            "--games-root wins over [defaults].games_root"
+        );
+        assert_eq!(
+            profile_data_dir_from("missing", None, &defaults, &registry),
+            None
+        );
     }
 
     fn imported() -> ImportedProfile {

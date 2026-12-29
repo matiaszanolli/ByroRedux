@@ -545,7 +545,7 @@ fn installed_games(world: &World) -> Vec<InstalledGame> {
         return Vec::new();
     };
     let defaults = crate::game_profiles::load_launch_defaults();
-    let games_root = crate::game_profiles::resolve_games_root(defaults.games_root.as_deref());
+    let games_root = crate::game_profiles::resolve_launch_games_root(None, &defaults);
     let mut games: Vec<InstalledGame> = registry
         .iter()
         .filter_map(|(key, entry)| {
