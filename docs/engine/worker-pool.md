@@ -1,6 +1,6 @@
 # Engine Worker Pool — design
 
-**Status**: DRAFT (2026-12-07); Phases 1 to 4 built. Phase 0 deliverable of the [Engine Worker Pool PRD](../prd/worker-pool.md)
+**Status**: SHIPPED (2026-12-07); Phases 1 to 4 built. Phase 0 deliverable of the [Engine Worker Pool PRD](../prd/worker-pool.md)
 (#7790). It owns the *how* of WKP-POOL, WKP-PRIO, WKP-RES, WKP-DEL and WKP-OBS; the PRD owns the promise.
 The sites it replaces are in the [census](worker-pool-census.md). Phase 1 (#7792) built the pool and its
 first kind. §14 to §17 record each phase and where the build differs from this text. Every "today" in §1 to

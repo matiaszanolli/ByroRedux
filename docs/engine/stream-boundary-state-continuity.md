@@ -1,10 +1,6 @@
 # Stream-boundary state continuity
 
-**Status**: PROPOSED (2026-08-23). No code lands from this document by
-itself — it's the design authority EX-16 item 4 (#2372) and EX-14/15 item
-C2's "reconcile instead of re-spawning" half (#2369) were both correctly
-flagged-but-not-attempted for, per `docs/engine/exterior-readiness-plan.md`'s
-own investigation notes for each.
+**Status**: BUILT (2026-12-09). Design authority EX-16 item 4 (#2372) and EX-14/15 item C2's "reconcile instead of re-spawning" half (#2369) are both implemented in `byroredux/src/cell_loader/stream_snapshot.rs` (1 389 lines) and a dozen `Fix #` commits through #7857 (2026-12-09).
 
 ## 1. The one problem, two populations
 
