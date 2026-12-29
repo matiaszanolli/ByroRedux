@@ -11,7 +11,7 @@
 //!
 //! ## Resource layout
 //!
-//! - **indirect_history[frame]** (RGBA16F, STORAGE|SAMPLED, per frame-in-flight):
+//! - **indirect_history[frame]** (RGBA32F, STORAGE|SAMPLED, per frame-in-flight):
 //!   the accumulated demodulated indirect light. Read as history by the
 //!   NEXT frame, written by the CURRENT frame, sampled by composite.
 //! - **moments_history[frame]** (RGBA16F, STORAGE|SAMPLED, per frame-in-flight):
@@ -39,7 +39,7 @@
 //! | 3       | prev mesh_id        | usampler2D (G-buffer prev) |
 //! | 4       | prev indirect hist  | sampler2D (this module)    |
 //! | 5       | prev moments hist   | sampler2D (this module)    |
-//! | 6       | out indirect        | image2D (r11f_g11f_b10f, storage) |
+//! | 6       | out indirect        | image2D (rgba32f, storage) |
 //! | 7       | out moments         | image2D (rgba16f, storage) |
 //! | 8       | SvgfTemporalParams  | uniform buffer             |
 //! | 9       | curr normal         | sampler2D (RG16_SNORM oct) |
@@ -124,12 +124,18 @@ struct AtrousPush {
 // `name_diverging_glsl_rust_mirrors_stay_in_lockstep`).
 unsafe impl super::buffer::NoUninit for AtrousPush {}
 
-/// Accumulated indirect light format, shared by the history and the à-trous
-/// ping-pong pair. RGBA16F since #8014 (the earlier B10G11R11 / r11f_g11f_b10f
-/// choice from #275 could not hold a 1/256 accumulation step and darkened a
-/// parked image — B10G11R11 is the raw_indirect G-buffer format only, not the
-/// history format).
-const INDIRECT_HIST_FORMAT: vk::Format = vk::Format::R16G16B16A16_SFLOAT;
+/// Accumulated indirect-light history format. #8014 moved this from
+/// B10G11R11 to RGBA16F and then to R32G32B32A32_SFLOAT: the parked
+/// progressive accumulator blends by `alpha = 1/(histAge+1)` down to 1/256,
+/// and even a round-to-nearest 10-bit-mantissa store cannot hold that step
+/// without rounding the converged mean ~2.4 % low by frame 2048 (measured on
+/// Cornell; B10G11R11 was ~17 % low). B10G11R11 remains only the raw_indirect
+/// G-buffer format, not the history format.
+const INDIRECT_HIST_FORMAT: vk::Format = vk::Format::R32G32B32A32_SFLOAT;
+/// À-trous ping-pong colour format, separate from the temporal history: the
+/// spatial filter is a per-frame weighted average with no 1/N accumulation,
+/// so RGBA16F is sufficient and keeps the pair at half the history's width.
+const ATROUS_COLOR_FORMAT: vk::Format = vk::Format::R16G16B16A16_SFLOAT;
 /// Moments format (μ1, μ2, history_length, unused). Kept as RGBA16F for
 /// precision — luminance² values up to 100+ need 10+ bit mantissa.
 const MOMENTS_HIST_FORMAT: vk::Format = vk::Format::R16G16B16A16_SFLOAT;
@@ -149,7 +155,7 @@ const ATROUS_PING_PONG_IMAGES: u32 = 2;
 /// cannot be added without the ledger moving with it.
 pub(crate) const SVGF_BYTES_PER_PIXEL: u32 = (format_bytes(INDIRECT_HIST_FORMAT) // indirect_history
     + format_bytes(MOMENTS_HIST_FORMAT) // moments_history
-    + ATROUS_PING_PONG_IMAGES * format_bytes(INDIRECT_HIST_FORMAT)) // the à-trous pair
+    + ATROUS_PING_PONG_IMAGES * format_bytes(ATROUS_COLOR_FORMAT)) // the à-trous pair
     * MAX_FRAMES_IN_FLIGHT as u32;
 
 /// Texel size of the formats this pipeline allocates. Billing reads it from the
@@ -157,6 +163,7 @@ pub(crate) const SVGF_BYTES_PER_PIXEL: u32 = (format_bytes(INDIRECT_HIST_FORMAT)
 /// format with no arm fails the build.
 const fn format_bytes(format: vk::Format) -> u32 {
     match format {
+        vk::Format::R32G32B32A32_SFLOAT => 16,
         vk::Format::R16G16B16A16_SFLOAT => 8,
         vk::Format::B10G11R11_UFLOAT_PACK32 => 4,
         _ => panic!("SVGF image format has no byte size"),
@@ -577,7 +584,7 @@ impl SvgfPipeline {
             );
             partial.moments_history.push(mom);
             // À-trous ping-pong colour buffers (2 per frame-in-flight),
-            // same packed format as the indirect history.
+            // RGBA16F: spatial-only, no temporal accumulation.
             for pp in 0..ATROUS_PING_PONG_IMAGES as usize {
                 let at = try_or_cleanup!(
                     partial,
@@ -588,7 +595,7 @@ impl SvgfPipeline {
                         allocator,
                         width,
                         height,
-                        INDIRECT_HIST_FORMAT,
+                        ATROUS_COLOR_FORMAT,
                         &format!("svgf_atrous_{i}_{pp}"),
                     )
                 );
@@ -1349,7 +1356,7 @@ impl SvgfPipeline {
                         allocator,
                         width,
                         height,
-                        INDIRECT_HIST_FORMAT,
+                        ATROUS_COLOR_FORMAT,
                         &format!("svgf_atrous_{i}_{pp}"),
                     )?);
                 }
@@ -1590,15 +1597,17 @@ mod tests {
     /// `indirect_history` + `moments_history` and stopped there, so the
     /// à-trous ping-pong pair `new_inner` allocates in the same per-FIF loop
     /// (2 × RGBA16F) went unledgered — 32 B/px published against 64 B/px
-    /// actual. Fails if an image is added or a format changes, which is the
-    /// point: the doc is the authoritative input to every VRAM decision.
+    /// actual. #8014 then widened the accumulation history to RGBA32F
+    /// (80 B/px total). Fails if an image is added or a format changes, which
+    /// is the point: the doc is the authoritative input to every VRAM
+    /// decision.
     #[test]
     fn bytes_per_pixel_matches_documented_memory_budget() {
-        assert_eq!(SVGF_BYTES_PER_PIXEL, 64);
+        assert_eq!(SVGF_BYTES_PER_PIXEL, 80);
         for (w, h, expected_mb) in [
-            (1920u32, 1080u32, 132.7),
-            (2560, 1440, 235.9),
-            (3840, 2160, 530.8),
+            (1920u32, 1080u32, 165.9),
+            (2560, 1440, 294.9),
+            (3840, 2160, 663.6),
         ] {
             let mb = svgf_megabytes(w, h);
             assert!(

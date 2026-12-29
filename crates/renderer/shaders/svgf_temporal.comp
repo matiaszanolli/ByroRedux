@@ -39,7 +39,12 @@ layout(set = 0, binding = 4) uniform sampler2D prevIndirectHistTex;
 layout(set = 0, binding = 5) uniform sampler2D prevMomentsHistTex;
 
 // ── Current-frame SVGF outputs (writes) ──
-layout(set = 0, binding = 6, rgba16f) uniform writeonly image2D outIndirect;
+// #8014 — the temporal history is R32G32B32A32_SFLOAT (rgba32f), not RGBA16F:
+// in the parked progressive state alpha falls to 1/256, and a 10-bit-mantissa
+// store rounds the 1/N step, drifting the converged indirect light ~2.4 % low
+// by frame 2048 on Cornell. A 32-bit float history holds the 1/256 update.
+// The à-trous ping-pong pair stays RGBA16F (spatial-only, no accumulation).
+layout(set = 0, binding = 6, rgba32f) uniform writeonly image2D outIndirect;
 layout(set = 0, binding = 7, rgba16f) uniform writeonly image2D outMoments;
 
 layout(set = 0, binding = 8) uniform SvgfTemporalParams {
