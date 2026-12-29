@@ -10,6 +10,8 @@
 
 use super::*;
 use byroredux_core::form_id::FormId;
+use byroredux_core::string::FixedString;
+use byroredux_plugin::esm::cell::TextureSet;
 use crate::cell_loader::load_order::LoadOrder;
 
 fn quest_reference_form_id(world: &World, reference: u32, load_order: &LoadOrder) -> FormId {
@@ -472,6 +474,35 @@ fn note_model_not_found(accum: &mut RefLoadAccum, kind: &str, model_path: &str) 
     }
 }
 
+/// #8106 — resolve base-object MODS alternate-texture entries against
+/// `index.texture_sets` so the TXST's texture slots can replace each named
+/// shape's authored textures at the Material boundary. Returns `None` when
+/// the base carries no MODS entries or none of their TXSTs are loaded.
+fn resolve_mods_overrides(
+    world: &World,
+    index: &byroredux_plugin::esm::cell::EsmCellIndex,
+    alternate_textures: &[byroredux_plugin::esm::cell::AlternateTexture],
+) -> Option<Vec<(FixedString, TextureSet)>> {
+    if alternate_textures.is_empty() {
+        return None;
+    }
+    let mut pool = world.resource_mut::<byroredux_core::string::StringPool>();
+    let mut resolved = Vec::with_capacity(alternate_textures.len());
+    for alt in alternate_textures {
+        let Some(txst) = index.texture_sets.get(&alt.txst_form_id) else {
+            continue;
+        };
+        let name = pool.intern(alt.shape_name.as_str());
+        resolved.push((name, txst.clone()));
+    }
+    drop(pool);
+    if resolved.is_empty() {
+        None
+    } else {
+        Some(resolved)
+    }
+}
+
 /// Dispatch one synthetic child placement (SCOL/PKIN-expanded or the lone
 /// default) by record kind — NPC actor, invisible trigger volume, light-only
 /// LIGH, marker/FX skip, or the main static-mesh spawn — accumulating its
@@ -910,6 +941,11 @@ pub(super) fn spawn_synth_child(
         .as_ref()
         .map(|ld| crate::light_translate::translate_light(ld, game, ref_rot))
         .unwrap_or_default();
+    // #8106 — resolve base-object MODS alternate-texture entries against
+    // `index.texture_sets` so the TXST's texture slots can replace each
+    // named shape's authored textures at the Material boundary.
+    let mods_overrides = resolve_mods_overrides(world, index, &stat.alternate_textures);
+    let mods_overrides_ref = mods_overrides.as_deref();
     let (placement_root, count, spawn_stats) = spawn_placed_instances(
         world,
         ctx,
@@ -940,6 +976,7 @@ pub(super) fn spawn_synth_child(
             .map(|ld| crate::light_translate::canonical_light_falloff_exponent(game, ld.falloff_exponent))
             .unwrap_or(1.0),
         refr_overlay.as_ref(),
+        mods_overrides_ref,
         clip_handle,
         stat.record_type.render_layer(),
         Some(cache_key.as_str()),

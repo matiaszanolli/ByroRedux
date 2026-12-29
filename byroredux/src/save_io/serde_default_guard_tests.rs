@@ -1445,7 +1445,7 @@ fn saved_type_shape_changes_require_format_major_bump() {
     // from the hashed text gives back the previous value exactly.
     // #7857 — v162: `StreamStateSnapshots` (and its `ActorStreamSnapshot` rows) joined the saved registry as a NEW
     // resource column, refreshed WITH the major bump above.
-    const BASELINE_SHAPE_FINGERPRINT: u64 = 0x0a81_85cb_02f7_77b8;
+    const BASELINE_SHAPE_FINGERPRINT: u64 = 0x15b5_5e1d_83f0_1a06;
     // #6715 — refreshed WITHOUT a major bump: `CurrentCellContext` and
     // `CurrentExteriorContext` moved from `cell_loader/transition.rs` to
     // `components/indices.rs`, and each shape string is keyed by its file path.

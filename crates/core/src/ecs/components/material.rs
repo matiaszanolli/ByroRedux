@@ -126,6 +126,11 @@ pub struct Material {
     pub specular_authored: bool,
     /// Specular intensity multiplier.
     pub specular_strength: f32,
+    /// TXST `DNAM` bit 0 (NoSpecular) from an applied MODS alternate-texture
+    /// entry (#8106). Captured at the ESM → Material boundary; what it does
+    /// to specular strength still needs a source, so the field is recorded
+    /// but not yet acted on by the shader pipeline.
+    pub no_specular: bool,
     /// Diffuse tint (RGB, linear) from `NiMaterialProperty.diffuse`.
     /// Multiplied into the sampled albedo by the fragment shader.
     /// Default `[1.0; 3]` (no tint) for meshes without an
@@ -741,6 +746,7 @@ impl Default for Material {
             // specular color yet.
             specular_authored: false,
             specular_strength: 1.0,
+            no_specular: false,
             diffuse_color: [1.0, 1.0, 1.0],
             ambient_color: [1.0, 1.0, 1.0],
             glossiness: 80.0,

@@ -78,10 +78,18 @@ pub(super) fn resolve_mesh_paths_with_pre_merge(
     imported: &[byroredux_nif::import::ImportedMesh],
     pre_merge: &[Option<byroredux_nif::import::ImportedMaterial>],
     refr_overlay: Option<&RefrTextureOverlay>,
+    // #8106 — base-object MODS alternate-texture overrides: each entry pairs
+    // a shape name (matched against `mesh.name`) with a TXST whose texture
+    // slots replace that shape's authored textures.
+    mods_overrides: Option<&[(byroredux_core::string::FixedString, TextureSet)]>,
     mut mat_provider: Option<&mut MaterialProvider>,
     tex_provider: Option<&crate::asset_provider::TextureProvider>,
 ) -> Vec<ResolvedMeshPaths> {
     let ov = refr_overlay;
+    // #8106 — MODS alternate-texture entries (shape_name → TXST) resolved by
+    // the caller. Per-mesh lookup is a linear scan; the entry count per base
+    // record is small (single digits to low dozens).
+    let mods = mods_overrides;
     let mut pool = world.resource_mut::<byroredux_core::string::StringPool>();
     imported
         .iter()
@@ -241,11 +249,58 @@ pub(super) fn resolve_mesh_paths_with_pre_merge(
                             MaterialTextureSource::Absent
                         }
                     });
+            // #8106 — resolve the MODS alternate-texture entry for this
+            // shape's name, if any. The TXST's texture slots override the
+            // NIF-authored textures but lose to a REFR-level overlay.
+            let mods_entry = mesh
+                .name
+                .as_deref()
+                .and_then(|name| {
+                    let name_sym = pool.intern(name);
+                    mods.and_then(|mods| {
+                        mods.iter()
+                            .find(|(n, _)| *n == name_sym)
+                            .map(|(_, txst)| txst)
+                    })
+                });
+            // #8106 — pre-intern MODS texture paths so the resolve closure
+            // only needs immutable pool access.
+            let mods_paths = [
+                mods_entry.and_then(|t| t.diffuse.as_deref()).map(|p| pool.intern(p)),
+                mods_entry.and_then(|t| t.normal.as_deref()).map(|p| pool.intern(p)),
+                mods_entry.and_then(|t| t.glow.as_deref()).map(|p| pool.intern(p)),
+                mods_entry.and_then(|t| t.height.as_deref()).map(|p| pool.intern(p)),
+                mods_entry.and_then(|t| t.env.as_deref()).map(|p| pool.intern(p)),
+                mods_entry.and_then(|t| t.env_mask.as_deref()).map(|p| pool.intern(p)),
+                mods_entry.and_then(|t| t.inner.as_deref()).map(|p| pool.intern(p)),
+                mods_entry.and_then(|t| t.specular.as_deref()).map(|p| pool.intern(p)),
+                mods_entry.and_then(|t| t.wrinkle.as_deref()).map(|p| pool.intern(p)),
+            ];
+            let mods_path = |role: TextureRole| -> Option<FixedString> {
+                match role {
+                    TextureRole::BaseColor => mods_paths[0],
+                    TextureRole::Normal => mods_paths[1],
+                    TextureRole::Emissive => mods_paths[2],
+                    TextureRole::Height => mods_paths[3],
+                    TextureRole::Environment => mods_paths[4],
+                    TextureRole::EnvironmentMask => mods_paths[5],
+                    TextureRole::InnerLayer => mods_paths[6],
+                    TextureRole::Specular => mods_paths[7],
+                    TextureRole::Wrinkle => mods_paths[8],
+                    _ => None,
+                }
+            };
             let resolve_effective =
                 |override_path: Option<FixedString>,
+                 mods_path: Option<FixedString>,
                  mesh_path: Option<FixedString>,
                  mesh_source: MaterialTextureSource| {
                     if let Some(path) = override_path {
+                        (
+                            resolve_to_owned(&pool, Some(path)),
+                            MaterialTextureSource::MaterialSwap,
+                        )
+                    } else if let Some(path) = mods_path {
                         (
                             resolve_to_owned(&pool, Some(path)),
                             MaterialTextureSource::MaterialSwap,
@@ -275,6 +330,7 @@ pub(super) fn resolve_mesh_paths_with_pre_merge(
             let source_base_color = textures.base_color.clone();
             (textures.base_color, sources.base_color) = resolve_effective(
                 ov.and_then(|o| o.diffuse),
+                mods_path(TextureRole::BaseColor),
                 material.textures.base_color,
                 sources.base_color,
             );
@@ -300,6 +356,7 @@ pub(super) fn resolve_mesh_paths_with_pre_merge(
             // sibling still gets it.
             (textures.normal, sources.normal) = resolve_effective(
                 ov.and_then(|o| o.normal),
+                mods_path(TextureRole::Normal),
                 material.textures.normal,
                 sources.normal,
             );
@@ -343,11 +400,13 @@ pub(super) fn resolve_mesh_paths_with_pre_merge(
 
             (textures.emissive, sources.emissive) = resolve_effective(
                 ov.and_then(|o| o.bgsm_emissive),
+                mods_path(TextureRole::Emissive),
                 material.textures.emissive,
                 sources.emissive,
             );
             (textures.height, sources.height) = resolve_effective(
                 ov.and_then(|o| o.bgsm_height),
+                mods_path(TextureRole::Height),
                 material.textures.height,
                 sources.height,
             );
@@ -372,6 +431,7 @@ pub(super) fn resolve_mesh_paths_with_pre_merge(
             }
             (textures.greyscale_lut, sources.greyscale_lut) = resolve_effective(
                 ov.and_then(|o| o.bgsm_greyscale_lut),
+                mods_path(TextureRole::GreyscaleLut),
                 material.textures.greyscale_lut,
                 sources.greyscale_lut,
             );
@@ -379,11 +439,13 @@ pub(super) fn resolve_mesh_paths_with_pre_merge(
             // standalone specular-colour map (#3234); each keeps its own role.
             (textures.smooth_spec, sources.smooth_spec) = resolve_effective(
                 ov.and_then(|o| o.smooth_spec),
+                mods_path(TextureRole::SmoothSpec),
                 material.textures.smooth_spec,
                 sources.smooth_spec,
             );
             (textures.environment, sources.environment) = resolve_effective(
                 ov.and_then(|o| pick(4, o.env, TextureRole::Environment)),
+                mods_path(TextureRole::Environment),
                 material.textures.environment,
                 sources.environment,
             );
@@ -392,16 +454,19 @@ pub(super) fn resolve_mesh_paths_with_pre_merge(
             // reach `Wrinkle` through a slot-5 pick that served `XTXR`).
             (textures.environment_mask, sources.environment_mask) = resolve_effective(
                 ov.and_then(|o| pick(5, o.env_mask, TextureRole::EnvironmentMask)),
+                mods_path(TextureRole::EnvironmentMask),
                 material.textures.environment_mask,
                 sources.environment_mask,
             );
             (textures.inner_layer, sources.inner_layer) = resolve_effective(
                 ov.and_then(|o| o.bgsm_inner_layer),
+                mods_path(TextureRole::InnerLayer),
                 material.textures.inner_layer,
                 sources.inner_layer,
             );
             (textures.specular, sources.specular) = resolve_effective(
                 ov.and_then(|o| o.external_specular),
+                mods_path(TextureRole::Specular),
                 material.textures.specular,
                 sources.specular,
             );
@@ -410,16 +475,19 @@ pub(super) fn resolve_mesh_paths_with_pre_merge(
             // straight from the material's own fields (#2594).
             (textures.wrinkle, sources.wrinkle) = resolve_effective(
                 ov.and_then(|o| o.wrinkle),
+                mods_path(TextureRole::Wrinkle),
                 material.textures.wrinkle,
                 sources.wrinkle,
             );
             (textures.lighting, sources.lighting) = resolve_effective(
                 ov.and_then(|o| o.lighting),
+                mods_path(TextureRole::LightingMask),
                 material.textures.lighting,
                 sources.lighting,
             );
             (textures.flow, sources.flow) = resolve_effective(
                 ov.and_then(|o| o.flow),
+                mods_path(TextureRole::BackLighting),
                 material.textures.flow,
                 sources.flow,
             );
@@ -1502,6 +1570,7 @@ mod tests {
             imported,
             &[],
             refr_overlay,
+            None,
             mat_provider,
             tex_provider,
         )
@@ -2243,6 +2312,7 @@ mod tests {
             std::slice::from_ref(&mesh),
             &pre_merge,
             Some(&overlay),
+            None,
             Some(&mut provider),
             None,
         );
@@ -2336,6 +2406,7 @@ mod tests {
             std::slice::from_ref(&mesh),
             &pre_merge,
             Some(&overlay),
+            None,
             Some(&mut provider),
             None,
         );
@@ -2366,6 +2437,7 @@ mod tests {
             &mut world,
             std::slice::from_ref(&mesh),
             &[Some(mesh.material.clone())],
+            None,
             None,
             None,
             None,

@@ -15,6 +15,7 @@ use byroredux_core::form_id::{FormIdPair, FormIdPool};
 use byroredux_core::math::coord::EXTERIOR_CELL_UNITS;
 use byroredux_core::math::{Quat, Vec3};
 use byroredux_plugin::esm;
+use byroredux_plugin::esm::cell::TextureSet;
 use byroredux_renderer::{MeshUploadSource, SceneMeshUpload, VulkanContext};
 use std::time::{Duration, Instant};
 
@@ -744,6 +745,12 @@ pub(super) fn spawn_placed_instances(
     // Consumed by both the ESM-light fallback and `spawn_nif_lights` (#4938).
     light_falloff_exponent: f32,
     refr_overlay: Option<&RefrTextureOverlay>,
+    // #8106 — base-object MODS alternate-texture overrides, resolved against
+    // `EsmCellIndex.texture_sets` by the caller. Each entry pairs a shape
+    // name (matched against `mesh.name` at spawn time) with a TXST whose
+    // texture slots replace that shape's authored textures. `None` on the
+    // precombined path and on any REFR whose base carries no MODS.
+    mods_overrides: Option<&[(byroredux_core::string::FixedString, esm::cell::TextureSet)]>,
     clip_handle: Option<u32>,
     // #renderlayer — base content-class derived from the REFR's base
     // record type via `RecordType::render_layer()`. Per-mesh
@@ -920,6 +927,7 @@ pub(super) fn spawn_placed_instances(
         imported,
         &cached.pre_merge_materials,
         refr_overlay,
+        mods_overrides,
         mat_provider,
         Some(tex_provider),
     );

@@ -1047,6 +1047,7 @@ mod tests {
                 visible_when_distant: false,
                 destruction: None,
                 door: None,
+                alternate_textures: Vec::new(),
             },
         );
         let (_, verdict) = first_backend_load_screen(&index).unwrap();

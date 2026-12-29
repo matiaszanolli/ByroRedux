@@ -2949,6 +2949,7 @@ mod tests {
             visible_when_distant: false,
             destruction: None,
             door: None,
+            alternate_textures: Vec::new(),
         };
         let cell = |form_id, is_interior| CellData { form_id, is_interior, ..Default::default() };
 
@@ -3236,6 +3237,7 @@ mod tests {
                 visible_when_distant: false,
                 destruction: None,
                 door: None,
+                alternate_textures: Vec::new(),
             },
         );
 
@@ -3269,6 +3271,7 @@ mod tests {
                 visible_when_distant: false,
                 destruction: None,
                 door: None,
+                alternate_textures: Vec::new(),
             },
         );
         assert!(idx.base_record_script_instance(PLAIN).is_none());
@@ -3309,6 +3312,7 @@ mod tests {
                 visible_when_distant: false,
                 destruction: None,
                 door: None,
+                alternate_textures: Vec::new(),
             },
         );
 
@@ -3346,6 +3350,7 @@ mod tests {
                 visible_when_distant: false,
                 destruction: None,
                 door: None,
+                alternate_textures: Vec::new(),
             },
         );
 

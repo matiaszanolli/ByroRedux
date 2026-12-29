@@ -321,6 +321,7 @@ fn expand_pkin_with_cached_scol_child_does_not_recurse() {
             visible_when_distant: false,
             destruction: None,
             door: None,
+            alternate_textures: Vec::new(),
         },
     );
     index.scols.insert(

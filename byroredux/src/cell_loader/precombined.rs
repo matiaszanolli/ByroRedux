@@ -517,6 +517,7 @@ impl PrecombinedSpawnJob {
                     1.0,
                     None,
                     None,
+                    None,
                     RenderLayer::Architecture,
                     Some(&path),
                     None,

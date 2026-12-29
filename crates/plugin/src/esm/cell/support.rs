@@ -70,6 +70,7 @@ pub(crate) fn build_static_object_from_subs(
     let mut destruction: Option<DestructionData> = None;
     let is_door = record_type == b"DOOR";
     let mut door = is_door.then(DoorData::default);
+    let mut alternate_textures: Vec<AlternateTexture> = Vec::new();
 
     for sub in subs {
         match &sub.sub_type {
@@ -176,6 +177,32 @@ pub(crate) fn build_static_object_from_subs(
                     crate::esm::sub_reader::SubReader::new(&sub.data).u32_or_default(),
                     remap,
                 );
+            }
+            // #8106 — `MODS` / `MO2S` / `MO3S` / `MO4S` Alternate Textures:
+            // a `u32` count, then per entry a length-prefixed 3D shape name,
+            // a TXST FormID and an `i32` 3D index. The TXST's texture slots
+            // replace the named shape's authored textures at the Material
+            // boundary (#8106). TXST FormIDs are master-local and remapped.
+            b"MODS" | b"MO2S" | b"MO3S" | b"MO4S" => {
+                let mut r = crate::esm::sub_reader::SubReader::new(&sub.data);
+                let count = r.u32_or_default() as usize;
+                for _ in 0..count {
+                    let name_len = r.u8_or_default() as usize;
+                    let shape_name = match r.take(name_len) {
+                        Ok(bytes) => String::from_utf8_lossy(bytes).into_owned(),
+                        Err(_) => String::new(),
+                    };
+                    let txst_form_id = super::super::records::common::remap_fid(
+                        r.u32_or_default(),
+                        remap,
+                    );
+                    let shape_index = r.i32_or_default();
+                    alternate_textures.push(AlternateTexture {
+                        shape_name,
+                        txst_form_id,
+                        shape_index,
+                    });
+                }
             }
             b"DATA" if is_ligh && sub.data.len() >= 12 => {
                 let radius =
@@ -458,6 +485,7 @@ pub(crate) fn build_static_object_from_subs(
             visible_when_distant,
             destruction,
             door,
+            alternate_textures,
         })
     } else {
         None
@@ -969,6 +997,7 @@ fn parse_scol_group_inner(
                         visible_when_distant: header.is_visible_when_distant(),
                         destruction: None,
                         door: None,
+                        alternate_textures: Vec::new(),
                     },
                 );
             }
@@ -1055,6 +1084,7 @@ fn parse_pkin_group_inner(
                         visible_when_distant: header.is_visible_when_distant(),
                         destruction: None,
                         door: None,
+                        alternate_textures: Vec::new(),
                     },
                 );
             }
@@ -1142,6 +1172,7 @@ fn parse_movs_group_inner(
                         visible_when_distant: header.is_visible_when_distant(),
                         destruction: None,
                         door: None,
+                        alternate_textures: Vec::new(),
                     },
                 );
             }

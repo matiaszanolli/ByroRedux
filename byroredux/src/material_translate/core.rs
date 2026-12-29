@@ -142,6 +142,9 @@ pub(crate) fn translate_material_with_provenance(
         // authored".
         specular_authored: source.specular_authored,
         specular_strength: source.specular_strength,
+        // #8106 — TXST NoSpecular from MODS alternate textures is applied
+        // at the cell-loader / Material boundary, not during NIF import.
+        no_specular: false,
         diffuse_color: source.diffuse_color,
         ambient_color: source.ambient_color,
         glossiness: source.glossiness,

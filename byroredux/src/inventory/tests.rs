@@ -3847,6 +3847,7 @@ fn a_held_torch_takes_the_left_hand_and_lights_it() {
             visible_when_distant: false,
             destruction: None,
             door: None,
+            alternate_textures: Vec::new(),
         },
     );
     world.insert_resource(crate::cell_loader::LoadedCellIndex(std::sync::Arc::new(index)));

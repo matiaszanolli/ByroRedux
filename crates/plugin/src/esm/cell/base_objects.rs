@@ -226,6 +226,26 @@ pub struct StaticObject {
     pub destruction: Option<DestructionData>,
     /// A `DOOR` record's flags and sounds (PRD door-runtime DRT-REC-001, -002); `None` for every other record.
     pub door: Option<DoorData>,
+    /// `MODS` / `MO2S` / `MO3S` / `MO4S` "Alternate Textures" sub-records: per-shape
+    /// texture overrides authored on base object records (STAT, ARMO, DOOR, ACTI,
+    /// WEAP, ARMA, TERM, HDPT, …). Each entry names a shape in the base mesh and a
+    /// TXST form ID whose texture slots replace that shape's authored textures.
+    /// Parsed at the ESM decoder; resolved against `EsmCellIndex.texture_sets`
+    /// and applied at the cell-loader / Material boundary (#8106).
+    pub alternate_textures: Vec<AlternateTexture>,
+}
+
+/// One `MODS`-family alternate-texture entry: a shape name in the base mesh,
+/// a TXST form ID whose texture slots replace that shape's authored textures,
+/// and the shape's 3D index in the mesh.
+#[derive(Debug, Clone)]
+pub struct AlternateTexture {
+    /// The shape's 3D name as authored in the MODS sub-record.
+    pub shape_name: String,
+    /// The TXST form ID whose texture slots replace this shape's textures.
+    pub txst_form_id: u32,
+    /// The shape's 3D index in the base mesh.
+    pub shape_index: i32,
 }
 
 /// A `DOOR` record's authored data: its `FNAM` flag byte and its three sounds.

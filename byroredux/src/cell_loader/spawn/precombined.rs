@@ -41,6 +41,7 @@ impl PrecombinedPlacement {
             &cached.meshes,
             &cached.pre_merge_materials,
             None,
+            None,
             mat_provider,
             Some(tex_provider),
         );

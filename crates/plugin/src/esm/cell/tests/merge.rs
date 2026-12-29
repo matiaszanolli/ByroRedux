@@ -19,6 +19,7 @@ fn make_static(form_id: u32, model: &str) -> StaticObject {
         visible_when_distant: false,
         destruction: None,
         door: None,
+        alternate_textures: Vec::new(),
     }
 }
 

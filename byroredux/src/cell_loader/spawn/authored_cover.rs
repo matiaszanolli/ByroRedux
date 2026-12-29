@@ -133,6 +133,7 @@ fn spawn_template(
         &cached.meshes,
         &cached.pre_merge_materials,
         None,
+        None,
         Some(mat_provider),
         Some(tex_provider),
     );

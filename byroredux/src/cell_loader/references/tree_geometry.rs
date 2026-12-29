@@ -800,6 +800,7 @@ mod tests {
                 visible_when_distant: false,
                 destruction: None,
                 door: None,
+                alternate_textures: Vec::new(),
             },
         );
         index.trees.insert(0x17fc, record(&[11, 22, 33, 44]));
