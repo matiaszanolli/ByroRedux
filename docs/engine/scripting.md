@@ -2662,9 +2662,12 @@ script locals (an actor can have an object script and several effect scripts tha
 `HasMagicEffect`, `ScriptEffectElapsedSeconds`, the `OnMagicEffectHit` block, and an ability's scripted effects
 (`AddSpell`) use it; so does using a chem — the menu's `Consume` now starts a scripted ingestible's effects (23
 FNV consumables carry one), and `inv.use` / `magic.cast` / `magic.effects` drive and show it from the console. Live:
-using a NukaCola on FNV runs `NukaColaAddCapEffectScript` (`additem caps001 1`) on the player. Not modelled: effect
-archetypes beyond script and value modifier (summons, light, paralysis ...), area and touch/target delivery,
-resistance.
+using a NukaCola on FNV runs `NukaColaAddCapEffectScript` (`additem caps001 1`) on the player. Using a FO3 / FNV chem
+also rolls its addiction (#8145): the GECK *Addiction Formula* reads the authored chance or the `UMON` usage
+monitor's active markers (`fAddictionUsageMonitorThreshold`), composes `Modify Addiction Chance` (hook 23), and a hit
+adds the `ENIT` withdrawal `SpellType::Addiction` spell to `SpellList`, whose constant modifiers are the withdrawal
+effects. Not modelled: effect archetypes beyond script and value modifier (summons, light, paralysis ...), area and
+touch/target delivery, resistance.
 
 **Player cast (design #7078, Phases 1 and 2 built #7079, #7080; the [player-spellcasting PRD](../prd/player-spellcasting.md)).** Phase 1 builds the ready, gate and settle stages; Phase 2 resolves each effect by its range (`crates/scripting/src/player_cast.rs`, `byroredux/src/player_cast.rs`, `crates/core/src/character/spell_cast.rs`); Self lands on the player at the release, Touch on the live actor in the hand's reach (`combat::actor_in_reach`, the melee swing's sweep), Target on whatever the spell's projectile meets (`ActiveProjectiles`, `land_target`), an area is reported ignored; the skill feed is Phase 3. Today only the
 console's `magic.cast`, ObScript `Cast` (`obscript_effects/presentation.rs:37`) and a perk's activate-choice

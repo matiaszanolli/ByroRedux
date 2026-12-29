@@ -41,10 +41,28 @@ pub(crate) struct GatedCastEffect {
     pub hostile: bool,
 }
 
+/// #8145 — how an ingestible can addict its user (FO3 / FNV `ENIT` *Withdrawal Effect* + *Addiction
+/// Chance*, with the `UMON` usage monitor when its effect list carries the hard-coded one).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct AddictionRule {
+    /// The authored `ENIT` *Addiction Chance*, a fraction (`0.1` = 10%), used when the item has no UMON.
+    pub(crate) chance: f32,
+    /// The `SPEL` the user carries while addicted (`SpellType::Addiction`; its constant modifiers are
+    /// the withdrawal effects).
+    pub(crate) withdrawal: u32,
+    /// The item authors a `UMON` effect: its authored chance is ignored and the usage-monitor formula
+    /// runs instead (GECK wiki *Addiction Formula*).
+    pub(crate) usage_monitor: bool,
+    /// The `UMON` effect's per-use magnitude (Jet's 30, for example), when `usage_monitor` is set.
+    pub(crate) usage_magnitude: f32,
+}
+
 /// `MGEF` DATA flag *Hostile* (xEdit `wbDefinitionsFNV` / `FO3` `MGEF` flags, bit 0).
 const MGEF_FLAG_HOSTILE: u32 = 0x1;
 /// The `ALCH` equip type *Chems* (GECK *Equip Type*).
 const EQUIP_TYPE_CHEMS: u32 = 10;
+/// GECK wiki *UMON*: the default `fAddictionUsageMonitorThreshold`.
+const DEFAULT_ADDICTION_USAGE_THRESHOLD: f32 = 70.0;
 /// Pack Rat: "Items with a weight of 2 or less weigh half as much for you" (the FNV perk's description).
 const LIGHT_ITEM_MAX_WEIGHT: f32 = 2.0;
 const LIGHT_ITEM_WEIGHT_MULT: f32 = 0.5;
@@ -61,6 +79,11 @@ pub(crate) struct InventoryCatalog {
     pub(super) containers: rustc_hash::FxHashSet<u32>,
     /// FO3 / FNV ingestibles of equip type *Chems*, for *Modify Positive Chem Duration*.
     pub(super) chems: rustc_hash::FxHashSet<u32>,
+    /// #8145 — FO3 / FNV ingestibles with both an addiction chance and a withdrawal spell.
+    pub(super) addictions: FxHashMap<u32, AddictionRule>,
+    /// #8145 — `fAddictionUsageMonitorThreshold` (GECK default 70.0): the UMON usage value the
+    /// addiction formula starts counting from.
+    pub(super) addiction_usage_threshold: f32,
     /// FO3 / FNV `RadiationRads`: the value a consumed item's radiation damages.
     pub(super) radiation_value: Option<u32>,
     /// #4699 — the Player `NPC_` base (`player_npc_form_id`): the identity
@@ -535,10 +558,12 @@ fn build_player_character_template_as(index: &EsmIndex, race: Option<u32>) -> Pl
 /// The effects an ingestible starts on its user through the caster runtime: every authored effect of
 /// an item the restoration plan does not cover, or only the scripted ones of an item it does (`planned`).
 /// `None` refuses the whole item (#6229), with the restoration plan's all-or-nothing rule: the caster
-/// runtime delivers only to self and plays no poison, addiction or withdrawal, so a header that is not
-/// simple consumption, a touch/target delivery, an area, an effect the runtime does not model, or an
-/// effect-local CTDA that cannot be carried (alias / global / swap-subject flags, a text or extra-data
-/// parameter) makes the item unavailable rather than partial.
+/// runtime delivers only to self and plays no poison, so a header that is not simple consumption, a
+/// touch/target delivery, an area, an effect the runtime does not model (other than the hard-coded
+/// `UMON` usage monitor, #8145), or an effect-local CTDA that cannot be carried (alias / global /
+/// swap-subject flags, a text or extra-data parameter) makes the item unavailable rather than partial.
+/// An addiction needs a valid addiction chance and a withdrawal spell when it authors one (#8145);
+/// the roll itself runs in [`byroredux::inventory::actions`].
 ///
 /// #6610 — an effect-local CTDA that CAN be carried is: it travels with its effect
 /// ([`GatedCastEffect`]) and is evaluated when the item is used. Refusing every conditioned effect left
@@ -551,18 +576,36 @@ pub(super) fn caster_effects(
     let ItemKind::Aid {
         authored_effects: Some(authored),
         simple_consumption_header: true,
+        addiction_chance,
+        withdrawal_effect,
         ..
     } = &index.items.get(&form_id)?.kind
     else {
         return None;
     };
+    if !addiction_chance.is_finite() || *addiction_chance < 0.0 {
+        return None;
+    }
+    if let Some(withdrawal) = withdrawal_effect
+        && *addiction_chance > 0.0
+    {
+        use byroredux_plugin::esm::records::SpellType;
+        if !index
+            .spells
+            .get(withdrawal)
+            .is_some_and(|spell| spell.spell_type == SpellType::Addiction)
+        {
+            return None;
+        }
+    }
+    let umon = byroredux_scripting::magic_effects::UMON_EFFECT;
     let cast = byroredux_scripting::magic_effects::consumable_cast_effects(index, form_id);
     let mut effects = Vec::new();
     for (entry, effect) in authored.iter().zip(cast) {
-        if planned && effect.script == 0 {
-            continue; // the plan applies it
+        if planned && effect.script == 0 && effect.mgef != umon {
+            continue; // the plan applies it; the usage monitor always starts through the caster
         }
-        if !effect.is_modelled()
+        if (!effect.is_modelled() && effect.mgef != umon)
             || !conditions_are_carriable(entry)
             || entry.delivery.is_some_and(|delivery| delivery != 0)
             || entry.effect.area != 0
@@ -704,6 +747,51 @@ pub(crate) fn install_catalog(world: &mut World, index: &EsmIndex) {
             )
         })
         .collect();
+    // #8145 — the addiction rules for FO3 / FNV ingestibles: the GECK precondition is both a
+    // non-zero Addiction Chance and a Withdrawal Effect spell.
+    let addictions: FxHashMap<u32, AddictionRule> = index
+        .items
+        .iter()
+        .filter_map(|(&form_id, item)| {
+            let ItemKind::Aid {
+                magic_effects,
+                addiction_chance,
+                withdrawal_effect,
+                authored_effects,
+                ..
+            } = &item.kind
+            else {
+                return None;
+            };
+            let withdrawal = (*withdrawal_effect)?;
+            if !addiction_chance.is_finite() || *addiction_chance <= 0.0 {
+                return None;
+            }
+            let usage_magnitude = authored_effects
+                .as_ref()
+                .and_then(|effects| {
+                    effects
+                        .iter()
+                        .find(|entry| entry.effect.effect_form_id == byroredux_scripting::magic_effects::UMON_EFFECT)
+                        .map(|entry| entry.effect.magnitude)
+                })
+                .filter(|magnitude| magnitude.is_finite() && *magnitude >= 0.0);
+            let usage_monitor = magic_effects.contains(&byroredux_scripting::magic_effects::UMON_EFFECT);
+            Some((
+                form_id,
+                AddictionRule {
+                    chance: *addiction_chance,
+                    withdrawal,
+                    usage_monitor,
+                    usage_magnitude: usage_magnitude.unwrap_or(0.0),
+                },
+            ))
+        })
+        .collect();
+    let addiction_usage_threshold = index
+        .game_setting_float("fAddictionUsageMonitorThreshold")
+        .filter(|value| value.is_finite() && *value >= 0.0)
+        .unwrap_or(DEFAULT_ADDICTION_USAGE_THRESHOLD);
     world.insert_resource(InventoryCatalog {
         restorations,
         script_effects,
@@ -719,6 +807,8 @@ pub(crate) fn install_catalog(world: &mut World, index: &EsmIndex) {
             })
             .map(|(&form_id, _)| form_id)
             .collect(),
+        addictions,
+        addiction_usage_threshold,
         radiation_value: index.actor_value_form_id("RadiationRads"),
     });
     world.insert_resource(build_player_template(index));

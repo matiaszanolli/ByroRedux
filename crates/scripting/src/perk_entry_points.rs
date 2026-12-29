@@ -123,6 +123,9 @@ pub mod fnv {
     /// non-zero, another chance will be granted" (GECK *Entry Point*). Vanilla `Infiltrator` authors one
     /// Set-to-1.0 entry here.
     pub const IGNORE_BROKEN_LOCK: u8 = 32;
+    /// `Modify Addiction Chance`: "Run when the player takes a drug; Modifies the chance that the player will
+    /// become addicted" (GECK *Entry Point*). Vanilla `ChemResistant` authors one Multiply-0.5 entry here.
+    pub const MODIFY_ADDICTION_CHANCE: u8 = 23;
 }
 
 /// Skyrim entry-point indices (`wbEntryPointsEnum`, xEdit `wbDefinitionsTES5`).
@@ -249,6 +252,9 @@ pub enum PerkCalculation {
     MineTriggerChance,
     /// The seconds a chem's beneficial effects last on the owner (FO3 / FNV 25).
     ChemDuration,
+    /// The fraction that taking a drug addicts the owner (FO3 / FNV 23), through the GECK *Addiction
+    /// Formula*'s *Modify Addiction Chance* hook.
+    AddictionChance,
     /// The multiplier on the owner's running speed (FNV 42).
     RunSpeed,
     /// The multiplier on the owner's attack rate (FNV 43).
@@ -301,6 +307,7 @@ impl PerkCalculation {
             (Self::CriticalDamage, Fallout3NV) => Some(fnv::CALCULATE_MY_CRITICAL_HIT_DAMAGE),
             (Self::MineTriggerChance, Fallout3NV) => Some(fnv::CALCULATE_MINE_EXPLODE_CHANCE),
             (Self::ChemDuration, Fallout3NV) => Some(fnv::MODIFY_POSITIVE_CHEM_DURATION),
+            (Self::AddictionChance, Fallout3NV) => Some(fnv::MODIFY_ADDICTION_CHANCE),
             (Self::RunSpeed, Fallout3NV) => Some(fnv::MODIFY_RUN_SPEED),
             (Self::AttackSpeed, Fallout3NV) => Some(fnv::MODIFY_ATTACK_SPEED),
             (Self::RadiationConsumed, Fallout3NV) => Some(fnv::MODIFY_RADIATION_CONSUMED),
@@ -943,6 +950,13 @@ pub fn compose_mine_trigger_chance(world: &World, actor: EntityId, mine: EntityI
 /// The seconds one beneficial effect of a chem lasts on `actor`, from the authored `seconds`.
 pub fn compose_chem_duration(world: &World, actor: EntityId, seconds: f32) -> f32 {
     compose_calculation(world, actor, PerkCalculation::ChemDuration, seconds, &[])
+}
+
+/// #8145 — the fraction that taking a drug addicts `actor`: the GECK *Addiction Formula*'s chance
+/// through *Modify Addiction Chance* (FO3 / FNV 23; ChemResistant multiplies it by 0.5). The formula
+/// multiplies the result by 100 for its percentage roll.
+pub fn compose_addiction_chance(world: &World, actor: EntityId, chance: f32) -> f32 {
+    compose_calculation(world, actor, PerkCalculation::AddictionChance, chance, &[])
 }
 
 /// The multiplier `actor`'s perks put on its running speed. 1 without one.

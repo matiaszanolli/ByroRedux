@@ -521,6 +521,9 @@ mod tests {
             ),
             spell(0x21, SpellType::Spell, &[(0x10, 50.0)]),
             spell(0x22, SpellType::Disease, &[(0x13, 10.0)]),
+            // #8145 — an FO3 / FNV withdrawal: SpellType::Addiction is a constant spell whose
+            // detrimental value modifier is the negative withdrawal.
+            spell(0x23, SpellType::Addiction, &[(0x11, 1.0)]),
         ] {
             index.spells.insert(s.form_id, s);
         }
@@ -551,6 +554,16 @@ mod tests {
         );
         let cast = catalog.get(0x21).unwrap();
         assert!(!cast.constant && cast.constant_modifiers.is_empty());
+        let withdrawal = catalog.get(0x23).unwrap();
+        assert!(withdrawal.constant, "an Addiction spell is a constant Actor Effect");
+        assert_eq!(
+            withdrawal.constant_modifiers,
+            vec![ConstantModifier {
+                actor_value: HEALTH,
+                amount: -1.0
+            }],
+            "the detrimental Recover modifier is the withdrawal penalty"
+        );
         assert_eq!(
             catalog.get(0x22).unwrap().constant_modifiers,
             vec![

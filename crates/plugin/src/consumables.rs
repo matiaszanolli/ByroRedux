@@ -4,6 +4,11 @@ use crate::esm::reader::GameKind;
 use crate::esm::records::condition::{ConditionList, ConditionValue, RunOn};
 use crate::esm::records::{EsmIndex, ItemKind};
 
+/// The hard-coded `UMON` ("Usage Monitor") Base Effect FormID: FO3 / FNV ingestibles list it as an
+/// `EFID` with no `MGEF` record behind it, carrying the per-use UMON value as its magnitude and its
+/// lifetime as its duration (GECK wiki *UMON*; `fAddictionUsageMonitorThreshold` pairs with it).
+pub const UMON_EFFECT: u32 = 0x0000_014F;
+
 /// GECK body-condition actor values (base 100), not display limb names.
 pub const BODY_CONDITION_VALUES: [&str; 7] = [
     "PerceptionCondition",
@@ -86,6 +91,11 @@ pub fn restoration_plan(index: &EsmIndex, form_id: u32) -> Option<Vec<Conditiona
     };
     let mut plan = Vec::new();
     for entry in effects {
+        // The hard-coded usage monitor is not a restoration effect; the consumable runtime starts it
+        // for the addiction formula (#8145).
+        if entry.effect.effect_form_id == UMON_EFFECT {
+            continue;
+        }
         if entry.delivery.is_some_and(|delivery| delivery != 0)
             || entry.conditions.len() != entry.condition_flags.len()
             || entry.conditions.iter().zip(&entry.condition_flags).any(|(cond, flags)| {
@@ -123,7 +133,7 @@ pub fn restoration_plan(index: &EsmIndex, form_id: u32) -> Option<Vec<Conditiona
             }
         }
     }
-    Some(plan)
+    (!plan.is_empty()).then_some(plan)
 }
 
 fn restoration(
@@ -408,16 +418,14 @@ mod tests {
                     .is_none()
             );
         }
-        for variant in 0..8 {
+        for variant in 0..6 {
             let mut invalid = alch.clone();
             match variant {
                 0 => invalid[2].data.truncate(12), // Skyrim shape is not Fallout
                 1 => invalid[2].data[12] = 1,      // touch
                 2 => invalid[2].data[8] = 1,       // timed
                 3 => invalid[2].data[4] = 1,       // area
-                4 => invalid[0].data[8] = 1,       // withdrawal effect
-                5 => invalid[0].data[12..16].copy_from_slice(&0.1f32.to_le_bytes()),
-                6 => invalid.push(sub(b"CTDA", [])),
+                4 => invalid.push(sub(b"CTDA", [])),
                 _ => invalid.push(sub(b"SCRI", [])),
             }
             assert!(
@@ -431,6 +439,32 @@ mod tests {
                 "variant {variant}"
             );
         }
+        // #8145 — FO3 / FNV addiction fields no longer refuse the header: a withdrawal SPEL and the
+        // addiction chance survive parsing, remapped like every other FormID.
+        let mut addictive = alch.clone();
+        addictive[0].data[8..12].copy_from_slice(&1u32.to_le_bytes());
+        addictive[0].data[12..16].copy_from_slice(&0.1f32.to_le_bytes());
+        let kind = parse_alch_for_game(
+            1,
+            &addictive,
+            index.game,
+            &Some(FormIdRemap::regular(2, vec![0])),
+        )
+        .kind;
+        let ItemKind::Aid {
+            immediate_effects,
+            simple_consumption_header,
+            withdrawal_effect,
+            addiction_chance,
+            ..
+        } = kind
+        else {
+            panic!("aid")
+        };
+        assert!(simple_consumption_header, "withdrawal + chance are supported on FO3 / FNV");
+        assert!(immediate_effects.is_some());
+        assert_eq!(withdrawal_effect, Some(1));
+        assert_eq!(addiction_chance, 0.1);
     }
 
     #[test]

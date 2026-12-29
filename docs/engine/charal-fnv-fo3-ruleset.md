@@ -229,6 +229,33 @@ failed hack locks it out. Infiltrator's *Ignore Broken Lock* (hook 32) and Compu
 (PERK-HOOK-014). The force-lock *chance* stays PENDING and unused: the engine's gate is
 deterministic.
 
+### Chem addiction — the GECK Addiction Formula and UMON (FO3 / FNV)
+
+Sources: GECK wiki *Addiction Formula*, *UMON*, *GetSpellUsageNum*, *Ingestible*,
+*Actor Effect*; xEdit `wbDefinitionsFNV.pas` `ALCH.ENIT`; the vanilla masters'
+`fAddictionUsageMonitorThreshold` (70.0) and the ingested withdrawal `SPEL`s.
+
+An ingestible can addict only when both its *Addiction Chance* and its *Withdrawal Effect*
+(the `ENIT` FormID, a `SPEL` of type *Addiction*) are non-zero. The withdrawal is the
+actor effect the player carries while addicted: `WithdrawalJet` and kin are `SpellType::Addiction` constant spells —
+their `MGEF` value modifiers (Recover, Detrimental) are the withdrawal penalties and last
+until the spell is removed (the GECK's "duration is ignored").
+
+- **No UMON effect** in the ingestible's effects: the base chance is the authored
+  *Addiction Chance* (a fraction, 0.1 = 10%), modified by the *Modify Addiction Chance*
+  perk entry point (hook 23; ChemResistant multiplies it by 0.5).
+- **With UMON** (the hard-coded `UMON` Base Effect, EFID `0x0000014F`, which has no `MGEF`
+  record): each use adds the effect's magnitude (Jet's 30) for its estimated duration
+  (30 h); `GetSpellUsageNum` is the number of active uses times that magnitude. Below
+  `fAddictionUsageMonitorThreshold` (70) no addiction is applied; from there the chance is
+  `(usage - threshold) / 100`, then modified by hook 23. The authored *Addiction Chance*
+  is ignored on this branch.
+- The roll is made on every use while the actor does not already carry the withdrawal
+  spell; a hit adds it to `SpellList` (applying its constant modifiers) and counts the
+  `Times Addicted` misc stat. The GECK adds that a withdrawal's effects are suspended
+  while the actor is under the ingestible that caused it; the engine does not model that
+  suspension, nor the `Cure Addiction` effect archetype (vanilla leaves it unused).
+
 ### Survival skill — consumable effect multiplier (FNV) — LOCKED, fourth skill-chained formula
 
 Source: fandom *Survival (Fallout: New Vegas)*, 2026-07-04. Survival's base value

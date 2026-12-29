@@ -125,6 +125,23 @@ pub fn consumable_cast_effects(index: &EsmIndex, form_id: u32) -> Vec<CastEffect
     effects.iter().map(|entry| cast_effect(index, &entry.effect)).collect()
 }
 
+/// The hard-coded `UMON` ("Usage Monitor") Base Effect FormID FO3 / FNV ingestibles name in an `EFID`
+/// (GECK wiki *UMON*): each use starts one timed active effect, and the GECK *GetSpellUsageNum* value
+/// is those active uses times the effect's magnitude.
+pub const UMON_EFFECT: u32 = byroredux_plugin::consumables::UMON_EFFECT;
+
+/// How many `ingestible` uses are inside their `UMON` duration window on `actor` (each use starts one
+/// active `UMON` effect; the item's `UMON` magnitude times this is `GetSpellUsageNum`).
+pub fn spell_usage_count(world: &World, actor: EntityId, ingestible: u32) -> usize {
+    world.get::<ActiveMagicEffects>(actor).map_or(0, |active| {
+        active
+            .0
+            .iter()
+            .filter(|effect| effect.source == ingestible && effect.mgef == UMON_EFFECT)
+            .count()
+    })
+}
+
 /// An effect that is on an actor. Saved.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "save", derive(serde::Serialize, serde::Deserialize))]

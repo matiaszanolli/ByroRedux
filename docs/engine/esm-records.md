@@ -584,7 +584,7 @@ pub enum ItemKind {
     Book { teaches_skill, skill_bonus, flags },
     Note { note_type, topic_form },
     Ingredient { magic_effects },
-    Aid { magic_effects, addiction_chance },
+    Aid { magic_effects, addiction_chance, withdrawal_effect },
     Key,
     Ammo { damage, dt_mult, spread, casing_form, clip_rounds },
     Armor { biped_flags, dt, dr, health, slot_mask },

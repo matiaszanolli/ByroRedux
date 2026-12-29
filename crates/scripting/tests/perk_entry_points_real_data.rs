@@ -234,6 +234,28 @@ fn vanilla_fnv_ignore_lock_hooks_compose() {
     }
 }
 
+/// #8145 on the real records: ChemResistant's Multiply-0.5 entry on *Modify Addiction Chance* (23)
+/// halves the chance the GECK *Addiction Formula* hands the hook.
+#[test]
+#[ignore = "needs FalloutNV.esm and Fallout3.esm on disk"]
+fn vanilla_fnv_chem_resistant_halves_the_addiction_chance() {
+    for (master, dir) in [("FalloutNV.esm", test_paths::fnv_data_dir()), ("Fallout3.esm", test_paths::fo3_data_dir())] {
+        let Some(index) = master_index(dir.join(master)) else {
+            common::require_or_skip(master, &dir.join(master).display());
+            continue;
+        };
+        let (world, actor) = actor_with(&index, &[(perk_id(&index, "ChemResistant"), 1)]);
+        let chance = byroredux_scripting::perk_entry_points::compose_addiction_chance(&world, actor, 0.2);
+        assert!((chance - 0.1).abs() < 1e-6, "{master}: ChemResistant should halve 20% to 10%, got {chance}");
+        let (bare, actor) = actor_with(&index, &[]);
+        assert_eq!(
+            byroredux_scripting::perk_entry_points::compose_addiction_chance(&bare, actor, 0.2),
+            0.2,
+            "{master}: without the perk"
+        );
+    }
+}
+
 /// PERK-SUB-002 on the real records: each perk does what its description says, with the real weapons.
 #[test]
 #[ignore = "needs FalloutNV.esm on disk"]
@@ -619,7 +641,7 @@ struct HookMetrics {
 /// is Consumed and has no row here fails the measurement rather than being guessed at.
 fn supplied_tabs(dialect: PerkEntryPointDialect, hook: u8) -> usize {
     match (dialect, hook) {
-        (PerkEntryPointDialect::Fallout3NV, 9 | 10 | 20 | 22 | 25 | 31 | 32 | 33 | 42 | 44 | 55) => 0,
+        (PerkEntryPointDialect::Fallout3NV, 9 | 10 | 20 | 22 | 23 | 25 | 31 | 32 | 33 | 42 | 44 | 55) => 0,
         (PerkEntryPointDialect::Fallout3NV, 4 | 21 | 27 | 39 | 40 | 43) => 1,
         (PerkEntryPointDialect::Fallout3NV, 0 | 2 | 8 | 35 | 56 | 58) => 2,
         (PerkEntryPointDialect::Skyrim, 10 | 15) => 0,
@@ -689,8 +711,8 @@ fn hook_metrics(index: &EsmIndex) -> HookMetrics {
 #[ignore = "needs Fallout3.esm, FalloutNV.esm and Skyrim.esm on disk"]
 fn vanilla_hook_coverage_and_fireability() {
     let games = [
-        ("Fallout3.esm", test_paths::fo3_data_dir(), (34, 42, 29, 20, 22)),
-        ("FalloutNV.esm", test_paths::fnv_data_dir(), (98, 143, 91, 53, 53)),
+        ("Fallout3.esm", test_paths::fo3_data_dir(), (35, 42, 30, 20, 22)),
+        ("FalloutNV.esm", test_paths::fnv_data_dir(), (99, 143, 92, 53, 53)),
         ("Skyrim.esm", test_paths::skyrim_se_data_dir(), (123, 449, 114, 10, 66)),
     ];
     let mut wrong = Vec::new();

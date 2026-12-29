@@ -178,8 +178,9 @@ pub(super) fn consume_item(world: &mut World, index: u32, form_id: u32) -> Mutat
         }
         if byroredux_scripting::condition::evaluate(&gated.conditions, world, &context) {
             let mut effect = gated.effect.clone();
-            // *Modify Positive Chem Duration*: a chem's beneficial effects that last.
-            if chem && !gated.hostile && effect.duration > 0.0 {
+            // *Modify Positive Chem Duration*: a chem's beneficial effects that last — not the
+            // hard-coded UMON usage monitor, whose duration is the addiction bookkeeping window.
+            if chem && !gated.hostile && effect.duration > 0.0 && effect.mgef != byroredux_scripting::magic_effects::UMON_EFFECT {
                 effect.duration = chem_seconds(world, player, effect.duration);
             }
             // *Modify Radiation Consumed*: what damages the radiation value is radiation taken in.
@@ -275,15 +276,81 @@ pub(super) fn consume_item(world: &mut World, index: u32, form_id: u32) -> Mutat
             world.insert(player, TimedRestorations { effects: timed });
         }
     }
-    // The scripted (and, where no plan covers it, value) effects the caster runtime keeps running.
+    // The scripted (and, where no plan covers it, value) effects the caster runtime keeps running —
+    // including the hard-coded UMON usage monitor, whose active effects the addiction roll counts.
     if !scripted.is_empty() {
         byroredux_scripting::magic_effects::start_effects(world, player, Some(player), form_id, &scripted, false);
     }
+    let addicted = roll_addiction(world, player, form_id);
     spend_one_from_row(world, player, index);
     crate::notifications::push(world, format!("Used {name}"));
+    if addicted {
+        crate::notifications::push(world, format!("You have become addicted to {name}"));
+    }
     // New Vegas challenges that count items used (`Use an Item`, `Use an Item from a List`).
     byroredux_scripting::challenges::note(world, byroredux_scripting::challenges::ChallengeEvent::ItemUsed { item: form_id });
     MutationResult::Consumed
+}
+
+/// #8145 — roll the authored addiction for `form_id` after the player took it, per the GECK
+/// *Addiction Formula*:
+///
+/// - no roll until the item carries both a non-zero *Addiction Chance* and a *Withdrawal Effect*
+///   (`AddictionRule`), nor once the player already has that withdrawal spell;
+/// - an item with a `UMON` usage monitor adds this use's active effect first, and only from
+///   `fAddictionUsageMonitorThreshold` on is its chance `(usage - threshold) / 100` — its authored
+///   chance is ignored there; an item without one starts from its authored fraction;
+/// - *Modify Addiction Chance* (FO3 / FNV 23) composes over that fraction ([`compose_addiction_chance`]);
+/// - a hit puts the withdrawal `SPEL` on the player's `SpellList` (`magic::add_spell` applies its
+///   constant modifiers as the withdrawal, lasting until the spell is removed) and counts the
+///   `Times Addicted` misc stat (CGTutorial reads it).
+fn roll_addiction(world: &World, player: byroredux_core::ecs::EntityId, form_id: u32) -> bool {
+    let Some((rule, threshold)) = world.try_resource::<InventoryCatalog>().and_then(|catalog| {
+        catalog
+            .addictions
+            .get(&form_id)
+            .copied()
+            .map(|rule| (rule, catalog.addiction_usage_threshold))
+    }) else {
+        return false;
+    };
+    if world
+        .get::<byroredux_scripting::SpellList>(player)
+        .is_some_and(|list| list.0.contains(&rule.withdrawal))
+    {
+        return false;
+    }
+    let base = if rule.usage_monitor {
+        let uses = byroredux_scripting::magic_effects::spell_usage_count(world, player, form_id) as f32;
+        let usage = uses * rule.usage_magnitude;
+        if !usage.is_finite() || usage < threshold {
+            return false;
+        }
+        (usage - threshold) / 100.0
+    } else {
+        rule.chance
+    };
+    let modified = byroredux_scripting::perk_entry_points::compose_addiction_chance(world, player, base);
+    let chance = if modified.is_finite() && modified >= 0.0 { modified } else { base };
+    let roll = {
+        let Some(mut rng) = world.try_resource_mut::<byroredux_scripting::story_manager::StoryManagerRng>() else {
+            return false;
+        };
+        rng.unit_inclusive()
+    };
+    if chance <= 0.0 || (chance < 1.0 && roll >= chance) {
+        return false;
+    }
+    if !byroredux_scripting::magic::add_spell(world, player, rule.withdrawal) {
+        return false;
+    }
+    log::info!(
+        "addiction: {form_id:08X} addicted the player (withdrawal {:08X}, chance {:.1}%)",
+        rule.withdrawal,
+        chance * 100.0
+    );
+    byroredux_scripting::obscript_more::mod_misc_stat(world, "Times Addicted", 1);
+    true
 }
 
 /// How long one beneficial effect of a chem lasts on `player`: the authored `seconds` through its perks.

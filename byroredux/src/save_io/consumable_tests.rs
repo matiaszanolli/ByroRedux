@@ -355,6 +355,7 @@ fn synthetic_index() -> EsmIndex {
             kind: ItemKind::Aid {
                 magic_effects: vec![20],
                 addiction_chance: 0.0,
+                withdrawal_effect: None,
                 authored_effects: Some(vec![
                     byroredux_plugin::esm::records::items::ConsumableEffect {
                         effect: MagicEffectItem {

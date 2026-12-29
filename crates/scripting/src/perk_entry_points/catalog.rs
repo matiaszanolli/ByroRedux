@@ -117,7 +117,7 @@ pub(super) const FALLOUT3_NV_HOOKS: &[Hook] = &[
     Hook { index: 20, name: "Ignore Locked Terminal", state: HookState::Consumed { site: "byroredux/src/lockpick.rs::bypass_of" }, subjects: Some(&[]) },
     Hook { index: 21, name: "Add Leveled List On Death", state: HookState::Consumed { site: "byroredux/src/combat/death.rs::add_death_leveled_lists" }, subjects: Some(&["Target"]) },
     Hook { index: 22, name: "Get Max Carry Weight", state: HookState::Consumed { site: "byroredux/src/encumbrance.rs::encumbrance_system" }, subjects: Some(&[]) },
-    Hook { index: 23, name: "Modify Addiction Chance", state: HookState::Blocked { system: "chem addiction", owner: "#8145" }, subjects: Some(&[]) },
+    Hook { index: 23, name: "Modify Addiction Chance", state: HookState::Consumed { site: "byroredux/src/inventory/actions.rs::roll_addiction" }, subjects: Some(&[]) },
     Hook { index: 24, name: "Modify Addiction Duration", state: HookState::Pending { id: UNCLASSIFIED }, subjects: Some(&[]) },
     Hook { index: 25, name: "Modify Positive Chem Duration", state: HookState::Consumed { site: "byroredux/src/inventory/actions.rs::consume_item" }, subjects: Some(&[]) },
     Hook { index: 26, name: "Adjust Drinking Radiation", state: HookState::Pending { id: UNCLASSIFIED }, subjects: Some(&[]) },

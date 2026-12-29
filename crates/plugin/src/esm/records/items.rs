@@ -163,14 +163,18 @@ pub enum ItemKind {
     Aid {
         magic_effects: Vec<u32>,
         addiction_chance: f32,
+        /// FO3 / FNV `ENIT` *Withdrawal Effect* (xEdit; the GECK's *Addiction*): the `SPEL` the
+        /// actor carries while addicted. `None` when absent or on games without the field.
+        withdrawal_effect: Option<u32>,
         /// Complete unconditional, immediate effects (Skyrim / FO3 / FNV).
         /// None means consumption is unsupported, not an empty potion.
         immediate_effects: Option<Vec<super::misc::MagicEffectItem>>,
         /// Authored effect-local conditions, durations, and delivery, including
         /// chains not yet executable. None means malformed/unsupported layout.
         authored_effects: Option<Vec<ConsumableEffect>>,
-        /// Header permits simple consumption: no attached script, poison,
-        /// addiction or withdrawal. Effect capability must still be checked.
+        /// Header permits simple consumption: no attached script or Skyrim poison;
+        /// FO3 / FNV addiction fields are supported (#8145). Effect capability must
+        /// still be checked.
         simple_consumption_header: bool,
         /// FO3/FNV ENIT Medicine flag: positive effects scale with Medicine.
         medicine: bool,
@@ -1499,6 +1503,7 @@ pub fn parse_alch(
     let mut common = CommonItemFields::from_subs_with_remap(subs, remap);
     let mut magic_effects = Vec::new();
     let mut addiction_chance = 0.0f32;
+    let mut withdrawal_effect = None;
     let mut fallout_auto_value = false;
 
     for sub in subs {
@@ -1507,8 +1512,8 @@ pub fn parse_alch(
                 common.weight = SubReader::new(&sub.data).f32_or_default();
             }
             b"ENIT" => {
-                // ENIT (FNV ALCH): value(i32), flags(u8), pad(u8)x3, withdrawal(formID),
-                // addictChance(f32), consumedSound(formID)
+                // ENIT (FNV ALCH, xEdit `wbDefinitionsFNV.pas`): value(i32), flags(u8), pad(u8)x3,
+                // Withdrawal Effect(formID), Addiction Chance(f32), Sound - Consume(formID)
                 let mut r = SubReader::new(&sub.data);
                 common.value = if game == GameKind::Fallout3NV {
                     r.i32().unwrap_or_default().max(0) as u32
@@ -1518,7 +1523,11 @@ pub fn parse_alch(
                 let flags = r.u32_or_default();
                 fallout_auto_value = game == GameKind::Fallout3NV
                     && sub.data.len() >= 20 && common.value == 0 && flags & 1 == 0;
-                let _withdrawal = r.u32_or_default();
+                let raw_withdrawal = r.u32_or_default();
+                if game == GameKind::Fallout3NV {
+                    let withdrawal = remap_fid(raw_withdrawal, remap);
+                    withdrawal_effect = (withdrawal != 0).then_some(withdrawal);
+                }
                 addiction_chance = r.f32_or_default();
             }
             b"EFID" => {
@@ -1545,6 +1554,7 @@ pub fn parse_alch(
         kind: ItemKind::Aid {
             magic_effects,
             addiction_chance,
+            withdrawal_effect,
             immediate_effects: None,
             authored_effects: None,
             simple_consumption_header: false,
@@ -1640,13 +1650,15 @@ pub fn parse_alch_for_game(
                 let mut r = SubReader::new(&sub.data);
                 r.skip_or_eof(4);
                 let flags = r.u32_or_default();
-                let addiction = r.u32_or_default();
+                let withdrawal = r.u32_or_default();
                 let chance = r.f32_or_default();
                 // Fallout's flags are one byte plus three padding bytes (often
                 // 0xCD in shipping records), not Skyrim's 32-bit poison flags.
+                // FO3 / FNV withdrawal + addiction chance are played by the
+                // consumable runtime (#8145); other games' ENIT fields are not
+                // this layout, so a non-zero there is unsupported.
                 if (game == GameKind::Skyrim && flags & 0x20000 != 0)
-                    || addiction != 0
-                    || chance != 0.0
+                    || (game != GameKind::Fallout3NV && (withdrawal != 0 || chance != 0.0))
                 {
                     return item;
                 }

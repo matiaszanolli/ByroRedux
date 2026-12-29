@@ -552,6 +552,7 @@ mod tests {
         ItemKind::Aid {
             magic_effects: Vec::new(),
             addiction_chance: 0.0,
+            withdrawal_effect: None,
             immediate_effects: None,
             authored_effects: None,
             simple_consumption_header: false,

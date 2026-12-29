@@ -213,6 +213,49 @@ fn medicine_scaling_uses_live_composed_skill_and_preflights_missing_or_invalid_v
     assert_eq!(world.get::<Inventory>(player).unwrap().items[1].count, 0);
 }
 
+/// #8145 — the shipped masters' addictive chems: Jet is admitted with its `UMON` monitor (magnitude
+/// 30) and its `WithdrawalJet` `SpellType::Addiction` spell, whose constant modifiers are negative
+/// withdrawal penalties, and the `fAddictionUsageMonitorThreshold` GMST (70) is read.
+#[test]
+#[ignore = "requires installed Fallout 3 and New Vegas masters"]
+fn real_masters_admit_addictive_chems_with_their_umon_and_withdrawal_spells() {
+    for (path, master) in [
+        (byroredux_plugin::esm::test_paths::fo3_esm(), "Fallout3.esm"),
+        (byroredux_plugin::esm::test_paths::fnv_esm(), "FalloutNV.esm"),
+    ] {
+        let index = byroredux_plugin::esm::parse_esm(&std::fs::read(&path).unwrap()).unwrap();
+        let jet = index
+            .items
+            .iter()
+            .find(|(_, item)| item.common.editor_id == "Jet")
+            .map(|(&id, _)| id)
+            .unwrap_or_else(|| panic!("{master} has a Jet ingestible"));
+        let mut world = World::new();
+        install_catalog(&mut world, &index);
+        let catalog = world.resource::<InventoryCatalog>();
+        let rule = *catalog
+            .addictions
+            .get(&jet)
+            .unwrap_or_else(|| panic!("{master}: Jet has an addiction rule"));
+        assert!(rule.usage_monitor, "{master}: Jet authors UMON");
+        assert_eq!(rule.usage_magnitude, 30.0, "{master}: Jet's UMON value");
+        assert_eq!(catalog.addiction_usage_threshold, 70.0, "{master}: fAddictionUsageMonitorThreshold");
+        assert!(
+            catalog.script_effects.contains_key(&jet),
+            "{master}: Jet reaches the caster runtime (its UMON monitor included)"
+        );
+        let spells = byroredux_scripting::SpellCatalog::from_index(&index);
+        let withdrawal = spells
+            .get(rule.withdrawal)
+            .unwrap_or_else(|| panic!("{master}: Jet's withdrawal spell {:08X}", rule.withdrawal));
+        assert!(withdrawal.constant, "{master}: an Addiction spell is constant");
+        assert!(
+            withdrawal.constant_modifiers.iter().any(|modifier| modifier.amount < 0.0),
+            "{master}: WithdrawalJet's constant modifiers are negative penalties"
+        );
+    }
+}
+
 #[test]
 #[ignore = "requires installed Fallout 3 and New Vegas masters"]
 fn real_stimpaks_restore_scaled_health_and_limbs_but_hardcore_only_health() {
@@ -700,6 +743,8 @@ fn fixture() -> (World, byroredux_core::ecs::EntityId) {
         containers: Default::default(),
         player_base_form_id: PLAYER_NPC_FORM_ID,
         chems: Default::default(),
+        addictions: Default::default(),
+        addiction_usage_threshold: 70.0,
         radiation_value: None,
         entries: FxHashMap::from_iter([
             (
@@ -2903,6 +2948,8 @@ fn pickup_removes_the_taken_item_collision_bodies() {
         containers: rustc_hash::FxHashSet::default(),
         player_base_form_id: 0x14,
         chems: Default::default(),
+        addictions: Default::default(),
+        addiction_usage_threshold: 70.0,
         radiation_value: None,
     });
 
@@ -3034,6 +3081,7 @@ fn scripted_potion(simple_header: bool, effects: Vec<byroredux_plugin::esm::reco
             kind: ItemKind::Aid {
                 magic_effects: Vec::new(),
                 addiction_chance: 0.0,
+                withdrawal_effect: None,
                 immediate_effects: None,
                 authored_effects: Some(effects),
                 simple_consumption_header: simple_header,
@@ -3097,6 +3145,66 @@ fn caster_effects_refuse_what_the_runtime_cannot_play_whole() {
     assert!(caster_effects(&partial, 10, false).is_none(), "an unmodelled sibling refuses the item");
     // Planned: the plan applies the non-scripted effect, the caster runs only the script.
     assert_eq!(caster_effects(&partial, 10, true).map(|effects| effects.len()), Some(1));
+}
+
+/// #8145 — an FO3 / FNV ingestible with an addiction chance and a valid withdrawal `SPEL` is admitted:
+/// its hard-coded `UMON` usage monitor is carried through `caster_effects` (even for a planned item),
+/// its rule reaches the catalog with the per-use UMON magnitude, and a malformed withdrawal refuses it.
+#[test]
+fn an_addictive_chem_carries_its_umon_effect_and_catalog_rule() {
+    use byroredux_plugin::esm::records::items::ConsumableEffect;
+    use byroredux_plugin::esm::records::{MagicEffectItem, SpellType, SpelRecord};
+    let umon = ConsumableEffect {
+        effect: MagicEffectItem {
+            effect_form_id: byroredux_scripting::magic_effects::UMON_EFFECT,
+            magnitude: 30.0,
+            duration: 108_000,
+            ..Default::default()
+        },
+        delivery: Some(0),
+        actor_value_cache: None,
+        conditions: Vec::new(),
+        condition_flags: Vec::new(),
+    };
+    let cases = [
+        (0x6000, SpellType::Addiction, true),
+        (0x6000, SpellType::Spell, false),
+    ];
+    for (spell, spell_type, admitted) in cases {
+        let mut index = scripted_potion(true, vec![effect(0x500), umon.clone()]);
+        if let ItemKind::Aid { magic_effects, addiction_chance, withdrawal_effect, .. } =
+            &mut index.items.get_mut(&10).unwrap().kind
+        {
+            magic_effects.push(byroredux_scripting::magic_effects::UMON_EFFECT);
+            *addiction_chance = 0.2;
+            *withdrawal_effect = Some(spell);
+        }
+        index.spells.insert(spell, SpelRecord { form_id: spell, spell_type, ..Default::default() });
+        let effects = caster_effects(&index, 10, false);
+        assert_eq!(effects.is_some(), admitted, "{spell_type:?}");
+        if !admitted {
+            continue;
+        }
+        let effects = effects.unwrap();
+        assert_eq!(effects.len(), 2, "the script effect and the UMON monitor both start");
+        assert_eq!(effects[1].effect.mgef, byroredux_scripting::magic_effects::UMON_EFFECT);
+        // The monitor is not skipped by the restoration plan: it stays beside the script effect.
+        assert_eq!(caster_effects(&index, 10, true).map(|effects| effects.len()), Some(2));
+        let mut world = World::new();
+        install_catalog(&mut world, &index);
+        let catalog = world.resource::<InventoryCatalog>();
+        assert!(catalog.script_effects.contains_key(&10));
+        assert_eq!(
+            catalog.addictions.get(&10),
+            Some(&AddictionRule {
+                chance: 0.2,
+                withdrawal: spell,
+                usage_monitor: true,
+                usage_magnitude: 30.0,
+            })
+        );
+        assert_eq!(catalog.addiction_usage_threshold, 70.0, "the GECK default without the GMST");
+    }
 }
 
 /// #7045 — an Oblivion restore potion (`ALCH` with an `REHE` effect code) is admitted by the catalog and its
@@ -3423,6 +3531,8 @@ fn an_improved_weapons_instance_adds_its_quality_bonus_to_the_equipped_damage() 
         containers: Default::default(),
         player_base_form_id: PLAYER_NPC_FORM_ID,
         chems: Default::default(),
+        addictions: Default::default(),
+        addiction_usage_threshold: 70.0,
         radiation_value: None,
         entries: FxHashMap::from_iter([(
             SWORD,
@@ -3472,6 +3582,8 @@ fn the_inventory_snapshot_shows_an_improved_weapons_quality_and_value() {
         containers: Default::default(),
         player_base_form_id: PLAYER_NPC_FORM_ID,
         chems: Default::default(),
+        addictions: Default::default(),
+        addiction_usage_threshold: 70.0,
         radiation_value: None,
         entries: FxHashMap::from_iter([(
             SWORD,
@@ -4116,6 +4228,233 @@ fn a_used_chem_takes_the_duration_and_radiation_perks() {
     let of = |mgef| active.iter().find(|effect| effect.mgef == mgef).expect("started");
     assert_eq!((of(20).duration, of(21).duration), (120.0, 60.0), "only the beneficial effect lasts longer");
     assert_eq!(of(22).value.map(|value| value.amount), Some(-5.0), "half the radiation");
+}
+
+/// #8145 — a Fallout 3 / New Vegas chem with an authored addiction chance and withdrawal spell.
+const WITHDRAWAL: u32 = 0x5000;
+const CHEM_STRENGTH: u32 = 2000;
+
+fn umon_effect() -> GatedCastEffect {
+    use byroredux_scripting::magic_effects::CastEffect;
+    GatedCastEffect {
+        effect: CastEffect {
+            mgef: byroredux_scripting::magic_effects::UMON_EFFECT,
+            script: 0,
+            duration: 108_000.0,
+            magnitude: 30.0,
+            value: None,
+            conditions: None,
+            range: Default::default(),
+            area: 0.0,
+        },
+        conditions: Default::default(),
+        hostile: false,
+    }
+}
+
+fn seed_with_roll(range: std::ops::Range<f32>) -> u64 {
+    (1u64..100_000)
+        .find(|&state| {
+            let mut rng = byroredux_scripting::story_manager::StoryManagerRng { state };
+            range.contains(&rng.unit_inclusive())
+        })
+        .expect("a fixed seed whose first draw is in the range")
+}
+
+/// A world that can consume `0x5678` as a chem that addicts to `WITHDRAWAL` (a constant spell of
+/// `CHEM_STRENGTH - 1`) under `rule`, with a fixed RNG seed and optionally ChemResistant.
+fn addictive_chem_world(
+    rule: AddictionRule,
+    script_effects: Vec<GatedCastEffect>,
+    hook_multiplier: Option<f32>,
+    seed: u64,
+) -> (World, byroredux_core::ecs::EntityId) {
+    use byroredux_core::character::Perks;
+    use byroredux_scripting::{CanonicalSpell, ConstantModifier, SpellCatalog};
+    let (mut world, player) = restorative_fixture();
+    byroredux_scripting::register(&mut world);
+    world.register::<Perks>();
+    world.insert(player, byroredux_scripting::SpellList::default());
+    world.insert_resource(SpellCatalog::from_canonical(std::collections::HashMap::from([(
+        WITHDRAWAL,
+        CanonicalSpell {
+            constant: true,
+            constant_modifiers: vec![ConstantModifier { actor_value: CHEM_STRENGTH, amount: -1.0 }],
+            ..Default::default()
+        },
+    )])));
+    world.insert_resource(byroredux_scripting::story_manager::StoryManagerRng { state: seed });
+    if let Some(multiplier) = hook_multiplier {
+        use byroredux_scripting::perk_entry_points::{fnv, install_perk_entry_points};
+        install_perk_entry_points(
+            &mut world,
+            &fnv_perk_index(&[(fnv::MODIFY_ADDICTION_CHANCE, 3, multiplier)]),
+        );
+        let mut perks = Perks::default();
+        perks.set_rank(0x9000, 1);
+        world.insert(player, perks);
+    }
+    world
+        .get_mut::<byroredux_core::ecs::components::ActorValues>(player)
+        .unwrap()
+        .set_base(CHEM_STRENGTH, 10.0);
+    world.get_mut::<Inventory>(player).unwrap().items[1] = ItemStack::new(0x5678, 8);
+    {
+        let mut catalog = world.resource_mut::<InventoryCatalog>();
+        let definition = catalog.entries.get_mut(&0x5678).unwrap();
+        definition.name = "Jet".to_owned();
+        definition.category = "Aid";
+        catalog.addictions.insert(0x5678, rule);
+        catalog.addiction_usage_threshold = 70.0;
+        if !script_effects.is_empty() {
+            catalog.script_effects.insert(0x5678, script_effects);
+        }
+    }
+    (world, player)
+}
+
+/// #8145 — a chem without UMON rolls its authored chance through *Modify Addiction Chance* (hook 23):
+/// a hit adds its withdrawal spell (`SpellList`, constant modifiers) and counts `Times Addicted`;
+/// ChemResistant halves the chance, and an already-addicted player is not rolled again.
+#[test]
+fn a_consumed_chem_can_addict_and_chem_resistant_halves_the_chance() {
+    use byroredux_core::ecs::components::ActorValues;
+    const RULE: AddictionRule = AddictionRule {
+        chance: 0.5,
+        withdrawal: WITHDRAWAL,
+        usage_monitor: false,
+        usage_magnitude: 0.0,
+    };
+    let seed = seed_with_roll(0.25..0.5);
+    let action = byroredux_native_ui::InventoryAction::Consume { index: 1, form_id: 0x5678 };
+
+    let (mut world, player) = addictive_chem_world(RULE, Vec::new(), None, seed);
+    assert_eq!(apply_action(&mut world, action), MutationResult::Consumed);
+    assert_eq!(world.get::<byroredux_scripting::SpellList>(player).unwrap().0, vec![WITHDRAWAL]);
+    assert_eq!(
+        world.get::<ActorValues>(player).unwrap().current(CHEM_STRENGTH),
+        9.0,
+        "the withdrawal constant modifier applies"
+    );
+    assert_eq!(byroredux_scripting::obscript_more::misc_stat(&world, "Times Addicted"), 1);
+    assert_eq!(
+        crate::notifications::drain(&world),
+        vec!["Used Jet".to_owned(), "You have become addicted to Jet".to_owned()]
+    );
+    assert_eq!(apply_action(&mut world, action), MutationResult::Consumed);
+    assert_eq!(
+        world.get::<byroredux_scripting::SpellList>(player).unwrap().0,
+        vec![WITHDRAWAL],
+        "already addicted: no second copy of the withdrawal"
+    );
+    assert_eq!(byroredux_scripting::obscript_more::misc_stat(&world, "Times Addicted"), 1);
+    assert_eq!(crate::notifications::drain(&world), vec!["Used Jet".to_owned()]);
+
+    let (mut world, player) = addictive_chem_world(RULE, Vec::new(), Some(0.5), seed);
+    assert_eq!(apply_action(&mut world, action), MutationResult::Consumed);
+    assert!(world.get::<byroredux_scripting::SpellList>(player).unwrap().0.is_empty());
+    assert_eq!(world.get::<ActorValues>(player).unwrap().current(CHEM_STRENGTH), 10.0);
+    assert_eq!(byroredux_scripting::obscript_more::misc_stat(&world, "Times Addicted"), 0);
+    assert_eq!(crate::notifications::drain(&world), vec!["Used Jet".to_owned()]);
+}
+
+/// #8145 — the GECK *Addiction Formula* UMON branch: uses add timed UMON effects, no roll below
+/// `fAddictionUsageMonitorThreshold` (70), then `(usage - threshold) / 100` (the authored chance is
+/// ignored), through hook 23; the timed effects expire.
+#[test]
+fn a_umon_chem_counts_active_uses_before_rolling() {
+    const RULE: AddictionRule = AddictionRule {
+        chance: 0.99,
+        withdrawal: WITHDRAWAL,
+        usage_monitor: true,
+        usage_magnitude: 30.0,
+    };
+    let action = byroredux_native_ui::InventoryAction::Consume { index: 1, form_id: 0x5678 };
+
+    // A tiny draw would addict on the authored 0.99 if it were used; the UMON threshold blocks the
+    // first two uses (30, 60 < 70), and the third (90) has chance 20%.
+    let tiny = seed_with_roll(0.0..0.05);
+    let (mut world, player) = addictive_chem_world(RULE, vec![umon_effect()], None, tiny);
+    for expected_uses in 1..=2 {
+        assert_eq!(apply_action(&mut world, action), MutationResult::Consumed);
+        assert_eq!(
+            byroredux_scripting::magic_effects::spell_usage_count(&world, player, 0x5678),
+            expected_uses
+        );
+        assert!(world.get::<byroredux_scripting::SpellList>(player).unwrap().0.is_empty());
+    }
+    assert_eq!(apply_action(&mut world, action), MutationResult::Consumed);
+    assert_eq!(byroredux_scripting::magic_effects::spell_usage_count(&world, player, 0x5678), 3);
+    assert_eq!(world.get::<byroredux_scripting::SpellList>(player).unwrap().0, vec![WITHDRAWAL]);
+
+    // At the third use the chance is 20%; a draw in [10%, 20%) addicts without the perk and not
+    // with ChemResistant's half.
+    let seed = seed_with_roll(0.1..0.2);
+    for (multiplier, addicts) in [(None, true), (Some(0.5), false)] {
+        let (mut world, player) = addictive_chem_world(RULE, vec![umon_effect()], multiplier, seed);
+        for _ in 0..3 {
+            assert_eq!(apply_action(&mut world, action), MutationResult::Consumed);
+        }
+        assert_eq!(
+            world.get::<byroredux_scripting::SpellList>(player).unwrap().0.contains(&WITHDRAWAL),
+            addicts
+        );
+        if !addicts {
+            // Once the 30 h UMON window lapses the usage drops back below the threshold.
+            byroredux_scripting::magic_effects::magic_effect_system(&world, 0.0);
+            byroredux_scripting::magic_effects::magic_effect_system(&world, 108_001.0);
+            assert_eq!(byroredux_scripting::magic_effects::spell_usage_count(&world, player, 0x5678), 0);
+            assert_eq!(apply_action(&mut world, action), MutationResult::Consumed);
+            assert_eq!(byroredux_scripting::magic_effects::spell_usage_count(&world, player, 0x5678), 1);
+            assert!(world.get::<byroredux_scripting::SpellList>(player).unwrap().0.is_empty());
+        }
+    }
+}
+
+/// #8145 — *Modify Positive Chem Duration* (hook 25) stretches a chem's positive effects but not
+/// the UMON usage window.
+#[test]
+fn chem_duration_does_not_stretch_the_umon_usage_window() {
+    use byroredux_core::character::Perks;
+    use byroredux_scripting::magic_effects::{ActiveMagicEffects, CastEffect};
+    use byroredux_scripting::perk_entry_points::{fnv, install_perk_entry_points};
+    let rule = AddictionRule {
+        chance: 0.0,
+        withdrawal: WITHDRAWAL,
+        usage_monitor: true,
+        usage_magnitude: 30.0,
+    };
+    let (mut world, player) = addictive_chem_world(rule, Vec::new(), None, 1);
+    world.register::<Perks>();
+    install_perk_entry_points(
+        &mut world,
+        &fnv_perk_index(&[(fnv::MODIFY_POSITIVE_CHEM_DURATION, 3, 2.0)]),
+    );
+    let mut perks = Perks::default();
+    perks.set_rank(0x9000, 1);
+    world.insert(player, perks);
+    let beneficial = GatedCastEffect {
+        effect: CastEffect { mgef: 20, script: 0x500, duration: 60.0, magnitude: 1.0, value: None, conditions: None, range: Default::default(), area: 0.0 },
+        conditions: Default::default(),
+        hostile: false,
+    };
+    {
+        let mut catalog = world.resource_mut::<InventoryCatalog>();
+        catalog.chems.insert(0x5678);
+        catalog.script_effects.insert(0x5678, vec![beneficial, umon_effect()]);
+    }
+    assert_eq!(
+        apply_action(&mut world, byroredux_native_ui::InventoryAction::Consume { index: 1, form_id: 0x5678 }),
+        MutationResult::Consumed
+    );
+    let active = world.get::<ActiveMagicEffects>(player).expect("effects start");
+    let umon = active
+        .0
+        .iter()
+        .find(|effect| effect.mgef == byroredux_scripting::magic_effects::UMON_EFFECT)
+        .expect("UMON starts");
+    assert_eq!(umon.duration, 108_000.0, "the usage window is not a positive chem effect");
+    assert_eq!(active.0.iter().find(|effect| effect.mgef == 20).unwrap().duration, 120.0);
 }
 
 /// PERK-HOOK-014 -- *Modify Light Items*: an item of weight 2 or less weighs half.

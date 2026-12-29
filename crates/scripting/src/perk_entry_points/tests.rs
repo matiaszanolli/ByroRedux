@@ -626,6 +626,32 @@ fn computer_whiz_and_infiltrator_are_flags_the_perks_set() {
     assert!(!ignores_broken_lock(&world, actor), "hooks 20 and 32 are FO3/FNV only");
 }
 
+/// #8145 — vanilla `ChemResistant` (FO3 / FNV) authors one Multiply-0.5 entry on hook 23: the
+/// addiction chance is halved, and stays unmodified without the perk or on a game without the dialect.
+#[test]
+fn chem_resistant_halves_the_addiction_chance() {
+    let idx = index(
+        GameKind::Fallout3NV,
+        vec![perk(
+            0x99827,
+            vec![entry_point(0, 0, fnv::MODIFY_ADDICTION_CHANCE, 3, float(0.5), vec![])],
+        )],
+    );
+    let (held, actor) = world_with(&idx, &[(0x99827, 1)]);
+    assert!((compose_addiction_chance(&held, actor, 0.2) - 0.1).abs() < 1e-6, "ChemResistant halves 20% to 10%");
+    let (unheld, actor) = world_with(&idx, &[]);
+    assert_eq!(compose_addiction_chance(&unheld, actor, 0.2), 0.2, "no perk, no change");
+    let skyrim = index(
+        GameKind::Skyrim,
+        vec![perk(
+            0x99827,
+            vec![entry_point(0, 0, fnv::MODIFY_ADDICTION_CHANCE, 3, float(0.5), vec![])],
+        )],
+    );
+    let (world, actor) = world_with(&skyrim, &[(0x99827, 1)]);
+    assert_eq!(compose_addiction_chance(&world, actor, 0.2), 0.2, "hook 23 is FO3/FNV only");
+}
+
 /// #6760 -- the entry-point dialect is the profile's row, not a `GameKind`
 /// match: an index whose game and profile disagree decodes by the profile.
 #[test]
@@ -1137,11 +1163,11 @@ mod catalog {
     #[test]
     fn vanilla_fnv_hooks_without_a_calculation_are_blocked_on_an_owning_issue() {
         let state = |index| hook(PerkEntryPointDialect::Fallout3NV, index).unwrap().state;
-        for index in [1, 11, 12, 23, 28, 29, 34, 36, 37, 38, 41, 46, 47, 48, 51, 52, 53, 54, 57, 59, 61, 62, 64, 65, 66, 67, 68, 69, 70, 71, 72] {
+        for index in [1, 11, 12, 28, 29, 34, 36, 37, 38, 41, 46, 47, 48, 51, 52, 53, 54, 57, 59, 61, 62, 64, 65, 66, 67, 68, 69, 70, 71, 72] {
             let HookState::Blocked { owner, .. } = state(index) else { panic!("hook {index}: {:?}", state(index)) };
             assert!(owner.starts_with('#'), "hook {index} names an issue: {owner}");
         }
-        for index in [2, 4, 20, 25, 32, 42, 43, 44, 55] {
+        for index in [2, 4, 20, 23, 25, 32, 42, 43, 44, 55] {
             assert!(matches!(state(index), HookState::Consumed { .. }), "hook {index}: {:?}", state(index));
         }
     }
