@@ -343,13 +343,16 @@ Kernel prediction is the first family to try, for these reasons:
   device creation MUST NOT fail on its account and every existing feature
   MUST keep the enabled state it has today; the extension is optional, like the FidelityFX optional set
   (`FFX_OPTIONAL_EXTENSIONS`) in `device.rs`.
-- **NDN-INF-005.** **Phase 0: verify** which (M, N, K, component type)
-  combinations each device class the project targets reports. Observed on
-  the development machine on 2026-12-12 with `vulkaninfo`: the RTX 4070 Ti
-  (driver 580.196.07) and llvmpipe (Mesa 26.2.4, LLVM 22.1.8) list
-  `VK_KHR_cooperative_matrix` revision 2; the RADV Raphael integrated GPU on
-  the same machine does not. Phase 0 MUST settle it with a checked-in table
-  of `VkCooperativeMatrixPropertiesKHR` dumps per device class.
+- **NDN-INF-005.** **Settled** ([design §14](../engine/neural-denoiser.md#14-cooperative-matrix-shape-table-ndn-inf-005),
+  [dump table](../engine/neural-denoiser-device-shapes.tsv)): Phase 0 MUST
+  settle the cooperative-matrix shapes with a checked-in table of
+  `VkCooperativeMatrixPropertiesKHR` dumps per device class. The checked-in
+  dumps (2026-12-29) record 11 shapes on the discrete RTX 4070 Ti (including
+  16 × 16 × 16 FP16 with FP16 or FP32 accumulator, and 16 × 8 × 16 / 16 × 8 × 8
+  FP16), no `VK_KHR_cooperative_matrix` extension on the integrated AMD RADV
+  Raphael, and 4 shapes (all 8 × 8 × 8) on CPU llvmpipe. No `(M, N, K)` shape
+  is shared between the discrete GPU and llvmpipe. The 2026-12-12 observation
+  saw the same extension availability on driver 580.196.07.
 - **NDN-INF-006.** **Settled** ([design §12](../engine/neural-denoiser.md#12-shader-toolchain-fixture-ndn-inf-006)):
   Phase 0 MUST settle the shader toolchain from a standalone fixture compiled
   outside the engine; the `GL_KHR_cooperative_matrix` fixture does not
@@ -937,3 +940,4 @@ the record of what was considered.
 | 8 | 2026-12-29 | NDN-INF-006 settled from the standalone fixture ([design §12](../engine/neural-denoiser.md#12-shader-toolchain-fixture-ndn-inf-006), #8016): plain `-V` needs `--target-env vulkan1.1` or later to validate, the reflection gap is recorded, and both pinned glslang versions give the same result. No requirement changed | — |
 | 9 | 2026-12-29 | NDN-MEAS-006 settled (#8019): both à-trous cost bounds are measured on all five bench scenes and published in ROADMAP § How to run a bench, with the conservative budgets in [design §6](../engine/neural-denoiser.md#6-the-budget-ndn-meas-011). No requirement changed | — |
 | 10 | 2026-12-29 | NDN-MEAS-010 settled (#8018): the throwaway cooperative-matrix layer microbenchmark is recorded in [design §13](../engine/neural-denoiser.md#13-cooperative-matrix-layer-microbenchmark-ndn-meas-010), with 853 × 480 and 1280 × 720 per-layer costs and the toolchain. No requirement changed | — |
+| 11 | 2026-12-29 | NDN-INF-005 settled (#8017): checked-in [device shape TSV](../engine/neural-denoiser-device-shapes.tsv) and [design §14](../engine/neural-denoiser.md#14-cooperative-matrix-shape-table-ndn-inf-005) record the `VkCooperativeMatrixPropertiesKHR` shapes for the discrete RTX 4070 Ti, integrated RADV Raphael (no extension) and CPU llvmpipe. No requirement changed | — |

@@ -21,7 +21,8 @@ until those are closed.
 | Filter-weight test name (NDN-NET-009) | Named | [§4](#4-topology-ndn-net-007) |
 | Shader toolchain fixture (NDN-INF-006, #8016) | **Checked: plain `-V` compiles but does not validate; `--target-env vulkan1.1`+ validates; reflection cannot parse the module today** | [§12](#12-shader-toolchain-fixture-ndn-inf-006) |
 | Cooperative-matrix layer microbenchmark (NDN-MEAS-010, #8018) | **Checked** (throwaway, not kept): per-layer costs at 853 × 480 and 1280 × 720, 16→16 through 128→128 and mixed shapes | [§13](#13-cooperative-matrix-layer-microbenchmark-ndn-meas-010) |
-| Device shape table (NDN-INF-005, #8017), R0 coverage (NDN-DATA-014, #8020) | Not done; this document does not depend on their results yet | [§11](#11-open-items) |
+| Cooperative-matrix shape table (NDN-INF-005, #8017) | **Checked**: RTX 4070 Ti reports 11 shapes including 16×16×16 FP16/F32; RADV Raphael lists no extension; llvmpipe reports 4 8×8×8 shapes | [§14](#14-cooperative-matrix-shape-table-ndn-inf-005) |
+| R0 coverage (NDN-DATA-014, #8020) | Not done; this document does not depend on its result yet | [§11](#11-open-items) |
 
 ## 2. Stage table
 
@@ -802,10 +803,11 @@ Closing these closes #8021:
    only for the smaller variants.
 2. **Işık 2021** is unread ([§3](#3-the-papers-ndn-net-010)). The PRD's
    statements about it stay marked verify until someone supplies the text.
-3. **#8017** (cooperative-matrix shape table per device class, NDN-INF-005)
-   and **#8020** (R0 coverage, NDN-DATA-014) are open. [§4](#4-topology-ndn-net-007)
-   uses 16 × 16 × 16 FP16, which #8018 found on the 4070 Ti; no other device
-   class has been checked.
+3. **#8020** (R0 coverage, NDN-DATA-014) is open. [§4](#4-topology-ndn-net-007)
+   uses 16 × 16 × 16 FP16, which the RTX 4070 Ti reports
+   ([§14](#14-cooperative-matrix-shape-table-ndn-inf-005)); the RADV Raphael
+   lists no `VK_KHR_cooperative_matrix` extension and llvmpipe reports only
+   8 × 8 × 8 shapes.
 4. **The ROADMAP row** says "~1–2 MB" of weights while the budget allows
    about 20 KB ([§4](#4-topology-ndn-net-007)); the row is not edited here.
 
@@ -1023,3 +1025,74 @@ verdict on the 70 % budget. The existing `gpu_svgf` timer covers SVGF
 temporal, the à-trous stage and the shadow filter together (NDN-MEAS-001), so
 the à-trous time alone was not isolated for this microbenchmark; #8019
 measured it afterwards.
+
+## 14. Cooperative-matrix shape table (NDN-INF-005)
+
+Probed on the development machine on 2026-12-29. `vulkaninfo --summary`
+enumerated the three physical devices; a throwaway C probe of
+`vkGetPhysicalDeviceCooperativeMatrixPropertiesKHR` (resolved through
+`vkGetInstanceProcAddr`) dumped each device's
+`VkCooperativeMatrixPropertiesKHR` array. `vulkaninfo --text` alone prints only
+the extension's feature struct and supported stages, not the per-(M, N, K,
+component type) property array, so the probe calls the query directly. The raw
+rows are checked in at
+[`neural-denoiser-device-shapes.tsv`](neural-denoiser-device-shapes.tsv). The
+2026-12-12 `vulkaninfo` observation in the PRD (NVIDIA driver 580.196.07) saw
+the same extension availability; the dumps below were re-probed after that
+driver reported 580.196.11.
+
+| Device class | Device | Driver / Vulkan API | `VK_KHR_cooperative_matrix` | `cooperativeMatrix` | `robustBufferAccess` | Shapes |
+|---|---|---|---|---|---|---:|
+| Discrete GPU | NVIDIA GeForce RTX 4070 Ti | NVIDIA 580.196.11 / 1.4.312 | revision 2 | `true` | `false` | 11 |
+| Integrated GPU | AMD Ryzen 9 7950X 16-Core Processor (RADV RAPHAEL_MENDOCINO) | Mesa 26.2.4-1ubuntu1 / 1.4.354 | **not listed** | — | — | 0 |
+| CPU / software | llvmpipe (LLVM 22.1.8, 256 bits) | Mesa 26.2.4-1ubuntu1 / 1.4.354 | revision 2 | `true` | `true` | 4 |
+
+Where the extension is listed, `VkPhysicalDeviceCooperativeMatrixPropertiesKHR`
+reports supported stage `COMPUTE` only, and every entry below has
+`saturatingAccumulation = false` and `scope = SUBGROUP`.
+
+**Discrete GPU — NVIDIA GeForce RTX 4070 Ti** (11 properties):
+
+| M | N | K | A type | B type | C type | Result type |
+|---:|---:|---:|---|---|---|---|
+| 16 | 16 | 16 | `FLOAT16` | `FLOAT16` | `FLOAT16` | `FLOAT16` |
+| 16 | 8 | 16 | `FLOAT16` | `FLOAT16` | `FLOAT16` | `FLOAT16` |
+| 16 | 8 | 8 | `FLOAT16` | `FLOAT16` | `FLOAT16` | `FLOAT16` |
+| 16 | 16 | 16 | `FLOAT16` | `FLOAT16` | `FLOAT32` | `FLOAT32` |
+| 16 | 8 | 16 | `FLOAT16` | `FLOAT16` | `FLOAT32` | `FLOAT32` |
+| 16 | 8 | 8 | `FLOAT16` | `FLOAT16` | `FLOAT32` | `FLOAT32` |
+| 16 | 16 | 32 | `UINT8` | `UINT8` | `UINT32` | `UINT32` |
+| 16 | 16 | 32 | `SINT8` | `SINT8` | `SINT32` | `SINT32` |
+| 16 | 8 | 32 | `UINT8` | `UINT8` | `UINT32` | `UINT32` |
+| 16 | 8 | 32 | `SINT8` | `SINT8` | `SINT32` | `SINT32` |
+| 16 | 16 | 16 | `BFLOAT16` | `BFLOAT16` | `FLOAT32` | `FLOAT32` |
+
+**Integrated GPU — AMD RADV RAPHAEL_MENDOCINO**: `VK_KHR_cooperative_matrix` is
+not listed, so there are no `VkCooperativeMatrixPropertiesKHR` entries. The
+neural stage therefore uses the à-trous fallback there (NDN-INF-003).
+
+**CPU / software — llvmpipe** (4 properties):
+
+| M | N | K | A type | B type | C type | Result type |
+|---:|---:|---:|---|---|---|---|
+| 8 | 8 | 8 | `FLOAT16` | `FLOAT16` | `FLOAT16` | `FLOAT16` |
+| 8 | 8 | 8 | `FLOAT16` | `FLOAT16` | `FLOAT32` | `FLOAT32` |
+| 8 | 8 | 8 | `UINT8` | `UINT8` | `UINT32` | `UINT32` |
+| 8 | 8 | 8 | `SINT8` | `SINT8` | `SINT32` | `SINT32` |
+
+**What the table means for M54.**
+
+- The development RTX 4070 Ti has the 16 × 16 × 16 FP16 shape the first
+  topology uses ([§4](#4-topology-ndn-net-007)) with either FP16 or FP32
+  accumulator, plus 16 × 8 × 16 and 16 × 8 × 8 at K = 8 or 16.
+- No `(M, N, K)` shape is shared between the discrete GPU and llvmpipe:
+  NVIDIA's FP16 shapes are M = 16, K = 8/16 and llvmpipe's are 8 × 8 × 8. Both
+  expose FP16 inputs with FP16 or FP32 accumulator, but a 16 × 16 × 16 network
+  cannot run its cooperative-matrix path on llvmpipe as reported. llvmpipe is
+  CPU software and production rejects it (NDN-INF-003), so this is a limit on
+  any future opt-in validation lane, not on the production discrete path.
+- The RADV Raphael integrated GPU is a supported target without cooperative
+  matrices; its neural path is unavailable and the fallback is à-trous.
+- These three classes are the devices present on the reference host. No other
+  GPU class was available to probe; a new class is added by extending the TSV
+  from its own `vulkaninfo`/query dump.

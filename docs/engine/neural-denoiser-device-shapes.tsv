@@ -1,0 +1,17 @@
+device_class	device_name	driver	api_version	extension	extension_revision	cooperative_matrix_feature	robust_buffer_access	supported_stages	M	N	K	A_type	B_type	C_type	Result_type	saturating_accumulation	scope
+discrete_gpu	NVIDIA GeForce RTX 4070 Ti	NVIDIA 580.196.11	1.4.312	yes	2	true	false	COMPUTE	16	16	16	FLOAT16	FLOAT16	FLOAT16	FLOAT16	false	SUBGROUP
+discrete_gpu	NVIDIA GeForce RTX 4070 Ti	NVIDIA 580.196.11	1.4.312	yes	2	true	false	COMPUTE	16	8	16	FLOAT16	FLOAT16	FLOAT16	FLOAT16	false	SUBGROUP
+discrete_gpu	NVIDIA GeForce RTX 4070 Ti	NVIDIA 580.196.11	1.4.312	yes	2	true	false	COMPUTE	16	8	8	FLOAT16	FLOAT16	FLOAT16	FLOAT16	false	SUBGROUP
+discrete_gpu	NVIDIA GeForce RTX 4070 Ti	NVIDIA 580.196.11	1.4.312	yes	2	true	false	COMPUTE	16	16	16	FLOAT16	FLOAT16	FLOAT32	FLOAT32	false	SUBGROUP
+discrete_gpu	NVIDIA GeForce RTX 4070 Ti	NVIDIA 580.196.11	1.4.312	yes	2	true	false	COMPUTE	16	8	16	FLOAT16	FLOAT16	FLOAT32	FLOAT32	false	SUBGROUP
+discrete_gpu	NVIDIA GeForce RTX 4070 Ti	NVIDIA 580.196.11	1.4.312	yes	2	true	false	COMPUTE	16	8	8	FLOAT16	FLOAT16	FLOAT32	FLOAT32	false	SUBGROUP
+discrete_gpu	NVIDIA GeForce RTX 4070 Ti	NVIDIA 580.196.11	1.4.312	yes	2	true	false	COMPUTE	16	16	32	UINT8	UINT8	UINT32	UINT32	false	SUBGROUP
+discrete_gpu	NVIDIA GeForce RTX 4070 Ti	NVIDIA 580.196.11	1.4.312	yes	2	true	false	COMPUTE	16	16	32	SINT8	SINT8	SINT32	SINT32	false	SUBGROUP
+discrete_gpu	NVIDIA GeForce RTX 4070 Ti	NVIDIA 580.196.11	1.4.312	yes	2	true	false	COMPUTE	16	8	32	UINT8	UINT8	UINT32	UINT32	false	SUBGROUP
+discrete_gpu	NVIDIA GeForce RTX 4070 Ti	NVIDIA 580.196.11	1.4.312	yes	2	true	false	COMPUTE	16	8	32	SINT8	SINT8	SINT32	SINT32	false	SUBGROUP
+discrete_gpu	NVIDIA GeForce RTX 4070 Ti	NVIDIA 580.196.11	1.4.312	yes	2	true	false	COMPUTE	16	16	16	BFLOAT16	BFLOAT16	FLOAT32	FLOAT32	false	SUBGROUP
+integrated_gpu	AMD Ryzen 9 7950X 16-Core Processor (RADV RAPHAEL_MENDOCINO)	Mesa 26.2.4-1ubuntu1	1.4.354	no													
+cpu_software	llvmpipe (LLVM 22.1.8, 256 bits)	Mesa 26.2.4-1ubuntu1 (LLVM 22.1.8)	1.4.354	yes	2	true	true	COMPUTE	8	8	8	FLOAT16	FLOAT16	FLOAT16	FLOAT16	false	SUBGROUP
+cpu_software	llvmpipe (LLVM 22.1.8, 256 bits)	Mesa 26.2.4-1ubuntu1 (LLVM 22.1.8)	1.4.354	yes	2	true	true	COMPUTE	8	8	8	FLOAT16	FLOAT16	FLOAT32	FLOAT32	false	SUBGROUP
+cpu_software	llvmpipe (LLVM 22.1.8, 256 bits)	Mesa 26.2.4-1ubuntu1 (LLVM 22.1.8)	1.4.354	yes	2	true	true	COMPUTE	8	8	8	UINT8	UINT8	UINT32	UINT32	false	SUBGROUP
+cpu_software	llvmpipe (LLVM 22.1.8, 256 bits)	Mesa 26.2.4-1ubuntu1 (LLVM 22.1.8)	1.4.354	yes	2	true	true	COMPUTE	8	8	8	SINT8	SINT8	SINT32	SINT32	false	SUBGROUP
