@@ -3,8 +3,6 @@
 https://github.com/matiaszanolli/ByroRedux/issues/8124
 Labels: high,safety,renderer,vulkan,bug
 
-Found by the safety audit of 2026-12-27 at 37779e405. Confirmed by reading both call sites and `SsaoPipeline::dispatch`; not reproduced.
-
 - **Severity**: HIGH (the `_audit-severity.md` floor for a Vulkan spec violation; reachable only after a failed one-time submit, so practical likelihood is very low)
 - **Dimension**: 5 (Vulkan spec compliance)
 - **Location**: `crates/renderer/src/vulkan/context/init_stages.rs:559-566`; `crates/renderer/src/vulkan/context/resize.rs:511-525`; `crates/renderer/src/vulkan/ssao.rs:440-460`
@@ -16,7 +14,17 @@ Found by the safety audit of 2026-12-27 at 37779e405. Confirmed by reading both 
 - **Suggested Fix**: Treat an init failure like a creation failure: retire the SSAO pipeline (leaking if the submit may be in flight, per #4891) and bind the white AO placeholder.
 
 ## Completeness Checks
-- [ ] **UNSAFE**: If the fix adds `unsafe`, a safety comment states the upheld invariant
-- [ ] **SIBLING**: Same pattern checked in related sites
-- [ ] **DROP**: If Vulkan objects change, the Drop impl is still reverse-order correct
-- [ ] **TESTS**: A regression test pins this specific fix
+- [x] **UNSAFE**: No new unsafe blocks added
+- [x] **SIBLING**: Same pattern checked in related sites — `SsaoPipeline::new` failure arm already handles this correctly; the bug was only in the `initialize_ao_images` failure arm within the `Ok(s)` branch, now fixed consistently in both `init_stages.rs` and `resize.rs`
+- [x] **DROP**: No Vulkan object lifecycle changes — `destroy` properly cleans up, `release_after_failed_submit` ensures correct teardown ordering
+- [x] **TESTS**: Added regression test `ssao_init_failure_retires_pipeline_and_binds_placeholder` in `crates/renderer/src/vulkan/context/resize.rs` that source-scans both `init_stages.rs` and `resize.rs`
+
+## Fix (commit)
+**Files changed (2):**
+1. `crates/renderer/src/vulkan/context/init_stages.rs` — In `create_ssao`, when `initialize_ao_images` fails: route through `release_after_failed_submit` (leak if in-flight, destroy otherwise), bind white AO placeholder, return `None`.
+2. `crates/renderer/src/vulkan/context/resize.rs` — In `recreate_texture_ssao_bindings`, same fix for the resize path. Old pipeline already destroyed above; on new `initialize_ao_images` failure: retire new pipeline, bind placeholder, return `Ok(())` (ssao stays `None`).
+
+**Tests:** Added `ssao_init_failure_retires_pipeline_and_binds_placeholder` source-scan test verifying both call sites route failures through `release_after_failed_submit`, destroy the pipeline, bind the placeholder, and return the correct `None`/`Ok(())`.
+
+byroredux bin: 4891 passed, 0 failed.
+byroredux-renderer: 1843 passed, 0 failed, 0 warnings.

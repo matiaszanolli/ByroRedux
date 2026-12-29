@@ -558,7 +558,22 @@ pub(super) fn create_ssao(
                 // SHADER_READ_ONLY transition is sound.
                 s.initialize_ao_images(device, graphics_queue, transfer_pool)
             } {
+                // #8124 — an init failure means the AO image layout may still
+                // be UNDEFINED; binding it and declaring SHADER_READ_ONLY in
+                // dispatch is Vulkan spec UB. Retire the pipeline (leaking if
+                // the submit may be in flight, per #4891) and bind the
+                // placeholder, exactly like the SsaoPipeline::new failure arm
+                // above.
                 log::warn!("SSAO AO image init failed: {e}");
+                crate::vulkan::texture::release_after_failed_submit(s, &e, |mut s| unsafe {
+                    s.destroy(device, gpu_allocator);
+                });
+                if let Some(p) = placeholder_ao.as_ref() {
+                    for f in 0..MAX_FRAMES_IN_FLIGHT {
+                        scene_buffers.write_ao_texture(device, f, p.gpu.view, p.sampler);
+                    }
+                }
+                return None;
             }
             for f in 0..MAX_FRAMES_IN_FLIGHT {
                 scene_buffers.write_ao_texture(device, f, s.ao_image_view(f), s.ao_sampler);

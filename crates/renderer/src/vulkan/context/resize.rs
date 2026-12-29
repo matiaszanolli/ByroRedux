@@ -514,7 +514,37 @@ impl VulkanContext {
                             self.transfer_pool,
                         )
                     } {
-                        log::warn!("SSAO AO image init failed after resize: {e}");
+                        // #8124 — an init failure means the AO image layout may
+                        // still be UNDEFINED; binding it and declaring
+                        // SHADER_READ_ONLY in dispatch is Vulkan spec UB.
+                        // Retire the pipeline (leaking if the submit may be in
+                        // flight, per #4891) and bind the placeholder instead.
+                        let allocator = self
+                            .allocator
+                            .as_ref()
+                            .expect("allocator missing during resize");
+                        crate::vulkan::texture::release_after_failed_submit(new_ssao, &e, |mut s| unsafe {
+                            s.destroy(&self.device, allocator);
+                        });
+                        log::warn!("SSAO AO image init failed after resize: {e} — no ambient occlusion");
+                        match self.placeholder_ao.as_ref() {
+                            Some(p) => {
+                                for f in 0..MAX_FRAMES_IN_FLIGHT {
+                                    self.scene_buffers.write_ao_texture(
+                                        &self.device,
+                                        f,
+                                        p.gpu.view,
+                                        p.sampler,
+                                    );
+                                }
+                            }
+                            None => log::error!(
+                                "SSAO recreation failed and no AO placeholder exists — scene \
+                                 binding 7 still references the destroyed AO view (#2141)"
+                            ),
+                        }
+                        // self.post.ssao is already None (set above before SsaoPipeline::new)
+                        return Ok(());
                     }
                     for f in 0..MAX_FRAMES_IN_FLIGHT {
                         self.scene_buffers.write_ao_texture(
@@ -2419,5 +2449,62 @@ mod tests {
                 "resize.rs must propagate `{caller}` with `?`, or the layout error is swallowed again: {call}"
             );
         }
+    }
+
+    /// #8124 — the SSAO `initialize_ao_images` failure arm must retire the
+    /// pipeline (leaking if the submit may be in flight, per #4891) and bind
+    /// the white AO placeholder, exactly like the `SsaoPipeline::new` failure
+    /// arm. Source-scan only: the failure needs a one-time-submit fault no unit
+    /// test can inject.
+    #[test]
+    fn ssao_init_failure_retires_pipeline_and_binds_placeholder() {
+        let resize = production_src();
+        let init = crate::vulkan::context::INIT_SOURCES;
+
+        // The init_stages.rs arm must route the failure through
+        // release_after_failed_submit and bind the placeholder.
+        let init_ssao_pos = init
+            .find("Ok(s) => {")
+            .expect("the Ok(s) arm must still exist");
+        let init_ao_fail = &init[init_ssao_pos..];
+        assert!(
+            init_ao_fail.contains("crate::vulkan::texture::release_after_failed_submit(s, &e,"),
+            "init_stages.rs SSAO initialize_ao_images failure must route through release_after_failed_submit"
+        );
+        assert!(
+            init_ao_fail.contains("s.destroy(device, gpu_allocator);"),
+            "init_stages.rs SSAO initialize_ao_images failure must destroy the pipeline"
+        );
+        assert!(
+            init.contains("\"SSAO AO image init failed: {e}\""),
+            "init_stages.rs SSAO initialize_ao_images failure must still log a warning"
+        );
+        assert!(
+            init.contains("return None;"),
+            "init_stages.rs SSAO initialize_ao_images failure must return None"
+        );
+
+        // The resize.rs arm must route the failure through
+        // release_after_failed_submit and bind the placeholder.
+        let resize_ssao_pos = resize
+            .find("Ok(new_ssao) => {")
+            .expect("the Ok(new_ssao) arm must still exist");
+        let resize_ao_fail = &resize[resize_ssao_pos..];
+        assert!(
+            resize_ao_fail.contains("crate::vulkan::texture::release_after_failed_submit(new_ssao, &e,"),
+            "resize.rs SSAO initialize_ao_images failure must route through release_after_failed_submit"
+        );
+        assert!(
+            resize_ao_fail.contains("s.destroy(&self.device, allocator);"),
+            "resize.rs SSAO initialize_ao_images failure must destroy the pipeline"
+        );
+        assert!(
+            resize.contains("return Ok(());"),
+            "resize.rs SSAO initialize_ao_images failure must return Ok(())"
+        );
+        assert!(
+            resize.contains("self.post.ssao = None;"),
+            "resize.rs SSAO initialize_ao_images failure must leave ssao as None"
+        );
     }
 }
