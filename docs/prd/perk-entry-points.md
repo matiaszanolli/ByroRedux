@@ -1,6 +1,6 @@
 # Perk Entry Points — Product Requirements
 
-**Status**: ACTIVE (2026-12-30). Revisions 11 to 15 (PERK-HOOK-013 with its condition 214 follow-ups, then Skyrim's tab subjects and Phase 3's state) are approved by revision 16. Revision 17 (PERK-HOOK-014) is approved by revision 18. Revision 19, which records PERK-HOOK-014's hooks composed and corrects its account of hook 12, is approved by revision 20. Revision 21, which blocks the three companion perception hooks and records Phase 3's exit, is approved by revision 22; revision 23 records hooks 20 and 32 composed, revision 24 records hook 23 composed, revision 25 records the unarmed special moves' hooks composed, and revision 26 records hook 11 composed and awaits the owner's approval of that wording; revision 10 recorded the owner's approval of revision 9, which folds in review round 5; the history is §12. Statements
+**Status**: ACTIVE (2026-12-30). Revisions 11 to 15 (PERK-HOOK-013 with its condition 214 follow-ups, then Skyrim's tab subjects and Phase 3's state) are approved by revision 16. Revision 17 (PERK-HOOK-014) is approved by revision 18. Revision 19, which records PERK-HOOK-014's hooks composed and corrects its account of hook 12, is approved by revision 20. Revision 21, which blocks the three companion perception hooks and records Phase 3's exit, is approved by revision 22; revision 23 records hooks 20 and 32 composed, revision 24 records hook 23 composed, revision 25 records the unarmed special moves' hooks composed, revision 26 records hook 11 composed, and revision 27 records hooks 48 and 68 composed and awaits the owner's approval of that wording; revision 10 recorded the owner's approval of revision 9, which folds in review round 5; the history is §12. Statements
 about how an original engine, format or tool behaves cite external sources
 (the Creation Kit and GECK wikis in their local dumps, xEdit's record
 definitions); a claim that could not be verified is marked **Phase 0:
@@ -576,10 +576,17 @@ these close the Phase 0 verify rows they name):
     its own condition); `GetVATSValue Is Paralyzing Palm` answers that strike;
   - *Adjust Book Skill Points* (11), on reading a FO3 / FNV skill book (`BOOK` `DATA` byte 1 is its skill index
     mapped to the `0x4B0` AVIF block, base one point): the skill rises permanently in `ActorValues`'s
-    permanent layer through the hook (Comprehension adds 1.0) and the book is consumed.
+    permanent layer through the hook (Comprehension adds 1.0) and the book is consumed;
+  - *Has Jury Rigging* (48) and *Modify Item Damage* (68) (#8147), over FO3 / FNV item condition: a player's
+    weapon loses `fDamageToWeaponValue` (0.2 in `FalloutNV.esm`) item health per shot and worn armor the same
+    default per damaging hit, scaled by the record's authored health and composed through hook 68
+    (`RegularMaintenance` ×0.5, `FullMaintenance` ×0.25, `BuiltToDestroy` ×1.15); field repair (`inv.repair`
+    and the inventory module's direct action) is gated by hook 48 (`JuryRigging` Set 1.0), consumes a similar
+    donor copy and restores condition by the GECK *Item Repair Formula* with the load order's
+    `fRepairMin`/`fRepairMax`/`fRepairScavengeMult` and the player's Repair skill, capped at 100%.
 
   Blocked: hooks 1, 36 and 52 (#8139); 28, 41, 46 and 67 (#8141); 34, 37, 38,
-  53 and 54 (#8142); 59 and 72 (#8143); 48 and 68 (#8147); 57 (#8148);
+  53 and 54 (#8142); 59 and 72 (#8143); 57 (#8148);
   47 (#8149); 51 (#8150); *Modify Recovered Health* (12), which the GECK runs on the natural healing rate, and
   nothing regenerates Health (#8151); the companion perception hooks 69, 70 and 71, which need compass enemy
   markers and target and item highlighting (#8152). SNK-PERK-006 held those three Pending until the sneak
@@ -1063,3 +1070,4 @@ Each needs the project owner. The recommendation is the first option.
 | 24 | 2026-12-29 | #8145: PERK-HOOK-014's hook 23 (*Modify Addiction Chance*, ChemResistant) composed over the FO3 / FNV chem-addiction mechanic: `ALCH` ENIT's withdrawal spell decoded, the GECK *Addiction Formula* (authored chance or UMON usage monitor against `fAddictionUsageMonitorThreshold`, then hook 23) rolled on consumption, a hit adding the withdrawal `SpellType::Addiction` spell and counting `Times Addicted`; the formula and its limits are recorded in `charal-fnv-fo3-ruleset.md` | claude: revise |
 | 25 | 2026-12-29 | #8140: PERK-HOOK-014's unarmed special-move hooks composed over the FO3 / FNV unarmed attacks — directional power attacks (61, 62, 65, 66), the standard counter after a blocked melee/unarmed hit (64), and the V.A.T.S. Paralyzing Palm strike (29) with its default `PerkParalyzingPalm` spell and the modelled Paralysis archetype; `HitEvent::power_attack` is set for the directional moves; the mechanic and its limits are recorded in `charal-fnv-fo3-ruleset.md` and `vats.md` | claude: revise |
 | 26 | 2026-12-30 | #8146: PERK-HOOK-014's hook 11 (*Adjust Book Skill Points*, Comprehension) composed over FO3 / FNV skill-book reading: `BOOK.DATA` byte 1 maps to the taught skill's AVIF and base one point, `inv.use` raises the skill permanently at the 100 cap and consumes the book; skill books are usable in the inventory UI; recorded in `charal-fnv-fo3-ruleset.md` | claude: revise |
+| 27 | 2026-12-30 | #8147: PERK-HOOK-014's hooks 48 (*Has Jury Rigging*) and 68 (*Modify Item Damage*) composed over FO3 / FNV item condition: weapon per-shot and armor per-hit wear use `fDamageToWeaponValue` scaled by authored health and hook 68 (Maintenance/Built to Destroy), field repair is gated by hook 48 and follows the GECK *Item Repair Formula* consuming a similar donor; `charal-fnv-fo3-ruleset.md` records the mechanic and limits | claude: revise |

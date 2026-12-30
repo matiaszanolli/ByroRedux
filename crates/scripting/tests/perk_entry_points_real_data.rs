@@ -256,6 +256,29 @@ fn vanilla_fnv_chem_resistant_halves_the_addiction_chance() {
     }
 }
 
+/// #8147 on the real records: Jury Rigging's Set-1.0 *Has Jury Rigging* (48) flag composes true, and
+/// *Modify Item Damage* (68) scales condition damage by the Maintenance perks and Built to Destroy.
+#[test]
+#[ignore = "needs FalloutNV.esm on disk"]
+fn vanilla_jury_rigging_and_item_damage_perks_compose() {
+    use byroredux_scripting::perk_entry_points::{compose_item_damage, compose_jury_rigging};
+    let Some(index) = master_index(test_paths::fnv_data_dir().join("FalloutNV.esm")) else {
+        common::require_or_skip("FalloutNV.esm", &"vanilla_jury_rigging_and_item_damage_perks_compose()");
+        return;
+    };
+    let jury = perk_id(&index, "JuryRigging");
+    let (world, actor) = actor_with(&index, &[(jury, 1)]);
+    assert!(compose_jury_rigging(&world, actor));
+    let (bare, actor) = actor_with(&index, &[]);
+    assert!(!compose_jury_rigging(&bare, actor));
+    for (name, factor) in [("FullMaintenance", 0.25f32), ("RegularMaintenance", 0.5), ("BuiltToDestroy", 1.15)] {
+        let perk = perk_id(&index, name);
+        let (world, actor) = actor_with(&index, &[(perk, 1)]);
+        let damage = compose_item_damage(&world, actor, 0.2);
+        assert!((damage - 0.2 * factor).abs() < 1e-5, "{name}: {damage}");
+    }
+}
+
 /// #8146 on the real records: Comprehension's Add-1.0 entry on *Adjust Book Skill Points* (11) makes a
 /// skill book's one-point base two, on both Fallout 3 and New Vegas.
 #[test]
@@ -699,7 +722,7 @@ struct HookMetrics {
 /// is Consumed and has no row here fails the measurement rather than being guessed at.
 fn supplied_tabs(dialect: PerkEntryPointDialect, hook: u8) -> usize {
     match (dialect, hook) {
-        (PerkEntryPointDialect::Fallout3NV, 9 | 10 | 11 | 20 | 22 | 23 | 25 | 29 | 31 | 32 | 33 | 42 | 44 | 55 | 61 | 65 | 66) => 0,
+        (PerkEntryPointDialect::Fallout3NV, 9 | 10 | 11 | 20 | 22 | 23 | 25 | 29 | 31 | 32 | 33 | 42 | 44 | 48 | 55 | 61 | 65 | 66 | 68) => 0,
         (PerkEntryPointDialect::Fallout3NV, 4 | 21 | 27 | 39 | 40 | 43) => 1,
         (PerkEntryPointDialect::Fallout3NV, 0 | 2 | 8 | 35 | 56 | 58 | 62 | 64) => 2,
         (PerkEntryPointDialect::Skyrim, 10 | 15) => 0,
@@ -770,7 +793,7 @@ fn hook_metrics(index: &EsmIndex) -> HookMetrics {
 fn vanilla_hook_coverage_and_fireability() {
     let games = [
         ("Fallout3.esm", test_paths::fo3_data_dir(), (37, 42, 32, 20, 22)),
-        ("FalloutNV.esm", test_paths::fnv_data_dir(), (106, 143, 99, 53, 53)),
+        ("FalloutNV.esm", test_paths::fnv_data_dir(), (110, 143, 103, 53, 53)),
         ("Skyrim.esm", test_paths::skyrim_se_data_dir(), (123, 449, 114, 10, 66)),
     ];
     let mut wrong = Vec::new();

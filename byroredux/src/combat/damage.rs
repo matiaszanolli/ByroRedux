@@ -119,6 +119,9 @@ pub(crate) fn combat_damage_system(world: &World, _dt: f32) {
         else {
             continue;
         };
+        if damage > 0.0 && after < before {
+            crate::item_condition::wear_worn_armor(world, target);
+        }
         // M47.2 — an essential actor (or a protected one, unless the player
         // struck) goes into bleedout instead of dying.
         let spared =

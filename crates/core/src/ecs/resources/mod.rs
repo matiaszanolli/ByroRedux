@@ -114,6 +114,38 @@ pub struct ItemInstance {
     pub mods: Vec<u32>,
 }
 
+impl ItemInstance {
+    /// The item's condition fraction in `[0, 1]`: Full condition is `1.0`, and an older/ordinary copy with no
+    /// stored condition (or a non-finite one) reads full. Clamped on every read so a poisoned save cannot leak
+    /// past the condition range.
+    pub fn condition_fraction(&self) -> f32 {
+        self.condition.filter(|value| value.is_finite()).unwrap_or(1.0).clamp(0.0, 1.0)
+    }
+
+    /// Store the condition as a fraction, clamped to `[0, 1]`; full condition clears the optional field so an
+    /// undamaged item keeps the stack-only shape. A non-finite value is treated as zero.
+    pub fn set_condition_fraction(&mut self, fraction: f32) {
+        let clamped = if fraction.is_finite() { fraction.clamp(0.0, 1.0) } else { 0.0 };
+        self.condition = (clamped < 1.0).then_some(clamped);
+    }
+
+    /// Reduce condition by `amount` (a positive fraction), clamped at zero.
+    pub fn damage_condition(&mut self, amount: f32) {
+        if amount.is_finite() && amount > 0.0 {
+            let now = self.condition_fraction();
+            self.set_condition_fraction(now - amount);
+        }
+    }
+
+    /// Restore condition by `amount` (a positive fraction), clamped at one.
+    pub fn repair_condition(&mut self, amount: f32) {
+        if amount.is_finite() && amount > 0.0 {
+            let now = self.condition_fraction();
+            self.set_condition_fraction(now + amount);
+        }
+    }
+}
+
 /// Sparse arena for [`ItemInstance`]s with a free-list for slot reuse.
 ///
 /// The free-list is what prevents Bethesda's pickup-drop-pickup save-
@@ -761,6 +793,22 @@ mod tests {
         let item = ItemInstance { condition: Some(0.5), ..Default::default() };
         let restored: ItemInstance = serde_json::from_str(&serde_json::to_string(&item).unwrap()).unwrap();
         assert_eq!(restored.condition, Some(0.5));
+    }
+
+    #[test]
+    fn item_instance_condition_reader_clamps_wear_and_repair() {
+        let mut item = ItemInstance::default();
+        assert_eq!(item.condition_fraction(), 1.0);
+        item.damage_condition(0.25);
+        assert_eq!(item.condition, Some(0.75));
+        item.damage_condition(2.0);
+        assert_eq!(item.condition, Some(0.0), "clamped at zero");
+        item.repair_condition(0.4);
+        assert_eq!(item.condition, Some(0.4));
+        item.repair_condition(2.0);
+        assert_eq!(item.condition, None, "full condition drops the optional field");
+        item.set_condition_fraction(f32::NAN);
+        assert_eq!(item.condition_fraction(), 0.0, "non-finite reads as zero");
     }
 
     #[test]

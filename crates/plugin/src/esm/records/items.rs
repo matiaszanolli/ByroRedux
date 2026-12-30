@@ -281,6 +281,9 @@ pub enum ItemKind {
         /// 5 two-hand sword, 6 two-hand axe, 7 bow, 8 staff, 9 crossbow). 0 on
         /// Oblivion, whose type is [`Self::Weapon::oblivion_type`].
         anim_type: u8,
+        /// Health / condition durability (Oblivion, FO3/FNV; zero where the source layout carries none).
+        /// Fallout 3 / New Vegas WEAP `DATA` stores it right after value: `value(u32) health(u32)`.
+        health: u32,
         /// Action point cost (VATS) of the weapon's regular attack.
         /// FO3/FNV read it from `DNAM` offset 68 — xEdit's "Override -
         /// Action Points", authored where Flags 2 `0x8` is set and 0
@@ -404,6 +407,7 @@ impl ItemKind {
         ItemKind::Weapon {
             ammo_form: 0,
             damage,
+            health: 0,
             clip_size,
             anim_type: 0,
             ap_cost: 0.0,
@@ -495,6 +499,7 @@ pub fn parse_weap(
     let mut common = CommonItemFields::from_subs_with_remap(subs, remap);
     let mut ammo_form = 0u32;
     let mut damage = 0u32;
+    let mut health = 0u32;
     let mut clip_size = 0u16;
     let mut anim_type = 0u8;
     let mut oblivion_type = 0u8;
@@ -552,7 +557,7 @@ pub fn parse_weap(
                         reach = r.f32_or_default();
                         ignores_normal_resistance |= r.u32_or_default() & 1 != 0;
                         common.value = r.u32_or_default();
-                        let _health = r.u32_or_default();
+                        health = r.u32_or_default();
                         common.weight = r.f32_or_default();
                         damage = r.u16_or_default() as u32;
                     }
@@ -561,7 +566,7 @@ pub fn parse_weap(
                     // health(u32), weight(f32), damage(u16), clip(u8).
                     GameKind::Fallout3NV if sub.data.len() >= 15 => {
                         common.value = r.u32_or_default();
-                        let _health = r.u32_or_default();
+                        health = r.u32_or_default();
                         common.weight = r.f32_or_default();
                         damage = r.u16_or_default() as u32;
                         clip_size = r.u8_or_default() as u16;
@@ -802,6 +807,7 @@ pub fn parse_weap(
         kind: ItemKind::Weapon {
             ammo_form,
             damage,
+            health,
             clip_size,
             anim_type,
             ap_cost,
@@ -2067,11 +2073,13 @@ mod tests {
             attack,
             sound_level,
             ignores_normal_resistance,
+            health,
         } = stub.clone()
         else {
             panic!("weapon_stub builds a Weapon");
         };
         assert_eq!((damage, clip_size), (22, 12));
+        assert_eq!(health, 0);
         assert_eq!((ammo_form, anim_type, equip_type, reload_anim, oblivion_type, projectile_form), (0, 0, 0, 0, 0, 0));
         assert_eq!((ap_cost, vats_base_to_hit, min_spread, spread, reach, speed), (0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
         assert_eq!(crit_mult, 1.0);
@@ -2329,6 +2337,20 @@ mod tests {
             }
             _ => panic!("expected Weapon kind"),
         }
+    }
+
+    /// FO3 / FNV `WEAP.DATA` carries `value(u32) health(u32)`; New Vegas's `Weap10mmPistol` authors 80.
+    #[test]
+    fn fo3nv_weapon_data_decodes_its_authored_health() {
+        let mut d = Vec::new();
+        d.extend_from_slice(&750u32.to_le_bytes());
+        d.extend_from_slice(&80u32.to_le_bytes());
+        d.extend_from_slice(&1.5f32.to_le_bytes());
+        d.extend_from_slice(&10u16.to_le_bytes());
+        d.push(12);
+        let item = parse_weap(0x0000_434F, &[sub(b"DATA", d)], GameKind::Fallout3NV, &None);
+        let ItemKind::Weapon { health, .. } = item.kind else { panic!("expected Weapon kind") };
+        assert_eq!(health, 80);
     }
 
     /// FO3 / FNV author a weapon's ammunition under `NAM0` (an AMMO, or the form list of the ammo it takes —

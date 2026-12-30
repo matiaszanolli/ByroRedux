@@ -750,6 +750,41 @@ fn comprehension_adds_one_book_skill_point() {
     assert_eq!(PerkCalculation::BookSkillPoints.hook(PerkEntryPointDialect::Fallout3NV), Some(11));
 }
 
+/// #8147 — Jury Rigging (FNV hook 48) is a flag from 0; *Modify Item Damage* (hook 68) scales a wear amount
+/// (Regular/Full Maintenance cut it, Built to Destroy raises it), and neither hook fires on a game without the
+/// FO3/FNV dialect.
+#[test]
+fn jury_rigging_flag_and_item_damage_compose() {
+    use super::{compose_item_damage, compose_jury_rigging};
+    let idx = index(
+        GameKind::Fallout3NV,
+        vec![
+            perk(0x165815, vec![entry_point(0, 0, fnv::HAS_JURY_RIGGING, 1, float(1.0), vec![])]),
+            perk(0x15C610, vec![entry_point(0, 0, fnv::MODIFY_ITEM_DAMAGE, 3, float(0.5), vec![])]),
+            perk(0x15D2BC, vec![entry_point(0, 0, fnv::MODIFY_ITEM_DAMAGE, 3, float(0.25), vec![])]),
+            perk(0x137B02, vec![entry_point(0, 0, fnv::MODIFY_ITEM_DAMAGE, 3, float(1.15), vec![])]),
+        ],
+    );
+    let (bare, actor) = world_with(&idx, &[]);
+    assert!(!compose_jury_rigging(&bare, actor), "flag starts at 0");
+    assert_eq!(compose_item_damage(&bare, actor, 0.2), 0.2, "no perk, base wear");
+    let (rigged, actor) = world_with(&idx, &[(0x165815, 1)]);
+    assert!(compose_jury_rigging(&rigged, actor), "Jury Rigging sets the flag");
+    for (perk, factor) in [(0x15C610, 0.5), (0x15D2BC, 0.25), (0x137B02, 1.15)] {
+        let (world, actor) = world_with(&idx, &[(perk, 1)]);
+        assert!((compose_item_damage(&world, actor, 0.2) - 0.2 * factor).abs() < 1e-5, "{perk:X}");
+    }
+    let skyrim = index(
+        GameKind::Skyrim,
+        vec![perk(0x137B02, vec![entry_point(0, 0, fnv::MODIFY_ITEM_DAMAGE, 3, float(1.15), vec![])])],
+    );
+    let (world, actor) = world_with(&skyrim, &[(0x137B02, 1)]);
+    assert!(!compose_jury_rigging(&world, actor));
+    assert_eq!(compose_item_damage(&world, actor, 0.2), 0.2, "hook 68 is FO3/FNV only");
+    assert_eq!(PerkCalculation::JuryRigging.hook(PerkEntryPointDialect::Fallout3NV), Some(48));
+    assert_eq!(PerkCalculation::ItemDamage.hook(PerkEntryPointDialect::Fallout3NV), Some(68));
+}
+
 /// #6760 -- the entry-point dialect is the profile's row, not a `GameKind`
 /// match: an index whose game and profile disagree decodes by the profile.
 #[test]
@@ -1261,11 +1296,11 @@ mod catalog {
     #[test]
     fn vanilla_fnv_hooks_without_a_calculation_are_blocked_on_an_owning_issue() {
         let state = |index| hook(PerkEntryPointDialect::Fallout3NV, index).unwrap().state;
-        for index in [1, 12, 28, 34, 36, 37, 38, 41, 46, 47, 48, 51, 52, 53, 54, 57, 59, 67, 68, 69, 70, 71, 72] {
+        for index in [1, 12, 28, 34, 36, 37, 38, 41, 46, 47, 51, 52, 53, 54, 57, 59, 67, 69, 70, 71, 72] {
             let HookState::Blocked { owner, .. } = state(index) else { panic!("hook {index}: {:?}", state(index)) };
             assert!(owner.starts_with('#'), "hook {index} names an issue: {owner}");
         }
-        for index in [2, 4, 11, 20, 23, 25, 29, 32, 42, 43, 44, 55, 61, 62, 64, 65, 66] {
+        for index in [2, 4, 11, 20, 23, 25, 29, 32, 42, 43, 44, 48, 55, 61, 62, 64, 65, 66, 68] {
             assert!(matches!(state(index), HookState::Consumed { .. }), "hook {index}: {:?}", state(index));
         }
     }

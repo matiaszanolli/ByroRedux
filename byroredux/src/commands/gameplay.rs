@@ -176,6 +176,35 @@ impl ConsoleCommand for InvUseCommand {
     }
 }
 
+/// `inv.repair <target_form_id> <donor_form_id>` — field-repair one player item with a similar donor
+/// through the GECK *Item Repair Formula*, gated by *Has Jury Rigging* (entry point 48).
+pub(crate) struct InvRepairCommand;
+
+impl ConsoleCommand for InvRepairCommand {
+    fn name(&self) -> &str {
+        "inv.repair"
+    }
+
+    fn description(&self) -> &str {
+        "Field-repair a player item with a similar donor (usage: inv.repair <target_form_id_hex> <donor_form_id_hex>)"
+    }
+
+    fn execute(&self, world: &World, args: &str) -> CommandOutput {
+        let mut tokens = args.split_whitespace();
+        let (Some(target), Some(donor), None) = (
+            tokens.next().and_then(parse_console_form_id),
+            tokens.next().and_then(parse_console_form_id),
+            tokens.next(),
+        ) else {
+            return CommandOutput::error("usage: inv.repair <target_form_id_hex> <donor_form_id_hex>");
+        };
+        match crate::item_condition::field_repair_by_forms(world, target, donor) {
+            Ok(condition) => CommandOutput::line(format!("inv.repair: {target:08X} repaired to {:.1}%", condition * 100.0)),
+            Err(error) => CommandOutput::error(format!("inv.repair: {error}")),
+        }
+    }
+}
+
 /// `book.status` — the opened book's text and loaded illustrations by page.
 pub(crate) struct BookStatusCommand;
 

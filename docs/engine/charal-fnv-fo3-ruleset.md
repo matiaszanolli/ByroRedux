@@ -609,6 +609,33 @@ they can be checked against a document.
   by `wbDefinitionsFO3.pas` (FNV identical for the wired hooks), the dialect the
   value-math composition reads (`docs/prd/perk-entry-points.md`).
 
+## Item wear and field repair — BUILT (#8147)
+
+Sources: GECK *Weapon Damage Formula* (condition scales weapon damage; FNV hard-codes the gun/melee curves),
+GECK *Item Repair Formula* (`Repair Percent = ((max(TIC,SIC) + fRepairMin + (fRepairMax − fRepairMin) × Repair
+Skill / 100 + min(TIC,SIC) × fRepairScavengeMult) − TIC) × 10`, with `TIC`/`SIC` on a 0–10 condition scale),
+GECK *Entry Point* (48 *Has Jury Rigging* "alternate and predefined - but far more inclusive - repair lists";
+68 *Modify Item Damage* "Modifies the damage dealt to an equipped item's health"), and the shipped records:
+`FalloutNV.esm` GMST `fDamageToWeaponValue = 0.2` (item health per shot), `fRepairMin = 0.5`, `fRepairMax =
+2.0`, `fRepairScavengeMult = 0.05`; `JuryRigging` (`0x00165815`) authors one Set-1.0 entry on hook 48,
+`BuiltToDestroy` ×1.15 / `FullMaintenance` ×0.25 / `RegularMaintenance` ×0.5 on hook 68; `WEAP.DATA` authors
+`health` right after value (`Weap10mmPistol` 80, `WeapHuntingRifle` 300).
+
+`ItemInstance.condition` is a fraction in `[0, 1]` (`ItemInstance::condition_fraction` /
+`set_condition_fraction` clamp every read and write; `None` is full). Firing the player's gun removes its
+round and applies `fDamageToWeaponValue` divided by the weapon's authored health, composed through hook 68; a
+damaging hit on the player applies the same 0.2 health default to every worn biped armor piece, also through
+hook 68. Armor per-hit wear has no sourced per-piece amount, so 0.2 is a declared engine default; another title
+is unchanged. Condition is shown through `ItemInstance` and its existing save/COED value path; the original's
+condition damage/DT/DR penalties, jamming, reload speed and break-at-zero behavior are not modelled (items clamp
+at zero and remain functional, PRD IWR-NG-002).
+
+Field repair (`byroredux/src/item_condition.rs::field_repair`, `inv.repair <target> <donor>`) is available only
+when *Has Jury Rigging* (hook 48) composes non-zero. The donor must be the same base form or an editor-kin record
+(same weapon animation class or shared armor biped slot), and a repair consumes one donor copy; the target rises
+by the GECK formula with the player's `AVRepair` skill, capped at 100%, and refuses at full condition. Field
+repair is direct (console/module action), with no merchant or workbench UI.
+
 ## Skill books — BUILT (#8146)
 
 Sources: GECK *Book* ("Books do not have text that can be read by the player. Activating the book 'teaches' an actor

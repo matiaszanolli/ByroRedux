@@ -104,7 +104,7 @@ pub(crate) fn actor_in_reach(
 /// ammunition. Spends one round the player carries and launches the shot; with none left the
 /// gun clicks empty (a miss naming it). Returns whether the attack was a gun's — `false` leaves
 /// it to the melee swing.
-fn fire_player_gun(world: &World, player: EntityId, origin: byroredux_core::math::Vec3, direction: byroredux_core::math::Vec3) -> bool {
+pub(crate) fn fire_player_gun(world: &World, player: EntityId, origin: byroredux_core::math::Vec3, direction: byroredux_core::math::Vec3) -> bool {
     let Some(weapon) = world.get::<EquippedWeapon>(player).map(|weapon| weapon.base_form_id) else {
         return false;
     };
@@ -127,6 +127,7 @@ fn fire_player_gun(world: &World, player: EntityId, origin: byroredux_core::math
     match crate::systems::projectiles::player_shot(world, &index, player, weapon, ammo, origin, direction) {
         Ok(shot) => {
             byroredux_scripting::fragment::remove_items(world, player, ammo, 1, None);
+            crate::item_condition::wear_equipped_weapon(world, player);
             if let Some(mut active) = world.try_resource_mut::<crate::systems::projectiles::ActiveProjectiles>() {
                 active.0.push(shot);
             }

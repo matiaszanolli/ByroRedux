@@ -143,6 +143,12 @@ pub mod fnv {
     pub const HAS_UNARMED_LEFT_POWER_ATTACK: u8 = 65;
     /// `Has Unarmed Right Power Attack` (xEdit 66; FNV only): `KhanTrick` authors one Set-to-1.0 entry.
     pub const HAS_UNARMED_RIGHT_POWER_ATTACK: u8 = 66;
+    /// `Has Jury Rigging` (FNV only): the GECK *Entry Point* describes the alternate, broader repair lists;
+    /// `JuryRigging` authors one Set-to-1.0 entry.
+    pub const HAS_JURY_RIGGING: u8 = 48;
+    /// `Modify Item Damage` (FNV only): "Modifies the damage dealt to an equipped item's health"
+    /// (GECK *Entry Point*); `BuiltToDestroy` ×1.15, `FullMaintenance` ×0.25, `RegularMaintenance` ×0.5.
+    pub const MODIFY_ITEM_DAMAGE: u8 = 68;
 }
 
 /// Skyrim entry-point indices (`wbEntryPointsEnum`, xEdit `wbDefinitionsTES5`).
@@ -298,6 +304,10 @@ pub enum PerkCalculation {
     /// The skill points one read of a skill book grants (FNV 11, *Adjust Book Skill Points*): the book's
     /// one-point base through `Comprehension`'s +1 entry.
     BookSkillPoints,
+    /// Whether field repair is available (FNV 48, *Has Jury Rigging*): a flag composed from 0.
+    JuryRigging,
+    /// The condition damage an actor's equipped item takes (FNV 68, *Modify Item Damage*).
+    ItemDamage,
 }
 
 impl PerkCalculation {
@@ -354,6 +364,8 @@ impl PerkCalculation {
             (Self::UnarmedLeftPowerAttack, Fallout3NV) => Some(fnv::HAS_UNARMED_LEFT_POWER_ATTACK),
             (Self::UnarmedRightPowerAttack, Fallout3NV) => Some(fnv::HAS_UNARMED_RIGHT_POWER_ATTACK),
             (Self::BookSkillPoints, Fallout3NV) => Some(fnv::ADJUST_BOOK_SKILL_POINTS),
+            (Self::JuryRigging, Fallout3NV) => Some(fnv::HAS_JURY_RIGGING),
+            (Self::ItemDamage, Fallout3NV) => Some(fnv::MODIFY_ITEM_DAMAGE),
             _ => None,
         }
     }
@@ -1098,6 +1110,20 @@ pub fn compose_unarmed_special_move(
 /// dialect return `base`.
 pub fn compose_book_skill_points(world: &World, actor: EntityId, base: f32) -> f32 {
     compose_calculation(world, actor, PerkCalculation::BookSkillPoints, base, &[])
+}
+
+/// Whether `actor`'s perks grant *Has Jury Rigging* (FO3 / FNV hook 48): a flag composed from 0 (`JuryRigging`
+/// authors a Set-to-1.0 entry). Games without the dialect return false.
+pub fn compose_jury_rigging(world: &World, actor: EntityId) -> bool {
+    compose_calculation(world, actor, PerkCalculation::JuryRigging, 0.0, &[]) != 0.0
+}
+
+/// The condition damage `actor`'s equipped item takes for a base `damage`, through *Modify Item Damage* (FO3 /
+/// FNV hook 68): `RegularMaintenance` ×0.5, `FullMaintenance` ×0.25, `BuiltToDestroy` ×1.15. Negative or
+/// non-finite composed values fall back to `base`.
+pub fn compose_item_damage(world: &World, actor: EntityId, base: f32) -> f32 {
+    let modified = compose_calculation(world, actor, PerkCalculation::ItemDamage, base, &[]);
+    if modified.is_finite() && modified >= 0.0 { modified } else { base.max(0.0) }
 }
 
 /// Whether `actor`'s perks allow a paralyzing-palm VATS strike (FO3 / FNV hook 29, `ParalyzingPalm`), a flag

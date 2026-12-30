@@ -55,6 +55,7 @@ mod armor;
 mod lockpick;
 mod smithing;
 mod inventory;
+mod item_condition;
 mod music;
 mod notifications;
 mod perk_activate;
