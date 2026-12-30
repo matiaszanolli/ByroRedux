@@ -173,6 +173,10 @@ fn save_type_sources() -> Vec<PathBuf> {
         manifest.join("../crates/core/src/lighting.rs"),
         manifest.join("../crates/sdk/src/identity.rs"),
         manifest.join("../crates/sdk/src/script_function.rs"),
+        // LMC Phase 7 (#7951) — `VmModEventBuilders` wraps `LegacySkseModEventBuilders`, whose
+        // `LegacySkseModEventValue::Form`/`LegacySkseModEventPayload` carry `FormRef`; its file
+        // defines no registered type name, so name it here or the catalog walk misses it.
+        manifest.join("../crates/sdk/src/event.rs"),
         // #6509 — `MotionType` is the payload of the saved
         // `ReferenceMotionTypeState` (`HashMap<u32, MotionType>`). Its file
         // qualified through the registered `RigidBodyData` until #6237
@@ -365,7 +369,7 @@ fn declaration_terminator(source: &str) -> Option<(usize, char)> {
     None
 }
 
-fn normalized_serialized_shapes() -> Vec<String> {
+pub(super) fn normalized_serialized_shapes() -> Vec<String> {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut shapes = Vec::new();
     for path in save_type_sources() {
@@ -405,10 +409,7 @@ fn normalized_serialized_shapes() -> Vec<String> {
             }
             let between = &source[block_start..line_start];
             if !between.contains("derive")
-                || !(between.contains("serde::Serialize")
-                    || between.contains("Serialize, Deserialize")
-                    || between.contains("Serialize,")
-                    || between.contains("Deserialize, Serialize"))
+                || !(between.contains("serde::Serialize") || between.contains("Serialize"))
             {
                 continue;
             }
@@ -937,7 +938,10 @@ fn saved_type_shape_changes_require_format_major_bump() {
     // #7664 — refreshed WITH a major bump (v163 -> v164): `QuestAliasInjectionState::taken_quest_objects`.
     // #7844 — refreshed WITH a major bump (v164 -> v165): `ObScriptLedger` gained the required
     // `known_topics` (Oblivion's known-topics dialogue list).
-    const BASELINE_MAJOR: u16 = 165;
+    // #7951 — refreshed WITH a major bump (v165 -> v166): the field catalog found unmarked plugin records:
+    // `ActorBaseProtectionOverrides` map keys, `AnimArchetypeOverrides` actor/keyword and the saved VM
+    // suspension `VmStored::Form` / `VmStored::Alias.quest` / `VmFrame.owner`.
+    const BASELINE_MAJOR: u16 = 166;
     // #4465 — refreshed WITH a major bump (v24 -> v25). `ReferenceState`
     // gained the required `picked_up` tombstone field (the durable half of
     // the P3 `PickedUp` marker, carried through the registered
@@ -1452,7 +1456,7 @@ fn saved_type_shape_changes_require_format_major_bump() {
     // tagged by variant name, so no earlier save contains either tag and every prior document still decodes
     // — an old save's absence is "no failed attempt", which is exactly right for a save taken before the
     // mechanic existed.
-    const BASELINE_SHAPE_FINGERPRINT: u64 = 0x9d6f_6d2b_66ed_65fa;
+    const BASELINE_SHAPE_FINGERPRINT: u64 = 0xac29_45b8_59cf_bdb0;
     // #6715 — refreshed WITHOUT a major bump: `CurrentCellContext` and
     // `CurrentExteriorContext` moved from `cell_loader/transition.rs` to
     // `components/indices.rs`, and each shape string is keyed by its file path.

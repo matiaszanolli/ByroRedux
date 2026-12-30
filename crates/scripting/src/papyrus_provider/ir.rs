@@ -155,7 +155,11 @@ impl PapyrusProviderContinuationQueue {
             let bound: Vec<&str> = c
                 .locals
                 .iter()
-                .filter(|(_, v)| matches!(v, ScriptValue::Entity(_)))
+                .filter(|(_, v)| match v {
+                    ScriptValue::Entity(_) => true,
+                    ScriptValue::EntityArray(items) => items.iter().any(Option::is_some),
+                    _ => false,
+                })
                 .map(|(name, _)| name.as_str())
                 .collect();
             if bound.is_empty() {
@@ -570,5 +574,28 @@ mod entity_bound_continuation_tests {
         };
         assert_eq!(queue.drop_entity_bound_continuations(), 1);
         assert_eq!(queue.len(), 2, "the two safe continuations must remain");
+    }
+
+    /// #7951 — an `EntityArray` local holds the same session-local handles as a scalar
+    /// `Entity`; dropping only the scalar variant would resume with stale array handles.
+    /// A durable `FormArray` local is not an entity handle and survives.
+    #[test]
+    fn an_entity_array_local_is_dropped_while_form_arrays_survive() {
+        let mut entity_array = BTreeMap::new();
+        entity_array.insert(
+            "targets".to_owned(),
+            ScriptValue::EntityArray(vec![Some(EntityRef::new(3, 9).unwrap()), None]),
+        );
+        let mut form_array = BTreeMap::new();
+        form_array.insert(
+            "allies".to_owned(),
+            ScriptValue::FormArray(vec![Some(byroredux_sdk::identity::FormRef::new(*b"0123456789abcdef", 0x42))]),
+        );
+        let mut queue = PapyrusProviderContinuationQueue {
+            pending: vec![continuation(form_array), continuation(entity_array)],
+        };
+        assert_eq!(queue.drop_entity_bound_continuations(), 1);
+        assert_eq!(queue.len(), 1);
+        assert!(queue.pending[0].locals.contains_key("allies"), "durable FormRef array stays");
     }
 }

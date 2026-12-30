@@ -1645,6 +1645,7 @@ fn owners_held_by_a_seat(world: &World) -> Vec<EntityId> {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "save", derive(serde::Serialize, serde::Deserialize))]
 pub struct AnimArchetypeOverrides {
+    #[cfg_attr(feature = "save", serde(with = "byroredux_core::stable_form_id::map_forms"))]
     set: std::collections::BTreeMap<u32, u32>,
 }
 

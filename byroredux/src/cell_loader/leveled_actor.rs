@@ -454,4 +454,19 @@ mod tests {
         eprintln!("modifier {:?}: list {:08X} -> {:08X} at entry level {}", placed.level_modifier, pick.list, pick.actor, pick.level);
         assert!(pick.level > 1);
     }
+
+    /// #7951 — the picks ledger's `(reference, list) -> actor` keys and values follow a shifted
+    /// plugin; the `0` value sentinel stays `0`, and an absent plugin's row is dropped.
+    #[test]
+    fn leveled_actor_picks_follow_a_shifted_plugin_and_keep_the_zero_sentinel() {
+        use byroredux_core::stable_form_id::test_support::shift;
+        let mut ledger = LeveledActorPicks::default();
+        ledger.picks.insert((0x0200_0100, 0x0200_0200), 0x0200_0300);
+        ledger.picks.insert((0x0200_0101, 0x0200_0201), 0);
+        ledger.picks.insert((0x0100_0102, 0x0200_0202), 0x0200_0302);
+        let (loaded, _) = shift(&ledger, &[]);
+        assert_eq!(loaded.picks.get(&(0x0100_0100, 0x0100_0200)), Some(&0x0100_0300));
+        assert_eq!(loaded.picks.get(&(0x0100_0101, 0x0100_0201)), Some(&0), "the no-pick sentinel stays 0");
+        assert!(loaded.picks.get(&(0x0100_0102, 0x0100_0202)).is_none(), "an absent reference drops the row");
+    }
 }

@@ -71,6 +71,72 @@ additional step — for reconciling saved state against a *freshly
 reloaded* cell's newly-spawned entities, which get new session-local ids
 even though they're logically the same game objects.)
 
+## 2a. Stable form-id conversion and the field catalog (LMC Phase 7, #6676 / #7951)
+
+A session-global FormID's top byte (or light/medium sub-index) is a load-order slot, so a
+plain `u32` saved under one plugin order names another record, or none, under another.
+Saved state therefore marks every plugin-record field and converts it through
+[`byroredux_core::stable_form_id`](../../crates/core/src/stable_form_id.rs) (LMC-SAV-002 to -004).
+
+**The conversion path.** `stable_form_id` is a set of serde adapters: `stable_form_id` for a
+`u32`, `::option`, `::vec`, `::map`, `::map_forms` and `::forms` for collections/maps, plus
+`SavedForm` / `StableForms` for custom tuple/struct codecs (for example `stable_grants`,
+`stable_picks`, `stable_owners`). While a `FormIdTranslator` is installed with
+`stable_form_id::with_translator`, the adapter writes the durable `(plugin, local id)` pair
+for a FormID the current load order can name and reads it back through the destination load
+order. A FormID the translator cannot name — the null form `0`, or an engine-made/create
+FormID — is written as the number and reads back unchanged, so runtime-created ids and
+sentinels never alias a plugin record. A pair whose plugin is absent reads as the null form
+for a single field (`0`), is dropped from a `vec`/`map`/`map_forms` collection, and sets an
+`Option` to `None`. The scope's `TranslationReport` counts translated forms, per-plugin
+absent counts, and a bounded `absent_references` list recording the column and, for a
+component row, the entity (`with_source`); the live load logs and reports that list (#7952).
+Some fields are durable by construction and need no adapter: `FormRef` (plugin identity bytes
++ local id), `FormIdPair`, `QuestFormId`, `SavedForm`, and PapyrusUtil's `0x<local>|<plugin>`
+form text in `StorageUtilValues`. `ScriptVariables` and `AliasScriptOwners` serialize through
+their `SavedScriptVariables` / `AliasOwnersSaved` wire types (`serde(from/into)`).
+
+The live load installs the translator from the plugins it is reloading
+(`translator_before_reload` / `translator_after_reload`, with the shared parse of
+`LoadOrder::identity` reused across the reload, #7819/#7950). `PRE_RELOAD_RESOURCES` are
+decoded and resolved through the same load order before cell construction; the remaining
+resources and component rows restore after the reload, through the same translator.
+Changing a marked field's wire shape is a save-format break and takes a `FORMAT_MAJOR` bump
+(and the baseline refresh below); `FORMAT_MAJOR` is 166 at this revision.
+
+**The column guard.** `byroredux/src/save_io/stable_form_id_guard_tests.rs` runs in the default
+`cargo test -p byroredux --bin byroredux` lane. Its `STABLE` / `NO_FORM_IDS` lists classify
+every column `byroredux/src/save_io/registry.rs::build_save_registry` registers: a new or
+renamed column fails the guard until placed in exactly one list, and the `shift` tests check
+representative shapes (single form, option, set/vec, quest/pair-keyed map, normalized pairs,
+script-variable halves, pre-reload ledgers) end to end across a changed plugin slot order.
+#7951 adds the field-level half: `the_field_catalog_matches_every_registered_column_and_serialized_shape`
+parses [the portable save reference inventory](portable-save-reference-inventory.md), walks
+every column's wire type, its nested types and custom codecs against the serialized-shape
+guard's source declarations, and fails on an unclassified field, stale row, class without its
+source mechanism (adapter, durable type, `EntityId`/`EntityRef`, pool type, or sentinel), or
+a `STABLE` / `NO_FORM_IDS` column whose fields disagree with its list. The same file pins
+runtime-created ids and sentinels, entity handles, pool indices and durable-by-construction
+fields against a translator.
+
+**Relation to `register_component_codec` / `SaveError::UnownedFormId`.** `SaveRegistry::
+register_component_codec<T, S>` is the context-aware column codec: an `encode` closure turns
+the live `&T` into a serializable wire value `S` with `&World`, and a `decode` closure turns
+`S` back into `Option<T>`. Its save-time error `SaveError::UnownedFormId { column, entity,
+form }` refuses the save when an identity key cannot be named as a durable pair
+(OAI-SAVE). This remains the actor-value path (`ActorValues`, `ActorVitals`,
+`TimedRestorations`, `ActiveMagicEffects`, `SkillProgress`) and the other columns whose
+runtime layout is not the saved layout (`ForceGreetDirective`, `PersistentReferenceStates`,
+`SessionProfile`); their wire types use `FormIdPair`/`SavedForm` through the same
+`LoadOrderIdentity` translator. The `stable_form_id` adapter path and the codec path are
+complementary sides of one boundary: `stable_form_id` marks fields inside serde-derived
+columns (and lets a missing plugin drop/clear on load per LMC-SAV-002, never refusing a load
+merely for an absent plugin), while `register_component_codec` owns actor-value wire types and
+`UnownedFormId` guards a save whose key has no durable identity in the first place.
+Component row keys (saved entity ids) are a third domain: `build_form_id_remap` in
+`crates/save/src/driver.rs` maps saved entity ids to live entity ids for the overlay and does
+not touch nested FormIDs.
+
 ## 3. Validation gates
 
 `validate_world` (`crates/save/src/validate.rs:67`) has grown to seven
@@ -381,6 +447,7 @@ There's no versioned migrator chain for save-schema changes — a
 `FORMAT_MAJOR` version bump is the only sanctioned path when a saved
 struct's shape changes, enforced by a source-scanning tripwire test that
 fails CI if `#[serde(default)]` is added to a saved struct without one.
-The current major version is 11: provider continuations now persist tagged
-literal/local argument expressions, an incompatible nested-shape change that
-is rejected rather than guessed in the absence of a migrator.
+The current major version is 166 (`byroredux_save::FORMAT_MAJOR`, #7951, after
+v165's known-topics field and v166's newly marked plugin-record fields); there
+is no versioned migrator chain, so a shape change bumps the major and is
+rejected rather than guessed.

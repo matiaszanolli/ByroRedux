@@ -86,6 +86,7 @@ fn authored_recovery_secs(data: Option<BleedoutData>) -> Option<f32> {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "save", derive(serde::Serialize, serde::Deserialize))]
 pub struct ActorBaseProtectionOverrides(
+    #[cfg_attr(feature = "save", serde(with = "byroredux_core::stable_form_id::map"))]
     pub std::collections::HashMap<u32, (Option<bool>, Option<bool>)>,
 );
 

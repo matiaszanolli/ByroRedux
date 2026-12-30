@@ -33,7 +33,8 @@ pub struct VmFrame {
     pub script: String,
     pub function: String,
     /// The object the script is attached to (`Self`): a quest or a
-    /// reference.
+    /// reference. A synthetic alias owner (0xFF…) is written as its number.
+    #[cfg_attr(feature = "save", serde(with = "byroredux_core::stable_form_id"))]
     pub owner: u32,
     /// The script that defines the running body — `script` or one it
     /// extends — and the state block it is in (`None`: the empty state).
@@ -67,8 +68,13 @@ pub enum VmStored {
     Int(i32),
     Float(f32),
     Str(String),
-    Form(u32),
-    Alias { quest: u32, alias: i16 },
+    /// A global FormID; a created/engine form (no owning plugin) is written as its number.
+    Form(#[cfg_attr(feature = "save", serde(with = "byroredux_core::stable_form_id"))] u32),
+    Alias {
+        #[cfg_attr(feature = "save", serde(with = "byroredux_core::stable_form_id"))]
+        quest: u32,
+        alias: i16,
+    },
     /// An array an event passes (`Var[] akArgs`): its elements, each scalar.
     Array(Vec<VmStored>),
 }

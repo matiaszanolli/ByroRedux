@@ -763,7 +763,14 @@ pub const FORMAT_MAGIC: &[u8; 8] = b"BYRSAVE\0";
 ///
 /// v164 -> v165 (#7844): `ObScriptLedger` gained the required `known_topics` (Oblivion's known-topics list:
 /// `AddTopic` and a spoken INFO's `NAME` "Add Topics" row), so a v164 ledger no longer decodes.
-pub const FORMAT_MAJOR: u16 = 165;
+///
+/// v165 -> v166 (#7951): the field-by-field identity catalog found four plugin-record keys still written as raw
+/// session FormIDs: `ActorBaseProtectionOverrides` (base map key), `AnimArchetypeOverrides` (actor key and
+/// archetype keyword), and `VmStored::Form` / `VmStored::Alias.quest` / `VmFrame.owner` (saved VM suspension
+/// state and event arguments). They now go through `byroredux_core::stable_form_id` and an absent plugin reads
+/// as the null form (or drops the map entry), so a v165 row's raw slot number would be misread under another
+/// load order; `FORMAT_MAJOR` rejects it rather than aliasing.
+pub const FORMAT_MAJOR: u16 = 166;
 /// Additive-format version. Bumped when fields are added compatibly.
 pub const FORMAT_MINOR: u16 = 0;
 
