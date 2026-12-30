@@ -1111,3 +1111,35 @@ above the wall and open haze beside it, and the solid wall then reads 0.0290, ov
 90 m crop by 3 px or insetting it by up to 16 px a side leaves all three conditions passing (open 0.0724 to
 0.0780).
 
+
+
+### Oblivion pine with generated trees (2026-12-30, #7429)
+
+At `286d4574f`, the December 13 white pine fixture supersedes the maple in the issue.
+Run `docs/smoke-tests/exterior-shafts-content.sh obl` with a fresh `BYRO_CONTENT_OUT` per row.
+For preview, prepopulate each capture's `settings_obl_<hour>_<kind>_<shadow>[_repeat].toml`
+with version 1 and `"render.tree_geometry_preview" = true` under `[settings]`.
+Cloud seed 0, 1280×720, 17:30, camera and region unchanged. The preview census recorded
+141 tree meshes and zero tree pool or cap refusals. Only ShrubMugoPine logged a fallback.
+
+| Trees | Haze floor | Noon contrast | 17:30 | Repeat | Finished frame changing by >4/255 | Noon mean |
+|---|---|---:|---:|---:|---:|---:|
+| Billboard | default | 0.0000 | 0.3173 | 0.3174 | 7.8% | 81.17 |
+| Preview | default | −0.0001 | 0.5583 | 0.5584 | 4.4% | 90.22 |
+| Preview | BYRO_HAZE_FLOOR=off | 0.0000 | 0.6177 | 0.6177 | 1.8% | 89.77 |
+
+The default floor raised preview noon mean by 0.50%. All three pass contrast.
+The preview shadow shows in the finished crop (901 of 3,200 pixels change by more
+than four levels at the default floor, versus zero on the billboard), but the
+crop includes foreground, so this cannot establish distant shaft visibility alone.
+
+Two held `depth.dump` captures at the launch pose with preview enabled show why.
+After reversing PFM rows, the second dump has 847 pixels nearer than 8,960 world
+units (128 m at 70 units/m) in columns 578–677, rows 63–94. The nearest is
+64.7 m away. The other 2,353 pixels are background. **The preview fails depth matching.**
+
+A separate shadow pair scouted the nearest depth-clear 100×32 rectangle at the same
+camera and TreeWhitePineForest01 (00181823). Columns 578–677, rows 21–52 clear
+128 m in both dumps and give 0.4726 contrast. This is a candidate only. The owner
+must name the replacement before fresh judging captures. Repeat the check when the
+generated pine becomes the default (TREE-GEN-016).
