@@ -357,30 +357,12 @@ mod tests {
     const REPAIR_AV: u32 = 0x30;
 
     fn weapon(form_id: u32, health: u32, anim_type: u8) -> ItemRecord {
-        let kind = ItemKind::Weapon {
-            ammo_form: if form_id == PISTOL || form_id == PISTOL_KIN { AMMO } else { 0 },
-            damage: 10,
-            health,
-            clip_size: 0,
-            anim_type,
-            ap_cost: 0.0,
-            vats_base_to_hit: 0.0,
-            projectile_form: 0,
-            equip_type: 0,
-            skill_actor_value: None,
-            min_spread: 0.0,
-            spread: 0.0,
-            crit_mult: 1.0,
-            crit_damage: 0.0,
-            reach: 0.0,
-            speed: 0.0,
-            oblivion_type: 0,
-            reload_anim: 0,
-            vats: None,
-            attack: None,
-            sound_level: None,
-            ignores_normal_resistance: false,
-        };
+        let mut kind = ItemKind::weapon_stub(10, 0);
+        if let ItemKind::Weapon { ammo_form, health: authored, anim_type: authored_anim, .. } = &mut kind {
+            *ammo_form = if form_id == PISTOL || form_id == PISTOL_KIN { AMMO } else { 0 };
+            *authored = health;
+            *authored_anim = anim_type;
+        }
         ItemRecord {
             form_id,
             common: CommonItemFields::default(),
@@ -446,6 +428,7 @@ mod tests {
                 spread: 0.0,
                 projectile_form: PROJECTILE,
                 casing_form: 0,
+                casing_chance: 0.0,
                 health: 0,
                 clip_rounds: 1,
                 speed: 1.0,

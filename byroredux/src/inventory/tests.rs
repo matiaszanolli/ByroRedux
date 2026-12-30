@@ -1981,6 +1981,7 @@ fn player_template_uses_authored_inventory_and_equipment_slots() {
                 spread: 0.0,
                 projectile_form: 0,
                 casing_form: 0,
+                casing_chance: 0.0,
                 health: 0,
                 clip_rounds: 0,
                 speed: 0.0,

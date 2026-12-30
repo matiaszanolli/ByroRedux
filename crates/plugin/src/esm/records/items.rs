@@ -196,8 +196,11 @@ pub enum ItemKind {
         spread: f32,
         /// Form ID of the projectile emitted by this ammunition.
         projectile_form: u32,
-        /// Form ID of casing item left after firing.
+        /// Form ID of casing item left after firing (FO3 / FNV `DAT2` consumed ammo).
         casing_form: u32,
+        /// The FO3 / FNV `DAT2` consumed-percentage chance (0..=100) that firing creates the casing item;
+        /// `0.0` where the record authors none or the source format has no field. Composed through entry point 57.
+        casing_chance: f32,
         /// Charge / condition carried by the ammunition record (FO4 fusion
         /// cores); zero when the source format has no such field.
         health: u32,
@@ -1073,6 +1076,7 @@ pub fn parse_ammo(
     let spread = 0.0f32;
     let mut projectile_form = 0u32;
     let mut casing_form = 0u32;
+    let mut casing_chance = 0.0f32;
     let mut health = 0u32;
     let mut clip_rounds = 0u8;
     let mut speed = 0.0f32;
@@ -1149,8 +1153,9 @@ pub fn parse_ammo(
             }
             // DAT2 (FO3/FNV only): projPerShot(u32), proj(formID),
             // weight(f32), consumedAmmo(formID), consumedPercentage(f32).
-            // Oblivion stores weight inline in DATA (handled above);
-            // Skyrim doesn't emit DAT2.
+            // The fourth field is the casing item created on fire; the trailing percentage is its
+            // per-shot chance (GECK *Ammo*: "Ammo Consumed (Percentage)", 0..=100). Oblivion stores
+            // weight inline in DATA (handled above); Skyrim doesn't emit DAT2.
             b"DAT2" if matches!(game, GameKind::Fallout3NV) => {
                 let mut r = SubReader::new(&sub.data);
                 let _proj_count = r.u32_or_default();
@@ -1159,6 +1164,9 @@ pub fn parse_ammo(
                 projectile_form = remap_fid(r.u32_or_default(), remap);
                 common.weight = r.f32_or_default();
                 casing_form = remap_fid(r.u32_or_default(), remap);
+                if sub.data.len() >= 20 {
+                    casing_chance = r.f32_or_default();
+                }
             }
             // FO4 AMMO DNAM: projectile(FormID), flags(u8), pad[3],
             // damage(f32), health(u32). Damage intentionally remains zero:
@@ -1189,6 +1197,7 @@ pub fn parse_ammo(
             spread,
             projectile_form,
             casing_form,
+            casing_chance,
             health,
             clip_rounds,
             speed,
@@ -3739,16 +3748,19 @@ mod tests {
         data.extend_from_slice(&0x0100_1111u32.to_le_bytes()); // self-reference
         data.extend_from_slice(&0.5f32.to_le_bytes()); // weight
         data.extend_from_slice(&0x0000_2222u32.to_le_bytes()); // master reference
+        data.extend_from_slice(&25.0f32.to_le_bytes()); // consumed percentage / casing chance
         let subs = vec![sub(b"DAT2", &data)];
         let item = parse_ammo(0x1000, &subs, GameKind::Fallout3NV, &remap);
         match item.kind {
             ItemKind::Ammo {
                 projectile_form,
                 casing_form,
+                casing_chance,
                 ..
             } => {
                 assert_eq!(projectile_form, 0x0200_1111, "self-reference remaps");
                 assert_eq!(casing_form, 0x0000_2222, "master reference is unchanged");
+                assert!((casing_chance - 25.0).abs() < 1e-6, "consumed percentage decoded");
             }
             _ => panic!("expected Ammo kind"),
         }

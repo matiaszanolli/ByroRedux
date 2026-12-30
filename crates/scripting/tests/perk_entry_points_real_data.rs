@@ -256,6 +256,37 @@ fn vanilla_fnv_chem_resistant_halves_the_addiction_chance() {
     }
 }
 
+/// #8148 on the real records: Hand Loader (Guns) and Vigilant Recycler (Energy Weapons) double the
+/// *Modify Chance for Ammo Item* (57) only for a weapon of their skill type.
+#[test]
+#[ignore = "needs FalloutNV.esm on disk"]
+fn vanilla_hand_loader_and_vigilant_recycler_double_case_chance() {
+    use byroredux_plugin::esm::records::ItemKind;
+    use byroredux_scripting::perk_entry_points::compose_ammo_case_chance;
+    let Some(index) = master_index(test_paths::fnv_data_dir().join("FalloutNV.esm")) else {
+        common::require_or_skip("FalloutNV.esm", &"vanilla_hand_loader_and_vigilant_recycler_double_case_chance()");
+        return;
+    };
+    let weapon_of_skill = |wanted: u32| {
+        index
+            .items
+            .values()
+            .filter(|item| matches!(item.kind, ItemKind::Weapon { skill_actor_value, .. } if skill_actor_value == Some(wanted)))
+            .map(|item| item.form_id)
+            .min()
+            .unwrap_or_else(|| panic!("a vanilla weapon of skill {wanted}"))
+    };
+    let guns = weapon_of_skill(41);
+    let energy = weapon_of_skill(34);
+    for (name, matching, other) in [("HandLoader", guns, energy), ("VigilantRecycler", energy, guns)] {
+        let (mut world, actor, _) = combat_world(&index, &[(perk_id(&index, name), 1)]);
+        equip(&mut world, actor, matching);
+        assert!((compose_ammo_case_chance(&world, actor, 25.0) - 50.0).abs() < 1e-4, "{name}: matching skill doubles");
+        equip(&mut world, actor, other);
+        assert_eq!(compose_ammo_case_chance(&world, actor, 25.0), 25.0, "{name}: other skill is not doubled");
+    }
+}
+
 /// #8147 on the real records: Jury Rigging's Set-1.0 *Has Jury Rigging* (48) flag composes true, and
 /// *Modify Item Damage* (68) scales condition damage by the Maintenance perks and Built to Destroy.
 #[test]
@@ -723,7 +754,7 @@ struct HookMetrics {
 fn supplied_tabs(dialect: PerkEntryPointDialect, hook: u8) -> usize {
     match (dialect, hook) {
         (PerkEntryPointDialect::Fallout3NV, 9 | 10 | 11 | 20 | 22 | 23 | 25 | 29 | 31 | 32 | 33 | 42 | 44 | 48 | 55 | 61 | 65 | 66 | 68) => 0,
-        (PerkEntryPointDialect::Fallout3NV, 4 | 21 | 27 | 39 | 40 | 43) => 1,
+        (PerkEntryPointDialect::Fallout3NV, 4 | 21 | 27 | 39 | 40 | 43 | 57) => 1,
         (PerkEntryPointDialect::Fallout3NV, 0 | 2 | 8 | 35 | 56 | 58 | 62 | 64) => 2,
         (PerkEntryPointDialect::Skyrim, 10 | 15) => 0,
         (PerkEntryPointDialect::Skyrim, 8 | 9 | 14 | 47 | 48 | 57 | 60 | 76) => 1,
@@ -793,7 +824,7 @@ fn hook_metrics(index: &EsmIndex) -> HookMetrics {
 fn vanilla_hook_coverage_and_fireability() {
     let games = [
         ("Fallout3.esm", test_paths::fo3_data_dir(), (37, 42, 32, 20, 22)),
-        ("FalloutNV.esm", test_paths::fnv_data_dir(), (110, 143, 103, 53, 53)),
+        ("FalloutNV.esm", test_paths::fnv_data_dir(), (112, 143, 105, 53, 53)),
         ("Skyrim.esm", test_paths::skyrim_se_data_dir(), (123, 449, 114, 10, 66)),
     ];
     let mut wrong = Vec::new();

@@ -609,6 +609,23 @@ they can be checked against a document.
   by `wbDefinitionsFO3.pas` (FNV identical for the wired hooks), the dialect the
   value-math composition reads (`docs/prd/perk-entry-points.md`).
 
+## Ammunition case recovery — BUILT (#8148)
+
+Sources: GECK *Ammo* ("Ammo Consumed (Percentage)": the casing object and percentage odds created in the user's
+inventory every time the weapon is fired), GECK *Entry Point* (57 *Modify Chance for Ammo Item*: "Modifies the
+chance of receiving casings or drained ammunition. Each ammo type has its own chance"), and the shipped records:
+`FalloutNV.esm` `AMMO.DAT2` carries the casing form and consumed percentage (`Ammo9mm` casing `0x00140ADD` at
+25%, `Ammo308` casing `0x00140AA5` at 40%); `HandLoader` (`0x0016581B`) and `VigilantRecycler` (`0x00165816`)
+each author one Multiply-2.0 entry on hook 57, conditioned on `GetWeaponSkillType == 41` (Guns) and `34` (Energy
+Weapons) in tab 1.
+
+`parse_ammo` stores the `DAT2` percentage as `ItemKind::Ammo::casing_chance` (0–100); a successful player shot
+calls `ammo_recovery::recover_spent_casing`, composes the chance through `compose_ammo_case_chance` / hook 57
+with the equipped weapon on tab 1 (`with_attacker_weapon`), clamps it to 0–100, rolls `StoryManagerRng`'s
+`unit_inclusive() * 100`, and on success adds one casing item through `fragment::add_items` (with its transfer
+events). The authored `AMMO` casing item is the only case modelled: separate case categories, reloading and
+manufacture are not. NPC shots and non-Fallout-3/New-Vegas titles do not recover casings.
+
 ## Item wear and field repair — BUILT (#8147)
 
 Sources: GECK *Weapon Damage Formula* (condition scales weapon damage; FNV hard-codes the gun/melee curves),

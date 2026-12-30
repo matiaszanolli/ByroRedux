@@ -128,6 +128,7 @@ pub(crate) fn fire_player_gun(world: &World, player: EntityId, origin: byroredux
         Ok(shot) => {
             byroredux_scripting::fragment::remove_items(world, player, ammo, 1, None);
             crate::item_condition::wear_equipped_weapon(world, player);
+            crate::ammo_recovery::recover_spent_casing(world, player, ammo);
             if let Some(mut active) = world.try_resource_mut::<crate::systems::projectiles::ActiveProjectiles>() {
                 active.0.push(shot);
             }

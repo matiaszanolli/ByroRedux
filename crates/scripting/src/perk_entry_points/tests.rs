@@ -785,6 +785,33 @@ fn jury_rigging_flag_and_item_damage_compose() {
     assert_eq!(PerkCalculation::ItemDamage.hook(PerkEntryPointDialect::Fallout3NV), Some(68));
 }
 
+/// #8148 — *Modify Chance for Ammo Item* (FNV hook 57) composes a base casing chance (HandLoader/VigilantRecycler
+/// author Multiply 2.0), clamps to 0..=100, and leaves a world without the perk unchanged.
+#[test]
+fn ammo_case_chance_composes_and_clamps() {
+    use super::compose_ammo_case_chance;
+    let idx = index(
+        GameKind::Fallout3NV,
+        vec![perk(
+            0x16581B,
+            vec![entry_point(0, 0, fnv::MODIFY_CHANCE_FOR_AMMO_ITEM, 3, float(2.0), vec![])],
+        )],
+    );
+    let (world, actor) = world_with(&idx, &[(0x16581B, 1)]);
+    assert_eq!(compose_ammo_case_chance(&world, actor, 25.0), 50.0);
+    assert_eq!(compose_ammo_case_chance(&world, actor, 80.0), 100.0, "clamped to 100");
+    assert_eq!(compose_ammo_case_chance(&world, actor, 0.0), 0.0);
+    let (bare, actor) = world_with(&idx, &[]);
+    assert_eq!(compose_ammo_case_chance(&bare, actor, 25.0), 25.0);
+    let skyrim = index(
+        GameKind::Skyrim,
+        vec![perk(0x1, vec![entry_point(0, 0, fnv::MODIFY_CHANCE_FOR_AMMO_ITEM, 3, float(2.0), vec![])])],
+    );
+    let (world, actor) = world_with(&skyrim, &[(0x1, 1)]);
+    assert_eq!(compose_ammo_case_chance(&world, actor, 25.0), 25.0, "hook 57 is FO3/FNV only");
+    assert_eq!(PerkCalculation::AmmoCaseChance.hook(PerkEntryPointDialect::Fallout3NV), Some(57));
+}
+
 /// #6760 -- the entry-point dialect is the profile's row, not a `GameKind`
 /// match: an index whose game and profile disagree decodes by the profile.
 #[test]
@@ -1296,11 +1323,11 @@ mod catalog {
     #[test]
     fn vanilla_fnv_hooks_without_a_calculation_are_blocked_on_an_owning_issue() {
         let state = |index| hook(PerkEntryPointDialect::Fallout3NV, index).unwrap().state;
-        for index in [1, 12, 28, 34, 36, 37, 38, 41, 46, 47, 51, 52, 53, 54, 57, 59, 67, 69, 70, 71, 72] {
+        for index in [1, 12, 28, 34, 36, 37, 38, 41, 46, 47, 51, 52, 53, 54, 59, 67, 69, 70, 71, 72] {
             let HookState::Blocked { owner, .. } = state(index) else { panic!("hook {index}: {:?}", state(index)) };
             assert!(owner.starts_with('#'), "hook {index} names an issue: {owner}");
         }
-        for index in [2, 4, 11, 20, 23, 25, 29, 32, 42, 43, 44, 48, 55, 61, 62, 64, 65, 66, 68] {
+        for index in [2, 4, 11, 20, 23, 25, 29, 32, 42, 43, 44, 48, 55, 57, 61, 62, 64, 65, 66, 68] {
             assert!(matches!(state(index), HookState::Consumed { .. }), "hook {index}: {:?}", state(index));
         }
     }

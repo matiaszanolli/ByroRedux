@@ -80,6 +80,7 @@ mod menu_stack;
 mod menu_xml_input;
 mod menu_drivers;
 mod movie_readiness;
+mod ammo_recovery;
 mod book_menu;
 mod level_up;
 mod menuxml_dialogue;

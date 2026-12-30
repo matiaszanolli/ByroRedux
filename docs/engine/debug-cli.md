@@ -352,7 +352,7 @@ commands were unreachable from `byro-dbg` because `tex.missing` parsed as
 
 The console commands are registered in `byroredux/src/commands/mod.rs`
 (`build_command_registry()`) plus the save/load implementations in
-`byroredux/src/save_io.rs`. Current registered commands (**220**) grouped by
+`byroredux/src/save_io.rs`. Current registered commands (**221**) grouped by
 purpose:
 
 **FormID arguments are hex**, bare or `0x`-prefixed: `quest.show 18B4B`, `quest.show
@@ -602,6 +602,7 @@ mcm.default <id>            → OnOptionDefault on an option
 mcm.highlight <id>          → OnOptionHighlight on an option (the script sets the info text)
 mcm.close                   → close the open config menu (OnConfigClose)
 inv.use <form_id>            → use a player inventory item or open a readable Skyrim book through the inventory action
+inv.repair <target> <donor>  → field-repair one player item with a similar donor through the GECK Item Repair Formula, gated by the Has Jury Rigging perk (FO3/FNV hook 48; #8147)
 book.status                  → report the open Book Menu's text and resolved illustrations by authored page
 inv.drop <form_id>           → drop one of a player inventory item into the world through the menu's Drop action (M43; raises the Story Manager's REMP)
 inv.mods                    → list the player rows that carry installed object modifications, with the row number `craft make <recipe> row <n>` takes (Fallout 4; crafting-support PRD CRFT-SAVE-001)

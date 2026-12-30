@@ -151,7 +151,7 @@ pub(super) const FALLOUT3_NV_HOOKS: &[Hook] = &[
     Hook { index: 54, name: "Modify Aiming Move Speed", state: HookState::Blocked { system: "aiming movement", owner: "#8142" }, subjects: Some(&["Weapon"]) },
     Hook { index: 55, name: "Modify Light Items", state: HookState::Consumed { site: "byroredux/src/encumbrance.rs::encumbrance_system" }, subjects: Some(&[]) },
     Hook { index: 56, name: "Modify Damage Threshold (defender)", state: HookState::Consumed { site: "byroredux/src/combat/defense.rs::apply_damage_threshold" }, subjects: Some(&["Weapon", "Target"]) },
-    Hook { index: 57, name: "Modify Chance for Ammo Item", state: HookState::Blocked { system: "ammunition case recovery", owner: "#8148" }, subjects: Some(&["Weapon"]) },
+    Hook { index: 57, name: "Modify Chance for Ammo Item", state: HookState::Consumed { site: "byroredux/src/ammo_recovery.rs::recover_spent_casing" }, subjects: Some(&["Weapon"]) },
     Hook { index: 58, name: "Modify Damage Threshold (attacker)", state: HookState::Consumed { site: "byroredux/src/combat/defense.rs::apply_damage_threshold" }, subjects: Some(&["Weapon", "Target"]) },
     Hook { index: 59, name: "Modify Throwing Velocity", state: HookState::Blocked { system: "thrown weapons", owner: "#8143" }, subjects: Some(&["Weapon"]) },
     Hook { index: 60, name: "Chance for Item on Fire", state: HookState::Pending { id: UNCLASSIFIED }, subjects: Some(&["Weapon"]) },

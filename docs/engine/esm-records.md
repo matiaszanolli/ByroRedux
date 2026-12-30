@@ -586,9 +586,9 @@ pub enum ItemKind {
     Ingredient { magic_effects },
     Aid { magic_effects, addiction_chance, withdrawal_effect },
     Key,
-    Ammo { damage, dt_mult, spread, casing_form, clip_rounds },
+    Ammo { damage, dt_mult, spread, casing_form, casing_chance, clip_rounds },
     Armor { biped_flags, dt, dr, health, slot_mask },
-    Weapon { ammo_form, damage, clip_size, anim_type, ap_cost,
+    Weapon { ammo_form, damage, health, clip_size, anim_type, ap_cost,
              equip_type, skill_actor_value, min_spread, spread, crit_mult, reload_anim },
 }
 ```

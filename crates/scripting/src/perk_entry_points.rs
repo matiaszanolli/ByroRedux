@@ -149,6 +149,10 @@ pub mod fnv {
     /// `Modify Item Damage` (FNV only): "Modifies the damage dealt to an equipped item's health"
     /// (GECK *Entry Point*); `BuiltToDestroy` ×1.15, `FullMaintenance` ×0.25, `RegularMaintenance` ×0.5.
     pub const MODIFY_ITEM_DAMAGE: u8 = 68;
+    /// `Modify Chance for Ammo Item` (FNV only): "Modifies the chance of receiving casings or drained
+    /// ammunition. Each ammo type has its own chance" (GECK *Entry Point*); `HandLoader` (Guns) and
+    /// `VigilantRecycler` (Energy Weapons) author Multiply-2.0 entries.
+    pub const MODIFY_CHANCE_FOR_AMMO_ITEM: u8 = 57;
 }
 
 /// Skyrim entry-point indices (`wbEntryPointsEnum`, xEdit `wbDefinitionsTES5`).
@@ -308,6 +312,8 @@ pub enum PerkCalculation {
     JuryRigging,
     /// The condition damage an actor's equipped item takes (FNV 68, *Modify Item Damage*).
     ItemDamage,
+    /// The chance, out of 100, that firing recovers an ammo item (FNV 57, *Modify Chance for Ammo Item*).
+    AmmoCaseChance,
 }
 
 impl PerkCalculation {
@@ -366,6 +372,7 @@ impl PerkCalculation {
             (Self::BookSkillPoints, Fallout3NV) => Some(fnv::ADJUST_BOOK_SKILL_POINTS),
             (Self::JuryRigging, Fallout3NV) => Some(fnv::HAS_JURY_RIGGING),
             (Self::ItemDamage, Fallout3NV) => Some(fnv::MODIFY_ITEM_DAMAGE),
+            (Self::AmmoCaseChance, Fallout3NV) => Some(fnv::MODIFY_CHANCE_FOR_AMMO_ITEM),
             _ => None,
         }
     }
@@ -1124,6 +1131,18 @@ pub fn compose_jury_rigging(world: &World, actor: EntityId) -> bool {
 pub fn compose_item_damage(world: &World, actor: EntityId, base: f32) -> f32 {
     let modified = compose_calculation(world, actor, PerkCalculation::ItemDamage, base, &[]);
     if modified.is_finite() && modified >= 0.0 { modified } else { base.max(0.0) }
+}
+
+/// The percent chance (0..=100) that firing recovers an ammo item for `actor`, composed through *Modify
+/// Chance for Ammo Item* (FO3 / FNV hook 57) with the attacker's equipped weapon on tab 1 (the vanilla
+/// `HandLoader` / `VigilantRecycler` entries are weapon-skill conditioned). Games without the dialect return
+/// `base`; the result is clamped to 0..=100.
+pub fn compose_ammo_case_chance(world: &World, actor: EntityId, base: f32) -> f32 {
+    let base = if base.is_finite() { base.clamp(0.0, 100.0) } else { 0.0 };
+    let modified = with_attacker_weapon(world, actor, |weapon| {
+        compose_calculation(world, actor, PerkCalculation::AmmoCaseChance, base, &[weapon])
+    });
+    if modified.is_finite() { modified.clamp(0.0, 100.0) } else { base }
 }
 
 /// Whether `actor`'s perks allow a paralyzing-palm VATS strike (FO3 / FNV hook 29, `ParalyzingPalm`), a flag

@@ -395,7 +395,7 @@ mod tests {
     }
 
     fn arrow(damage: f32, speed: f32, projectile_form: u32) -> ItemKind {
-        ItemKind::Ammo { damage, dt_mult: 1.0, spread: 0.0, projectile_form, casing_form: 0, health: 0, clip_rounds: 0, speed, flags: 0 }
+        ItemKind::Ammo { damage, dt_mult: 1.0, spread: 0.0, projectile_form, casing_form: 0, casing_chance: 0.0, health: 0, clip_rounds: 0, speed, flags: 0 }
     }
 
     fn item(kind: ItemKind) -> ItemRecord {
