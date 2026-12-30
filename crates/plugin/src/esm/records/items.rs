@@ -142,9 +142,12 @@ pub enum ItemKind {
     Book {
         /// The readable Skyrim `BOOK.DESC` text, including its markup.
         text: String,
-        /// Skill bonus form ID (AVIF) when this is a skill book; 0 for plain books.
+        /// Skill actor-value AVIF FormID when this is a skill book; 0 for plain books. FO3 / FNV author the
+        /// skill as an index in `DATA` byte 1 (0..=13 → the `0x4B0` AVIF block), mapped here; Skyrim authors the
+        /// AVIF directly in `DATA`.
         teaches_skill: u32,
-        /// Bonus value (typically +1 per skill book in FNV).
+        /// Base skill points a skill book grants before the `Adjust Book Skill Points` hook (1 on FO3 / FNV
+        /// skill books, 0 otherwise; Skyrim's BOOK has no bonus byte).
         skill_bonus: u8,
         /// Flags (0x01 = scroll, 0x02 = can't be taken).
         flags: u8,
@@ -1894,7 +1897,17 @@ pub fn parse_book(
                         if sub.data.len() >= 10 =>
                     {
                         flags = r.u8_or_default();
-                        skill_bonus = r.u8_or_default();
+                        let skill = r.u8_or_default();
+                        if game == GameKind::Fallout3NV {
+                            // FO3 / FNV `BOOK.DATA` byte 1 is the skill index (0 Barter .. 13 Unarmed;
+                            // 0xFF none), not a bonus: 0x4B0..=0x4BD are the AVIFs in index order.
+                            if skill <= 13 {
+                                teaches_skill = 0x4B0 + u32::from(skill);
+                                skill_bonus = 1;
+                            }
+                        } else {
+                            skill_bonus = skill;
+                        }
                         common.value = r.u32_or_default();
                         common.weight = r.f32_or_default();
                     }
@@ -3036,6 +3049,34 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    /// FO3 / FNV `BOOK.DATA` byte 1 is the skill index, not a bonus: Small Guns' index 9 names AVIF
+    /// `0x4B9` (`AVSmallGuns`) and the base bonus is one point; the 0xFF sentinel is a plain book.
+    #[test]
+    fn fo3nv_book_data_maps_the_skill_index_to_its_avif_and_base_bonus() {
+        // Real FalloutNV.esm `BookSkillGuns` (`0x0003403E`) DATA bytes: flags 0, skill 9, value 50, weight 2.0.
+        let data = [0x00, 0x09, 0x32, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40];
+        let item = parse_book(0x0003_403E, &[sub(b"DATA", data)], GameKind::Fallout3NV, &None);
+        assert_eq!(item.common.value, 50);
+        assert!((item.common.weight - 2.0).abs() < 1e-6);
+        match item.kind {
+            ItemKind::Book { teaches_skill, skill_bonus, flags, .. } => {
+                assert_eq!(teaches_skill, 0x4B9, "Small Guns AVIF");
+                assert_eq!(skill_bonus, 1, "base skill point per book");
+                assert_eq!(flags, 0);
+            }
+            other => panic!("expected Book kind, got {other:?}"),
+        }
+
+        let plain = [0x00, 0xFF, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40];
+        let item = parse_book(0x000C_5634, &[sub(b"DATA", plain)], GameKind::Fallout3NV, &None);
+        match item.kind {
+            ItemKind::Book { teaches_skill, skill_bonus, .. } => {
+                assert_eq!((teaches_skill, skill_bonus), (0, 0), "0xFF teaches no skill");
+            }
+            other => panic!("expected Book kind, got {other:?}"),
+        }
     }
 
     /// #3716 (ESM-2026-08-30-D2-01) — a real Skyrim BOOK DATA payload

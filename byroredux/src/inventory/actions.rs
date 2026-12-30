@@ -37,6 +37,7 @@ pub(crate) fn snapshot_for(world: &World, player: byroredux_core::ecs::EntityId)
             .as_ref()
             .and_then(|catalog| catalog.entries.get(&stack.base_form_id));
         let weight = catalog.as_ref().map_or(0.0, |catalog| catalog.row_weight(stack, pool.as_deref(), book.as_deref()));
+        let skill_book = crate::book_menu::skill_book(book_index.as_deref(), stack.base_form_id);
         let index = raw_index as u32;
         // M43 — an improved item (Skyrim tempering) shows its quality, its rating bonus and its raised value.
         let quality = stack
@@ -72,7 +73,7 @@ pub(crate) fn snapshot_for(world: &World, player: byroredux_core::ecs::EntityId)
             equipped,
             equippable: definition.is_some_and(|definition| definition.equip_target.is_some())
                 && (equipped || weapon_hands != Some(SlotHands::None)),
-            consumable: catalog.as_ref().is_some_and(|catalog| {
+            consumable: skill_book.is_some() || catalog.as_ref().is_some_and(|catalog| {
                 catalog.restorations.contains_key(&stack.base_form_id) || catalog.script_effects.contains_key(&stack.base_form_id)
             }),
             readable: crate::book_menu::readable(book_index.as_deref(), stack.base_form_id),
@@ -143,6 +144,14 @@ pub(super) fn consume_item(world: &mut World, index: u32, form_id: u32) -> Mutat
         .is_some_and(|r| r.is_equipped(InventoryIndex(index)))
     {
         return refuse(form_id, "the row is equipped");
+    }
+    // #8146 — a FO3 / FNV skill book: reading it permanently raises the taught skill by its base one
+    // point through *Adjust Book Skill Points* (hook 11; Comprehension adds one) and consumes the book.
+    if let Some((skill, base)) = world
+        .try_resource::<crate::components::LoadedCellIndex>()
+        .and_then(|index| crate::book_menu::skill_book(Some(&index.0), form_id))
+    {
+        return read_skill_book(world, player, index, form_id, skill, base);
     }
     let Some((effects, scripted, name)) = world.try_resource::<InventoryCatalog>().and_then(|r| {
         let effects = r.restorations.get(&form_id).cloned();
@@ -288,6 +297,46 @@ pub(super) fn consume_item(world: &mut World, index: u32, form_id: u32) -> Mutat
         crate::notifications::push(world, format!("You have become addicted to {name}"));
     }
     // New Vegas challenges that count items used (`Use an Item`, `Use an Item from a List`).
+    byroredux_scripting::challenges::note(world, byroredux_scripting::challenges::ChallengeEvent::ItemUsed { item: form_id });
+    MutationResult::Consumed
+}
+
+/// #8146 — use a FO3 / FNV skill book: permanently raise its skill AVIF (clamped to the 100 skill cap) by
+/// the composed *Adjust Book Skill Points* value (`base` through hook 11) and consume one copy. Refuses
+/// before mutating anything when the player lacks a finite value for the skill.
+fn read_skill_book(
+    world: &mut World,
+    player: byroredux_core::ecs::EntityId,
+    index: u32,
+    form_id: u32,
+    skill: u32,
+    base: f32,
+) -> MutationResult {
+    use byroredux_core::ecs::components::ActorValues;
+    let Some(current) = world
+        .get::<ActorValues>(player)
+        .and_then(|values| values.get(skill).map(|value| value.current()))
+    else {
+        return refuse(form_id, "the player lacks the skill actor value the book teaches");
+    };
+    if !current.is_finite() {
+        return refuse(form_id, "the player's skill actor value is not finite");
+    }
+    let points = byroredux_scripting::perk_entry_points::compose_book_skill_points(world, player, base);
+    if !points.is_finite() {
+        return refuse(form_id, "the composed book skill points are not finite");
+    }
+    let gain = points.max(0.0).min((100.0 - current).max(0.0));
+    if gain > 0.0 {
+        let values = world.get_mut::<ActorValues>(player).unwrap();
+        values.mod_permanent(skill, gain);
+    }
+    let name = world
+        .try_resource::<InventoryCatalog>()
+        .and_then(|catalog| catalog.entries.get(&form_id).map(|entry| entry.name.clone()))
+        .unwrap_or_else(|| format!("Item {form_id:08X}"));
+    spend_one_from_row(world, player, index);
+    crate::notifications::push(world, format!("Used {name}"));
     byroredux_scripting::challenges::note(world, byroredux_scripting::challenges::ChallengeEvent::ItemUsed { item: form_id });
     MutationResult::Consumed
 }

@@ -126,6 +126,9 @@ pub mod fnv {
     /// `Modify Addiction Chance`: "Run when the player takes a drug; Modifies the chance that the player will
     /// become addicted" (GECK *Entry Point*). Vanilla `ChemResistant` authors one Multiply-0.5 entry here.
     pub const MODIFY_ADDICTION_CHANCE: u8 = 23;
+    /// `Adjust Book Skill Points`: "Run when the player reads a book; Modifies the skill points gained"
+    /// (GECK *Entry Point*). Vanilla `Comprehension` adds one point here (function 2, 1.0).
+    pub const ADJUST_BOOK_SKILL_POINTS: u8 = 11;
     /// `Has Paralyzing Palm` (xEdit `wbPERKEntryPoints` 29; GECK *Entry Point*: "Run when the player enters
     /// VATS … If the value is modified to be non-zero, the player may use the paralyzing palm"). Vanilla
     /// `ParalyzingPalm` authors one Set-to-1.0 entry here.
@@ -292,6 +295,9 @@ pub enum PerkCalculation {
     UnarmedLeftPowerAttack,
     /// Whether the owner knows the right unarmed power attack (FNV 66, `KhanTrick`), a flag from 0.
     UnarmedRightPowerAttack,
+    /// The skill points one read of a skill book grants (FNV 11, *Adjust Book Skill Points*): the book's
+    /// one-point base through `Comprehension`'s +1 entry.
+    BookSkillPoints,
 }
 
 impl PerkCalculation {
@@ -347,6 +353,7 @@ impl PerkCalculation {
             (Self::UnarmedCounterAttack, Fallout3NV) => Some(fnv::HAS_UNARMED_COUNTER_ATTACK),
             (Self::UnarmedLeftPowerAttack, Fallout3NV) => Some(fnv::HAS_UNARMED_LEFT_POWER_ATTACK),
             (Self::UnarmedRightPowerAttack, Fallout3NV) => Some(fnv::HAS_UNARMED_RIGHT_POWER_ATTACK),
+            (Self::BookSkillPoints, Fallout3NV) => Some(fnv::ADJUST_BOOK_SKILL_POINTS),
             _ => None,
         }
     }
@@ -1084,6 +1091,13 @@ pub fn compose_unarmed_special_move(
         }
     };
     value != 0.0
+}
+
+/// The skill points `actor` gains from reading a skill book whose base is `base` (1 in the FO3 / FNV
+/// masters), through *Adjust Book Skill Points* (hook 11; `Comprehension` adds one). Games without the
+/// dialect return `base`.
+pub fn compose_book_skill_points(world: &World, actor: EntityId, base: f32) -> f32 {
+    compose_calculation(world, actor, PerkCalculation::BookSkillPoints, base, &[])
 }
 
 /// Whether `actor`'s perks allow a paralyzing-palm VATS strike (FO3 / FNV hook 29, `ParalyzingPalm`), a flag

@@ -256,6 +256,25 @@ fn vanilla_fnv_chem_resistant_halves_the_addiction_chance() {
     }
 }
 
+/// #8146 on the real records: Comprehension's Add-1.0 entry on *Adjust Book Skill Points* (11) makes a
+/// skill book's one-point base two, on both Fallout 3 and New Vegas.
+#[test]
+#[ignore = "needs FalloutNV.esm and Fallout3.esm on disk"]
+fn vanilla_comprehension_adds_a_book_skill_point() {
+    use byroredux_scripting::perk_entry_points::compose_book_skill_points;
+    for (master, dir) in [("Fallout3.esm", test_paths::fo3_data_dir()), ("FalloutNV.esm", test_paths::fnv_data_dir())] {
+        let Some(index) = master_index(dir.join(master)) else {
+            common::require_or_skip(master, &dir.join(master).display());
+            continue;
+        };
+        let comprehension = perk_id(&index, "Comprehension");
+        let (world, actor) = actor_with(&index, &[(comprehension, 1)]);
+        assert_eq!(compose_book_skill_points(&world, actor, 1.0), 2.0, "{master}: Comprehension adds one");
+        let (bare, actor) = actor_with(&index, &[]);
+        assert_eq!(compose_book_skill_points(&bare, actor, 1.0), 1.0, "{master}: without Comprehension");
+    }
+}
+
 /// #8140 on the real records: the unarmed special moves' flag hooks compose from their vanilla perks —
 /// Paralyzing Palm on both masters, and New Vegas's four learned moves (Legion Assault, Ranger Takedown,
 /// Scribe Counter, Khan Trick's two lateral variants).
@@ -680,7 +699,7 @@ struct HookMetrics {
 /// is Consumed and has no row here fails the measurement rather than being guessed at.
 fn supplied_tabs(dialect: PerkEntryPointDialect, hook: u8) -> usize {
     match (dialect, hook) {
-        (PerkEntryPointDialect::Fallout3NV, 9 | 10 | 20 | 22 | 23 | 25 | 29 | 31 | 32 | 33 | 42 | 44 | 55 | 61 | 65 | 66) => 0,
+        (PerkEntryPointDialect::Fallout3NV, 9 | 10 | 11 | 20 | 22 | 23 | 25 | 29 | 31 | 32 | 33 | 42 | 44 | 55 | 61 | 65 | 66) => 0,
         (PerkEntryPointDialect::Fallout3NV, 4 | 21 | 27 | 39 | 40 | 43) => 1,
         (PerkEntryPointDialect::Fallout3NV, 0 | 2 | 8 | 35 | 56 | 58 | 62 | 64) => 2,
         (PerkEntryPointDialect::Skyrim, 10 | 15) => 0,
@@ -750,8 +769,8 @@ fn hook_metrics(index: &EsmIndex) -> HookMetrics {
 #[ignore = "needs Fallout3.esm, FalloutNV.esm and Skyrim.esm on disk"]
 fn vanilla_hook_coverage_and_fireability() {
     let games = [
-        ("Fallout3.esm", test_paths::fo3_data_dir(), (36, 42, 31, 20, 22)),
-        ("FalloutNV.esm", test_paths::fnv_data_dir(), (105, 143, 98, 53, 53)),
+        ("Fallout3.esm", test_paths::fo3_data_dir(), (37, 42, 32, 20, 22)),
+        ("FalloutNV.esm", test_paths::fnv_data_dir(), (106, 143, 99, 53, 53)),
         ("Skyrim.esm", test_paths::skyrim_se_data_dir(), (123, 449, 114, 10, 66)),
     ];
     let mut wrong = Vec::new();

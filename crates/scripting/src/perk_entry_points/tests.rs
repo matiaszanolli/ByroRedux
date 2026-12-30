@@ -729,6 +729,27 @@ fn unarmed_special_moves_are_flags_their_perks_set() {
     assert!(!compose_paralyzing_palm(&world, actor), "hook 29 is FO3/FNV only");
 }
 
+/// #8146 — Comprehension (FO3 / FNV hook 11, Add 1.0) turns a skill book's one-point base into two;
+/// without the perk the base stands, and a game with no hook 11 leaves the base alone.
+#[test]
+fn comprehension_adds_one_book_skill_point() {
+    let idx = index(
+        GameKind::Fallout3NV,
+        vec![perk(0x31DE1, vec![entry_point(0, 0, fnv::ADJUST_BOOK_SKILL_POINTS, 2, float(1.0), vec![])])],
+    );
+    let (held, actor) = world_with(&idx, &[(0x31DE1, 1)]);
+    assert_eq!(compose_book_skill_points(&held, actor, 1.0), 2.0, "Comprehension: 1 + 1");
+    let (unheld, actor) = world_with(&idx, &[]);
+    assert_eq!(compose_book_skill_points(&unheld, actor, 1.0), 1.0, "no perk, base one point");
+    let skyrim = index(
+        GameKind::Skyrim,
+        vec![perk(0x31DE1, vec![entry_point(0, 0, fnv::ADJUST_BOOK_SKILL_POINTS, 2, float(1.0), vec![])])],
+    );
+    let (world, actor) = world_with(&skyrim, &[(0x31DE1, 1)]);
+    assert_eq!(compose_book_skill_points(&world, actor, 1.0), 1.0, "hook 11 is FO3/FNV only");
+    assert_eq!(PerkCalculation::BookSkillPoints.hook(PerkEntryPointDialect::Fallout3NV), Some(11));
+}
+
 /// #6760 -- the entry-point dialect is the profile's row, not a `GameKind`
 /// match: an index whose game and profile disagree decodes by the profile.
 #[test]
@@ -1240,11 +1261,11 @@ mod catalog {
     #[test]
     fn vanilla_fnv_hooks_without_a_calculation_are_blocked_on_an_owning_issue() {
         let state = |index| hook(PerkEntryPointDialect::Fallout3NV, index).unwrap().state;
-        for index in [1, 11, 12, 28, 34, 36, 37, 38, 41, 46, 47, 48, 51, 52, 53, 54, 57, 59, 67, 68, 69, 70, 71, 72] {
+        for index in [1, 12, 28, 34, 36, 37, 38, 41, 46, 47, 48, 51, 52, 53, 54, 57, 59, 67, 68, 69, 70, 71, 72] {
             let HookState::Blocked { owner, .. } = state(index) else { panic!("hook {index}: {:?}", state(index)) };
             assert!(owner.starts_with('#'), "hook {index} names an issue: {owner}");
         }
-        for index in [2, 4, 20, 23, 25, 29, 32, 42, 43, 44, 55, 61, 62, 64, 65, 66] {
+        for index in [2, 4, 11, 20, 23, 25, 29, 32, 42, 43, 44, 55, 61, 62, 64, 65, 66] {
             assert!(matches!(state(index), HookState::Consumed { .. }), "hook {index}: {:?}", state(index));
         }
     }

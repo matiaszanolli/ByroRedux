@@ -609,6 +609,24 @@ they can be checked against a document.
   by `wbDefinitionsFO3.pas` (FNV identical for the wired hooks), the dialect the
   value-math composition reads (`docs/prd/perk-entry-points.md`).
 
+## Skill books — BUILT (#8146)
+
+Sources: GECK *Book* ("Books do not have text that can be read by the player. Activating the book 'teaches' an actor
+value"), GECK *Entry Point* (11 *Adjust Book Skill Points*: "Run when the player reads a book … Modifies the skill
+points gained", Comprehension), GECK *ActorValue* ("Permanent Pool … skill books"), and the vanilla records:
+`BookSkillGuns` `0x0003403E` in both `Fallout3.esm` and `FalloutNV.esm` has `DATA [flags=0, skill=9, value=50,
+weight=2.0]` — byte 1 is the skill index (0 Barter … 13 Unarmed, `0xFF` none), whose AVIF is `0x4B0 + index`
+(`0x4B9` `AVSmallGuns`); `BookSkillSurvival` `0x00160227` in FNV carries index 12 (`0x4BC` `AVThrowing`, the
+Survival skill); `Comprehension` `0x00031DE1` in both masters carries one Add-1.0 entry on hook 11.
+
+`parse_book` maps a FO3 / FNV skill index to the AVIF and records the one-point base (`ItemKind::Book`'s
+`teaches_skill` / `skill_bonus`); the Skyrim 16-byte `DATA` keeps its direct `teaches_skill` FormID. Using a skill
+book through the inventory action (and its Use button, which the snapshot exposes as consumable) requires the player
+to carry a finite value for the skill, composes its one point through `compose_book_skill_points` / hook 11 (2
+points with Comprehension, clamped to the 100 skill cap), adds the result to `ActorValues`'s permanent layer, and
+consumes one copy. The original shows no book text for FO3 / FNV (the GECK *Book* page says so); Skyrim's readable
+text path is unchanged and does not read hook 11.
+
 ## Unarmed special moves — BUILT (#8140)
 
 Sources: GECK *Entry Point* (the *Has Unarmed … Power Attack* / *Has Paralyzing Palm* rows), GECK *Base Effect*

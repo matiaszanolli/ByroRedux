@@ -105,7 +105,7 @@ pub(super) const FALLOUT3_NV_HOOKS: &[Hook] = &[
     Hook { index: 8, name: "Calculate To Hit Chance", state: HookState::Consumed { site: "byroredux/src/systems/vats.rs::perk_hit_chance" }, subjects: Some(&["Weapon", "Target"]) },
     Hook { index: 9, name: "Adjust Experience Points", state: HookState::Consumed { site: "byroredux/src/combat/experience.rs::award_kill_experience" }, subjects: Some(&[]) },
     Hook { index: 10, name: "Adjust Gained Skill Points", state: HookState::Consumed { site: "byroredux/src/combat/experience.rs::grant_experience" }, subjects: Some(&[]) },
-    Hook { index: 11, name: "Adjust Book Skill Points", state: HookState::Blocked { system: "skill books", owner: "#8146" }, subjects: Some(&[]) },
+    Hook { index: 11, name: "Adjust Book Skill Points", state: HookState::Consumed { site: "byroredux/src/inventory/actions.rs::consume_item" }, subjects: Some(&[]) },
     Hook { index: 12, name: "Modify Recovered Health", state: HookState::Blocked { system: "the natural healing rate", owner: "#8151" }, subjects: Some(&[]) },
     Hook { index: 13, name: "Calculate Inventory AP Cost", state: HookState::Inert { source: "GECK Entry Point: \"Not Implemented\"" }, subjects: Some(&[]) },
     Hook { index: 14, name: "Get Disposition", state: HookState::Pending { id: UNCLASSIFIED }, subjects: Some(&["Target"]) },

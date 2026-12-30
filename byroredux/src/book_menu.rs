@@ -48,6 +48,21 @@ pub(crate) fn readable(index: Option<&EsmIndex>, form: u32) -> bool {
     index.and_then(|index| book_text(index, form)).is_some()
 }
 
+/// A FO3 / FNV skill book: the `(skill AVIF, base points)` its `BOOK` record carries (`DATA` byte 1 is the
+/// skill index mapped to `0x4B0..`, with a one-point base), or `None` for a plain book or another game.
+pub(crate) fn skill_book(index: Option<&EsmIndex>, form: u32) -> Option<(u32, f32)> {
+    let index = index?;
+    if index.game != GameKind::Fallout3NV {
+        return None;
+    }
+    match &index.items.get(&form)?.kind {
+        ItemKind::Book { teaches_skill, skill_bonus, .. } if *teaches_skill != 0 => {
+            Some((*teaches_skill, f32::from((*skill_bonus).max(1))))
+        }
+        _ => None,
+    }
+}
+
 /// Called after inventory row validation. Reading does not mutate the stack.
 pub(crate) fn request(world: &World, form: u32) -> bool {
     let can_read = world

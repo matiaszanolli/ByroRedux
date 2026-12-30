@@ -4471,3 +4471,94 @@ fn a_pack_rat_carries_light_items_at_half_weight() {
     assert_eq!(catalog.inventory_weight(&inventory, None, None, false), 9.0);
     assert_eq!(catalog.inventory_weight(&inventory, None, None, true), 7.0);
 }
+
+/// #8146 — a FO3 / FNV skill book reads for its base one point plus Comprehension's hook-11 Add 1.0 as a
+/// permanent skill modifier, consumes the book, and shows up as usable in the inventory snapshot.
+#[test]
+fn reading_a_skill_book_grants_its_skill_point_and_comprehension_adds_one() {
+    use byroredux_core::character::Perks;
+    use byroredux_core::ecs::components::ActorValues;
+    use byroredux_core::ecs::components::InventoryIndex;
+    use byroredux_plugin::esm::reader::GameKind;
+    use byroredux_plugin::esm::records::{
+        EsmIndex, ItemKind, ItemRecord, PerkEntry, PerkEntryBody, PerkFunctionData, PerkRecord,
+    };
+    use byroredux_plugin::esm::records::common::CommonItemFields;
+    use byroredux_scripting::perk_entry_points::{fnv, install_perk_entry_points};
+    const BOOK: u32 = 0x0003_403E;
+    const SMALL_GUNS: u32 = 0x4B9;
+    const COMPREHENSION: u32 = 0x31DE1;
+    let mut index = EsmIndex {
+        game: GameKind::Fallout3NV,
+        character_rules: byroredux_core::character::CharacterRulesProfile::FALLOUT_NEW_VEGAS,
+        ..Default::default()
+    };
+    index.items.insert(
+        BOOK,
+        ItemRecord {
+            form_id: BOOK,
+            common: CommonItemFields { editor_id: "BookSkillGuns".into(), full_name: "Guns and Bullets".into(), value: 50, weight: 2.0, ..Default::default() },
+            kind: ItemKind::Book { text: String::new(), teaches_skill: SMALL_GUNS, skill_bonus: 1, flags: 0 },
+        },
+    );
+    index.perks.insert(
+        COMPREHENSION,
+        PerkRecord {
+            form_id: COMPREHENSION,
+            entries: vec![PerkEntry {
+                rank: 0,
+                priority: 0,
+                body: PerkEntryBody::EntryPoint {
+                    entry_point_index: fnv::ADJUST_BOOK_SKILL_POINTS,
+                    function: 2,
+                    tab_count: 1,
+                    param_type: 1,
+                    function_data: PerkFunctionData::Float(1.0),
+                    formatter: Vec::new(),
+                    extra_flags: Vec::new(),
+                    details: Default::default(),
+                },
+                condition_tabs: Vec::new(),
+            }],
+            ..Default::default()
+        },
+    );
+    let index = std::sync::Arc::new(index);
+    let with_perk = |owned: bool, start: f32| {
+        let (mut world, player) = fixture();
+        world.register::<ActorValues>();
+        world.register::<Perks>();
+        world.insert_resource(crate::components::LoadedCellIndex::from_arc(std::sync::Arc::clone(&index)));
+        world.insert_resource(crate::notifications::PlayerNotifications::default());
+        install_perk_entry_points(&mut world, &index);
+        let mut inventory = Inventory::new();
+        inventory.push(ItemStack::new(BOOK, 1));
+        world.insert(player, inventory);
+        world.insert(player, ActorValues::from_pairs([(SMALL_GUNS, start)]));
+        if owned {
+            let mut perks = Perks::default();
+            perks.set_rank(COMPREHENSION, 1);
+            world.insert(player, perks);
+        }
+        let row = world.get::<Inventory>(player).unwrap().first_row_of(BOOK).unwrap();
+        let action = byroredux_native_ui::InventoryAction::Consume { index: row as u32, form_id: BOOK };
+        let result = apply_action(&mut world, action);
+        let value = world.get::<ActorValues>(player).unwrap().current(SMALL_GUNS);
+        let left = world.get::<Inventory>(player).unwrap().items[row].count;
+        (result, value, left)
+    };
+    assert_eq!(with_perk(false, 50.0), (MutationResult::Consumed, 51.0, 0), "base one point");
+    assert_eq!(with_perk(true, 50.0), (MutationResult::Consumed, 52.0, 0), "Comprehension adds one");
+    assert_eq!(with_perk(true, 99.0), (MutationResult::Consumed, 100.0, 0), "skill cap 100");
+
+    // The inventory view marks the skill book usable (not merely a plain Book with no action).
+    let (mut world, player) = fixture();
+    world.insert_resource(crate::components::LoadedCellIndex::from_arc(std::sync::Arc::clone(&index)));
+    let mut inventory = Inventory::new();
+    inventory.push(ItemStack::new(BOOK, 1));
+    world.insert(player, inventory);
+    let view = snapshot(&world).expect("a snapshot");
+    let book = view.items.iter().find(|item| item.form_id == BOOK).expect("the book row");
+    assert!(book.consumable && !book.readable, "FO3 / FNV skill books are used, not shown as text");
+    assert_eq!(book.index, InventoryIndex(0).0);
+}
