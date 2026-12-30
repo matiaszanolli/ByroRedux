@@ -1164,3 +1164,123 @@ The shaft registers in the radiance view but barely affects the finished crop.
 No pixel there changed by more than four levels in any pair. The peak change
 in mean RGB was 2.33 levels with generated trees and the default floor.
 Repeat when generated trees ship by default.
+
+### Aerial perspective on two tracked ridges (2026-12-30)
+
+Phase 4 (#6728), tracking issue #6729. Release binary from the workspace at
+`4a32ad7d1`, NVIDIA RTX 4070 Ti. **A6 passes**. Running the checked-in
+`fog-grid-seam.sh all` gave zero repeat noise and a worst regional shift of
+1.534 levels on New Vegas and 0.474 on Skyrim against the 2.5-level limit.
+
+**The fixed-height A11 sweep fails the monotonic contrast check on both ridges.** Each view was
+rebooted with its own radius-three grid. Fixed conditions were renderer-stepped
+at 1280×720, TAA, noon, cloud seed 0 and camera height 24,000 BU. The console
+locked NVWastelandGS (001237D7) or SkyrimCloudyTU (0010A243) early in each 240-frame
+benchmark. The captures used the default atmosphere and terrain-derived fog
+height reference. The renderer wrote a scene-linear EXR. The held session
+confirmed the camera, weather, LOD state and view-axis depth.
+
+The first low-altitude scout lost the tracked terrain to foreground or
+crossed into a different weather. For the series below, depth alone selected
+each ridge point. With a 45-degree vertical FOV, project the same world
+point into each frame, then verify its depth. All views have resident terrain
+LOD. The center depths agree across the sweep with the projected world point
+to within 7 BU in the Mojave and 23 BU in Tamriel. The ridge luminance is the
+Rec. 709 mean of a 7×3 patch at the projected center. Its sky control is the
+nearest 7×3 background-only patch above it, starting two rows above the
+reported sky offset and ending at that offset. These depth fields were
+captured shortly after the EXRs at the fixed pose. They are not same-frame
+readbacks.
+
+| Game | Run | Camera grid | Camera position | Camera forward | Ridge center | Sky offset |
+|---|---|---|---|---|---|---:|
+| New Vegas | 1 | `0,0` | `2048.0000,24000.0000,-1848.0000` | `-0.461882,-0.059040,-0.884974` | 1053,359 | 15 |
+| New Vegas | 2 | `4,-7` | `17736.3387,24000.0000,28211.1480` | `-0.462090,-0.050882,-0.885372` | 995,359 | 12 |
+| New Vegas | 3 | `8,-15` | `33424.6773,24000.0000,58270.2960` | `-0.462226,-0.044703,-0.885634` | 951,359 | 11 |
+| New Vegas | 4 | `11,-22` | `49113.0160,24000.0000,88329.4440` | `-0.462321,-0.039861,-0.885816` | 917,359 | 9 |
+| Skyrim SE | 1 | `2,-4` | `10240.0000,24000.0000,14336.0000` | `0.690974,-0.162762,-0.704318` | 884,369 | 9 |
+| Skyrim SE | 2 | `-3,-9` | `-11836.4684,24000.0000,36838.7855` | `0.694651,-0.126901,-0.708065` | 834,369 | 7 |
+| Skyrim SE | 3 | `-9,-15` | `-33912.9368,24000.0000,59341.5709` | `0.696521,-0.103918,-0.709972` | 801,369 | 6 |
+| Skyrim SE | 4 | `-14,-20` | `-55989.4052,24000.0000,81844.3564` | `0.697598,-0.087955,-0.711070` | 777,368 | 5 |
+
+| Game | Run | Distance (m) | View depth (BU) | Ridge luma | Sky luma | Absolute difference |
+|---|---|---:|---:|---:|---:|---:|
+| New Vegas | 1 | 3278.0 | 207207.0 | 0.131404 | 0.484367 | 0.352963 |
+| New Vegas | 2 | 3720.6 | 241066.4 | 0.126500 | 0.652623 | 0.526123 |
+| New Vegas | 3 | 4172.5 | 274927.7 | 0.132610 | 0.709974 | 0.577364 |
+| New Vegas | 4 | 4630.9 | 308804.9 | 0.133329 | 0.734805 | 0.601475 |
+| Skyrim SE | 1 | 1795.9 | 121009.7 | 0.057100 | 0.210120 | 0.153020 |
+| Skyrim SE | 2 | 2227.5 | 152128.9 | 0.151449 | 0.210254 | 0.058805 |
+| Skyrim SE | 3 | 2665.2 | 183416.2 | 0.081993 | 0.212748 | 0.130755 |
+| Skyrim SE | 4 | 3106.6 | 214772.9 | 0.076131 | 0.220334 | 0.144203 |
+
+The New Vegas endpoint repeat recovered the same luminance values to the
+printed precision. Skyrim's second view also repeated at 0.058805. The
+four-view series shows a steady increase in New Vegas. In Skyrim the contrast
+drops and then rises twice. Depth agreement and locked weather do not account
+for the changes.
+
+The New Vegas terrain-derived fog reference fell from 8,207 to 4,980 BU
+along the route. Turning off cloud layers left the sky luma of the two endpoint
+patches unchanged and still gave contrast 0.355743 → 0.604672. With clouds off
+and the height reference held at 8,207 BU using `BYRO_FOG_HEIGHT_REFERENCE`,
+the endpoint contrast was 0.355743 → 0.530681. The change in fog reference
+contributes to the reversal. A sky reference along the exact same view direction
+controls another variable.
+
+#### Fixed sightline
+
+A second series moved each camera backward along the ray from the tracked point.
+All eight captures keep the locked weather and default haze and terrain reference.
+Camera pitch and yaw stay fixed per game, while altitude rises along the ray.
+Use the 7×3 region centered at (639,359) for the ridge. For the sky sample use
+the same offset at every distance, 12 pixels above in New Vegas and 8 in Skyrim.
+All sky samples are depth background. The center depths track the expected
+ridge distances to within 255 BU in New Vegas and 57 BU in Skyrim.
+
+**Skyrim passes** the four-point sweep in this fixture. **New Vegas fails**
+again, with a reversal between 3.73 and 4.19 km. With angle and weather held,
+its reference sky still brightens as the camera backs up. This establishes a
+failing content result. It does not distinguish altitude, the active fog
+column and the sky composite sufficiently to select a replacement renderer.
+
+| Game | Grid | Camera position (render BU) | Distance (m) | Ridge luma | Sky luma | Absolute difference |
+|---|---|---|---:|---:|---:|---:|
+| New Vegas | `0,0` | `2048.0000,24000.0000,-1848.0000` | 3278.0 | 0.130729 | 0.556456 | 0.425727 |
+| New Vegas | `0,-8` | `3199.9966,25678.8746,29886.7488` | 3732.3 | 0.168087 | 0.561292 | 0.393205 |
+| New Vegas | `1,-16` | `4351.9932,27357.7492,61621.4977` | 4186.6 | 0.164202 | 0.653373 | 0.489171 |
+| New Vegas | `1,-23` | `5503.9898,29036.6238,93356.2465` | 4640.9 | 0.152252 | 0.704467 | 0.552215 |
+| Skyrim SE | `2,-4` | `10240.0000,24000.0000,14336.0000` | 1795.9 | 0.058851 | 0.210119 | 0.151268 |
+| Skyrim SE | `-5,-8` | `-17019.6154,29312.2790,29825.7728` | 2250.2 | 0.066610 | 0.210073 | 0.143463 |
+| Skyrim SE | `-11,-12` | `-44279.2308,34624.5580,45315.5455` | 2704.5 | 0.083180 | 0.212046 | 0.128866 |
+| Skyrim SE | `-18,-15` | `-71538.8462,39936.8370,60805.3183` | 3158.8 | 0.110213 | 0.213142 | 0.102928 |
+
+Fixed forward vectors: New Vegas `-0.036226,-0.052795,-0.997948`, Skyrim SE `0.857221,-0.167053,-0.487100`.
+
+### Frostbite feature parity
+
+Scored against the 17 Frostbite 2015 items in the [volumetric-lighting PRD](../prd/volumetric-lighting.md#81-modern-parity-checklist).
+**7/17 met, 5 partial, 5 unmet.** Partial rows receive no credit. The denominator
+keeps every feature. Existing non-goals exclude particular techniques or a subset
+of content, such as cascaded shadow maps or fire and smoke. The score reads the
+implementation and its existing evidence.
+
+| PRD item | Status | Basis |
+|---|---|---|
+| 1. Frustum-aligned froxels | Met | `volumetrics_inject.comp` reconstructs each view ray and places 64 slices along it, with 8-pixel XY tiles at default settings. |
+| 2. Material, lighting and integration stages | Partial | `VolumetricsPipeline::dispatch` runs injection and integration separately. `volumetrics_inject.comp` computes material properties and lighting together. |
+| 3. Physical parameters and a single HG lobe | Partial | The inject shader accumulates extinction, albedo-derived scattering and emission. The atmospheric sun term mixes two Henyey–Greenstein lobes. |
+| 4. Depth, height and local density with averaged phase | Partial | The inject shader accumulates height-dependent density and local media with procedural noise. `sampleLocalMedium` sums extinction, scattering and emission. It carries no density-weighted phase for the local volumes. |
+| 5. Phase-weighted diffuse SH ambient | Unmet | `authored_inscatter` uses extinction times the authored fog radiance. It has no SH ambient evaluation. |
+| 6. Sun shadow from opaque geometry | Met | Injection traces toward the sun against the scene TLAS. Cascades are excluded by VLM-NG-006. |
+| 7. Local lights from culled lists | Met | The point and spot loop in injection uses the shared clustered lists and a per-froxel cap. |
+| 8. Shadowed local lights in the medium | Met | The same loop uses full or architecture-only ray visibility for contributing local lights. |
+| 9. Jitter and temporal integration | Partial | Injection reprojects into a bounded previous grid and blends the history. Its jittered lighting position and centered local material-field position differ, so the whole shared-sample rule is only partially met. |
+| 10. Energy-conserving slice integration | Met | `volumetrics_integrate.comp` applies the analytic homogeneous slab integral with its own transmittance, then accumulates along the column. |
+| 11. Per-pixel opaque application | Met | `composite.frag` samples the cumulative volume to the reconstructed opaque surface and composes it in linear HDR. |
+| 12. Transparent surface application | Partial | The composite includes transparencies in the final fogged color, but samples fog at the opaque or sky depth for blends that leave depth unwritten. It does not evaluate each transparent surface at its own depth. |
+| 13. Single-scattering path-tracer validation | Unmet | A6 and the shaft labs compare the engine against itself. The PRD cites no passing single-scattering path-tracer comparison for these media. |
+| 14. Extinction-volume shadow maps for surfaces and media | Unmet | Injection and rendering use ray visibility and dedicated combustion transport. They do not implement the shared extinction shadow-map feature. |
+| 15. Voxelized particle shadows | Unmet | The combustion field voxelizes its own species. This does not establish the Frostbite feature for general particles. |
+| 16. Sun scattering and self-shadowing for particles | Unmet | The dedicated combustion path handles its own media. No equivalent general-particle scattering and self-shadowing path was found. |
+| 17. Physically based sky and atmosphere | Met | SKYAL's `sky_atmospheric_inscatter` and `sky_air_terms` provide scattering and distance-dependent transmittance to sky and clouds. |

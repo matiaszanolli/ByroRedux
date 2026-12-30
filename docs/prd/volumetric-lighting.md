@@ -1,6 +1,6 @@
 # Volumetric Lighting — Product Requirements
 
-**Status**: ACTIVE (2026-12-30). Revision 83 records the owner-selected pine region and fresh measurements. Revision 81 records the Phase 3 exit after the fresh A9 and A10 runs. Revision 79 records the #6776 captures and re-measurement (not yet approved by the owner). The owner approved revision 63, which folds in review round 4 with
+**Status**: ACTIVE (2026-12-30). Revision 84 records A6, the A11 ridge results and the parity score. Revision 83 records the owner-selected pine region and fresh measurements. Revision 81 records the Phase 3 exit after the fresh A9 and A10 runs. Revision 79 records the #6776 captures and re-measurement (not yet approved by the owner). The owner approved revision 63, which folds in review round 4 with
 the owner's Q18 and Q19 decisions (revision 64); revision 65 records the fog-curve `env.health` key
 and record that follow from Q19. The owner approved revision 71, the Q21 rewording,
 on 2026-12-24 (revision 72). The owner approved revision 77’s A9 gate wording on 2026-12-30 (revision 80). The revision history is §12. This document covers
@@ -661,7 +661,7 @@ opaque geometry as a post process, 32 × 32 over the screen by default
   luminance difference between ridge pixels and the adjacent sky pixels
   MUST decrease monotonically with ridge distance across the distant-LOD
   band ([distant-LOD completion PRD](distant-lod-completion.md) owns the
-  geometry). Before Phase 4 the analytic tail's source was the grid boundary radiance clamped to the authored fog luminance, not the sky. *Phase 4 shipped the air fade: every exterior surface now fades through `sky_air_terms` toward `sky_clear_radiance` (the clouds' own haze colour).* The monotonic ridge sweep is not measured: it needs a fixture with a far ridge at controlled distances under distant LOD (the distant-LOD PRD owns the geometry), and moving this repo's fixtures' cameras km back leaves the loaded area and the frame stops being the same scene. A11 (§7.2) holds the open acceptance scenario.
+  geometry). Before Phase 4 the analytic tail's source was the grid boundary radiance clamped to the authored fog luminance, not the sky. *Phase 4 shipped the air fade: every exterior surface now fades through `sky_air_terms` toward `sky_clear_radiance` (the clouds' own haze colour).* The [tracked ridge sweep](../engine/procedural-volumetric-fog.md#aerial-perspective-on-two-tracked-ridges-2026-12-30) measured non-monotonic contrast on both fixtures. A11 remains open.
 - **VLM-AP-002.** The tail's air term MUST be the same function SKYAL uses
   for cloud layers (`sky_air_terms`, `shaders/include/sky.glsl`), so the
   haze in front of a mountain and in front of a cloud at the same distance
@@ -755,7 +755,7 @@ adds them.
 | A8 | Exterior shafts on content | `docs/smoke-tests/exterior-shafts-content.sh` at each VLM-SH-012 pose: `volumetric_radiance` and finished frames at noon and a low-sun hour, run again with `BYRO_FROXEL_SUN_OCCLUSION=0` | the `m-exteriors.sh` fixture cells for Oblivion, FO3, FNV, Skyrim, FO4 | per-pass ms recorded (VLM-SH-008); low-sun contrast recorded on the VLM-SH-012 poses (VLM-SH-006), each passing the content contrast rule (§2) |
 | A9 | Interior day / night | `--bench-hold` + `byro-dbg` per VLM-INT-002, `docs/smoke-tests/interior-shafts-content.sh` | the [sun-path census list](../engine/interior-shaft-openings.md#sun-path-census-vlm-int-001-measured-2026-11-09-6727) contains nine shaft cells, 12 sealed controls, and one reported gap. Oblivion's `TestCave01` and `WarehouseCaveGeneric` are direct-only (§10 Q17) | each listed shaft passes VLM-INT-002 and each control passes VLM-INT-003 on the routes designated in VLM-INT-004. Record the whole list on one commit from a clean tree. `BYRO_BENCH_HOLD_FREEZE_SIM=1` MAY be used only for a direct-route sealed control whose live failure is traced to moving geometry, with a live-sun positive control under the same setting, and for a daylight-backdrop cell (§10 Q21), where the frozen sealed controls are the negative control. Record that result as frozen. [Passed after repeats on `b12ca1d1d`](../audits/M55_LIGHTING_GATES_2026-11-15.md#fresh-a9-and-a10-matrix-2026-12-30) |
 | A10 | Interior lab regression | `docs/smoke-tests/interior-godrays.sh` | matched open-roof and sealed-roof lab scenes | the opening produces a localized shaft and exposes the outdoor sky. [Passed on `b12ca1d1d`](../audits/M55_LIGHTING_GATES_2026-11-15.md#fresh-a9-and-a10-matrix-2026-12-30) |
-| A11 | Distant-ridge fade | Pinned-camera captures at increasing ridge distance; no script yet | No fixture exists. The FNV and Skyrim far-ridge fixtures are unscouted; the [distant-LOD completion PRD](distant-lod-completion.md) they depend on shipped 2026-12-04, and #6728 (Phase 4) carries naming them | VLM-AP-001: the ridge-to-sky linear luminance difference falls monotonically with distance, on the same tracked terrain point. Open |
+| A11 | Distant-ridge fade | Pinned-camera scene-linear captures at increasing ridge distance | [Depth-checked New Vegas and Skyrim SE ridges](../engine/procedural-volumetric-fog.md#aerial-perspective-on-two-tracked-ridges-2026-12-30) | VLM-AP-001: the ridge-to-sky linear luminance difference falls monotonically with distance on the same tracked terrain point. Skyrim SE passes with a fixed sightline. New Vegas fails. |
 | A12 | Starfield interior height fog | `cargo test -p byroredux --bin byroredux from_starfield_xcll_preserves_authored_fog_scale_height` | a synthetic Starfield interior `CELL` with a 108-byte `XCLL` and distinct near and far height ranges | the authored near height range of 42 m reaches `FogMedium::scale_height_meters` (VLM-HF-005). Passed 2026-11-29 |
 
 A scenario passes when every row it names passes on the same commit and the
@@ -772,7 +772,7 @@ holds the coverage and pass counts and links the design's
 for per-pass milliseconds. The row publishes the A9 pass counts and live
 beam converter fixture ratios as of 2026-11-29. Profile field coverage
 as the ratio below, full base and DLC converter coverage, exterior
-shaft contrast, shaft range and the parity score are still due there.
+shaft contrast and shaft range are still due there. The M55 row publishes the scored modern-parity checklist.
 
 | Metric | Definition | Granularity |
 |---|---|---|
@@ -794,7 +794,7 @@ read from the
 2015; slide text and speaker notes read 2026-11-26; file SHA-256
 `c37d2105787f76329b14db98006abb92c71616823f3206de2df3f476aa527a41`). Slide
 numbers are the file's slide numbers. Its future-work slide and performance
-figures are left out. **No item is scored yet, so the metric is unmeasured.**
+figures are left out. **7/17 met, 5 partial, 5 unmet** on 2026-12-30. See the [scored checklist](../engine/procedural-volumetric-fog.md#frostbite-feature-parity).
 Listing an item neither promises it nor declares it a non-goal; a new non-goal
 is the owner's call.
 
@@ -930,6 +930,12 @@ fixtures, and the modern-parity metric is published.
 *Status, 2026-11-19.* The air fade, the shared air term (VLM-AP-002) and A6 are met; the exit is not: the VLM-AP-001 ridge sweep and the modern-parity metric are unmeasured, and the ROADMAP M55 row must say so. A11 holds the sweep and
 §8.1 the unscored parity checklist. The phase issue #6728 was closed on
 2026-11-08 with this exit unmet and reopened on 2026-11-26.
+
+*Status, 2026-12-30 (#6728 and #6729 open).* A6 passed for both fixtures.
+The [A11 measurements](../engine/procedural-volumetric-fog.md#aerial-perspective-on-two-tracked-ridges-2026-12-30) track one ridge point per game.
+The fixed-sightline Skyrim series passes. New Vegas misses monotonicity. The parity score is published
+at 7/17. Phase 4 remains open. Q4 still selects the analytic tail, with an
+aerial-perspective volume conditional on the outcome.
 
 ---
 
@@ -1271,3 +1277,4 @@ as VLM-NG-006 instead of being reopened.
 | 81 | 2026-12-30 | #6727 fresh A9 and A10 measurements on b12ca1d1d and Phase 3 exit after repeats. No requirement changed | — |
 | 82 | 2026-12-30 | #7429 records preview contrast, foreground depth and a candidate region. No change to the approved fixture or requirement | — |
 | 83 | 2026-12-30 | #7429 owner selected the replacement Oblivion region. Fresh A8 measurements pass in both tree modes. The default replacement check remains pending | — |
+| 84 | 2026-12-30 | #6728 and #6729: A6 passes. A11 passes on Skyrim SE along a fixed sightline and fails in New Vegas. Published the modern-parity score. Phase 4 remains open | — |
