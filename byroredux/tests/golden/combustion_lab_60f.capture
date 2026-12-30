@@ -7,3 +7,5 @@ renderer-static
 --upscaler
 taa
 --combustion-lab
+# Refreshed 2026-12-29 (#7855) after review: the whole-frame tone shift is
+# renderer drift since the 2026-10-22 capture (geometry and framing unchanged).

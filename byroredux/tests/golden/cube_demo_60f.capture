@@ -6,3 +6,6 @@ frames=60
 renderer-static
 --upscaler
 taa
+# Refreshed 2026-12-29 (#7855) after review: the old baseline predated the
+# TAA jittered-silhouette resolution (6926fddab, 2026-11-07); every pixel over
+# tolerance was a silhouette edge, with no tone or geometry change.
