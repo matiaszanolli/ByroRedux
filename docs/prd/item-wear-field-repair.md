@@ -1,6 +1,6 @@
 # Item Wear and Field Repair — Product Requirements
 
-**Status**: ACTIVE (2026-12-30). Revision 5 adds the parent and phase issue links. Revision 4 records the owner's approval of the PRD, the Phase 0 verification of wear, repair and similarity against the GECK and `FalloutNV.esm`, and tracking issue #8147. Revision 3 recorded the owner's §10 decisions: Q1 recommended (author from WEAP/ARMO record), Q2 recommended (donor shares base form), Q3 recommended (no break at zero).
+**Status**: ACTIVE (2026-12-30). Revision 6 records the FNV phase evidence for #8157. Fallout 3 remains wave 2.
 
 **Tracking**: #8157 (parent), #8160 (Phase 0), #8159 (Phase 1), #8162 (Phase 2), #8161 (Phase 3), #8147 (perk hooks 48 and 68).
 
@@ -39,9 +39,9 @@ The engine will **not** add merchant repair prices, will not destroy items at ze
 
 ## 3. Core model
 
-The inventory below is the state at HEAD on 2026-12-29.
+The Phase 0 survey predates #8147. “Today” in §§4–5 refers to that 2026-12-29 baseline.
 
-| # | Item | Class | Today |
+| # | Item | Class | Today (2026-12-29) |
 |---|---|---|---|
 | 1 | Item condition on WEAP/ARMO records | authored value | `health: u32` parsed on WEAP/ARMO records (`crates/plugin/src/esm/records/items.rs:226`, "Health / condition durability (FO3/FNV/FO4; Skyrim dropped it)"). |
 | 2 | Per-instance condition delta | runtime state | `ItemInstance.condition` holds authored Fallout equipment condition (`crates/core/src/ecs/resources/mod.rs:101`); `ItemStack.instance` points into `ItemInstancePool` (`inventory.rs:73`). |
@@ -49,6 +49,24 @@ The inventory below is the state at HEAD on 2026-12-29.
 | 4 | Field repair | mechanic | Absent: no repair action exists outside merchants/workbenches; no Jury Rigging gate. |
 | 5 | Entry-point 48 *Has Jury Rigging* | perk hook | Blocked, system "field repair", owner #8147 (`crates/scripting/src/perk_entry_points/catalog.rs:145`). |
 | 6 | Entry-point 68 *Modify Item Damage* | perk hook | Blocked, system "item wear", owner #8147 (`crates/scripting/src/perk_entry_points/catalog.rs:165`). |
+
+### 3.1 Phase evidence for #8157 (2026-12-30)
+
+The [Fallout ruleset](../engine/charal-fnv-fo3-ruleset.md#item-wear-and-field-repair--built-8147)
+records the Phase 0 sources. `FalloutNV.esm` sets weapon wear to 0.2 health per shot.
+Armor uses a separate 0.2 default per damaging hit (§10 Q1). GECK *Item Repair Formula*
+and the three repair settings determine the gain. GECK *Entry Point* describes broader
+repair lists for Jury Rigging. The same-class and shared-slot rules approximate those
+lists (§10 Q2).
+
+Run `cargo test -p byroredux --bin byroredux iwr_` against the synthetic FNV records in
+[`item_condition.rs`](../../byroredux/src/item_condition.rs).
+
+| Phase | Evidence |
+|---|---|
+| 1 | The condition reader defaults to full. Writes clamp at both bounds and isolate one copy without moving its equipped row. |
+| 2 | A shot costs one round and 0.2/80 condition on the pistol. With weapon wear set to 0.8, a damaging hit still costs each 100-health armor piece 0.2/100 before hook 68. A blocked hit costs nothing. |
+| 3 | The catalog test checks Consumed sites for 48 and 68. With Jury Rigging and Repair 50, a 20% pistol reaches 93.5% using an 80% class-matched donor. The direct `inv.repair <target> <donor>` path also accepts separate rows of the same form and consumes one spare. |
 
 ## 4. Goals and non-goals
 
@@ -162,3 +180,4 @@ Phase 1 depends on no milestone; Phase 2 depends on Phase 1; Phase 3 depends on 
 | 3 | 2026-12-30 | Owner's §10 decisions recorded: Q1 recommended (author from WEAP/ARMO record), Q2 recommended (donor shares base form), Q3 recommended (no break at zero) | codex: revise |
 | 4 | 2026-12-30 | Owner approved the PRD; Phase 0 verified wear, repair and similarity against the GECK and `FalloutNV.esm`; added tracking #8147 and moved PROPOSED → ACTIVE | owner: approved |
 | 5 | 2026-12-30 | Tracking line lists the parent and phase issues (#8157 parent, #8160/#8159/#8162/#8161 phases) | codex: revise |
+| 6 | 2026-12-30 | #8157 FNV phase evidence, per-copy condition, armor wear independent of weapon settings and same-form repair | codex: revise |

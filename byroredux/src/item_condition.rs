@@ -49,33 +49,40 @@ pub(crate) fn stack_condition_fraction(world: &World, stack: &ItemStack) -> f32 
         .unwrap_or(1.0)
 }
 
-/// Set one held row's condition fraction, allocating an `ItemInstance` when the row has none yet. Full
-/// condition clears the optional condition (the slot stays for other per-instance state).
-fn set_row_condition(world: &World, player: EntityId, row: u32, fraction: f32) -> Option<()> {
-    let stack = {
-        let inventory = world.get::<Inventory>(player)?;
-        *inventory.items.get(row as usize)?
-    };
-    let clamped = if fraction.is_finite() { fraction.clamp(0.0, 1.0) } else { 0.0 };
-    if let Some(id) = stack.instance {
-        let mut pool = world.try_resource_mut::<ItemInstancePool>()?;
-        pool.get_mut(id)?.set_condition_fraction(clamped);
-        return Some(());
-    }
-    if clamped >= 1.0 {
-        return Some(());
-    }
-    let id = {
-        let mut pool = world.try_resource_mut::<ItemInstancePool>()?;
-        pool.allocate(ItemInstance { condition: Some(clamped), ..Default::default() })
-    };
+/// Keep the changed copy at its equipped index. Return the row holding any spare
+/// copies so a same-stack repair consumes a spare, even after splitting the stack.
+fn set_row_condition(world: &World, player: EntityId, row: u32, fraction: f32) -> Option<u32> {
     let mut inventories = world.query_mut::<Inventory>()?;
-    let live = inventories.get_mut(player)?.items.get_mut(row as usize)?;
-    live.instance = Some(id);
-    Some(())
+    let inventory = inventories.get_mut(player)?;
+    let stack = inventory.items.get_mut(row as usize)?;
+    if stack.count == 0 {
+        return None;
+    }
+    let mut pool = world.try_resource_mut::<ItemInstancePool>()?;
+    let mut spare = *stack;
+    if let Some(id) = stack.instance {
+        if stack.count > 1 {
+            let original = pool.get(id)?.clone();
+            spare.instance = Some(pool.allocate(original));
+        }
+        pool.get_mut(id)?.set_condition_fraction(fraction);
+    } else {
+        let mut instance = ItemInstance::default();
+        instance.set_condition_fraction(fraction);
+        if instance.condition.is_none() {
+            return Some(row);
+        }
+        stack.instance = Some(pool.allocate(instance));
+    }
+    if stack.count == 1 {
+        return Some(row);
+    }
+    stack.count = 1;
+    spare.count -= 1;
+    Some(inventory.push(spare).0)
 }
 
-/// Shift one held row's condition by `delta` (positive damages, negative repairs), clamped to `[0, 1]`.
+/// Shift one held copy's condition by a signed fraction (negative wears, positive repairs).
 fn change_row_condition(world: &World, player: EntityId, row: u32, delta: f32) -> Option<f32> {
     if !delta.is_finite() || delta == 0.0 {
         return None;
@@ -93,7 +100,7 @@ fn change_row_condition(world: &World, player: EntityId, row: u32, delta: f32) -
 fn base_wear_health(index: &EsmIndex) -> f32 {
     index
         .game_setting_float("fDamageToWeaponValue")
-        .filter(|value| value.is_finite() && *value > 0.0)
+        .filter(|value| value.is_finite() && *value >= 0.0)
         .unwrap_or(DEFAULT_WEAR_HEALTH)
 }
 
@@ -101,6 +108,9 @@ fn base_wear_health(index: &EsmIndex) -> f32 {
 /// composed through *Modify Item Damage* (hook 68), divided by the weapon's authored health. Only Fallout 3 /
 /// New Vegas wear their items; another game or a missing record/resource is a no-op.
 pub(crate) fn wear_equipped_weapon(world: &World, player: EntityId) {
+    if PlayerEntity::get(world) != Some(player) {
+        return;
+    }
     let Some(index) = world
         .try_resource::<crate::components::LoadedCellIndex>()
         .map(|index| index.0.clone())
@@ -124,7 +134,7 @@ pub(crate) fn wear_equipped_weapon(world: &World, player: EntityId) {
     let _ = change_row_condition(world, player, row.0, -(damage / max_health));
 }
 
-/// Apply one damaging hit's wear to each armor piece the player wears (#8147): base `fDamageToWeaponValue`
+/// Apply one damaging hit's wear to each armor piece the player wears (#8147): base 0.2
 /// item health, composed through *Modify Item Damage* (hook 68), divided by the piece's authored health. Only
 /// the player's worn armor wears; non-Fallout-3/New-Vegas titles are a no-op.
 pub(crate) fn wear_worn_armor(world: &World, target: EntityId) {
@@ -165,8 +175,7 @@ pub(crate) fn wear_worn_armor(world: &World, target: EntityId) {
     if rows.is_empty() {
         return;
     }
-    let base = base_wear_health(&index);
-    let damage = byroredux_scripting::perk_entry_points::compose_item_damage(world, target, base);
+    let damage = byroredux_scripting::perk_entry_points::compose_item_damage(world, target, DEFAULT_WEAR_HEALTH);
     for (row, max_health) in rows {
         let _ = change_row_condition(world, target, row, -(damage / max_health));
     }
@@ -307,26 +316,31 @@ pub(crate) fn field_repair(
         - tic)
         * 10.0;
     let repaired = (target_fraction + (gain_percent / 100.0).max(0.0)).clamp(0.0, 1.0);
-    set_row_condition(world, player, target_row, repaired).ok_or("the target's condition could not be stored")?;
+    if repaired <= target_fraction {
+        return Err("the donor would not improve condition");
+    }
+    let spare = set_row_condition(world, player, target_row, repaired)
+        .ok_or("the target's condition could not be stored")?;
+    let donor_row = if donor_row == target_row { spare } else { donor_row };
     if !consume_row_copy(world, player, donor_row) {
         return Err("the donor could not be consumed");
     }
     Ok(repaired)
 }
 
-/// Field-repair through the player's first rows carrying `target_form` and `donor_form` (console/debug surface).
+/// Repair the first damaged copy using the first available spare (console/debug surface).
 pub(crate) fn field_repair_by_forms(world: &World, target_form: u32, donor_form: u32) -> Result<f32, &'static str> {
     let player = PlayerEntity::get(world).ok_or("there is no player entity")?;
     let inventory = world
         .get::<Inventory>(player)
         .ok_or("the player has no inventory")?
         .clone();
-    let target_row = inventory.first_row_of(target_form).ok_or("the player holds no target item")? as u32;
-    let donor_row = if target_form == donor_form && inventory.count_of(target_form) >= 2 {
-        target_row
-    } else {
-        inventory.first_row_of(donor_form).ok_or("the player holds no donor item")? as u32
-    };
+    let target_row = inventory.items.iter().position(|stack| {
+        stack.base_form_id == target_form && stack.count > 0 && stack_condition_fraction(world, stack) < 1.0
+    }).ok_or("the player holds no damaged target item")? as u32;
+    let donor_row = inventory.items.iter().enumerate().find(|(row, stack)| {
+        stack.base_form_id == donor_form && stack.count > u32::from(*row == target_row as usize)
+    }).ok_or("the player holds no spare donor item")?.0 as u32;
     field_repair(world, player, target_row, donor_row)
 }
 
@@ -411,6 +425,10 @@ mod tests {
     }
 
     fn fixture() -> (World, EntityId) {
+        fixture_with_weapon_wear(0.2)
+    }
+
+    fn fixture_with_weapon_wear(wear: f32) -> (World, EntityId) {
         let mut index = EsmIndex {
             game: GameKind::Fallout3NV,
             character_rules: CharacterRulesProfile::FALLOUT_NEW_VEGAS,
@@ -453,7 +471,7 @@ mod tests {
         index.insert_game_setting(byroredux_plugin::esm::records::GameSetting {
             form_id: 0xF001,
             editor_id: "fDamageToWeaponValue".into(),
-            value: byroredux_plugin::esm::records::SettingValue::Float(0.2),
+            value: byroredux_plugin::esm::records::SettingValue::Float(wear),
         });
         let index = std::sync::Arc::new(index);
         let mut world = World::new();
@@ -503,6 +521,111 @@ mod tests {
         perks.set_rank(perk, 1);
         let mut q = world.query_mut::<Perks>().unwrap();
         q.insert(player, perks);
+    }
+
+    #[test]
+    fn iwr_condition_clamps_one_copy_and_repairs_from_another_row() {
+        let (world, player) = fixture();
+        let row = push_weapon(&world, player, PISTOL, 3);
+        assert_eq!(condition(&world, player, row), 1.0);
+        set_condition(&world, player, row, -0.5);
+        assert_eq!(condition(&world, player, row), 0.0);
+        assert_eq!(condition(&world, player, row + 1), 1.0);
+        set_condition(&world, player, row, 1.5);
+        assert_eq!(condition(&world, player, row), 1.0);
+        wear_equipped_weapon(&world, player);
+        add_perk(&world, player, JURY);
+        assert_eq!(field_repair_by_forms(&world, PISTOL, PISTOL), Ok(1.0));
+        assert_eq!(condition(&world, player, row), 1.0);
+        assert_eq!(world.get::<Inventory>(player).unwrap().count_of(PISTOL), 2);
+    }
+
+    #[test]
+    fn iwr_same_stack_repair_keeps_the_remaining_spares_condition() {
+        let (world, player) = fixture();
+        let row = push_weapon(&world, player, PISTOL, 1);
+        set_condition(&world, player, row, 0.4);
+        // Simulate a loaded row of three equally worn pistols.
+        world.query_mut::<Inventory>().unwrap().get_mut(player).unwrap().items[row as usize].count = 3;
+        add_perk(&world, player, JURY);
+        let repaired = field_repair_by_forms(&world, PISTOL, PISTOL).unwrap();
+        assert!((repaired - 0.545).abs() < 1e-6);
+        assert_eq!(condition(&world, player, row), repaired);
+        assert_eq!(condition(&world, player, row + 1), 0.4);
+        let inventory = world.get::<Inventory>(player).unwrap();
+        assert_eq!(inventory.items[row as usize].count, 1);
+        assert_eq!(inventory.count_of(PISTOL), 2);
+    }
+
+    #[test]
+    fn iwr_weapon_wear_respects_zero_setting_and_player_identity() {
+        let (world, player) = fixture_with_weapon_wear(0.0);
+        let row = push_weapon(&world, player, PISTOL, 1);
+        wear_equipped_weapon(&world, player);
+        assert_eq!(condition(&world, player, row), 1.0);
+
+        let (mut world, _) = fixture();
+        let npc = world.spawn();
+        world.insert(npc, Inventory::new());
+        let row = push_weapon(&world, npc, PISTOL, 1);
+        wear_equipped_weapon(&world, npc);
+        assert_eq!(condition(&world, npc, row), 1.0);
+    }
+
+    #[test]
+    fn iwr_hit_wears_each_piece_once_independently_of_weapon_setting() {
+        use byroredux_core::ecs::components::ActorVitals;
+        let (mut world, player) = fixture_with_weapon_wear(0.8);
+        let gun = push_weapon(&world, player, PISTOL, 1);
+        wear_equipped_weapon(&world, player);
+        assert!((condition(&world, player, gun) - 0.99).abs() < 1e-6);
+        let (body, helmet) = {
+            let mut inventories = world.query_mut::<Inventory>().unwrap();
+            let inventory = inventories.get_mut(player).unwrap();
+            (inventory.push(ItemStack::new(ARMOR, 1)), inventory.push(ItemStack::new(ARMOR_2, 1)))
+        };
+        let mut slots = EquipmentSlots::default();
+        slots.equip((1 << 2) | (1 << 4), body);
+        slots.equip(1 << 3, helmet);
+        world.insert(player, slots);
+        world.register::<ActorVitals>();
+        world.insert(player, ActorVitals { health: 0x2D4 });
+        world.insert(player, ActorValues::from_pairs([(0x2D4, 100.0)]));
+        add_perk(&world, player, REGULAR);
+        let aggressor = world.spawn();
+        for blocked in [true, false] {
+            world.insert(player, byroredux_scripting::HitEvent {
+                aggressor,
+                source: aggressor,
+                projectile: 0,
+                damage: 10.0,
+                power_attack: false,
+                sneak_attack: false,
+                bash_attack: false,
+                blocked,
+                arrow: false,
+                physical: None,
+                ignores_resistance: false,
+            });
+            crate::combat::combat_damage_system(&world, 0.0);
+            // Regular Maintenance halves 0.2 health on each 100-health piece.
+            let expected = if blocked { 1.0 } else { 0.999 };
+            for row in [body, helmet] {
+                assert!((condition(&world, player, row.0) - expected).abs() < 1e-6);
+            }
+        }
+    }
+
+    #[test]
+    fn iwr_catalog_consumes_both_hooks_at_condition_sites() {
+        use byroredux_core::character::PerkEntryPointDialect::Fallout3NV;
+        use byroredux_scripting::perk_entry_points::{hook, HookState};
+        for (index, name) in [(48, "field_repair"), (68, "wear_equipped_weapon")] {
+            let HookState::Consumed { site } = hook(Fallout3NV, index).unwrap().state else {
+                panic!("hook {index} must be consumed");
+            };
+            assert_eq!(site, format!("byroredux/src/item_condition.rs::{name}"));
+        }
     }
 
     #[test]
