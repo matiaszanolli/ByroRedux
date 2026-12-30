@@ -61,6 +61,7 @@ pub(super) fn hud_only_snapshot(
     byroredux_debug_ui::PanelSnapshot {
         game: byroredux_native_ui::PageSnapshot {
             interaction_prompt: build_interaction_prompt(world),
+            target_health: crate::hud::target_health(world),
             show_crosshair: setting_bool(
                 world,
                 byroredux_debug_ui::SHOW_CROSSHAIR_SETTING_ID,
@@ -98,6 +99,7 @@ pub(super) fn strip_gameplay_hud(
     objective_cache: &mut crate::objectives::ObjectiveHudCache,
 ) {
     snapshot.game.show_crosshair = false;
+    snapshot.game.target_health = None;
     snapshot.game.vitals = None;
     snapshot.game.stealth_indicator = None;
     objective_cache.give_back(snapshot.game.objectives.take());

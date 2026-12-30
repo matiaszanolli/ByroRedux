@@ -10,6 +10,7 @@
 #           3. `perk.compose 9 100 player` shows the Swift Learner entry applied (100 -> 110;
 #              PERK-DX-001), and `perk.hooks inert` lists the GECK's Not Implemented hooks (PERK-DX-002);
 #           4. `perk.hooks pending` lists no hook a FalloutNV.esm perk authors (§7.2 scenario 5).
+#           5. `perk.hooks consumed` names the target-health HUD site for Living Anatomy (EHH-PERK-001).
 #   activate  FNV, the §7.2 scenario 8 leg: Robotics Expert's activate choice on a Lucky 38 securitron.
 #           It runs `m65-robotics-expert.sh`, which owns that session.
 #   skyrim  Skyrim SE, HaltedStreamCamp01: take a perk with an Ability entry (Mara's Blessing,
@@ -170,6 +171,10 @@ run_fnv() {
         [[ "$unauthored" == *" $index "* ]] \
             || fail "fnv: hook $index is Pending and FalloutNV.esm authors it (§7.2 scenario 5)"
     done
+
+    debug_command 'perk.hooks consumed' "$LOG_DIR/fnv-consumed.log" || fail 'fnv: perk.hooks unavailable'
+    grep -Eq ' 47 See Enemy Health .*consumed: byroredux/src/hud\.rs::target_health$' "$LOG_DIR/fnv-consumed.log" \
+        || fail 'fnv: hook 47 does not name the target-health HUD site'
 
     finish fnv
     echo "smoke[perk-entry-points]: PASS (fnv) -- one of Black Widow / Lady Killer refused naming GetIsSex; Swift Learner accepted; perk.compose 9 100 -> 110"

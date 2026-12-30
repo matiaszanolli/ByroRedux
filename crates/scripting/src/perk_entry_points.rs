@@ -153,6 +153,8 @@ pub mod fnv {
     pub const HAS_UNARMED_LEFT_POWER_ATTACK: u8 = 65;
     /// `Has Unarmed Right Power Attack` (xEdit 66; FNV only): `KhanTrick` authors one Set-to-1.0 entry.
     pub const HAS_UNARMED_RIGHT_POWER_ATTACK: u8 = 66;
+    /// GECK *See Enemy Health*. FalloutNV.esm LivingAnatomy sets this flag to one.
+    pub const SEE_ENEMY_HEALTH: u8 = 47;
     /// `Has Jury Rigging` (FNV only): the GECK *Entry Point* describes the alternate, broader repair lists;
     /// `JuryRigging` authors one Set-to-1.0 entry.
     pub const HAS_JURY_RIGGING: u8 = 48;
@@ -352,6 +354,8 @@ pub enum PerkCalculation {
     /// The skill points one read of a skill book grants (FNV 11, *Adjust Book Skill Points*): the book's
     /// one-point base through `Comprehension`'s +1 entry.
     BookSkillPoints,
+    /// Whether to show health for the living actor under the crosshair.
+    SeeEnemyHealth,
     /// Whether field repair is available (FNV 48, *Has Jury Rigging*): a flag composed from 0.
     JuryRigging,
     /// The condition damage an actor's equipped item takes (FNV 68, *Modify Item Damage*).
@@ -442,6 +446,7 @@ impl PerkCalculation {
             (Self::UnarmedLeftPowerAttack, Fallout3NV) => Some(fnv::HAS_UNARMED_LEFT_POWER_ATTACK),
             (Self::UnarmedRightPowerAttack, Fallout3NV) => Some(fnv::HAS_UNARMED_RIGHT_POWER_ATTACK),
             (Self::BookSkillPoints, Fallout3NV) => Some(fnv::ADJUST_BOOK_SKILL_POINTS),
+            (Self::SeeEnemyHealth, Fallout3NV) => Some(fnv::SEE_ENEMY_HEALTH),
             (Self::JuryRigging, Fallout3NV) => Some(fnv::HAS_JURY_RIGGING),
             (Self::ItemDamage, Fallout3NV) => Some(fnv::MODIFY_ITEM_DAMAGE),
             (Self::AmmoCaseChance, Fallout3NV) => Some(fnv::MODIFY_CHANCE_FOR_AMMO_ITEM),
@@ -1267,6 +1272,11 @@ pub fn compose_unarmed_special_move(
 /// dialect return `base`.
 pub fn compose_book_skill_points(world: &World, actor: EntityId, base: f32) -> f32 {
     compose_calculation(world, actor, PerkCalculation::BookSkillPoints, base, &[])
+}
+
+/// Living Anatomy sets a player flag. The entry has no target or weapon tabs.
+pub fn compose_see_enemy_health(world: &World, player: EntityId) -> bool {
+    compose_calculation(world, player, PerkCalculation::SeeEnemyHealth, 0.0, &[]) != 0.0
 }
 
 /// Whether `actor`'s perks grant *Has Jury Rigging* (FO3 / FNV hook 48): a flag composed from 0 (`JuryRigging`

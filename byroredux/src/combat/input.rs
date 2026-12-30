@@ -74,24 +74,16 @@ pub(crate) fn actor_in_reach(
     reach: f32,
     corridor: f32,
 ) -> Result<(EntityId, EntityId), ReachMiss> {
-    // Resolve Rapier body ownership before acquiring PhysicsWorld. This keeps
-    // component/resource guards non-overlapping and follows the interaction
-    // ray's lock order.
-    let (excluded_body, owners) = match world.query::<byroredux_physics::RapierHandles>() {
-        Some(handles) => {
-            let excluded = handles.get(aggressor).map(|handles| handles.body);
-            let owners = handles.iter().map(|(entity, handles)| (entity, handles.body)).collect::<Vec<_>>();
-            (excluded, owners)
-        }
-        None => (None, Vec::new()),
-    };
+    // Keep the handles and physics guards disjoint. Only scan for an owner on a hit,
+    // without copying the entire body map for each frame's HUD ray.
+    let excluded_body = world.get::<byroredux_physics::RapierHandles>(aggressor).map(|handles| handles.body);
     let hit = world
         .try_resource::<byroredux_physics::PhysicsWorld>()
         .and_then(|physics| physics.cast_ray_corridor(origin, direction, reach, corridor, excluded_body));
     let hit_body = hit.and_then(|hit| hit.body).ok_or(ReachMiss::Nothing)?;
-    let collider_entity = owners
-        .iter()
-        .find_map(|(entity, body)| (*body == hit_body).then_some(*entity))
+    let collider_entity = world
+        .query::<byroredux_physics::RapierHandles>()
+        .and_then(|handles| handles.iter().find_map(|(entity, h)| (h.body == hit_body).then_some(entity)))
         .ok_or(ReachMiss::NoOwner)?;
     let target = resolve_actor_root(world, collider_entity).ok_or(ReachMiss::NotAnActor)?;
     if target == aggressor || world.get::<Dead>(target).is_some() {

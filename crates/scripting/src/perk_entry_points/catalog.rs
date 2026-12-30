@@ -141,7 +141,7 @@ pub(super) const FALLOUT3_NV_HOOKS: &[Hook] = &[
     Hook { index: 44, name: "Modify Radiation Consumed", state: HookState::Consumed { site: "byroredux/src/inventory/actions.rs::consume_item" }, subjects: Some(&[]) },
     Hook { index: 45, name: "Has Pip Hacker", state: HookState::Pending { id: UNCLASSIFIED }, subjects: Some(&[]) },
     Hook { index: 46, name: "Has Meltdown", state: HookState::Consumed { site: "byroredux/src/combat/damage.rs::trigger_meltdown" }, subjects: Some(&[]) },
-    Hook { index: 47, name: "See Enemy Health", state: HookState::Blocked { system: "enemy health on the HUD", owner: "#8149" }, subjects: Some(&[]) },
+    Hook { index: 47, name: "See Enemy Health", state: HookState::Consumed { site: "byroredux/src/hud.rs::target_health" }, subjects: Some(&[]) },
     Hook { index: 48, name: "Has Jury Rigging", state: HookState::Consumed { site: "byroredux/src/item_condition.rs::field_repair" }, subjects: Some(&[]) },
     Hook { index: 49, name: "Modify Threat Range", state: HookState::Pending { id: UNCLASSIFIED }, subjects: Some(&["Weapon"]) },
     Hook { index: 50, name: "Modify Thread", state: HookState::Pending { id: UNCLASSIFIED }, subjects: Some(&["Weapon"]) },

@@ -22,6 +22,16 @@ pub fn draw_hud(ctx: &Context, snapshot: &PageSnapshot) {
         }
     }
 
+    if let Some((current, undamaged)) = snapshot.target_health {
+        let painter = ctx.layer_painter(egui::LayerId::new(Order::Middle, Id::new("target_health")));
+        let center = ctx.content_rect().center() + egui::vec2(0.0, 22.0);
+        let track = egui::Rect::from_center_size(center, egui::vec2(98.0, 7.0));
+        painter.rect_filled(track, 2.0, Color32::from_black_alpha(200));
+        let mut fill = track.shrink(1.0);
+        fill.set_width(fill.width() * (current / undamaged).clamp(0.0, 1.0));
+        painter.rect_filled(fill, 1.0, vital_color("Health"));
+    }
+
     if snapshot.show_vitals
         && let Some(vitals) = snapshot.vitals.as_ref() {
             draw_vitals_bars(ctx, vitals);
@@ -301,6 +311,24 @@ mod tests {
         );
         let output = end_pass(&ctx);
         assert!(!output.shapes.is_empty());
+    }
+
+    #[test]
+    fn ehh_target_alone_keeps_the_hud_live_and_draws_a_proportional_bar() {
+        let ctx = Context::default();
+        let snapshot = PageSnapshot {
+            target_health: Some((30.0, 120.0)),
+            ..Default::default()
+        };
+        assert!(snapshot.has_live_hud_content());
+        ctx.begin_pass(egui::RawInput::default());
+        draw_hud(&ctx, &snapshot);
+        let output = end_pass(&ctx);
+        let fill = output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Rect(rect) if rect.fill == vital_color("Health") => Some(rect.rect),
+            _ => None,
+        });
+        assert_eq!(fill.expect("target health fill").width(), 24.0);
     }
 
     #[test]

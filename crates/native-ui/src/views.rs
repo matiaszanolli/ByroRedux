@@ -457,6 +457,8 @@ pub struct PageSnapshot {
     pub interaction_prompt: Option<InteractionPrompt>,
     /// Whether the native reticle should be drawn while gameplay owns input.
     pub show_crosshair: bool,
+    /// Current and undamaged Health of the actor under aim when perk hook 47 permits it.
+    pub target_health: Option<(f32, f32)>,
     /// Whether contextual interaction prompts should be drawn.
     pub show_prompts: bool,
     /// Whether the player's vitals bars should be drawn while gameplay owns
@@ -516,6 +518,7 @@ impl PageSnapshot {
     pub fn has_live_hud_content(&self) -> bool {
         self.interaction_prompt.is_some()
             || self.show_crosshair
+            || self.target_health.is_some()
             || (self.show_vitals && self.vitals.as_ref().is_some_and(|v| !v.is_empty()))
             || (self.show_objectives && self.objectives.as_ref().is_some_and(|o| !o.is_empty()))
             || self.loading_tip.is_some()

@@ -503,6 +503,20 @@ fn vanilla_hand_loader_and_vigilant_recycler_double_case_chance() {
     }
 }
 
+#[test]
+#[ignore = "needs FalloutNV.esm on disk"]
+fn vanilla_living_anatomy_gates_target_health() {
+    use byroredux_scripting::perk_entry_points::compose_see_enemy_health;
+    let Some(index) = master_index(test_paths::fnv_data_dir().join("FalloutNV.esm")) else {
+        common::require_or_skip("FalloutNV.esm", &"vanilla_living_anatomy_gates_target_health()");
+        return;
+    };
+    let (bare, player) = actor_with(&index, &[]);
+    assert!(!compose_see_enemy_health(&bare, player));
+    let (world, player) = actor_with(&index, &[(perk_id(&index, "LivingAnatomy"), 1)]);
+    assert!(compose_see_enemy_health(&world, player));
+}
+
 /// #8147 on the real records: Jury Rigging's Set-1.0 *Has Jury Rigging* (48) flag composes true, and
 /// *Modify Item Damage* (68) scales condition damage by the Maintenance perks and Built to Destroy.
 #[test]
@@ -969,7 +983,7 @@ struct HookMetrics {
 /// is Consumed and has no row here fails the measurement rather than being guessed at.
 fn supplied_tabs(dialect: PerkEntryPointDialect, hook: u8) -> usize {
     match (dialect, hook) {
-        (PerkEntryPointDialect::Fallout3NV, 9 | 10 | 11 | 20 | 22 | 23 | 25 | 28 | 29 | 31 | 32 | 33 | 41 | 42 | 44 | 46 | 48 | 55 | 61 | 65 | 66 | 67 | 68) => 0,
+        (PerkEntryPointDialect::Fallout3NV, 9 | 10 | 11 | 20 | 22 | 23 | 25 | 28 | 29 | 31 | 32 | 33 | 41 | 42 | 44 | 46 | 47 | 48 | 55 | 61 | 65 | 66 | 67 | 68) => 0,
         (PerkEntryPointDialect::Fallout3NV, 4 | 21 | 27 | 34 | 37 | 38 | 39 | 40 | 43 | 52 | 53 | 54 | 57 | 59 | 72) => 1,
         (PerkEntryPointDialect::Fallout3NV, 0 | 1 | 2 | 8 | 35 | 36 | 56 | 58 | 62 | 64) => 2,
         (PerkEntryPointDialect::Skyrim, 10 | 15) => 0,
@@ -1040,7 +1054,7 @@ fn hook_metrics(index: &EsmIndex) -> HookMetrics {
 fn vanilla_hook_coverage_and_fireability() {
     let games = [
         ("Fallout3.esm", test_paths::fo3_data_dir(), (39, 42, 36, 20, 22)),
-        ("FalloutNV.esm", test_paths::fnv_data_dir(), (134, 143, 129, 53, 53)),
+        ("FalloutNV.esm", test_paths::fnv_data_dir(), (135, 143, 130, 53, 53)),
         ("Skyrim.esm", test_paths::skyrim_se_data_dir(), (123, 449, 114, 10, 66)),
     ];
     let mut wrong = Vec::new();

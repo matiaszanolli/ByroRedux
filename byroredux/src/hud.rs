@@ -29,7 +29,8 @@
 //! reach resources, and the renderer itself is owned by the frame loop
 //! (same split as `LightTuning`).
 
-use byroredux_core::ecs::components::ActorValues;
+use byroredux_core::character::VatsModel;
+use byroredux_core::ecs::components::{ActorValues, ActorVitals};
 use byroredux_core::ecs::World;
 use byroredux_menuxml::menu::MenuAssets;
 use byroredux_menuxml::profile::{FontArchive, MenuProfile};
@@ -41,6 +42,24 @@ use crate::asset_provider::{open_with_numeric_siblings, Archive};
 use crate::game_ini::{ini_f32, ini_value, read_default_ini};
 use crate::inventory::PlayerVitals;
 use crate::systems::PlayerEntity;
+
+/// EHH-HUD-001/002 — sample the first actor under aim each frame. Hook 47 gates
+/// the ray itself so players without See Enemy Health pay no physics cost.
+pub(crate) fn target_health(world: &World) -> Option<(f32, f32)> {
+    let player = PlayerEntity::get(world)?;
+    let reach = world.try_resource::<VatsModel>()?.max_engage_distance;
+    if !byroredux_scripting::perk_entry_points::compose_see_enemy_health(world, player) {
+        return None;
+    }
+    let (origin, direction) = crate::interaction::camera_ray(world)?;
+    let (actor, _) = crate::combat::actor_in_reach(world, player, origin, direction, reach, 0.0).ok()?;
+    let health = world.get::<ActorVitals>(actor)?.health;
+    let values = world.get::<ActorValues>(actor)?;
+    let entry = values.get(health)?;
+    let (current, undamaged) = (entry.current(), entry.undamaged());
+    (current > 0.0 && undamaged > 0.0 && current.is_finite() && undamaged.is_finite())
+        .then_some((current, undamaged))
+}
 
 /// The HUD colour tint for FO3/FNV (GUI-HUD-006). Channels run 0..=255, as the menu colour traits do.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1152,6 +1171,109 @@ pub(crate) fn hash_signature(sig: (u32, u32, u32, i32, u8)) -> u64 {
 /// Fold one more lane into a frame signature.
 pub(crate) fn mix_signature(hash: u64, part: u64) -> u64 {
     (hash.rotate_left(5) ^ part).wrapping_mul(0x2545_f491_4f6c_dd1d)
+}
+
+#[cfg(test)]
+mod enemy_health_hud {
+    use super::*;
+    use byroredux_core::character::{CharacterRulesProfile, Perks};
+    use byroredux_core::ecs::components::Dead;
+    use byroredux_core::ecs::storage::EntityId;
+    use byroredux_core::ecs::{ActiveCamera, Transform};
+    use byroredux_core::math::Vec3;
+    use byroredux_plugin::esm::records::{EsmIndex, PerkEntry, PerkEntryBody, PerkFunctionData, PerkRecord};
+    use byroredux_scripting::perk_entry_points::{fnv, install_perk_entry_points};
+
+    const LIVING_ANATOMY: u32 = 0x1234;
+    const HEALTH: u32 = 100;
+
+    fn aimed_world() -> (World, EntityId, EntityId, EntityId) {
+        let mut index = EsmIndex {
+            game: GameKind::Fallout3NV,
+            character_rules: CharacterRulesProfile::FALLOUT_NEW_VEGAS,
+            ..Default::default()
+        };
+        index.perks.insert(LIVING_ANATOMY, PerkRecord {
+            form_id: LIVING_ANATOMY,
+            entries: vec![PerkEntry {
+                rank: 0,
+                priority: 0,
+                body: PerkEntryBody::EntryPoint {
+                    entry_point_index: fnv::SEE_ENEMY_HEALTH,
+                    function: 1, // Set
+                    tab_count: 1,
+                    param_type: 1,
+                    function_data: PerkFunctionData::Float(1.0),
+                    formatter: Vec::new(),
+                    extra_flags: Vec::new(),
+                    details: Default::default(),
+                },
+                condition_tabs: Vec::new(),
+            }],
+            ..Default::default()
+        });
+        let mut world = World::new();
+        byroredux_scripting::register(&mut world);
+        install_perk_entry_points(&mut world, &index);
+        world.insert_resource(VatsModel::FALLOUT_NV);
+        let player = world.spawn();
+        world.insert_resource(PlayerEntity(Some(player)));
+        let mut perks = Perks::default();
+        perks.set_rank(LIVING_ANATOMY, 1);
+        world.insert(player, perks);
+        let camera = world.spawn();
+        world.insert(camera, Transform::IDENTITY);
+        world.insert_resource(ActiveCamera(camera));
+
+        // The wider far actor is visible past the edge of the near one.
+        let mut physics = byroredux_physics::PhysicsWorld::new();
+        let near = world.spawn();
+        let far = world.spawn();
+        for (actor, width, z, base) in [(near, 10.0, -140.0, 100.0), (far, 40.0, -180.0, 80.0)] {
+            let handles = physics.spawn_fixed_cuboid_handles(Vec3::new(width, 10.0, 10.0), Vec3::new(0.0, 0.0, z));
+            world.insert(actor, handles);
+            world.insert(actor, ActorVitals { health: HEALTH });
+            world.insert(actor, ActorValues::from_pairs([(HEALTH, base)]));
+        }
+        world.insert_resource(physics);
+        (world, player, camera, near)
+    }
+
+    #[test]
+    fn ehh_living_anatomy_gates_live_composed_health() {
+        let (mut world, player, _, near) = aimed_world();
+        {
+            let values = world.get_mut::<ActorValues>(near).unwrap();
+            values.mod_permanent(HEALTH, 20.0);
+            values.mod_temporary(HEALTH, 10.0);
+            values.apply_damage(HEALTH, 40.0);
+        }
+        assert_eq!(target_health(&world), Some((90.0, 130.0)));
+        world.get_mut::<ActorValues>(near).unwrap().restore(HEALTH, 10.0);
+        assert_eq!(target_health(&world), Some((100.0, 130.0)));
+        world.insert(player, Perks::default());
+        assert_eq!(target_health(&world), None);
+    }
+
+    #[test]
+    fn ehh_first_hit_tracks_aim_and_respects_range_and_death() {
+        let (mut world, _, camera, near) = aimed_world();
+        assert_eq!(target_health(&world), Some((100.0, 100.0)));
+        world.get_mut::<Transform>(camera).unwrap().translation.x = 20.0;
+        assert_eq!(target_health(&world), Some((80.0, 80.0)));
+        world.get_mut::<Transform>(camera).unwrap().translation.x = 60.0;
+        assert_eq!(target_health(&world), None);
+        world.get_mut::<Transform>(camera).unwrap().translation.x = 0.0;
+        world.resource_mut::<VatsModel>().max_engage_distance = 75.0;
+        assert_eq!(target_health(&world), None);
+        world.insert_resource(VatsModel::FALLOUT_NV);
+        world.get_mut::<ActorValues>(near).unwrap().apply_damage(HEALTH, 100.0);
+        assert_eq!(target_health(&world), None);
+        world.get_mut::<ActorValues>(near).unwrap().restore(HEALTH, 100.0);
+        assert_eq!(target_health(&world), Some((100.0, 100.0)));
+        world.insert(near, Dead);
+        assert_eq!(target_health(&world), None, "a corpse still blocks the far actor");
+    }
 }
 
 #[cfg(test)]

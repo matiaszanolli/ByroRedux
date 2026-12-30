@@ -1841,6 +1841,7 @@ fn build_debug_ui_snapshot(
             mcm: crate::mcm_page::live_snapshot(world),
             loading_tip: None,
             interaction_prompt: build_interaction_prompt(world),
+            target_health: crate::hud::target_health(world),
             show_crosshair: setting_bool(world, byroredux_debug_ui::SHOW_CROSSHAIR_SETTING_ID, true),
             show_prompts: setting_bool(world, byroredux_debug_ui::SHOW_PROMPTS_SETTING_ID, true),
             show_vitals: setting_bool(world, byroredux_debug_ui::SHOW_VITALS_SETTING_ID, true),
