@@ -34,6 +34,8 @@
 //!   FO3/FNV VATS to-hit chain, load-order-driven (#6350).
 //! * [`limb_effects`] — [`LimbEffectModel`]: the crippled-limb effects (crippled-leg speed,
 //!   crippled-arm gun spread and melee damage), load-order-driven (VATS-LIMB-006/-010/-011).
+//! * [`gun_spread`] — [`GunSpreadModel`]: Fallout: New Vegas's player-spread formula and its
+//!   load-order settings (Gun Spread Formula (New Vegas), PERK-HOOK-014 / #8142).
 //! * [`resistance`] — the affliction family's resistance half:
 //!   [`Affliction`] descriptors (radiation / poison resistance derivation) +
 //!   the damage-multiplier model.
@@ -116,6 +118,7 @@ pub mod fallout;
 pub(crate) mod gmst;
 pub mod leveling;
 pub mod limb_effects;
+pub mod gun_spread;
 pub mod profile;
 pub mod regen;
 pub mod reputation;
@@ -141,6 +144,7 @@ pub use armor::ArmorModel;
 pub use crime::{BountyScope, CrimeKind, CrimeModel};
 pub use disposition::{DispositionInput, DispositionModel};
 pub use limb_effects::{arm_condition, LimbEffectModel};
+pub use gun_spread::{GunSpreadInputs, GunSpreadModel};
 pub use vats::{VatsHitInput, VatsModel};
 pub use derived::{DerivedInput, DerivedOutput, DerivedScope, DerivedStatFormula, RoundMode};
 pub use fallout::{
@@ -211,7 +215,7 @@ mod tests {
             .collect();
         assert_eq!(
             declared.len(),
-            26,
+            27,
             "sub-module count changed — {declared:?}"
         );
         for module in declared {

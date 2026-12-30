@@ -281,6 +281,18 @@ pub(crate) fn attacking_weapon(world: &World, actor: EntityId) -> Option<u32> {
     bare_handed.then_some(UNARMED_WEAPON_FORM)
 }
 
+/// The raw `DNAM` animation type of `entity`'s weapon (`GetWeaponAnimType`): the weapon itself when the
+/// subject is a lent weapon base, else the actor's equipped weapon. `None` without a weapon or the table.
+pub(crate) fn weapon_anim_type_of(world: &World, entity: EntityId) -> Option<u8> {
+    if let Some(candidate) = world.get::<crate::scene::SceneAliasCandidate>(entity)
+        && let Some(kind) = world.try_resource::<crate::obscript_state::WeaponAnimTypes>()?.get(candidate.base_form_id)
+    {
+        return Some(kind);
+    }
+    let weapon = world.get::<byroredux_core::ecs::components::EquippedWeapon>(entity)?.base_form_id;
+    world.try_resource::<crate::obscript_state::WeaponAnimTypes>()?.get(weapon)
+}
+
 /// The skill `entity`'s weapon uses (`IsWeaponSkillType`): a weapon's own, by its base form, or the one
 /// an actor attacks with. `None` when it has no weapon or the table does not know it.
 pub(crate) fn weapon_skill_of(world: &World, entity: EntityId) -> Option<u32> {

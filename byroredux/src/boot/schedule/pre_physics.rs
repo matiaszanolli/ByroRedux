@@ -50,11 +50,15 @@ pub(super) fn register_pre_physics_systems(scheduler: &mut Scheduler) {
             .reads_resource::<crate::components::VatsState>()
             // M47.2 — over-encumbrance's movement effect.
             .reads_resource::<crate::encumbrance::PlayerEncumbrance>()
-            // PERK-HOOK-014 — the running player's *Modify Run Speed* (FNV): the perk table, its perks, and the
+            // PERK-HOOK-014 — the running player's *Modify Run Speed* (FNV) and #8142's aiming movement
+            // (*Modify Aiming Move Speed*): the perk table, its perks, the scratch weapon subject and the
             // fragment report an applied entry can carry.
             .reads_resource::<byroredux_scripting::perk_entry_points::PerkEntryTable>()
             .reads::<byroredux_core::character::Perks>()
             .with(byroredux_scripting::perk_entry_points::perk_fragment_report_access)
+            .with(byroredux_scripting::perk_entry_points::perk_entry_composition_access)
+            .reads_resource::<crate::systems::iron_sights::IronSightsState>()
+            .reads::<byroredux_core::ecs::components::EquippedWeapon>()
             // CONC-6 — crippled legs slow the player (`limbs::locomotion_mult`).
             .reads_resource::<crate::limbs::LimbEffects>()
             .reads_resource::<crate::components::ActorTimeOverrides>()

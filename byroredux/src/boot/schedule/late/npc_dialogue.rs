@@ -18,8 +18,10 @@ pub(super) fn register_npc_dialogue_systems(scheduler: &mut Scheduler) {
         fragment_effect_family_access(bridged_script_getter_reads(Access::new()))
             .reads::<byroredux_scripting::ActivateEvent>()
             .reads::<byroredux_scripting::SceneAliasCandidate>()
-            // `IsWeaponSkillType`: the actor's weapon and its skill.
+            // `IsWeaponSkillType`: the actor's weapon and its skill; `GetWeaponAnimType` (#8142) reads the
+            // weapon's authored animation type.
             .reads_resource::<byroredux_scripting::perk_entry_points::WeaponSkillTable>()
+            .reads_resource::<byroredux_scripting::obscript_state::WeaponAnimTypes>()
             .reads::<byroredux_core::ecs::components::Dead>()
             // #5043 / #5017 — combatant and unconscious NPCs refuse dialogue.
             .reads::<byroredux_scripting::AiCombatState>()

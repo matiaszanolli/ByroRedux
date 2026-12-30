@@ -738,6 +738,42 @@ kill they cause triggers Meltdown again (the chain reaction). Limits: explosion 
 impulse and the `Meltdown` explosion's own projectile / conditions are not modelled; the weapon check reads the
 player's equipped weapon at the kill, not the killing hit's source.
 
+## Weapon handling — BUILT (#8142)
+
+Sources: GECK *Entry Point* (34 *Calculate Gun Spread*, 37 *Reload Speed*, 38 *Equip Speed*, 53 *Modify Weapon
+Strength Req*, 54 *Modify Aiming Move Speed*), the GECK / Fallout wiki *Gun Spread Formula (New Vegas)* and
+*Fallout: New Vegas Weapon Spread* setting table, xEdit / fopdoc `WEAP` `DNAM` (offset 92 Reload Time, offset 168
+Strength Requirement; `NAM6`/offset 16 Min Spread; offset 4 Animation Multiplier), and the FNV vanilla records:
+`FastShot` `0x00135EC7` (hook 34 ×1.2), `TriggerDiscipline` `0x00135EC8` (34 ×0.8), `NVWeaponSpreadPenalty1`
+`0x000A9016` (34 Add 1), `NVSteadyChemPerk` `0x000CED89` (34 Set 0), `RapidReload` `0x001377FD` (37 ×1.25),
+`QuickDraw` `0x001377FE` (38 ×1.5), `WeaponHandling` `0x00146097` (53 subtract 2) and `RunNGun` `0x0014609D` (54
+×2, owner condition `GetWeaponAnimType == 4`). All five hooks are New Vegas records; FO3 authors none of them.
+
+**Gun spread (34, 53, 54).** `GunSpreadModel::FALLOUT_NEW_VEGAS` (`crates/core/src/character/gun_spread.rs`)
+holds FNV's spread settings (`fRunningSpreadPenalty` 0.2, `fStandingSpreadPenalty` 0.1,
+`fUnaimedSpreadPenalty` 0.2, `fWalkingSpreadPenalty` 0.1, the four `fCrippledArm*SpreadPenalty` 0.2/0.4/0.4/0.6,
+`fWobbleToSkillConversion` 0.5, `fMinGunSpreadValue` 0.01, `fWeapStrengthReqPenalty` 0.025,
+`fWeapSkillReqPenalty` 0.01), each overridden by its load-order GMST. For a player gun shot the runtime feeds it
+the aim state (`IronSightsState`), movement/sneak state, the weapon's one-/two-handed class and crippled-arm
+condition, the weapon's skill value, Strength, the Strength requirement after hook 53, and the hook-54 aiming
+movement multiplier; the result is floored at `fMinGunSpreadValue`, composed through hook 34 with the weapon on
+tab 1, and added to the record's `Min Spread` before the source's `* 0.0175` conversion to radians. Each shot
+takes a deterministic cone direction from `StoryManagerRng`. The player's movement speed is multiplied by hook 54
+while aiming; the movement term in the spread formula divides by that multiplier, never below 1. The skill
+requirement term is not decoded (no `DNAM` skill-requirement field is parsed), so it contributes 0. `GetWeaponAnimType`
+(CTDA 108) is modeled from `WeaponAnimTypes` so `RunNGun`'s condition evaluates. Limits: NPC shots remain straight
+(only the player's `fire_player_gun` applies the spread); the spread is applied to regular shots, not VATS (which
+uses its own hit-chance model); weapon/ammo spread modifiers and Split Beam modifiers are not modeled.
+
+**Reload and equip (37, 38).** A gun's magazine is its authored `clip_size`; each fired shot spends one inventory
+round and decrements the magazine, and the last round starts a reload of the record's `DNAM@92` Reload Time
+(fallback 2.0 s) divided by hook 37 (`RapidReload` ×1.25). While reloading, fire presses are rejected; completion
+refills the magazine from the inventory's rounds. Switching the equipped weapon starts an equip delay of the
+engine-policy 0.5 s divided by the weapon's Animation Multiplier and hook 38 (`QuickDraw` ×1.5), during which a gun
+cannot fire. Limits: there is no manual reload key (reload is automatic on the last round), no separate clip
+storage beyond the magazine counter, no reload/equip animation, and the 0.5 s base equip duration is an engine
+choice because no record authors one.
+
 ## VATS tuning, Action Points regen and the radiation gauge — BUILT (#6350)
 
 `VatsModel` (`crates/core/src/character/vats.rs`) is the FO3/FNV VATS tuning
@@ -817,7 +853,7 @@ limb is crippled when its condition actor value falls to 0 or below (GECK *GetVA
 | Effect | Formula | Settings (default) | Source |
 |---|---|---|---|
 | Movement | one crippled leg × `fMoveOneCrippledLegSpeedMult`, two × `fMoveTwoCrippledLegsSpeedMult` | 0.85, 0.75 | GECK *Movement Settings*; both masters author them |
-| Gun spread | `ArmPenalty = fGunSpreadArmBase + fGunSpreadArmMult × ArmCondition`, added to the spread | 0.5, −0.5 | GECK *Gun Spread Formula*; both masters author them |
+| Gun spread (FO3 / legacy GECK formula; FNV's own settings are under *Weapon handling* below) | `ArmPenalty = fGunSpreadArmBase + fGunSpreadArmMult × ArmCondition`, added to the spread | 0.5, −0.5 | GECK *Gun Spread Formula*; both masters author them |
 | Melee damage | `BaseWeaponDamage × (fDamageArmConditionBase − 1 + fDamageArmConditionMult × ArmCondition) / 2`, added | 0.2, 0.8 | GECK *Weapon Damage Formula*; neither master authors them |
 
 `ArmCondition` is 1 with a healthy right arm and 0 with it crippled for a one-handed weapon; for a two-handed weapon,

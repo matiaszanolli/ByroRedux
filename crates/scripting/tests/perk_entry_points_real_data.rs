@@ -256,6 +256,72 @@ fn vanilla_fnv_chem_resistant_halves_the_addiction_chance() {
     }
 }
 
+/// #8142 on the real records: the FNV weapon-handling perks compose their weapon-tab hooks — Fast Shot /
+/// Trigger Discipline on gun spread, Weapon Handling's subtract-2 Strength requirement, Rapid Reload,
+/// QuickDraw and Run 'n Gun (whose GetWeaponAnimType == 4 condition the catalog now reads).
+#[test]
+#[ignore = "needs FalloutNV.esm on disk"]
+fn vanilla_weapon_handling_hooks_compose() {
+    use byroredux_plugin::esm::records::ItemKind;
+    use byroredux_scripting::perk_entry_points::{
+        compose_aiming_move_speed, compose_equip_speed, compose_gun_spread, compose_reload_speed,
+        compose_weapon_strength_req,
+    };
+    let Some(index) = master_index(test_paths::fnv_data_dir().join("FalloutNV.esm")) else {
+        common::require_or_skip("FalloutNV.esm", &"vanilla_weapon_handling_hooks_compose()");
+        return;
+    };
+    let weapon_where = |label: &str, wanted_skill: u32, pistol: bool| {
+        index
+            .items
+            .values()
+            .filter(|item| {
+                matches!(&item.kind, ItemKind::Weapon { skill_actor_value, anim_type, .. }
+                    if *skill_actor_value == Some(wanted_skill) && (!pistol || matches!(*anim_type, 3 | 4)))
+            })
+            .map(|item| item.form_id)
+            .min()
+            .unwrap_or_else(|| panic!("a vanilla {label}"))
+    };
+    let gun = weapon_where("gun", 41, false);
+    let pistol = weapon_where("one-handed gun", 41, true);
+    let melee = weapon_where("melee weapon", 38, false);
+    let check = |perk: &str, weapon: u32, expected: f32, what: &str, f: &dyn Fn(&World, EntityId, u32) -> f32| {
+        let (mut world, actor, _) = combat_world(&index, &[(perk_id(&index, perk), 1)]);
+        equip(&mut world, actor, weapon);
+        let got = f(&world, actor, weapon);
+        assert!((got - expected).abs() < 1e-4, "{perk} {what}: {got}, want {expected}");
+        let (bare, actor, _) = combat_world(&index, &[]);
+        let mut world = bare;
+        equip(&mut world, actor, weapon);
+        let base = f(&world, actor, weapon);
+        assert_ne!(base, expected, "{perk} {what}: without the perk must differ");
+    };
+    // Hook 34: the two weapon-conditioned multipliers and the two hidden spread records.
+    let spread = |world: &World, actor: EntityId, _weapon: u32| compose_gun_spread(world, actor, 10.0);
+    check("FastShot", gun, 12.0, "Fast Shot ×1.2", &spread);
+    check("TriggerDiscipline", gun, 8.0, "Trigger Discipline ×0.8", &spread);
+    // The condition is on weapon skill 41/34, so a melee weapon leaves both untouched.
+    let (mut world, actor, _) = combat_world(&index, &[(perk_id(&index, "FastShot"), 1)]);
+    equip(&mut world, actor, melee);
+    assert_eq!(compose_gun_spread(&world, actor, 10.0), 10.0, "Fast Shot is conditioned on guns / energy weapons");
+    check("NVWeaponSpreadPenalty1", gun, 11.0, "Add 1.0", &spread);
+    check("NVSteadyChemPerk", gun, 0.0, "Set 0.0", &spread);
+    // Hook 53: Weapon Handling subtracts 2 from the requirement, floored at 0.
+    let strength = |world: &World, actor: EntityId, _weapon: u32| compose_weapon_strength_req(world, actor, 7.0);
+    check("WeaponHandling", gun, 5.0, "subtract 2", &strength);
+    let (mut world, actor, _) = combat_world(&index, &[(perk_id(&index, "WeaponHandling"), 1)]);
+    equip(&mut world, actor, gun);
+    assert_eq!(compose_weapon_strength_req(&world, actor, 1.0), 0.0, "floored at zero");
+    // Hooks 37, 38 and 54.
+    let reload = |world: &World, actor: EntityId, _weapon: u32| compose_reload_speed(world, actor, 1.0);
+    check("RapidReload", gun, 1.25, "×1.25", &reload);
+    let equip_speed = |world: &World, actor: EntityId, _weapon: u32| compose_equip_speed(world, actor, 1.0);
+    check("QuickDraw", gun, 1.5, "×1.5", &equip_speed);
+    let aim = |world: &World, actor: EntityId, _weapon: u32| compose_aiming_move_speed(world, actor, 1.0);
+    check("RunNGun", pistol, 2.0, "×2.0 on a one-handed gun", &aim);
+}
+
 /// #8141 on the real records: Mysterious Stranger (FO3 and FNV), Miss Fortune, Meltdown and Friendly Help
 /// compose their vanilla VATS hooks.
 #[test]
@@ -791,7 +857,7 @@ struct HookMetrics {
 fn supplied_tabs(dialect: PerkEntryPointDialect, hook: u8) -> usize {
     match (dialect, hook) {
         (PerkEntryPointDialect::Fallout3NV, 9 | 10 | 11 | 20 | 22 | 23 | 25 | 28 | 29 | 31 | 32 | 33 | 41 | 42 | 44 | 46 | 48 | 55 | 61 | 65 | 66 | 67 | 68) => 0,
-        (PerkEntryPointDialect::Fallout3NV, 4 | 21 | 27 | 39 | 40 | 43 | 57) => 1,
+        (PerkEntryPointDialect::Fallout3NV, 4 | 21 | 27 | 34 | 37 | 38 | 39 | 40 | 43 | 53 | 54 | 57) => 1,
         (PerkEntryPointDialect::Fallout3NV, 0 | 2 | 8 | 35 | 56 | 58 | 62 | 64) => 2,
         (PerkEntryPointDialect::Skyrim, 10 | 15) => 0,
         (PerkEntryPointDialect::Skyrim, 8 | 9 | 14 | 47 | 48 | 57 | 60 | 76) => 1,
@@ -860,8 +926,8 @@ fn hook_metrics(index: &EsmIndex) -> HookMetrics {
 #[ignore = "needs Fallout3.esm, FalloutNV.esm and Skyrim.esm on disk"]
 fn vanilla_hook_coverage_and_fireability() {
     let games = [
-        ("Fallout3.esm", test_paths::fo3_data_dir(), (38, 42, 33, 20, 22)),
-        ("FalloutNV.esm", test_paths::fnv_data_dir(), (116, 143, 109, 53, 53)),
+        ("Fallout3.esm", test_paths::fo3_data_dir(), (38, 42, 35, 20, 22)),
+        ("FalloutNV.esm", test_paths::fnv_data_dir(), (124, 143, 119, 53, 53)),
         ("Skyrim.esm", test_paths::skyrim_se_data_dir(), (123, 449, 114, 10, 66)),
     ];
     let mut wrong = Vec::new();

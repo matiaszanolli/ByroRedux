@@ -733,6 +733,24 @@ pub fn evaluate_function(
         ConditionFunction::IsWeaponSkillType => {
             truth(actor::weapon_skill_of(world, entity) == Some(condition.param_1))
         }
+        ConditionFunction::GetWeaponAnimType => {
+            let raw = actor::weapon_anim_type_of(world, entity);
+            match raw {
+                None => 0.0,
+                Some(0) => 1.0,
+                Some(1) => 2.0,
+                Some(2) => 3.0,
+                Some(3 | 4) => 4.0,
+                Some(5 | 7) => 5.0,
+                Some(6) => 6.0,
+                Some(8) => 7.0,
+                Some(9) => 8.0,
+                Some(10 | 13) => 9.0,
+                Some(11) => 10.0,
+                Some(12) => 11.0,
+                Some(_) => 0.0,
+            }
+        }
         ConditionFunction::HasSpell => truth(
             world.get::<crate::SpellList>(entity).is_some_and(|list| list.0.contains(&condition.param_1)),
         ),

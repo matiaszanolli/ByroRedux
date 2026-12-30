@@ -1,6 +1,6 @@
 # Perk Entry Points — Product Requirements
 
-**Status**: ACTIVE (2026-12-30). Revisions 11 to 15 (PERK-HOOK-013 with its condition 214 follow-ups, then Skyrim's tab subjects and Phase 3's state) are approved by revision 16. Revision 17 (PERK-HOOK-014) is approved by revision 18. Revision 19, which records PERK-HOOK-014's hooks composed and corrects its account of hook 12, is approved by revision 20. Revision 21, which blocks the three companion perception hooks and records Phase 3's exit, is approved by revision 22; revision 23 records hooks 20 and 32 composed, revision 24 records hook 23 composed, revision 25 records the unarmed special moves' hooks composed, revision 26 records hook 11 composed, revision 27 records hooks 48 and 68 composed, revision 28 records hook 57 composed, and revision 29 records hooks 28, 41, 46 and 67 composed and awaits the owner's approval of that wording; revision 10 recorded the owner's approval of revision 9, which folds in review round 5; the history is §12. Statements
+**Status**: ACTIVE (2026-12-30). Revisions 11 to 15 (PERK-HOOK-013 with its condition 214 follow-ups, then Skyrim's tab subjects and Phase 3's state) are approved by revision 16. Revision 17 (PERK-HOOK-014) is approved by revision 18. Revision 19, which records PERK-HOOK-014's hooks composed and corrects its account of hook 12, is approved by revision 20. Revision 21, which blocks the three companion perception hooks and records Phase 3's exit, is approved by revision 22; revision 23 records hooks 20 and 32 composed, revision 24 records hook 23 composed, revision 25 records the unarmed special moves' hooks composed, revision 26 records hook 11 composed, revision 27 records hooks 48 and 68 composed, revision 28 records hook 57 composed, revision 29 records hooks 28, 41, 46 and 67 composed, and revision 30 records hooks 34, 37, 38, 53 and 54 composed and awaits the owner's approval of that wording; revision 10 recorded the owner's approval of revision 9, which folds in review round 5; the history is §12. Statements
 about how an original engine, format or tool behaves cite external sources
 (the Creation Kit and GECK wikis in their local dumps, xEdit's record
 definitions); a claim that could not be verified is marked **Phase 0:
@@ -600,10 +600,30 @@ these close the Phase 0 verify rows they name):
     order's `DOBJ` default object 24 (`MinePlasmaExplosion`, `0x0007078C` in `FalloutNV.esm`: 150 damage, 192
     radius) explodes at the victim with the placed mines' linear blast falloff, queuing a `TrapHit` on every live
     actor in radius (player and bystanders included, the victim excluded), and a death the blast causes triggers
-    another explosion. Explosion visuals and force are not modelled.
+    another explosion. Explosion visuals and force are not modelled;
+  - *Calculate Gun Spread* (34) and *Modify Aiming Move Speed* (54) (#8142), over the Fallout: New Vegas player
+    gun-spread formula (`GunSpreadModel::FALLOUT_NEW_VEGAS`, the load order's
+    `fRunningSpreadPenalty`/`fWalkingSpreadPenalty`/`fStandingSpreadPenalty`/`fUnaimedSpreadPenalty`/
+    `fCrippledArm*SpreadPenalty`/`fWobbleToSkillConversion`/`fMinGunSpreadValue`/`fWeapStrengthReqPenalty`/
+    `fWeapSkillReqPenalty` settings): aimed/standing/moving/sneaking and crippled-arm terms, weighted by
+    `1 − fWobbleToSkillConversion × skill / 100` and floored at `fMinGunSpreadValue`, are composed through hook
+    34 after that floor (`FastShot` ×1.2, `TriggerDiscipline` ×0.8 on the weapon tab, `NVWeaponSpreadPenalty1`
+    Add 1, `NVSteadyChemPerk` Set 0); hook 54 (`RunNGun` ×2) divides the movement penalty (never below 1) and
+    scales the player's movement speed while aiming. Each player gun shot deflects by
+    `(PlayerSpread + WeaponMinSpread) * 0.0175` radians in a deterministic `StoryManagerRng` cone; `GetWeaponAnimType`
+    (CTDA 108) is modelled so `RunNGun`'s `== 4` weapon-type condition evaluates. NPC shots still fire straight;
+  - *Modify Weapon Strength Req* (53) (#8142), over the weapon's FNV `DNAM` Strength Requirement (offset 168):
+    hook 53 subtracts (`WeaponHandling` −2, floored at 0) and each point of the actor's Strength under the
+    modified requirement adds `fWeapStrengthReqPenalty` (0.025) to the gun spread. The associated-skill requirement
+    is not decoded and its term is 0;
+  - *Reload Speed* (37) and *Equip Speed* (38) (#8142), over FNV weapon handling: a gun's magazine is its `DATA`
+    `clip_size`, each shot spends one round, and the last round starts a reload of `DNAM` offset 92's Reload Time
+    (fallback 2 s) divided by hook 37 (`RapidReload` ×1.25), rejecting fire until it completes and refilling from
+    the inventory; switching weapons starts an equip delay of the engine-policy 0.5 s divided by the weapon's
+    Animation Multiplier and hook 38 (`QuickDraw` ×1.5). There is no manual reload input or equip animation; the
+    magazine counter reads the inventory's total rounds rather than removing rounds into a separate clip.
 
-  Blocked: hooks 1, 36 and 52 (#8139); 34, 37, 38,
-  53 and 54 (#8142); 59 and 72 (#8143);
+  Blocked: hooks 1, 36 and 52 (#8139); 59 and 72 (#8143);
   47 (#8149); 51 (#8150); *Modify Recovered Health* (12), which the GECK runs on the natural healing rate, and
   nothing regenerates Health (#8151); the companion perception hooks 69, 70 and 71, which need compass enemy
   markers and target and item highlighting (#8152). SNK-PERK-006 held those three Pending until the sneak
@@ -1090,3 +1110,4 @@ Each needs the project owner. The recommendation is the first option.
 | 27 | 2026-12-30 | #8147: PERK-HOOK-014's hooks 48 (*Has Jury Rigging*) and 68 (*Modify Item Damage*) composed over FO3 / FNV item condition: weapon per-shot and armor per-hit wear use `fDamageToWeaponValue` scaled by authored health and hook 68 (Maintenance/Built to Destroy), field repair is gated by hook 48 and follows the GECK *Item Repair Formula* consuming a similar donor; `charal-fnv-fo3-ruleset.md` records the mechanic and limits | claude: revise |
 | 28 | 2026-12-30 | #8148: PERK-HOOK-014's hook 57 (*Modify Chance for Ammo Item*, Hand Loader / Vigilant Recycler) composed over FO3 / FNV ammunition case recovery: `AMMO.DAT2` consumed percentage and casing form decoded, a player's shot rolls the composed chance (clamped 0–100, weapon on tab 1) with `StoryManagerRng` and adds the casing; recorded in `charal-fnv-fo3-ruleset.md` | claude: revise |
 | 29 | 2026-12-30 | #8141: PERK-HOOK-014's hooks 28 (*Mysterious Stranger*), 41 (*Miss Fortune*), 46 (*Has Meltdown*) and 67 (*VATS HelperChance*) composed over FO3 / FNV V.A.T.S. sequence end and Energy Weapon kills: the helper roll uses `fVATSStrangerOdds` composed through hook 67, queues the helper weapon's authored damage and counts its misc stat; Meltdown detonates `DOBJ` slot 24 (`MinePlasmaExplosion`) with the mine blast falloff; `charal-fnv-fo3-ruleset.md` and `vats.md` record the mechanics and limits | claude: revise |
+| 30 | 2026-12-30 | #8142: PERK-HOOK-014's hooks 34 (*Calculate Gun Spread*), 37 (*Reload Speed*), 38 (*Equip Speed*), 53 (*Modify Weapon Strength Req*) and 54 (*Modify Aiming Move Speed*) composed over FNV weapon handling: the player gun-spread formula and deterministic shot cone, the `DNAM` Reload Time / Strength Requirement decode, aim state, reload and equip timing, and CTDA 108 `GetWeaponAnimType`; recorded in `charal-fnv-fo3-ruleset.md` | claude: revise |

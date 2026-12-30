@@ -120,19 +120,40 @@ pub(crate) fn fire_player_gun(world: &World, player: EntityId, origin: byroredux
         return false;
     }
     draw_weapon(world, player);
+    // #8142 — equip/reload mechanics: a gun being drawn or reloading refuses the press; the magazine's
+    // rounds gate the shot. The gate composes the equip/reload perk hooks before any ECS guard is held.
+    match crate::combat::gun_fire_gate(world, player, &index, weapon) {
+        crate::combat::GunReadiness::Ready => {}
+        crate::combat::GunReadiness::Equipping => {
+            record_miss(world, "equipping weapon");
+            return true;
+        }
+        crate::combat::GunReadiness::Reloading => {
+            record_miss(world, "reloading");
+            return true;
+        }
+        crate::combat::GunReadiness::Empty => {
+            record_miss(world, "out of ammunition");
+            return true;
+        }
+    }
     let Some(ammo) = crate::systems::projectiles::player_ammo_for(world, &index, player, weapon) else {
         record_miss(world, "out of ammunition");
         return true;
     };
+    // #8142 — Calculate Gun Spread (hook 34): deflect the aim by the FNV player-spread cone before the shot.
+    let spread = crate::combat::gun_spread_radians(world, player, &index, weapon);
+    let direction = crate::combat::spread_direction(world, direction, spread);
     match crate::systems::projectiles::player_shot(world, &index, player, weapon, ammo, origin, direction) {
         Ok(shot) => {
             byroredux_scripting::fragment::remove_items(world, player, ammo, 1, None);
             crate::item_condition::wear_equipped_weapon(world, player);
             crate::ammo_recovery::recover_spent_casing(world, player, ammo);
+            crate::combat::note_gun_shot(world, player, &index, weapon);
             if let Some(mut active) = world.try_resource_mut::<crate::systems::projectiles::ActiveProjectiles>() {
                 active.0.push(shot);
             }
-            log::debug!("player fires {weapon:08X} ({ammo:08X})");
+            log::debug!("player fires {weapon:08X} ({ammo:08X}) spread {:.4} rad", spread);
         }
         Err(why) => record_miss(world, &format!("the shot could not be made: {why}")),
     }
@@ -230,6 +251,8 @@ pub(crate) fn unarmed_special_move(
 
 /// Physical Attack/Block action frontend and melee-hit producer.
 pub(crate) fn combat_input_system(world: &World, dt: f32) {
+    // #8142 — advance the equipped weapon's equip/reload clocks before consuming the attack edge.
+    crate::combat::tick_weapon_handling(world, dt);
     let (attack_pressed, block_held, ready_pressed, move_forward, move_backward, strafe_left, strafe_right) = world
         .try_resource::<ActionState>()
         .map(|actions| {

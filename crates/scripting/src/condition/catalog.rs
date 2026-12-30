@@ -369,6 +369,12 @@ pub enum ConditionFunction {
     /// tab, the attacker (Stonewall, Hit the Deck). FO3 / FNV and Skyrim: only their weapon decodes
     /// name the skill, see [`FOREIGN_INDICES`], and Oblivion's 109 takes no argument.
     IsWeaponSkillType,
+    /// `GetWeaponAnimType → f32`: the Run-On's equipped weapon's GECK animation-type code (0 none, 1
+    /// HandToHand, 2 OneHandMelee, 3 TwoHandMelee, 4 OneHandPistol, 5 TwoHandRifle, 6 TwoHandAutomatic,
+    /// 7 TwoHandHandle, 8 TwoHandLauncher, 9 OneHandGrenade, 10 OneHandMine, 11 OneHandLunchboxMine) from
+    /// [`crate::obscript_state::WeaponAnimTypes`]. FO3 / FNV index **108**; the same mapping the ObScript getter
+    /// uses. FNV's `RunNGun` conditions on code 4.
+    GetWeaponAnimType,
     /// `GetVATSValue(query, parameter) → f32` (VATS-PERK-002): a query against the VATS action being played
     /// (weapon, target, targeted part, action, distance, success, critical, fatal, ...), for camera-path
     /// conditions. FO3 / FNV index **408** (Skyrim and later author 408 as `IsKiller`). `param_1` is the query,
@@ -694,6 +700,7 @@ const ROWS: &[Row] = &[
     Row { func: ConditionFunction::GetTalkedToPC, indices: &[50], name: "GetTalkedToPC", first_param_form_id: false, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetHasNote, indices: &[382], name: "GetHasNote", first_param_form_id: true, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::IsWeaponSkillType, indices: &[109], name: "IsWeaponSkillType", first_param_form_id: false, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
+    Row { func: ConditionFunction::GetWeaponAnimType, indices: &[108], name: "GetWeaponAnimType", first_param_form_id: false, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::IsInList, indices: &[372], name: "IsInList", first_param_form_id: true, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetVATSValue, indices: &[408], name: "GetVATSValue", first_param_form_id: false, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetVATSRightAreaFree, indices: &[518], name: "GetVATSRightAreaFree", first_param_form_id: true, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
@@ -814,6 +821,8 @@ const FOREIGN_INDICES: &[(u32, &[GameKind])] = &[
     // `IsWeaponSkillType` reads the skill only the FO3 / FNV and Skyrim weapon decodes carry. On Oblivion 109 is
     // `GetWeaponSkillType`, a different function with no argument.
     (109, &[GameKind::Oblivion, GameKind::Fallout4, GameKind::Fallout76, GameKind::Starfield]),
+    // 108 is `GetWeaponAnimType` on FO3 / FNV; the other games' 108 is not established here.
+    (108, &[GameKind::Oblivion, GameKind::Skyrim, GameKind::Fallout4, GameKind::Fallout76, GameKind::Starfield]),
     // `GetCrimeGold(faction)` is 459 on Skyrim and later; FO3 / FNV author it as `GetActorCrimePlayerEnemy`.
     (459, &[GameKind::Fallout3NV]),
     // `IsGuard` is the same function in every game, but only Oblivion, FO3 and FNV
@@ -937,7 +946,7 @@ impl ConditionFunction {
     /// declined count: re-run the `--ignored` legs of
     /// `crates/scripting/tests/condition_catalog_real_data.rs` with the change and
     /// re-pin them (the FO3 leg drifted silently three times, #7879).
-    pub const CATALOG: [ConditionFunction; 123] = [
+    pub const CATALOG: [ConditionFunction; 124] = [
         Self::GetDistance,
         Self::GetQuestVariable,
         Self::GetActorValue,
@@ -1012,6 +1021,7 @@ impl ConditionFunction {
         Self::GetTalkedToPC,
         Self::GetHasNote,
         Self::IsWeaponSkillType,
+        Self::GetWeaponAnimType,
         Self::IsInList,
         Self::GetVATSValue,
         Self::GetVATSRightAreaFree,
@@ -1325,6 +1335,7 @@ mod tests {
                 ConditionFunction::GetTalkedToPC |
                 ConditionFunction::GetHasNote |
                 ConditionFunction::IsWeaponSkillType |
+                ConditionFunction::GetWeaponAnimType |
                 ConditionFunction::IsInList |
                 ConditionFunction::GetLocked |
                 ConditionFunction::GetCurrentTime |

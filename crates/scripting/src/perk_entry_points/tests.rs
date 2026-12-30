@@ -850,6 +850,97 @@ fn vats_helper_flags_and_chance_compose() {
     }
 }
 
+/// #8142 — the weapon-handling hooks compose over their weapon-tab values: Fast Shot ×1.2 and Trigger
+/// Discipline ×0.8 on gun spread, Weapon Handling's subtract-2 Strength requirement, Rapid Reload ×1.25,
+/// QuickDraw ×1.5 and Run 'n Gun ×2.0. Games without the FO3/FNV dialect leave every base unchanged.
+#[test]
+fn weapon_handling_hooks_compose_and_gate_on_the_weapon_tab() {
+    use super::{
+        compose_aiming_move_speed, compose_equip_speed, compose_gun_spread, compose_reload_speed,
+        compose_weapon_strength_req,
+    };
+    use byroredux_core::ecs::components::{EquippedWeapon, InventoryIndex};
+    use byroredux_plugin::esm::records::common::CommonItemFields;
+    use byroredux_plugin::esm::records::condition::{ComparisonOp, Condition, ConditionValue, RunOn};
+    use byroredux_plugin::esm::records::{ItemKind, ItemRecord};
+    // A weapon-skill condition (fn 109, IsWeaponSkillType) on tab 1: 41 Guns, 34 Energy Weapons.
+    let skill_cond = |skill: u32| vec![PerkConditionTab {
+        tab: 1,
+        conditions: vec![Condition {
+            function_index: 109,
+            param_1: skill,
+            comparator: ComparisonOp::Eq,
+            comparand: ConditionValue::Literal(1.0),
+            run_on: RunOn::Subject,
+            ..Default::default()
+        }],
+    }];
+    let build = |ranks: &[(u32, u8)], skill: Option<u32>| {
+        let mut idx = index(
+            GameKind::Fallout3NV,
+            vec![
+                perk(0x135EC7, vec![entry_point(0, 0, fnv::CALCULATE_GUN_SPREAD, 3, float(1.2), skill_cond(41))]),
+                perk(0x135EC8, vec![entry_point(0, 0, fnv::CALCULATE_GUN_SPREAD, 3, float(0.8), skill_cond(34))]),
+                perk(0xA9016, vec![entry_point(0, 0, fnv::CALCULATE_GUN_SPREAD, 2, float(1.0), vec![])]),
+                perk(0xCED89, vec![entry_point(0, 0, fnv::CALCULATE_GUN_SPREAD, 1, float(0.0), vec![])]),
+                perk(0x1377FD, vec![entry_point(0, 0, fnv::RELOAD_SPEED, 3, float(1.25), vec![])]),
+                perk(0x1377FE, vec![entry_point(0, 0, fnv::EQUIP_SPEED, 3, float(1.5), vec![])]),
+                perk(0x146097, vec![entry_point(0, 0, fnv::MODIFY_WEAPON_STRENGTH_REQ, 1, float(2.0), vec![])]),
+                perk(0x14609D, vec![entry_point(0, 0, fnv::MODIFY_AIMING_MOVE_SPEED, 3, float(2.0), vec![])]),
+            ],
+        );
+        idx.items.insert(0x41, ItemRecord {
+            form_id: 0x41,
+            common: CommonItemFields::default(),
+            kind: ItemKind::weapon_stub(10, 12).with_weapon_skill(skill.unwrap_or(41)),
+        });
+        let (mut world, actor) = world_with(&idx, ranks);
+        world.register::<EquippedWeapon>();
+        if skill.is_some() {
+            world.insert(
+                actor,
+                EquippedWeapon { inventory_index: InventoryIndex(0), base_form_id: 0x41, damage: 1.0, reach: 0.0, speed: 0.0 },
+            );
+        }
+        (world, actor)
+    };
+    let all = [(0x135EC7, 1), (0x135EC8, 1), (0x1377FD, 1), (0x1377FE, 1), (0x146097, 1), (0x14609D, 1)];
+    // The real weapon-subject condition runs against the equipped weapon's skill: 41 gets Fast Shot, 34
+    // Trigger Discipline.
+    let (world, actor) = build(&all, Some(41));
+    assert!((compose_gun_spread(&world, actor, 10.0) - 12.0).abs() < 1e-5, "Fast Shot ×1.2");
+    assert!((compose_reload_speed(&world, actor, 1.0) - 1.25).abs() < 1e-5, "Rapid Reload");
+    assert!((compose_equip_speed(&world, actor, 1.0) - 1.5).abs() < 1e-5, "QuickDraw");
+    assert!((compose_weapon_strength_req(&world, actor, 7.0) - 5.0).abs() < 1e-5, "Weapon Handling subtracts 2");
+    assert_eq!(compose_weapon_strength_req(&world, actor, 1.0), 0.0, "clamped at zero");
+    assert!((compose_aiming_move_speed(&world, actor, 1.0) - 2.0).abs() < 1e-5, "Run 'n Gun ×2");
+    let (world, actor) = build(&all, Some(34));
+    assert!((compose_gun_spread(&world, actor, 10.0) - 8.0).abs() < 1e-5, "Trigger Discipline ×0.8");
+    let (bare, actor) = build(&[], Some(41));
+    assert_eq!(compose_gun_spread(&bare, actor, 10.0), 10.0);
+    assert_eq!(compose_reload_speed(&bare, actor, 1.0), 1.0);
+    assert_eq!(compose_equip_speed(&bare, actor, 1.0), 1.0);
+    assert_eq!(compose_weapon_strength_req(&bare, actor, 7.0), 7.0);
+    assert_eq!(compose_aiming_move_speed(&bare, actor, 1.0), 1.0);
+    // Set-0 and Add-1 entries compose as the vanilla spread records do; games without the dialect ignore them.
+    let (world, actor) = build(&[(0xA9016, 1)], None);
+    assert_eq!(compose_gun_spread(&world, actor, 10.0), 11.0, "NVWeaponSpreadPenalty1 adds 1");
+    let (world, actor) = build(&[(0xCED89, 1)], None);
+    assert_eq!(compose_gun_spread(&world, actor, 10.0), 0.0, "NVSteadyChemPerk sets 0");
+    let sky = index(GameKind::Skyrim, vec![perk(1, vec![entry_point(0, 0, fnv::CALCULATE_GUN_SPREAD, 3, float(2.0), vec![])])]);
+    let (world, actor) = world_with(&sky, &[(1, 1)]);
+    assert_eq!(compose_gun_spread(&world, actor, 10.0), 10.0, "hooks are FO3/FNV only");
+    for calculation in [
+        PerkCalculation::GunSpread,
+        PerkCalculation::ReloadSpeed,
+        PerkCalculation::EquipSpeed,
+        PerkCalculation::WeaponStrengthReq,
+        PerkCalculation::AimingMoveSpeed,
+    ] {
+        assert!(calculation.hook(PerkEntryPointDialect::Fallout3NV).is_some());
+    }
+}
+
 /// #6760 -- the entry-point dialect is the profile's row, not a `GameKind`
 /// match: an index whose game and profile disagree decodes by the profile.
 #[test]
@@ -1361,11 +1452,11 @@ mod catalog {
     #[test]
     fn vanilla_fnv_hooks_without_a_calculation_are_blocked_on_an_owning_issue() {
         let state = |index| hook(PerkEntryPointDialect::Fallout3NV, index).unwrap().state;
-        for index in [1, 12, 34, 36, 37, 38, 47, 51, 52, 53, 54, 59, 69, 70, 71, 72] {
+        for index in [1, 12, 36, 47, 51, 52, 59, 69, 70, 71, 72] {
             let HookState::Blocked { owner, .. } = state(index) else { panic!("hook {index}: {:?}", state(index)) };
             assert!(owner.starts_with('#'), "hook {index} names an issue: {owner}");
         }
-        for index in [2, 4, 11, 20, 23, 25, 28, 29, 32, 41, 42, 43, 44, 46, 48, 55, 57, 61, 62, 64, 65, 66, 67, 68] {
+        for index in [2, 4, 11, 20, 23, 25, 28, 29, 32, 34, 37, 38, 41, 42, 43, 44, 46, 48, 53, 54, 55, 57, 61, 62, 64, 65, 66, 67, 68] {
             assert!(matches!(state(index), HookState::Consumed { .. }), "hook {index}: {:?}", state(index));
         }
     }

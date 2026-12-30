@@ -1,5 +1,5 @@
 //! Crippled-limb effects on the actors of a Fallout 3 / New Vegas load order (`VATS-LIMB-006`, `-011`; the gun
-//! spread term of `-010` has no consumer yet, see below).
+//! spread arm term is consumed by the FNV player-spread formula, #8142).
 //!
 //! A limb is *crippled* when its condition actor value (`LeftAttackCondition`, `RightAttackCondition`,
 //! `LeftMobilityCondition`, `RightMobilityCondition`) is present and at or below zero (GECK *GetVATSValue* /
@@ -12,9 +12,8 @@
 //!
 //! * **Movement** - [`locomotion_mult`] multiplies the player's speed and every NPC walk/run stride.
 //! * **Melee damage** - [`melee_arm_penalty`] is added to a melee swing's damage.
-//! * **Gun spread** - [`LimbEffectModel::gun_spread_arm_penalty`] is built and pinned, but the engine has no
-//!   gun-spread computation for it to widen (shots fly straight, and the GECK page's own spread formula is
-//!   marked unvalidated), so it has no consumer until one exists.
+//! * **Gun spread** - [`crippled_arms`] supplies the FNV player-spread formula's arm conditions (#8142); the
+//!   older GECK-arm term remains available for source-compatible readers.
 
 use byroredux_core::character::{arm_condition, LimbEffectModel};
 use byroredux_core::ecs::components::ActorValues;
@@ -79,6 +78,21 @@ pub(crate) fn crippled_legs(world: &World, actor: EntityId) -> u32 {
         return 0;
     };
     u32::from(crippled(&values, effects.left_leg)) + u32::from(crippled(&values, effects.right_leg))
+}
+
+/// Whether `actor`'s left and right arms are crippled, for the FNV gun-spread formula's arm term (#8142).
+/// An actor without the limb conditions or without limb effects has two healthy arms.
+pub(crate) fn crippled_arms(world: &World, actor: EntityId) -> (bool, bool) {
+    let Some(effects) = world.try_resource::<LimbEffects>().map(|effects| *effects) else {
+        return (false, false);
+    };
+    let Some(values) = world.get::<ActorValues>(actor) else {
+        return (false, false);
+    };
+    (
+        crippled(&values, effects.left_arm),
+        crippled(&values, effects.right_arm),
+    )
 }
 
 /// What every mover multiplies `actor`'s stride by: its crippled legs (VATS-LIMB-006) and, during VATS playback,

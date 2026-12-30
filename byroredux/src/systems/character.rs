@@ -424,9 +424,21 @@ pub(crate) fn character_controller_system(world: &World, dt: f32) {
     } else {
         1.0
     };
+    // #8142 — FNV *Modify Aiming Move Speed* (Run 'n Gun): while the aim button holds a firearm, the
+    // composed hook multiplies the player's movement speed. A non-positive result is ignored.
+    let aiming_mult = if world
+        .try_resource::<crate::systems::iron_sights::IronSightsState>()
+        .is_some_and(|state| state.aiming)
+    {
+        let mult = byroredux_scripting::perk_entry_points::compose_aiming_move_speed(world, player_entity, 1.0);
+        if mult.is_finite() && mult > 0.0 { mult } else { 1.0 }
+    } else {
+        1.0
+    };
     let speed_mul = (if want_sprint { 2.0 * run_perks } else { 1.0 })
         * encumbrance_speed
         * stance_mult
+        * aiming_mult
         * crate::limbs::locomotion_mult(world, player_entity);
     // Swimming takes the pitched 3D form; walking keeps the yaw-only one. The
     // vertical share is kept separate so it can be added to the buoyancy

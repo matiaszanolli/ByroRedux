@@ -12,6 +12,7 @@ mod death;
 mod defense;
 mod experience;
 mod input;
+mod weapon_handling;
 
 pub(crate) use common::*;
 pub(crate) use damage::*;
@@ -19,6 +20,7 @@ pub(crate) use death::*;
 pub(crate) use defense::*;
 pub(crate) use experience::*;
 pub(crate) use input::*;
+pub(crate) use weapon_handling::*;
 
 #[cfg(test)]
 mod death_voice_source_tests;

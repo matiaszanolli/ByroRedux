@@ -165,6 +165,22 @@ pub mod fnv {
     /// `VATS HelperChance` (FNV only): modifies the chance of a VATS helper appearing; `VATSHelperChallengePerk`
     /// ("Friendly Help") authors Multiply 2.0.
     pub const VATS_HELPER_CHANCE: u8 = 67;
+    /// `Calculate Gun Spread` (FNV only): runs when the player's gun spread is calculated; `FastShot` and
+    /// `TriggerDiscipline` multiply it (×1.2 / ×0.8), `NVWeaponSpreadPenalty1` adds 1.0, and
+    /// `NVSteadyChemPerk` sets it to 0.0. The weapon is tab 1.
+    pub const CALCULATE_GUN_SPREAD: u8 = 34;
+    /// `Reload Speed` (FNV only): modifies the reload speed with the weapon on tab 1; `RapidReload` multiplies
+    /// it by 1.25.
+    pub const RELOAD_SPEED: u8 = 37;
+    /// `Equip Speed` (FNV only): modifies the equip speed with the weapon on tab 1; `QuickDraw` multiplies it by
+    /// 1.5.
+    pub const EQUIP_SPEED: u8 = 38;
+    /// `Modify Weapon Strength Req` (FNV only): modifies the weapon's Strength requirement (function 1 subtracts
+    /// on this hook); `WeaponHandling` subtracts 2.0.
+    pub const MODIFY_WEAPON_STRENGTH_REQ: u8 = 53;
+    /// `Modify Aiming Move Speed` (FNV only): modifies the targeting movement/speed term with the weapon on tab
+    /// 1; `RunNGun` multiplies it by 2.0.
+    pub const MODIFY_AIMING_MOVE_SPEED: u8 = 54;
 }
 
 /// Skyrim entry-point indices (`wbEntryPointsEnum`, xEdit `wbDefinitionsTES5`).
@@ -334,6 +350,16 @@ pub enum PerkCalculation {
     HasMeltdown,
     /// The chance that a VATS helper appears at the end of a sequence (FNV 67, *VATS HelperChance*).
     VatsHelperChance,
+    /// The player's gun spread before projectiles leave the barrel (FNV 34, *Calculate Gun Spread*).
+    GunSpread,
+    /// The speed multiplier on reloading a weapon (FNV 37, *Reload Speed*).
+    ReloadSpeed,
+    /// The speed multiplier on equipping a weapon (FNV 38, *Equip Speed*).
+    EquipSpeed,
+    /// The weapon's Strength requirement (FNV 53, *Modify Weapon Strength Req*; function 1 subtracts).
+    WeaponStrengthReq,
+    /// The multiplier on the aiming-movement term (FNV 54, *Modify Aiming Move Speed*).
+    AimingMoveSpeed,
 }
 
 impl PerkCalculation {
@@ -397,6 +423,11 @@ impl PerkCalculation {
             (Self::MissFortune, Fallout3NV) => Some(fnv::MISS_FORTUNE),
             (Self::HasMeltdown, Fallout3NV) => Some(fnv::HAS_MELTDOWN),
             (Self::VatsHelperChance, Fallout3NV) => Some(fnv::VATS_HELPER_CHANCE),
+            (Self::GunSpread, Fallout3NV) => Some(fnv::CALCULATE_GUN_SPREAD),
+            (Self::ReloadSpeed, Fallout3NV) => Some(fnv::RELOAD_SPEED),
+            (Self::EquipSpeed, Fallout3NV) => Some(fnv::EQUIP_SPEED),
+            (Self::WeaponStrengthReq, Fallout3NV) => Some(fnv::MODIFY_WEAPON_STRENGTH_REQ),
+            (Self::AimingMoveSpeed, Fallout3NV) => Some(fnv::MODIFY_AIMING_MOVE_SPEED),
             _ => None,
         }
     }
@@ -1196,6 +1227,55 @@ pub fn compose_vats_helper_chance(world: &World, actor: EntityId, base: f32) -> 
     if modified.is_finite() { modified.clamp(0.0, 1.0) } else { base }
 }
 
+/// The player's gun spread, from `base` through *Calculate Gun Spread* (FNV hook 34) with the equipped weapon on
+/// tab 1. Negative or non-finite results fall back to the non-negative base; `NVSteadyChemPerk`'s Set 0.0 is kept.
+pub fn compose_gun_spread(world: &World, actor: EntityId, base: f32) -> f32 {
+    let base = if base.is_finite() { base.max(0.0) } else { 0.0 };
+    let modified = with_attacker_weapon(world, actor, |weapon| {
+        compose_calculation(world, actor, PerkCalculation::GunSpread, base, &[weapon])
+    });
+    if modified.is_finite() { modified.max(0.0) } else { base }
+}
+
+/// The composed reload-speed multiplier for `actor` (FNV hook 37, *Reload Speed*), positive; `1.0` without one.
+pub fn compose_reload_speed(world: &World, actor: EntityId, base: f32) -> f32 {
+    compose_weapon_speed_multiplier(world, actor, PerkCalculation::ReloadSpeed, base)
+}
+
+/// The composed equip-speed multiplier for `actor` (FNV hook 38, *Equip Speed*), positive; `1.0` without one.
+pub fn compose_equip_speed(world: &World, actor: EntityId, base: f32) -> f32 {
+    compose_weapon_speed_multiplier(world, actor, PerkCalculation::EquipSpeed, base)
+}
+
+/// The composed aiming-movement multiplier for `actor` (FNV hook 54, *Modify Aiming Move Speed*), positive;
+/// `1.0` without one. The caller floors it at 1 where the spread formula's movement divisor demands it.
+pub fn compose_aiming_move_speed(world: &World, actor: EntityId, base: f32) -> f32 {
+    compose_weapon_speed_multiplier(world, actor, PerkCalculation::AimingMoveSpeed, base)
+}
+
+fn compose_weapon_speed_multiplier(
+    world: &World,
+    actor: EntityId,
+    calculation: PerkCalculation,
+    base: f32,
+) -> f32 {
+    let base = if base.is_finite() && base > 0.0 { base } else { 1.0 };
+    let modified = with_attacker_weapon(world, actor, |weapon| {
+        compose_calculation(world, actor, calculation, base, &[weapon])
+    });
+    if modified.is_finite() && modified > 0.0 { modified } else { base }
+}
+
+/// The weapon's Strength requirement, from `base` through *Modify Weapon Strength Req* (FNV hook 53), whose
+/// function 1 subtracts (`WeaponHandling` −2). Non-negative; the weapon is tab 1.
+pub fn compose_weapon_strength_req(world: &World, actor: EntityId, base: f32) -> f32 {
+    let base = if base.is_finite() { base.max(0.0) } else { 0.0 };
+    let modified = with_attacker_weapon(world, actor, |weapon| {
+        compose_calculation(world, actor, PerkCalculation::WeaponStrengthReq, base, &[weapon])
+    });
+    if modified.is_finite() { modified.max(0.0) } else { base }
+}
+
 /// Whether `actor`'s perks allow a paralyzing-palm VATS strike (FO3 / FNV hook 29, `ParalyzingPalm`), a flag
 /// composed from 0. A true answer still needs an unarmed attack and the `fVATSParalyzePalmChance` roll.
 pub fn compose_paralyzing_palm(world: &World, actor: EntityId) -> bool {
@@ -1289,6 +1369,9 @@ pub fn install_perk_entry_points(world: &mut World, index: &EsmIndex) -> usize {
     let count = table.len();
     world.insert_resource(table);
     world.insert_resource(WeaponSkillTable::from_index(index));
+    // #8142 — `GetWeaponAnimType` (condition 108) reads this for the Run 'n Gun condition tab; install it with
+    // the composition table so a caller that only installs perks still composes it.
+    world.insert_resource(crate::obscript_state::WeaponAnimTypes::from_index(index));
     count
 }
 

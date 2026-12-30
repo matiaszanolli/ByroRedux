@@ -60,6 +60,15 @@ pub(crate) struct MeleeState {
     /// Seconds left in which a standard unarmed attack after a blocked melee/unarmed hit is a Scribe Counter
     /// (#8140). Armed when `combat_damage_system` resolves a successful block; consumed by the next swing.
     pub(crate) counter_window_remaining: f32,
+    /// #8142 — the weapon base form the guard/reload clocks below belong to. A change starts an equip delay.
+    pub(crate) weapon_form: Option<u32>,
+    /// #8142 — rounds left in the equipped gun's magazine (a counter against the inventory's total rounds;
+    /// the inventory remains the source of truth, as it already owns the spent-round removal and casing roll).
+    pub(crate) rounds_loaded: u16,
+    /// #8142 — seconds until an in-progress reload finishes (0 when none).
+    pub(crate) reload_remaining: f32,
+    /// #8142 — seconds until a newly equipped weapon can fire (0 when ready).
+    pub(crate) equip_remaining: f32,
 }
 
 /// How long after a successful block the player may throw a Scribe Counter. No source gives the original's

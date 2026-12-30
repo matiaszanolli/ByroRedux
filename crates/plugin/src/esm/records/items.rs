@@ -25,7 +25,12 @@ const WEAP_DNAM_FLAGS2: usize = 56;
 const WEAP_DNAM_ATTACK_MULT: usize = 60;
 const WEAP_DNAM_AP_COST: usize = 68;
 const WEAP_DNAM_SHOTS_PER_SEC: usize = 88;
+/// Offset 92 — Reload Time (seconds; xEdit `wbDefinitionsFNV.pas` WEAP DNAM). Read for the reload duration.
+const WEAP_DNAM_RELOAD_TIME: usize = 92;
 const WEAP_DNAM_SKILL: usize = 104;
+/// Offset 168 — Strength Requirement (u32; xEdit `wbDefinitionsFNV.pas` WEAP DNAM). FO3's shorter DNAM
+/// carries no mod/requirement tail, so the payload lookup yields `None` there.
+const WEAP_DNAM_STRENGTH_REQ: usize = 168;
 /// Skyrim's `DNAM` "Skill", an `i32` actor-value code, -1 for none (xEdit `wbDefinitionsTES5.pas`
 /// `wbInteger('Skill', itS32, wbSkillEnum)`; UESP *Skyrim Mod:Mod File Format/WEAP* `4C:Skill`).
 const SKYRIM_WEAP_DNAM_SKILL: usize = 76;
@@ -336,6 +341,12 @@ pub enum ItemKind {
         /// Attack speed multiplier (1.0 = authored baseline cadence).
         /// Same `0.0`-means-unset convention as `reach`.
         speed: f32,
+        /// `DNAM` offset 92 Reload Time (seconds; FNV). `0.0` when unattested (FO3 / modded short
+        /// records), where the reload timing falls back to its documented engine default.
+        reload_time: f32,
+        /// `DNAM` offset 168 Strength Requirement (`u32`; FNV). `0` means no requirement (and on games
+        /// whose DNAM layout stops before the requirement tail).
+        strength_req: u32,
         /// Oblivion `DATA` weapon type (0 Blade1H, 1 Blade2H, 2 Blunt1H, 3 Blunt2H, 4 Staff, 5 Bow —
         /// the CS `GetWeaponAnimType` page's grouping is derived from it). `0` on every other game, whose
         /// weapons carry [`anim_type`](Self::Weapon::anim_type) instead.
@@ -424,6 +435,8 @@ impl ItemKind {
             crit_damage: 0.0,
             reach: 0.0,
             speed: 0.0,
+            reload_time: 0.0,
+            strength_req: 0,
             oblivion_type: 0,
             reload_anim: 0,
             vats: None,
@@ -446,6 +459,22 @@ impl ItemKind {
     pub fn with_weapon_skill(mut self, skill: u32) -> Self {
         if let ItemKind::Weapon { skill_actor_value, .. } = &mut self {
             *skill_actor_value = Some(skill);
+        }
+        self
+    }
+
+    /// Set a [`Self::weapon_stub`]'s reload time. No-op on any other kind.
+    pub fn with_weapon_reload_time(mut self, reload_time: f32) -> Self {
+        if let ItemKind::Weapon { reload_time: slot, .. } = &mut self {
+            *slot = reload_time;
+        }
+        self
+    }
+
+    /// Set a [`Self::weapon_stub`]'s Strength requirement. No-op on any other kind.
+    pub fn with_weapon_strength_req(mut self, strength_req: u32) -> Self {
+        if let ItemKind::Weapon { strength_req: slot, .. } = &mut self {
+            *slot = strength_req;
         }
         self
     }
@@ -520,6 +549,8 @@ pub fn parse_weap(
     let mut attack: Option<WeaponAttack> = None;
     let mut reach = 0.0f32;
     let mut speed = 0.0f32;
+    let mut reload_time = 0.0f32;
+    let mut strength_req = 0u32;
     let mut sound_level = None;
     let mut ignores_normal_resistance = false;
 
@@ -654,6 +685,9 @@ pub fn parse_weap(
                 ap_cost = r.f32_or_default();
                 r.skip_to_or_eof(WEAP_DNAM_SHOTS_PER_SEC);
                 let shots_per_sec = r.f32_or_default();
+                // Offset 92 — Reload Time (seconds), read before the forward reader crosses to Skill.
+                r.skip_to_or_eof(WEAP_DNAM_RELOAD_TIME);
+                reload_time = r.f32_or_default();
                 attack = Some(WeaponAttack {
                     animation,
                     automatic: flags1 & 0x02 != 0,
@@ -664,6 +698,9 @@ pub fn parse_weap(
                 });
                 r.skip_to_or_eof(WEAP_DNAM_SKILL);
                 skill_actor_value = r.i32().ok().and_then(|skill| u32::try_from(skill).ok());
+                // Offset 168 — Strength Requirement, in the FNV requirement tail; absent (0) on FO3's
+                // shorter DNAM or a short modded record.
+                strength_req = byroredux_core::bytes::le_u32_at(&sub.data, WEAP_DNAM_STRENGTH_REQ).unwrap_or(0);
             }
             // FNV `VATS` — the per-weapon VATS inputs, in their own
             // sub-record rather than folded into `DNAM` (#3324). Present on
@@ -824,6 +861,8 @@ pub fn parse_weap(
             crit_damage,
             reach,
             speed,
+            reload_time,
+            strength_req,
             oblivion_type,
             reload_anim,
             vats,
@@ -2076,6 +2115,8 @@ mod tests {
             crit_damage,
             reach,
             speed,
+            reload_time,
+            strength_req,
             oblivion_type,
             reload_anim,
             vats,
@@ -2091,6 +2132,7 @@ mod tests {
         assert_eq!(health, 0);
         assert_eq!((ammo_form, anim_type, equip_type, reload_anim, oblivion_type, projectile_form), (0, 0, 0, 0, 0, 0));
         assert_eq!((ap_cost, vats_base_to_hit, min_spread, spread, reach, speed), (0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
+        assert_eq!((reload_time, strength_req), (0.0, 0));
         assert_eq!(crit_mult, 1.0);
         assert_eq!(crit_damage, 0.0);
         assert!(vats.is_none());
@@ -2464,6 +2506,39 @@ mod tests {
         dnam[76..80].copy_from_slice(&(-1i32).to_le_bytes());
         let skyrim = parse_weap(0x100, &[sub(b"DNAM", &dnam)], GameKind::Skyrim, &None);
         assert!(matches!(skyrim.kind, ItemKind::Weapon { skill_actor_value: None, .. }));
+    }
+
+    /// #8142 — FNV DNAM offset 92 is Reload Time (seconds) and offset 168 is Strength Requirement (`u32`).
+    /// FO3's shorter DNAM carries neither: both stay at their zero defaults.
+    #[test]
+    fn fnv_dnam_decodes_reload_time_and_strength_requirement() {
+        let mut dnam = vec![0u8; 204];
+        dnam[92..96].copy_from_slice(&1.3f32.to_le_bytes()); // WeapNV9mmPistol-style reload time
+        dnam[168..172].copy_from_slice(&5u32.to_le_bytes());
+        let ItemKind::Weapon { reload_time, strength_req, .. } =
+            parse_weap(0x100, &[sub(b"DNAM", &dnam)], GameKind::Fallout3NV, &None).kind
+        else {
+            panic!("expected Weapon kind");
+        };
+        assert!((reload_time - 1.3).abs() < 1e-6);
+        assert_eq!(strength_req, 5);
+        // A 136-byte FO3 DNAM carries Reload Time (offset 92) but stops before the FNV requirement tail.
+        let short = &dnam[..136];
+        let ItemKind::Weapon { reload_time, strength_req, .. } =
+            parse_weap(0x100, &[sub(b"DNAM", short)], GameKind::Fallout3NV, &None).kind
+        else {
+            panic!("expected Weapon kind");
+        };
+        assert!((reload_time - 1.3).abs() < 1e-6);
+        assert_eq!(strength_req, 0);
+        // A short FNV payload leaves Reload Time at its default too.
+        let short = &dnam[..95];
+        let ItemKind::Weapon { reload_time, .. } =
+            parse_weap(0x100, &[sub(b"DNAM", short)], GameKind::Fallout3NV, &None).kind
+        else {
+            panic!("expected Weapon kind");
+        };
+        assert_eq!(reload_time, 0.0);
     }
 
     /// #6350 / #6449 — the FO3/FNV DNAM slots the VATS model consumes: base
