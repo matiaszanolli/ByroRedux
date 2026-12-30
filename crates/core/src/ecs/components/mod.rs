@@ -27,6 +27,7 @@ pub mod ambush;
 pub mod find_package;
 pub mod guard;
 pub mod use_weapon_package;
+pub mod cast_package;
 pub mod hierarchy;
 pub mod inventory;
 pub mod light;
@@ -88,6 +89,7 @@ pub use use_weapon_package::{
     UseWeaponPackageBehavior, UseWeaponPackageStarted, USE_ACTORS_OWN_MELEE_WEAPON, USE_ACTORS_OWN_WEAPON,
     USE_FACING_DIRECTION,
 };
+pub use cast_package::{CastPackageBehavior, CastPackageStarted, CAST_FACING_DIRECTION};
 pub use hierarchy::{Children, Parent};
 pub use inventory::{
     EquipmentSlots, EquippedAmmo, EquippedWeapon, Inventory, InventoryIndex, ItemInstanceId, ItemStack,

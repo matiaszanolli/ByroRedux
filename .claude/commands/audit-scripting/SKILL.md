@@ -82,8 +82,8 @@ since shipped; still real gaps — world-query search across unloaded data, cond
 injected packages/spells/keywords/names/voice-type/combat overlays — don't re-file as discoveries), crate docstrings
 (`translate/mod.rs`, `fragment.rs`, `fragment/vm/`, `fragment/budget.rs`, `cleanup.rs` marker house rules).
 
-**Known-open — cite, don't re-file** (re-verified 2026-12-26 with `gh issue view`; #5764, #6657, #6667, #7059 and #7937 are the cited ones still open; #7403 closed 2026-11-29 with the hand-equipment PRD's SHIPPED move —
-its native, `Actor.HasMagicEffectWithKeyword`, is `54d314395`, `has_magic_effect_with_keyword_reads_only_applied_effects`; #6657 — M24.2 Phase 3, condition subjects and the FO3/FNV/Skyrim hooks — is open too, and still collects `Refs #6657` getter commits): #5764 (interpreter deferral ~0.8 µs a delivery; a value-called function or an
+**Known-open — cite, don't re-file** (re-verified 2026-12-26 with `gh issue view`; #5764, #7059 and #7937 are the cited ones still open; #7403 closed 2026-11-29 with the hand-equipment PRD's SHIPPED move —
+its native, `Actor.HasMagicEffectWithKeyword`, is `54d314395`, `has_magic_effect_with_keyword_reads_only_applied_effects`; #6657 — M24.2 Phase 3, condition subjects and the FO3/FNV/Skyrim hooks — closed in `f1c0117b8` after collecting the `Refs #6657` getter commits; #6667 — M48 Phase 5 race/sex menu — closed in `41ee421da`): #5764 (interpreter deferral ~0.8 µs a delivery; a value-called function or an
 array/struct-holding frame cannot suspend — the budget-split residual; its idle-walk half shipped as `11685934d`,
 Dim 2), #7937 (an Oblivion `LVLC` marker's `SCRI` reaches `ActorSpawn::marker_script` but nothing runs it — `c2870b6f5`
 parses and carries it despite its *Fix* subject),

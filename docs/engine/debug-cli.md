@@ -187,7 +187,7 @@ using the generic `register_component::<T>()` helper, called from
 `byroredux-core`). The registry is owned by the `DebugDrainSystem`
 (`DebugDrainSystem.registry`), not stored as a World resource.
 
-### Currently registered (91 components)
+### Currently registered (93 components)
 
 | Component | Fields |
 |-----------|--------|
@@ -238,6 +238,8 @@ using the generic `register_component::<T>()` helper, called from
 | `FindProgress` | current target, items taken, done |
 | `UseWeaponPackageBehavior` | weapon form, target form, bursts, volley shots, harmless |
 | `UseWeaponPackageStarted` | (marker) |
+| `CastPackageBehavior` | spell form, target form, cast time min/max, cooldown min/max, hold when blocked |
+| `CastPackageStarted` | (marker) |
 | `PatrolBehavior` | patrol package parameters |
 | `PatrolState` | home, target, phase, pick_count |
 | `ActorValues` | values — actor-value layers keyed by AVIF FormID |
@@ -1574,7 +1576,7 @@ byro> components
   TextureHandle
   Transform
   WorldBound
-(91 components)
+(93 components)
 
 byro> entities Inventory
   Entity 12 "saadia"

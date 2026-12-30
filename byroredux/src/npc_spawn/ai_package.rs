@@ -13,7 +13,7 @@ use super::EsmIndex;
 use crate::components::{AmbientPackageRuntime, GameTimeRes, NavPath, SeatReservations};
 use byroredux_core::animation::AnimationPlayer;
 use byroredux_core::ecs::components::{
-    AmbushBehavior, Dead, FindActorClass, FindItemKind, FindPackageBehavior, FindProgress, FindTarget, EatBehavior, EatSleepLocation, EatSleepState, EscortBehavior, EscortState, Escorted,
+    AmbushBehavior, CastPackageBehavior, CastPackageStarted, Dead, FindActorClass, FindItemKind, FindPackageBehavior, FindProgress, FindTarget, EatBehavior, EatSleepLocation, EatSleepState, EscortBehavior, EscortState, Escorted,
     FollowBehavior,
     FleePackageBehavior, FollowState, GuardBehavior, GuardState, PatrolBehavior, PatrolState, SandboxBehavior, Seated,
     SleepBehavior, TravelBehavior, TravelState, Traveled, UseWeaponPackageBehavior,
@@ -388,6 +388,11 @@ enum AmbientBehavior {
         /// The package's Trigger Location (`PLD2`) and its radius.
         trigger: Option<(EatSleepLocation, f32)>,
     },
+    /// M42 — UseMagic (Skyrim+ tree leaf): `cast_package_system` raises
+    /// the shared `cast_spell` runtime for it, with `CastTimeMin/Max`
+    /// and `CoolDownTimeMin/Max` bounding the cadence and `HoldWhenBlocked`
+    /// withholding the cast while an actor other than the target is in the way.
+    Cast(CastPackageBehavior),
 }
 
 /// #5391 — an Eat/Sleep package's `PLDT` as the anchor the runtime walks
@@ -840,6 +845,9 @@ impl AmbientBehavior {
                     },
                 );
             }
+            Self::Cast(behavior) => {
+                sink.put(actor, behavior);
+            }
         }
     }
 
@@ -960,6 +968,8 @@ pub(crate) fn clear_ambient_behavior(world: &World, actor: EntityId) {
         remove_component::<FindProgress>,
         remove_component::<UseWeaponPackageBehavior>,
         remove_component::<UseWeaponPackageStarted>,
+        remove_component::<CastPackageBehavior>,
+        remove_component::<CastPackageStarted>,
         remove_component::<PatrolBehavior>,
         remove_component::<PatrolState>,
         remove_component::<EatBehavior>,

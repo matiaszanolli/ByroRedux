@@ -88,6 +88,8 @@ fn register_npc_combat_ai(scheduler: &mut Scheduler) {
             .writes::<byroredux_core::ecs::components::FindProgress>()
             .writes::<byroredux_core::ecs::components::UseWeaponPackageBehavior>()
             .writes::<byroredux_core::ecs::components::UseWeaponPackageStarted>()
+            .writes::<byroredux_core::ecs::components::CastPackageBehavior>()
+            .writes::<byroredux_core::ecs::components::CastPackageStarted>()
             .writes::<crate::systems::script_requests::UseWeaponRun>()
             .writes::<byroredux_core::ecs::components::PatrolBehavior>()
             .writes::<byroredux_core::ecs::components::PatrolState>()

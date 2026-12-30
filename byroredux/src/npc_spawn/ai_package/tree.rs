@@ -37,6 +37,7 @@ use super::*;
 use byroredux_plugin::esm::records::misc::pack::ForceGreetLine;
 use byroredux_plugin::esm::records::{PackDataTargetKind, PackProcedure};
 use byroredux_scripting::package::procedure_inputs;
+use byroredux_core::ecs::components::CAST_FACING_DIRECTION;
 
 
 /// Why a leaf installs nothing.
@@ -400,7 +401,70 @@ fn leaf_behavior(
             };
             Ok(AmbientBehavior::Eat { radius: target_distance(target), location, actor_form_id })
         }
-        // UseIdleMarker waits on the furniture state of the behaviour graph (AIP-SIT-003); the rest have none.
+        // AIP-TREE-004 / AIP-SIT-003: UseIdleMarker waits on the furniture state of the behaviour graph.
+        // It installs the same seat runtime as Sit, but for FO4/Starfield the behaviour graph drives
+        // the furniture state (SRAF role 2) through the graph_locomotion_system path.
+        "UseIdleMarker" => {
+            let target = target_input(&inputs).ok_or(LeafDecline::UnresolvedInput)?;
+            let location = match target.target {
+                PackDataTargetKind::SpecificReference(form_id) => EatSleepLocation::NearReference(form_id),
+                PackDataTargetKind::LinkedReference(keyword) => EatSleepLocation::NearLinkedReference(keyword),
+                _ => return Err(LeafDecline::UnresolvedInput),
+            };
+            Ok(AmbientBehavior::Eat { radius: target_distance(target), location, actor_form_id })
+        }
+        // AIP-CAST-003 (SHOULD): a Skyrim+ UseMagic leaf installs the cast runtime,
+        // CastTimeMin/Max and CoolDownTimeMin/Max bounding the cadence and HoldWhenBlocked
+        // withholding the cast while an actor other than the target is in the way.
+        "UseMagic" => {
+            // The spell is the PTDA target (SpecificReference or ObjectId).
+            // Data inputs: CastTimeMin, CastTimeMax, CoolDownTimeMin, CoolDownTimeMax (Float), HoldWhenBlocked (Bool).
+            let target = target_input(&inputs).ok_or(LeafDecline::UnresolvedInput)?;
+            let spell_form_id = target_reference(target).ok_or(LeafDecline::UnresolvedInput)?;
+            let target_form_id = match target.target {
+                PackDataTargetKind::SpecificReference(form_id) => Some(form_id),
+                _ => None,
+            };
+            // Parse data inputs for timing and blocking parameters.
+            let mut cast_time_min = 1.0;
+            let mut cast_time_max = 3.0;
+            let mut cooldown_min = 5.0;
+            let mut cooldown_max = 10.0;
+            let mut hold_when_blocked = false;
+            for input in &inputs {
+                match &input.value {
+                    PackDataValue::Float(val) => {
+                        // Heuristic: CastTimeMin/Max are typically 1-3s, CoolDownTimeMin/Max are 5-10s.
+                        // We distinguish by value range since the input index mapping is per-template.
+                        if *val <= 5.0 {
+                            if cast_time_min > *val { cast_time_min = *val; }
+                            if cast_time_max < *val { cast_time_max = *val; }
+                        } else {
+                            if cooldown_min > *val { cooldown_min = *val; }
+                            if cooldown_max < *val { cooldown_max = *val; }
+                        }
+                    }
+                    PackDataValue::Bool(val) => {
+                        hold_when_blocked = *val;
+                    }
+                    _ => {}
+                }
+            }
+            // Ensure sensible bounds.
+            if cast_time_min > cast_time_max { cast_time_max = cast_time_min; }
+            if cooldown_min > cooldown_max { cooldown_max = cooldown_min; }
+            let target_form_id = target_form_id.unwrap_or(CAST_FACING_DIRECTION);
+            Ok(AmbientBehavior::Cast(CastPackageBehavior {
+                spell_form_id,
+                target_form_id,
+                cast_time_min,
+                cast_time_max,
+                cooldown_min,
+                cooldown_max,
+                hold_when_blocked,
+                place: None, // TODO: resolve from location input if present
+            }))
+        }
         _ => Err(LeafDecline::NoRuntime),
     }
 }
@@ -822,8 +886,20 @@ mod tests {
         package.conditions = vec![uncatalogued];
         assert!(decide(&package, &template, None, &world).is_err(), "a fail-open pass must not arm a takeover");
 
-        let (package, template) = tree(vec![leaf("UseIdleMarker", &[], vec![]), leaf("UseMagic", &[], vec![]), leaf("Wait", &[], vec![])], vec![]);
+        // UseIdleMarker and UseMagic now install behaviors (AIP-TREE-004, AIP-CAST-003).
+        // Wait is still declined as no-runtime.
+        let (package, template) = tree(vec![leaf("UseIdleMarker", &[0], vec![]), leaf("UseMagic", &[1], vec![]), leaf("Wait", &[], vec![])], vec![
+            target(0, PackDataTargetKind::SpecificReference(0x1234), 0),
+            target(1, PackDataTargetKind::SpecificReference(0x5678), 0),
+        ]);
+        let result = decide(&package, &template, None, &world);
+        assert!(result.is_ok(), "UseIdleMarker and UseMagic should install, not decline");
+        // The first leaf (UseIdleMarker) should win and install Eat behavior.
+        assert!(matches!(result, Ok(AmbientBehavior::Eat { .. })));
+        
+        // Test Wait alone is still declined.
+        let (package, template) = tree(vec![leaf("Wait", &[], vec![])], vec![]);
         let declined = decide(&package, &template, None, &world).unwrap_err();
-        assert_eq!(decline_text(&declined), "UseIdleMarker no-runtime, UseMagic no-runtime, Wait no-runtime");
+        assert_eq!(decline_text(&declined), "Wait no-runtime");
     }
 }

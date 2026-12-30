@@ -288,6 +288,12 @@ pub fn register_all(registry: &mut ComponentRegistry) {
         vec!["weapon_form_id", "target_form_id", "bursts", "volley_shots", "harmless"],
     );
     register_component::<UseWeaponPackageStarted>(registry, "UseWeaponPackageStarted", vec![]);
+    register_component::<CastPackageBehavior>(
+        registry,
+        "CastPackageBehavior",
+        vec!["spell_form_id", "target_form_id", "cast_time_min", "cast_time_max", "cooldown_min", "cooldown_max", "hold_when_blocked"],
+    );
+    register_component::<CastPackageStarted>(registry, "CastPackageStarted", vec![]);
     register_component::<FindPackageBehavior>(registry, "FindPackageBehavior", vec!["target", "count", "area", "area_radius"]);
     register_component::<FindProgress>(registry, "FindProgress", vec!["target", "taken", "done"]);
     register_component::<AmbushBehavior>(registry, "AmbushBehavior", vec!["zone", "zone_radius", "target_form_id"]);
