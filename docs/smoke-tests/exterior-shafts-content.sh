@@ -77,9 +77,9 @@ fixture() {
          ARGS=(--esm "$DATA_DIR/Oblivion.esm" --grid 0,0 --radius 1 --wrld Tamriel
                --bsa "$DATA_DIR/Oblivion - Meshes.bsa" --textures-bsa "$DATA_DIR/Oblivion - Textures - Compressed.bsa")
          # TreeWhitePineForest01 (REFR 00181823) on a ridge, against open sky. TEMPORARY (#7429).
-         # Billboard by default. Generated trees put foreground in this crop. Recheck depth
+         # Owner selected rows 21–52 on 2026-12-30 for generated trees. Recheck depth
          # and contrast on replacement. See the pine preview in procedural-volumetric-fog.md.
-         VIEW_POS=6500,4899,1500 VIEW_FORWARD=-0.93661,0.30902,0.16515 LOW_HOUR=17.5 REGION=578,63,678,95 ;;
+         VIEW_POS=6500,4899,1500 VIEW_FORWARD=-0.93661,0.30902,0.16515 LOW_HOUR=17.5 REGION=578,21,678,53 ;;
     sky) DATA_DIR="$GAMES/Skyrim Special Edition/Data"
          ARGS=(--esm "$DATA_DIR/Skyrim.esm" --grid 2,-4 --radius 1 --wrld Tamriel
                --bsa "$DATA_DIR/Skyrim - Meshes0.bsa" --bsa "$DATA_DIR/Skyrim - Meshes1.bsa")

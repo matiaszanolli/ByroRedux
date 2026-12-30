@@ -1143,3 +1143,24 @@ camera and TreeWhitePineForest01 (00181823). Columns 578–677, rows 21–52 cle
 128 m in both dumps and give 0.4726 contrast. This is a candidate only. The owner
 must name the replacement before fresh judging captures. Repeat the check when the
 generated pine becomes the default (TREE-GEN-016).
+
+### Approved pine region measured 2026-12-30
+
+The owner selected columns 578–677 and rows 21–52 before these fresh captures.
+The camera, pine, seed, hours and method above stayed fixed. The script uses
+exclusive ends 678 and 53. One preview capture timed out, so the complete
+default-floor preview series was repeated separately. No scouting frames count.
+
+| Trees | Floor | Noon contrast | 17:30 | Repeat | Whole frame changing by >4/255 | Noon mean |
+|---|---|---:|---:|---:|---:|---:|
+| Generated preview | Default | 0.0000 | 0.4724 | 0.4726 | 4.4% | 90.22 |
+| Generated preview | Off | 0.0000 | 0.5489 | 0.5489 | 1.8% | 89.76 |
+| Billboard | Default | 0.0000 | 0.2426 | 0.2426 | 7.8% | 81.17 |
+
+All three pass the low-sun contrast gate. Two fresh depth dumps per tree mode
+showed open sky (infinite depth) at all 3,200 samples, with no geometry inside
+128 m. The preview's default floor raised the noon mean by 0.51%.
+The shaft registers in the radiance view but barely affects the finished crop.
+No pixel there changed by more than four levels in any pair. The peak change
+in mean RGB was 2.33 levels with generated trees and the default floor.
+Repeat when generated trees ship by default.
