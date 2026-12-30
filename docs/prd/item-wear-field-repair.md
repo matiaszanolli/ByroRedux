@@ -1,8 +1,8 @@
 # Item Wear and Field Repair — Product Requirements
 
-**Status**: ACTIVE (2026-12-30). Revision 4 records the owner's approval of the PRD, the Phase 0 verification of wear, repair and similarity against the GECK and `FalloutNV.esm`, and tracking issue #8147. Revision 3 recorded the owner's §10 decisions: Q1 recommended (author from WEAP/ARMO record), Q2 recommended (donor shares base form), Q3 recommended (no break at zero).
+**Status**: ACTIVE (2026-12-30). Revision 5 adds the parent and phase issue links. Revision 4 records the owner's approval of the PRD, the Phase 0 verification of wear, repair and similarity against the GECK and `FalloutNV.esm`, and tracking issue #8147. Revision 3 recorded the owner's §10 decisions: Q1 recommended (author from WEAP/ARMO record), Q2 recommended (donor shares base form), Q3 recommended (no break at zero).
 
-**Tracking**: #8147 (item wear and field repair, perk hooks 48 and 68).
+**Tracking**: #8157 (parent), #8160 (Phase 0), #8159 (Phase 1), #8162 (Phase 2), #8161 (Phase 3), #8147 (perk hooks 48 and 68).
 
 **Scope**: Weapons and armor lose condition with use and damage on Fallout: New Vegas, the player can repair items in the field (without a merchant or workbench) when the Jury Rigging perk (entry-point 48) applies, and entry-point 68 (Modify Item Damage) composes over condition damage. Merchants' repair prices, item destruction at zero condition, and condition on titles other than FO3/FNV are out of scope.
 
@@ -161,3 +161,4 @@ Phase 1 depends on no milestone; Phase 2 depends on Phase 1; Phase 3 depends on 
 | 2 | 2026-12-30 | Review round 1 folded in: cite/verify original-engine wear-and-repair claim in §1 (M5); correct `ItemInstance` HEAD locations to `resources/mod.rs:101` / `inventory.rs:73` (M6); frame Q1 and Q2 as the owner's decisions (M12) | codex: revise |
 | 3 | 2026-12-30 | Owner's §10 decisions recorded: Q1 recommended (author from WEAP/ARMO record), Q2 recommended (donor shares base form), Q3 recommended (no break at zero) | codex: revise |
 | 4 | 2026-12-30 | Owner approved the PRD; Phase 0 verified wear, repair and similarity against the GECK and `FalloutNV.esm`; added tracking #8147 and moved PROPOSED → ACTIVE | owner: approved |
+| 5 | 2026-12-30 | Tracking line lists the parent and phase issues (#8157 parent, #8160/#8159/#8162/#8161 phases) | codex: revise |
