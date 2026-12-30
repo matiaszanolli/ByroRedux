@@ -2,7 +2,7 @@
 
 **Status**: ACTIVE (2026-12-30). Revision 4 records the owner's approval, the Phase 0 verification of the authored casing chance and perk math against the GECK and `FalloutNV.esm`, and tracking issue #8148. Revision 3 recorded the owner's §10 decisions: Q1 alternative (per-weapon/per-ammo authored chances), Q2 recommended (additive perk stacking).
 
-**Tracking**: #8148 (ammunition case recovery, perk hook 57).
+**Tracking**: #8158 (parent), #8163 (Phase 0), #8165 (Phase 1), #8164 (Phase 2), #8148 (perk hook 57).
 
 **Scope**: When the player fires a weapon in Fallout: New Vegas, a spent casing may be recovered as an ammo item with a base chance, modified by entry-point 57 (Modify Chance for Ammo Item) through the HandLoader and VigilantRecycler perks; the catalog row for hook 57 moves from Blocked (#8148) to Consumed. Ammo manufacture/reloading, case types beyond the authored ammo item, and titles other than FO3/FNV are out of scope.
 
@@ -139,3 +139,4 @@ Phase 1 depends on no milestone; Phase 2 depends on Phase 1 and on Perk Entry Po
 | 2 | 2026-12-30 | Review round 1 folded in: cite/verify original-engine casing-recovery claim in §1 (M5); frame Q1 as the owner's decision (M12) | codex: revise |
 | 3 | 2026-12-30 | Owner's §10 decisions recorded: Q1 alternative (per-weapon/per-ammo authored chances, else default), Q2 recommended (additive perk stacking) | codex: revise |
 | 4 | 2026-12-30 | Owner approved the PRD; Phase 0 verified the authored casing chance (`AMMO.DAT2` consumed percentage) and the vanilla Multiply-2.0 perk entries against the GECK and `FalloutNV.esm`; added tracking #8148 and moved PROPOSED → ACTIVE | owner: approved |
+| 5 | 2026-12-30 | Tracking line lists the parent and phase issues (#8158 parent, #8163/#8165/#8164 phases) | codex: revise |

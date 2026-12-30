@@ -1,10 +1,8 @@
 # Enemy Health on the HUD — Product Requirements
 
-**Status**: PROPOSED (2026-12-30). Revision 3 records the owner's §10 decisions: Q1 alternative (compact bar only), Q2 recommended (targeted = crosshair aim).
+**Status**: ACTIVE (2026-12-30). Revision 4 records the owner's approval and the move PROPOSED → ACTIVE; tracking issue #8149 added; Phase 0 verify items remain open.
 
-<!-- Add when the PRD becomes ACTIVE; the gate requires it from then on:
-**Tracking**: #NNNN (parent), #NNNN (Phase 0), …
--->
+**Tracking**: #8156 (parent), #8168 (Phase 0), #8167 (Phase 1), #8166 (Phase 2), #8149 (perk hook 47).
 
 **Scope**: When the player targets an actor in Fallout: New Vegas, the HUD may show the targeted actor's current health through entry-point 47 *See Enemy Health* (LivingAnatomy perk); the catalog row for hook 47 moves from Blocked (#8149) to Consumed. Health bars for non-targeted actors, health numbers for the player's own HUD beyond existing meters, and titles other than FO3/FNV are out of scope.
 
@@ -143,3 +141,5 @@ Phase 1 depends on no milestone; Phase 2 depends on Phase 1 and on Perk Entry Po
 | 1 | 2026-12-29 | First draft | — |
 | 2 | 2026-12-30 | Review round 1 folded in: cite/verify original-engine LivingAnatomy claim in §1 (M5); frame Q1 as the owner's decision (M12) | codex: revise |
 | 3 | 2026-12-30 | Owner's §10 decisions recorded: Q1 alternative (compact bar only), Q2 recommended (targeted = crosshair aim) | codex: revise |
+| 4 | 2026-12-30 | Owner flipped PROPOSED → ACTIVE; tracking issue #8149 added; Phase 0 verify items remain open | owner: approved |
+| 5 | 2026-12-30 | Tracking line lists the parent and phase issues (#8156 parent, #8168/#8167/#8166 phases) | codex: revise |
