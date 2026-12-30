@@ -1,6 +1,6 @@
 # Ammunition Case Recovery — Product Requirements
 
-**Status**: ACTIVE (2026-12-30). Revision 4 records the owner's approval, the Phase 0 verification of the authored casing chance and perk math against the GECK and `FalloutNV.esm`, and tracking issue #8148. Revision 3 recorded the owner's §10 decisions: Q1 alternative (per-weapon/per-ammo authored chances), Q2 recommended (additive perk stacking).
+**Status**: ACTIVE (2026-12-30). Revision 6 updates §3 with the implementation evidence from #8148 and §7.2 with deterministic firing tests for #8158. Revision 4 records the owner's approval and the Phase 0 verification against the GECK and `FalloutNV.esm`.
 
 **Tracking**: #8158 (parent), #8163 (Phase 0), #8165 (Phase 1), #8164 (Phase 2), #8148 (perk hook 57).
 
@@ -10,7 +10,7 @@
 
 | Mechanism | Owning design |
 |---|---|
-| Ammo consumption on fire and case-recovery roll | [`hand-equipment.md`](../engine/hand-equipment.md) — ammo stacks live on item instances; Phase 0 confirms the dedicated recovery design |
+| Ammo consumption on fire and case-recovery roll | [Ammunition case recovery](../engine/charal-fnv-fo3-ruleset.md#ammunition-case-recovery--built-8148) |
 | Hook composition for entry point 57 | [Perk Entry Points](perk-entry-points.md) |
 | Ammo item records and instance stacks | [Plugin Loading](../engine/plugin-loading.md), [Hand Equipment](../engine/hand-equipment.md) |
 
@@ -35,22 +35,22 @@ The engine will **not** model separate case types, reloading benches, or ammo ma
 
 ## 3. Core model
 
-The inventory below is the state at HEAD on 2026-12-29.
+The Today column records the state at HEAD on 2026-12-30, verified against #8148 and the [GECK and FalloutNV.esm survey](../engine/charal-fnv-fo3-ruleset.md#ammunition-case-recovery--built-8148).
 
 | # | Item | Class | Today |
 |---|---|---|---|
-| 1 | Ammo consumption on fire | mechanic | Present: firing consumes one ammo (`byroredux/src/combat/input.rs:129`, `remove_items(world, player, ammo, 1, None)`). |
-| 2 | Case-recovery roll | mechanic | Absent: no casing is returned after a shot; every shot fully consumes its ammo. |
-| 3 | Entry-point 57 *Modify Chance for Ammo Item* | perk hook | Blocked, system "ammunition case recovery", owner #8148 (`crates/scripting/src/perk_entry_points/catalog.rs:154`). |
-| 4 | Ammo item records / stacks | authored data | Ammo is an authored item record with instance stacks (`crates/plugin/src/esm/records/items.rs`, `crates/core/src/ecs/components/inventory.rs`). |
+| 1 | Ammo consumption on fire | mechanic | [`fire_player_gun`](../../byroredux/src/combat/input.rs) spends one round and calls `recover_spent_casing` only after `player_shot` succeeds. |
+| 2 | Case-recovery roll | mechanic | [`recover_spent_casing`](../../byroredux/src/ammo_recovery.rs) rolls the composed percentage with [`StoryManagerRng::unit_inclusive`](../../crates/scripting/src/story_manager.rs). A win adds one casing through `fragment::add_items`. |
+| 3 | Entry-point 57 *Modify Chance for Ammo Item* | perk hook | [Catalog row 57](../../crates/scripting/src/perk_entry_points/catalog.rs) reports Consumed at `byroredux/src/ammo_recovery.rs::recover_spent_casing`. [HandLoader and VigilantRecycler](../../crates/scripting/tests/perk_entry_points_real_data.rs) multiply the chance by 2 for Guns (41) and Energy Weapons (34) respectively, using weapon tab 1. |
+| 4 | Ammo item records / stacks | authored data | [`parse_ammo`](../../crates/plugin/src/esm/records/items.rs) reads the casing form and percentage from `AMMO.DAT2` (GECK *Ammo*, `FalloutNV.esm` Ammo9mm → `0x00140ADD` at 25%, Ammo308 → `0x00140AA5` at 40%). [`Inventory::count_of`](../../crates/core/src/ecs/components/inventory.rs) counts rounds and casings separately. |
 
 ## 4. Goals and non-goals
 
 ### 4.1 Goals
 
-- **AMR-G-001 — Case recovery on fire.** When the player fires a weapon, a recovery roll MAY return the spent ammo as a casing item to the player's inventory, observable as an ammo stack appearing after a shot (`AMR-RECOVER-001`). Today: no casing is returned.
-- **AMR-G-002 — Perk composition.** Entry-point 57 (*Modify Chance for Ammo Item*) MUST compose over the base recovery chance through the HandLoader/VigilantRecycler perks, moving its catalog row from Blocked (#8148) to Consumed with a `site:` at the recovery call site (`AMR-PERK-001`). Today: Blocked (#8148).
-- **AMR-G-003 — Deterministic, seedable recovery.** The recovery roll MUST use the session's deterministic RNG so replays and byro-dbg scripts are reproducible (`AMR-RECOVER-002`). Today: no roll exists.
+- **AMR-G-001 — Case recovery on fire.** When the player fires a weapon, a recovery roll MAY return the spent ammo as a casing item to the player's inventory, observable as an ammo stack appearing after a shot (`AMR-RECOVER-001`).
+- **AMR-G-002 — Perk composition.** Entry-point 57 (*Modify Chance for Ammo Item*) MUST compose over the base recovery chance through the HandLoader/VigilantRecycler perks, moving its catalog row from Blocked (#8148) to Consumed with a `site:` at the recovery call site (`AMR-PERK-001`).
+- **AMR-G-003 — Deterministic, seedable recovery.** The recovery roll MUST use the session's deterministic RNG so replays and byro-dbg scripts are reproducible (`AMR-RECOVER-002`).
 
 ### 4.2 Non-goals
 
@@ -62,12 +62,12 @@ The inventory below is the state at HEAD on 2026-12-29.
 
 ### 5.1 Ammo recovery (`AMR-RECOVER`)
 
-- **AMR-RECOVER-001.** When the player fires a weapon that consumes ammo, the engine SHOULD roll the ammo's authored `DAT2` consumed percentage (0–100; the load order's per-ammo chance, e.g. 25% for `Ammo9mm`) and, on success, add the ammo's authored `DAT2` casing form to the player's inventory when both are non-zero. Today: firing consumes one ammo with no return (`byroredux/src/combat/input.rs:129`); verified against GECK *Ammo* and `FalloutNV.esm` `AMMO.DAT2`.
-- **AMR-RECOVER-002.** The roll MUST be drawn from the session's deterministic RNG (`byroredux_scripting::story_manager::StoryManagerRng`), so the same seed reproduces the same recoveries. Today: no roll exists.
+- **AMR-RECOVER-001.** When the player fires a weapon that consumes ammo, the engine SHOULD roll the ammo's authored `DAT2` consumed percentage (0–100; the load order's per-ammo chance, e.g. 25% for `Ammo9mm`) and, on success, add the ammo's authored `DAT2` casing form to the player's inventory when both are non-zero.
+- **AMR-RECOVER-002.** The roll MUST be drawn from the session's deterministic RNG (`byroredux_scripting::story_manager::StoryManagerRng`), so the same seed reproduces the same recoveries.
 
 ### 5.2 Perk composition (`AMR-PERK`)
 
-- **AMR-PERK-001.** Entry-point 57 (*Modify Chance for Ammo Item*) MUST compose over the base recovery percentage for HandLoader/VigilantRecycler perks through the standard perk-entry function math (clamped to 0–100, with the weapon on tab 1), and its catalog row MUST move from Blocked (#8148) to Consumed with a `site:` pointing at the recovery call site. Today: Blocked (`crates/scripting/src/perk_entry_points/catalog.rs:154`); verified against the vanilla records' Multiply-2.0 entries and weapon-skill conditions.
+- **AMR-PERK-001.** Entry-point 57 (*Modify Chance for Ammo Item*) MUST compose over the base recovery percentage for HandLoader/VigilantRecycler perks through the standard perk-entry function math (clamped to 0–100, with the weapon on tab 1), and its catalog row MUST move from Blocked (#8148) to Consumed with a `site:` pointing at the recovery call site.
 
 ## 6. Deliberate deviations and risks
 
@@ -97,6 +97,8 @@ A scenario passes when:
 2. A `--bench-hold` + `byro-dbg` script confirms firing with Hook 57 composed shows the catalog row Consumed with a recovery call site.
 3. Each scenario names its data: an ammo record and (for perks) the HandLoader/VigilantRecycler perk records; no mod or game files are checked in.
 
+**Automated evidence (#8158).** Run `cargo test -p byroredux --bin byroredux amr_`. In [`amr_fired_shots_recover_only_on_winning_rolls_with_matching_weapon_perks`](../../byroredux/src/ammo_recovery.rs), both weapon skills use the same synthetic 25% ammo and seed `0x5EED`. Each 64-shot run checks rounds spent and casings returned after every shot against a separate seeded RNG. The matching perk raises the threshold to 50%. The opposite perk preserves the base sequence.
+
 ## 8. Metrics
 
 | Metric | Definition | Granularity |
@@ -108,7 +110,7 @@ Numbers live in ROADMAP.md's gameplay metrics table (one home).
 
 ## 9. Delivery sequence
 
-**Phase 0 — Ammo survey and decisions (no engine code).** Survey ammo consumption on fire (`byroredux/src/combat/input.rs:129`), the ammo item/stack model, and the Story Manager RNG; decide §10 Q1–Q2; close the **Phase 0: verify** items (base recovery chance, perk modifiers). Exit: the §3 inventory table's "Today" column is dated and each verify item cites a source or a filed issue.
+**Phase 0 — Ammo survey and decisions (no engine code).** Survey ammo consumption on fire (`byroredux/src/combat/input.rs::fire_player_gun`), the ammo item/stack model, and the Story Manager RNG; decide §10 Q1–Q2; close the **Phase 0: verify** items (base recovery chance, perk modifiers). Exit: the §3 inventory table's "Today" column is dated and each verify item cites a source or a filed issue.
 
 **Phase 1 — Base case-recovery roll.** Implement the per-shot recovery roll returning one ammo item on success (`AMR-RECOVER-001`, `AMR-RECOVER-002`). Exit: a recovery test fires shots and asserts casings return only when the roll succeeds, using the deterministic RNG.
 
@@ -120,14 +122,14 @@ Phase 1 depends on no milestone; Phase 2 depends on Phase 1 and on Perk Entry Po
 
 1. **Q1 — Base case-recovery chance.** Recommended: a small per-game base chance (e.g. 25%) applied to all ammo-consuming weapons; alternative: per-weapon/per-ammo authored chances where the record supports them, else a default, consequence: more authorial fidelity but more data to source. Verified: `FalloutNV.esm` `AMMO.DAT2` authors each ammo's consumed percentage (e.g. 25% for `Ammo9mm`, 40% for `Ammo308`), and GECK *Ammo* defines it as the casing odds every time the weapon is fired.
 **Decided** (2026-12-30): alternative — per-weapon/per-ammo authored chances where the record supports them, else a default. More authorial fidelity, more data to source; the verify item is closed by the `DAT2` decode.
-2. **Q2 — Perk modifier stacking.** Recommended: Hook 57 composes additively over the base chance (percentage points); alternative: multiplicative, consequence: different high-skill recovery curves. This is the owner's to decide; the PRD records the recommendation only.
+2. **Q2 — Perk modifier stacking.** Recommended: Hook 57 composes additively over the base chance (percentage points); alternative: multiplicative, consequence: different high-skill recovery curves. The vanilla entries use multiplication.
 **Decided** (2026-12-30): recommended — Hook 57 composes through the standard perk-entry function math over the base percentage chance, stacking in composition order (an Add entry contributes percentage points; the vanilla Hand Loader and Vigilant Recycler entries are Multiply 2.0).
 
 ## 11. Document map
 
 | Need | Go to |
 |---|---|
-| Ammo-recovery design | [`hand-equipment.md`](../engine/hand-equipment.md) — Phase 0 confirms the dedicated recovery design |
+| Ammo-recovery design | [Ammunition case recovery](../engine/charal-fnv-fo3-ruleset.md#ammunition-case-recovery--built-8148) |
 | Hook composition and catalog states | [Perk Entry Points](perk-entry-points.md) |
 | Live milestone state and published metrics | [ROADMAP.md](../../ROADMAP.md) |
 
@@ -140,3 +142,4 @@ Phase 1 depends on no milestone; Phase 2 depends on Phase 1 and on Perk Entry Po
 | 3 | 2026-12-30 | Owner's §10 decisions recorded: Q1 alternative (per-weapon/per-ammo authored chances, else default), Q2 recommended (additive perk stacking) | codex: revise |
 | 4 | 2026-12-30 | Owner approved the PRD; Phase 0 verified the authored casing chance (`AMMO.DAT2` consumed percentage) and the vanilla Multiply-2.0 perk entries against the GECK and `FalloutNV.esm`; added tracking #8148 and moved PROPOSED → ACTIVE | owner: approved |
 | 5 | 2026-12-30 | Tracking line lists the parent and phase issues (#8158 parent, #8163/#8165/#8164 phases) | codex: revise |
+| 6 | 2026-12-30 | #8158 refreshed §3 against #8148 and added seeded firing evidence for both weapon skills in §7.2 | codex: revise |
