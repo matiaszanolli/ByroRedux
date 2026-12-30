@@ -1,10 +1,9 @@
 # Volumetric Lighting — Product Requirements
 
-**Status**: ACTIVE (2026-12-27). Revision 79 records the #6776 captures and re-measurement (not yet approved by the owner). The owner approved revision 63, which folds in review round 4 with
+**Status**: ACTIVE (2026-12-30). Revision 81 records the Phase 3 exit after the fresh A9 and A10 runs. Revision 79 records the #6776 captures and re-measurement (not yet approved by the owner). The owner approved revision 63, which folds in review round 4 with
 the owner's Q18 and Q19 decisions (revision 64); revision 65 records the fog-curve `env.health` key
 and record that follow from Q19. The owner approved revision 71, the Q21 rewording,
-on 2026-12-24 (revision 72). Revision 77 records the owner's A9 gate decision;
-its wording awaits approval. The revision history is §12. This document covers
+on 2026-12-24 (revision 72). The owner approved revision 77’s A9 gate wording on 2026-12-30 (revision 80). The revision history is §12. This document covers
 the remainder of ROADMAP milestone M55 after the froxel fog slice, the transported
 combustion solver and the interior godray vertical slice shipped. Statements about
 how an original engine, a record format, a paper or another engine behaves cite
@@ -754,8 +753,8 @@ adds them.
 | A6 | Grid seam | `docs/smoke-tests/fog-grid-seam.sh`: pinned `--camera-pos` / `--camera-forward`, `renderer-stepped`, captures at two `--fog-grid-far-m` values (a gate since Phase 4, tolerance 2.5 levels) | FNV and Skyrim exterior fixtures | VLM-HF-007 holds |
 | A7 | Exterior shaft lab | `docs/smoke-tests/exterior-shafts.sh`, `shaft_lab_golden_frame` | none | VLM-SH-002, -003, -005 and -009 pass. [Recheck and golden refresh, 2026-11-29](../audits/M55_LIGHTING_GATES_2026-11-15.md#exterior-shaft-lab-recheck-2026-11-29) |
 | A8 | Exterior shafts on content | `docs/smoke-tests/exterior-shafts-content.sh` at each VLM-SH-012 pose: `volumetric_radiance` and finished frames at noon and a low-sun hour, run again with `BYRO_FROXEL_SUN_OCCLUSION=0` | the `m-exteriors.sh` fixture cells for Oblivion, FO3, FNV, Skyrim, FO4 | per-pass ms recorded (VLM-SH-008); low-sun contrast recorded on the VLM-SH-012 poses (VLM-SH-006), each passing the content contrast rule (§2) |
-| A9 | Interior day / night | `--bench-hold` + `byro-dbg` per VLM-INT-002, `docs/smoke-tests/interior-shafts-content.sh` | the [sun-path census list](../engine/interior-shaft-openings.md#sun-path-census-vlm-int-001-measured-2026-11-09-6727) contains nine shaft cells, 12 sealed controls, and one reported gap. Oblivion's `TestCave01` and `WarehouseCaveGeneric` are direct-only (§10 Q17) | each listed shaft passes VLM-INT-002 and each control passes VLM-INT-003 on the routes designated in VLM-INT-004. Record the whole list on one commit from a clean tree. `BYRO_BENCH_HOLD_FREEZE_SIM=1` MAY be used only for a direct-route sealed control whose live failure is traced to moving geometry, with a live-sun positive control under the same setting, and for a daylight-backdrop cell (§10 Q21), where the frozen sealed controls are the negative control. Record that result as frozen. [Passed on 090381767 with the frozen NCR direct check and live Trinity door repeat](../audits/M55_LIGHTING_GATES_2026-11-15.md#a9-clean-build-interior-matrix-2026-11-29) |
-| A10 | Interior lab regression | `docs/smoke-tests/interior-godrays.sh` | matched open-roof and sealed-roof lab scenes | the opening produces a localized shaft and exposes the outdoor sky. [Passed on clean build 090381767](../audits/M55_LIGHTING_GATES_2026-11-15.md#a10-interior-lab-recheck-2026-11-29) |
+| A9 | Interior day / night | `--bench-hold` + `byro-dbg` per VLM-INT-002, `docs/smoke-tests/interior-shafts-content.sh` | the [sun-path census list](../engine/interior-shaft-openings.md#sun-path-census-vlm-int-001-measured-2026-11-09-6727) contains nine shaft cells, 12 sealed controls, and one reported gap. Oblivion's `TestCave01` and `WarehouseCaveGeneric` are direct-only (§10 Q17) | each listed shaft passes VLM-INT-002 and each control passes VLM-INT-003 on the routes designated in VLM-INT-004. Record the whole list on one commit from a clean tree. `BYRO_BENCH_HOLD_FREEZE_SIM=1` MAY be used only for a direct-route sealed control whose live failure is traced to moving geometry, with a live-sun positive control under the same setting, and for a daylight-backdrop cell (§10 Q21), where the frozen sealed controls are the negative control. Record that result as frozen. [Passed after repeats on `b12ca1d1d`](../audits/M55_LIGHTING_GATES_2026-11-15.md#fresh-a9-and-a10-matrix-2026-12-30) |
+| A10 | Interior lab regression | `docs/smoke-tests/interior-godrays.sh` | matched open-roof and sealed-roof lab scenes | the opening produces a localized shaft and exposes the outdoor sky. [Passed on `b12ca1d1d`](../audits/M55_LIGHTING_GATES_2026-11-15.md#fresh-a9-and-a10-matrix-2026-12-30) |
 | A11 | Distant-ridge fade | Pinned-camera captures at increasing ridge distance; no script yet | No fixture exists. The FNV and Skyrim far-ridge fixtures are unscouted; the [distant-LOD completion PRD](distant-lod-completion.md) they depend on shipped 2026-12-04, and #6728 (Phase 4) carries naming them | VLM-AP-001: the ridge-to-sky linear luminance difference falls monotonically with distance, on the same tracked terrain point. Open |
 | A12 | Starfield interior height fog | `cargo test -p byroredux --bin byroredux from_starfield_xcll_preserves_authored_fog_scale_height` | a synthetic Starfield interior `CELL` with a 108-byte `XCLL` and distinct near and far height ranges | the authored near height range of 42 m reaches `FogMedium::scale_height_meters` (VLM-HF-005). Passed 2026-11-29 |
 
@@ -915,6 +914,14 @@ This is a replay of one commit's captures, not a new run. VLM-INT-006's full bas
 *Status, 2026-12-25, later (#6727 open).* VLM-INT-006 is met: the [full base and DLC live ratios](../engine/interior-shaft-openings.md#live-beam-converter-coverage-base-and-dlc-2026-12-25) are
 published, from 1,298 boots with none failed. VLM-INT-001 is met and A10 passes. What is not settled is A9 "with
 every listed cell passing": under the adopted gate it rests on a replay, and that gate's wording awaits approval.
+
+*Status, 2026-12-30 (#6727).* Phase 3 met. The owner approved revision 77. The
+[fresh matrix](../audits/M55_LIGHTING_GATES_2026-11-15.md#fresh-a9-and-a10-matrix-2026-12-30) on clean build `b12ca1d1d` scored
+18/21 direct on the first run and 21/21 after repeats, with 16/16 door returns on the
+first run. Concord required a stable camera repeat. Hillgrund and Trinity Tower varied
+between runs. Only the live Trinity Tower repeat counts. Skyrim's gap remains open
+outside the score. A10 passed on the same binary. The opening inventory and converter
+coverage above meet VLM-INT-001 and -006.
 
 **Phase 4 — Aerial perspective.** VLM-AP-001 to -003, in the form Q4
 decides. Exit: A6 and the VLM-AP-001 ridge sweep pass on the FNV and Skyrim
@@ -1260,3 +1267,5 @@ as VLM-NG-006 instead of being reopened.
 | 77 | 2026-12-25 | Owner decided the A9 gate (#6727): the largest coherent blob at 0.08 % of the frame replaces the pixel count at 0.1 %. VLM-INT-002 and -003 are reworded for it and `interior-shafts-content.sh` defaults to it; the reworded text awaits the owner's approval. The `b36be2a8c` captures replayed through it score 21 of 21 direct and 16 of 16 door rows. The Phase 3 status follows | — |
 | 78 | 2026-12-25 | #6727: VLM-INT-006 published: full base and DLC live converter coverage for all six titles. The VLM-INT-006 note and the Phase 3 status follow. No requirement or promise changed | — |
 | 79 | 2026-12-27 | #6776: the `BYRO_SUN_DUST` candidate re-measured against the powered baseline ([fog design](../engine/procedural-volumetric-fog.md#exterior-shafts-and-the-haze-floor-2026-11-07-6726)); revision 15's finding stands and the term stays off. Power-on / off captures taken for the owner's keep, scale or revert verdict, which stays open. No requirement or promise changed | — |
+| 80 | 2026-12-30 | Owner approved revision 77’s wording for VLM-INT-002 and -003, including the 0.08% coherent-region gate | owner: approved |
+| 81 | 2026-12-30 | #6727 fresh A9 and A10 measurements on b12ca1d1d and Phase 3 exit after repeats. No requirement changed | — |

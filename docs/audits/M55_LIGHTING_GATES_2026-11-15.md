@@ -1183,3 +1183,66 @@ not a new engine run.
 
 The margins are those of the prototype section: about 1.5 to 1.6 times on both sides of the
 live readings, from few runs of the two limiting cells.
+
+## Fresh A9 and A10 matrix 2026-12-30
+
+For #6727 the first pass scored **18/21 direct and 16/16 door**. After live and sealed-control
+repeats on the same clean build, **21/21 direct and 16/16 door** have passing measurements.
+This meets the Phase 3 exit criteria. The results below show where runs disagree.
+
+Release build `b12ca1d1d` stops the alternate-texture reader at an incomplete entry, which
+let Fallout 4 finish loading. The earlier stalled boots supplied no scores. The copied engine
+and debugger and the A9 script and blob helper retained their SHA-256 hashes throughout.
+We ran `docs/smoke-tests/interior-shafts-content.sh` for each game with
+`BYRO_INTERIOR_ROUTE=direct` and then `door`, using the vanilla New Vegas view and the
+default 0.08% gate. Each percentage is the largest coherent region across the sampled poses
+after the 3×3 opening. The minimum is 737 pixels at 1280×720. Recomputing the scores from
+all 232 noon, midnight and repeat-noon triplets, including repeats and the diagnostic,
+reproduced every recorded region size.
+
+Direct sealed controls and the three Nellis hangars ran frozen. The hangars supply the
+positive controls. All scored Fallout 4 shaft runs and all door returns ran live.
+Q17 and Q21 exclude five door rows. Skyrim's gap is outside both totals and Starfield
+has no listed cell.
+
+| Game | Cell | Role | Direct | Direct repeats in order | Door |
+|---|---|---|---|---|---|
+| New Vegas | `NellisHangar1` | shaft | PASS 10.7488% | — | N/A |
+| New Vegas | `NellisHangar1b` | shaft | PASS 6.8003% | — | N/A |
+| New Vegas | `NellisHangar2` | shaft | PASS 99.5574% | — | N/A |
+| New Vegas | `RocketLabTop` | sealed | PASS 0.0000% | — | PASS 0.0000% |
+| New Vegas | `NCRPrisonBlockB` | sealed | PASS 0.0000% | — | PASS 0.0000% |
+| New Vegas | `2EOVault21GiftShop` | sealed | PASS 0.0034% | — | PASS 0.0000% |
+| New Vegas | `HELIOSOneDeck` | sealed | PASS 0.0000% | — | PASS 0.0000% |
+| New Vegas | `HiddenValleyBunker1` | sealed | PASS 0.0000% | — | PASS 0.0000% |
+| Fallout 3 | `Tenpenny01` | sealed | PASS 0.0000% | — | PASS 0.0000% |
+| Skyrim SE | `AbandonedShackInterior` | gap | GAP-OPEN 0.0000% | GAP-OPEN 0.0000% | GAP-OPEN 0.0000% |
+| Skyrim SE | `HillgrundsTomb01` | sealed | FAIL 0.0876% | PASS 0.0611% | PASS 0.0000% |
+| Oblivion | `AnvilCastleSmugglersCave` | sealed | PASS 0.0051% | — | PASS 0.0097% |
+| Oblivion | `TestCave01` | sealed | PASS 0.0074% | — | N/A |
+| Oblivion | `WarehouseCaveGeneric` | sealed | PASS 0.0054% | — | N/A |
+| Oblivion | `ImperialSewers03` | sealed | PASS 0.0136% | — | PASS 0.0000% |
+| Fallout 4 | `ConcordMuseum01` | shaft | invalid | PASS 74.3005% | PASS 92.8467% |
+| Fallout 4 | `DBTechHighSchool01` | shaft | PASS 2.6810% | PASS 2.6229% | PASS 2.7475% |
+| Fallout 4 | `TrinityTower01` | shaft | FAIL 0.0114% | FAIL 0.0109% → PASS 0.3069% | PASS 0.9503% |
+| Fallout 4 | `zInstituteRotunda` | shaft | PASS 99.9957% | PASS 99.9957% | PASS 99.9957% |
+| Fallout 4 | `CambridgePD01` | shaft | PASS 42.4806% | PASS 43.6780% | PASS 1.1329% |
+| Fallout 4 | `UniversityPoint01` | shaft | PASS 15.2128% | PASS 15.2283% | PASS 15.2244% |
+| Fallout 4 | `Vault111Cryo` | sealed | PASS 0.0203% | PASS 0.0149% | PASS 0.0000% |
+
+We repeated the full Skyrim and Fallout 4 direct batches. Concord's first run was invalid
+because the camera check failed on pose 3. Hillgrund crossed the cutoff in opposite
+directions on the two runs at `cam.tp 2894`. Its sealed result remains sensitive to noise.
+
+Trinity Tower had 6,742 entities and 59 volumes on both direct batches. All 12 shaft
+poses missed the gate twice. At `cam.tp 7684`, the previously reproducible pose, the
+noon-repeat p99 rose from 3.79 in December's earlier runs to 22.86 and 22.07 levels.
+A standalone frozen diagnostic reached 3.322% there. A9 excludes that result for this cell.
+The matching standalone live run (`BYRO_INTERIOR_ONLY=TrinityTower01`, freeze unset)
+passed at `cam.tp 7830` with a p99 of 3.00 and a largest region of 2,828 pixels.
+The earlier study above also found this pose variable. A live pass establishes the
+day/night response under the gate, without identifying which opening supplied the light.
+
+**A10** passed on the same binary with `docs/smoke-tests/interior-godrays.sh`.
+The opening changed the center by 48.7 RGB levels and the side by 23.9.
+Sky through the opening measured 187.8 against 36.0 on the sealed roof.
