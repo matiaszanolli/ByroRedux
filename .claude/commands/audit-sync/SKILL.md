@@ -43,7 +43,7 @@ Launch one background `general-purpose` agent per `groups.txt` line with `model:
 
 The `meta` group also owns the following, and should check that every shim's description still matches its skill:
 - `_audit-common.md`, `_audit-owners.md`, `_audit-severity.md`, `_audit-validate.sh`, `_audit-route.sh`;
-- the `.agents/skills/source-command-*` shims, which are thin pointers to the canonical command;
+- all Codex wrappers matching `.agents/skills/*/SKILL.md`. Follow each wrapper's reference to its canonical command or shared file under `.claude/commands/` and compare the descriptions.
 - the `.claude/agents/*.md` specialists: they rotted for five months
   because no sync group and no validator glob reached them; 88ea1a2f6
   (#5839) added them to the validator corpus and this group, and their
