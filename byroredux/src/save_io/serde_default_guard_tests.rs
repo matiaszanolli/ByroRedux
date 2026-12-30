@@ -935,7 +935,9 @@ fn saved_type_shape_changes_require_format_major_bump() {
     // #7857 — refreshed WITH a major bump (v161 -> v162): the new saved `StreamStateSnapshots`.
     // #7659 — refreshed WITH a major bump (v162 -> v163): the new saved `ResearchState`.
     // #7664 — refreshed WITH a major bump (v163 -> v164): `QuestAliasInjectionState::taken_quest_objects`.
-    const BASELINE_MAJOR: u16 = 164;
+    // #7844 — refreshed WITH a major bump (v164 -> v165): `ObScriptLedger` gained the required
+    // `known_topics` (Oblivion's known-topics dialogue list).
+    const BASELINE_MAJOR: u16 = 165;
     // #4465 — refreshed WITH a major bump (v24 -> v25). `ReferenceState`
     // gained the required `picked_up` tombstone field (the durable half of
     // the P3 `PickedUp` marker, carried through the registered
@@ -1450,7 +1452,7 @@ fn saved_type_shape_changes_require_format_major_bump() {
     // tagged by variant name, so no earlier save contains either tag and every prior document still decodes
     // — an old save's absence is "no failed attempt", which is exactly right for a save taken before the
     // mechanic existed.
-    const BASELINE_SHAPE_FINGERPRINT: u64 = 0x01ef_be79_d1e0_6373;
+    const BASELINE_SHAPE_FINGERPRINT: u64 = 0x9d6f_6d2b_66ed_65fa;
     // #6715 — refreshed WITHOUT a major bump: `CurrentCellContext` and
     // `CurrentExteriorContext` moved from `cell_loader/transition.rs` to
     // `components/indices.rs`, and each shape string is keyed by its file path.

@@ -17,9 +17,13 @@
 //!   crime-tracking faction.
 //! * **Talked to the player** — *GetTalkedToPC*: "1 if the NPC has ever spoken to the player"; the
 //!   dialogue selection notes the speaker.
+//! * **Known dialogue topics** — *AddTopic*: "adds a topic to the Player's list of known topics.
+//!   Only topics in this list can appear in an NPC's topic list during dialogue" (CS *AddTopic*).
+//!   Oblivion's opening menu is that list (#7844): the command and a spoken INFO's `NAME` "Add
+//!   Topics" row both add to it, and the dialogue topic walk reads it.
 //!
 //! A command whose value nothing in the engine would read back is not stored here: it declines
-//! (*AddTopic*, *ModDisposition*, *SetQuestObject*, *SetItemValue* — no topic gate, disposition
+//! (*ModDisposition*, *SetQuestObject*, *SetItemValue* — no disposition
 //! adjustment ledger, quest-item marker or barter value consumes one) rather than report a no-op as done.
 //! The `Set...` values kept here are only the ones a getter or a system reads back (`obscript_more`'s
 //! `no_reader` lists the commands that decline instead); no form-valued column exists, since none of
@@ -67,6 +71,9 @@ pub struct ObScriptLedger {
     /// Actors that have spoken to the player (`GetTalkedToPC`).
     #[cfg_attr(feature = "save", serde(with = "byroredux_core::stable_form_id::vec"))]
     talked_to_player: BTreeSet<u32>,
+    /// The player's known dialogue topics (Oblivion's topic list, #7844), by topic reference.
+    #[cfg_attr(feature = "save", serde(with = "byroredux_core::stable_form_id::vec"))]
+    known_topics: BTreeSet<u32>,
     /// `Set...` commands' values for their getters, keyed by `(command id, subject reference)`; a
     /// global one uses subject `0`.
     #[cfg_attr(feature = "save", serde(with = "byroredux_core::stable_form_id::map"))]
@@ -122,6 +129,17 @@ impl ObScriptLedger {
 
     pub fn note_talked_to_player(&mut self, actor: u32) {
         self.talked_to_player.insert(actor);
+    }
+
+    /// Whether the player knows dialogue topic `topic` (Oblivion's known-topics list, #7844).
+    pub fn knows_topic(&self, topic: u32) -> bool {
+        self.known_topics.contains(&topic)
+    }
+
+    /// Add `topic` to the player's known-topics list (#7844): an `AddTopic` script call or a
+    /// spoken INFO's `NAME` "Add Topics" row.
+    pub fn add_known_topic(&mut self, topic: u32) {
+        self.known_topics.insert(topic);
     }
 
     /// Note that the player took `count` of `item` by theft.
@@ -259,6 +277,9 @@ mod tests {
         assert!(ledger.talked_to_player(0x20));
         ledger.set_value(0x10d3, 0x40, 1.0);
         assert_eq!((ledger.value(0x10d3, 0x40), ledger.value(0x10d3, 0x41)), (Some(1.0), None));
+        assert!(!ledger.knows_topic(0x70));
+        ledger.add_known_topic(0x70);
+        assert!(ledger.knows_topic(0x70));
         ledger.set_weapon_condition(0x50, 0x60, 150.0);
         assert_eq!(ledger.weapon_condition(0x50, 0x60), 100.0, "clamped");
         assert_eq!(ledger.weapon_condition(0x50, 0x61), 100.0, "untouched weapons are whole");
@@ -276,6 +297,7 @@ mod tests {
         ledger.set_reaction(0x0010_4C5F, 0x0001_B2A4, 1.0);
         ledger.note_friend_hit(0x0010_4E85, 0x14);
         ledger.note_stolen(0x5678, 7);
+        ledger.add_known_topic(0x0000_00C8);
         ledger.jail = Some(JailSentence { exit_marker: 0x0003_8D6A, days: 2.5 });
         let json = serde_json::to_value(&ledger).expect("a populated ledger serializes");
         assert_eq!(serde_json::from_value::<ObScriptLedger>(json).unwrap(), ledger);

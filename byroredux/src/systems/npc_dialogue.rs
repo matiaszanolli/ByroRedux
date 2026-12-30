@@ -3,10 +3,13 @@
 //! The authored NPC→topic edge is `DialRecord::quest_refs` (QSTI on
 //! Oblivion/FO3/FNV, QNAM on Skyrim/FO4/FO76/Starfield): an NPC
 //! "owns" the dialogue topics of every *running* quest whose live alias
-//! bindings name it. This system consumes the player's `ActivateEvent` on
-//! such an NPC, walks that edge, and picks the first INFO the M47.1
-//! evaluator passes — the same `select_info` discipline the SCEN dialogue
-//! path uses, with the activated actor as subject and the player as target.
+//! bindings name it — and, on FO3/FNV and Oblivion, which bind no quest
+//! aliases, every running quest's topics are candidates and each INFO's own
+//! conditions pick the speaker. This system consumes the player's
+//! `ActivateEvent` on such an NPC, walks that edge, and picks the first INFO
+//! the M47.1 evaluator passes — the same `select_info` discipline the SCEN
+//! dialogue path uses, with the activated actor as subject and the player as
+//! target.
 //!
 //! #5037 — which owned topics reach the conversation, per the Creation
 //! Kit's branch model ("Bethesda Tutorial Advanced Dialogue"):
@@ -24,16 +27,16 @@
 //!   form id) stands in as the opening line.
 //! - A topic inside a branch that is not its starting topic, or the start of
 //!   a branch with neither flag, is reached only through a link.
-//! - Oblivion authors no branches and no DIAL flags byte, and its menu is
-//!   the player's *known-topics* list (#5350): topics enter it through an
-//!   INFO's `NAME` "Add Topics" or a script `AddTopic`, while a topic named
-//!   only by an INFO's `TCLT` "Choices" is link-only. The classifier below
-//!   cannot see that set yet, so today every branch-less Oblivion topic
-//!   classifies as a list entry — latent, because Oblivion has no quest
-//!   aliases and so no NPC owns a topic. Oblivion's census: 1,761 of
-//!   Oblivion.esm's 3,184 Topic DIALs are `TCLT` targets and never `NAME`
-//!   targets. When Oblivion ownership is wired, `topic_entry` needs an
-//!   Oblivion arm returning `LinkOnly` for those.
+//! - Oblivion authors no branches and no DIAL flags byte. Its menu is the
+//!   player's *known-topics* list (#7844, CS *AddTopic* / *Category:Dialogue*):
+//!   a topic enters the saved set through an INFO's `NAME` "Add Topics" row or
+//!   a script `AddTopic`, and a topic named only by an INFO's `TCLT` "Choices"
+//!   is link-only until it is learned. Oblivion has no quest aliases, so every
+//!   running quest's topics are candidates and the INFO conditions pick the
+//!   speaker (the FO3/FNV ownership rule); the conversation opens on `GREETING`
+//!   and the menu is the known topics that pass for this NPC. Oblivion's
+//!   census: 582 of Oblivion.esm's 3,184 Topic DIALs are `NAME` targets, 1,761
+//!   are `TCLT`-only.
 //!   FO3/FNV author no branches either, but their DIAL `DATA` carries a
 //!   flags byte (#5224): only the `Top-level` (0x02) topics are list
 //!   entries — 844 of Fallout3.esm's 5,130 Topic DIALs — and the rest are
@@ -55,6 +58,7 @@
 
 use byroredux_core::ecs::components::Dead;
 use byroredux_core::ecs::{Component, EntityId, SparseSetStorage, World};
+use byroredux_plugin::esm::reader::GameKind;
 use byroredux_plugin::esm::records::{DialRecord, DialogueCategory, EsmIndex, InfoRecord};
 use byroredux_plugin::esm::records::script_instance::ScriptInstanceData;
 use byroredux_scripting::{
@@ -119,14 +123,14 @@ pub(crate) use byroredux_scripting::DialogueSurfaceState;
 
 /// The quests whose topics `npc` can offer. Skyrim and later bind a speaker to
 /// a quest through its aliases: the running quests whose alias bindings name
-/// the NPC. FO3 / FNV quests bind no aliases; a topic's own INFO conditions
-/// (`GetIsID`, faction, ...) pick its speaker, so every running quest's topics
-/// are candidates and the INFO gate decides. Top-level topics are "the list of
-/// default topics; the ones that come up when an info isn't linked to anything
-/// in particular" (GECK *Category:Dialogue*). Oblivion keeps the alias path
-/// until its known-topic set (`AddTopic`) is modelled (#5350).
+/// the NPC. FO3 / FNV and Oblivion quests bind no aliases; a topic's own INFO
+/// conditions (`GetIsID`, faction, ...) pick its speaker, so every running
+/// quest's topics are candidates and the INFO gate decides. On FO3 / FNV the
+/// list is the Top-level topics ("the list of default topics; the ones that
+/// come up when an info isn't linked to anything in particular", GECK
+/// *Category:Dialogue*); on Oblivion it is the player's known topics (#7844).
 fn npc_topic_quests(world: &World, index: &EsmIndex, npc: EntityId) -> Vec<byroredux_scripting::QuestFormId> {
-    if index.game != byroredux_plugin::esm::reader::GameKind::Fallout3NV {
+    if !matches!(index.game, GameKind::Fallout3NV | GameKind::Oblivion) {
         return running_quests_binding_entity(world, npc);
     }
     let Some(stages) = world.try_resource::<byroredux_scripting::quest_stages::QuestStageState>() else {
@@ -166,22 +170,51 @@ enum TopicEntry {
     /// A Blocking branch's starting topic: pre-empts the list when it passes.
     Blocking,
     /// A list entry: a Top-Level branch's starting topic, or a topic with no
-    /// branch (Oblivion, or a branch the loaded plugins do not define). On
-    /// FO3/FNV a branch-less topic is only a list entry when its DIAL
-    /// `DATA` flags carry `Top-level` (#5224). On Oblivion this is a
-    /// placeholder, not the rule: the real opening list is the known-topic
-    /// set (`NAME` / `AddTopic`), which this classifier does not model
-    /// yet (#5350).
+    /// branch (a branch the loaded plugins do not define). On FO3/FNV a
+    /// branch-less topic is only a list entry when its DIAL `DATA` flags carry
+    /// `Top-level` (#5224). On Oblivion the list is the player's known-topics
+    /// set (#7844): a branch-less topic is a list entry only once the player
+    /// knows it (`player_knows_topic`).
     TopLevel,
     /// Reached only through another INFO's `TCLT` link.
     LinkOnly,
 }
 
-fn topic_entry(index: &EsmIndex, record: &DialRecord) -> TopicEntry {
+/// Whether the loaded game is Oblivion, whose dialogue menu is the player's known-topics list
+/// (#7844). Reads the loaded index's game; a world with no index is not Oblivion.
+fn is_oblivion(world: &World) -> bool {
+    world
+        .try_resource::<LoadedCellIndex>()
+        .is_some_and(|index| index.0.game == GameKind::Oblivion)
+}
+
+/// Whether the player knows `topic` for Oblivion's opening list (#7844): the
+/// saved `ObScriptLedger` known-topics set, plus the topics `added` by the line
+/// being spoken. `added` is that line's `NAME` "Add Topics" row, whose topics
+/// join the set as the line is spoken, so the list laid out beside it already
+/// has them.
+fn player_knows_topic(world: &World, topic: u32, added: &[u32]) -> bool {
+    added.contains(&topic)
+        || world
+            .try_resource::<byroredux_scripting::obscript_ledger::ObScriptLedger>()
+            .is_some_and(|ledger| ledger.knows_topic(topic))
+}
+
+fn topic_entry(index: &EsmIndex, record: &DialRecord, player_knows: bool) -> TopicEntry {
     let Some(branch) = record
         .branch
         .and_then(|branch| index.dialogue_branches.get(&branch))
     else {
+        // #7844 — Oblivion authors no branch and no flags byte: the opening list
+        // is the player's known-topics set, and an unknown topic is reachable
+        // only through a `TCLT` link.
+        if index.game == GameKind::Oblivion {
+            return if player_knows {
+                TopicEntry::TopLevel
+            } else {
+                TopicEntry::LinkOnly
+            };
+        }
         // #5224 — a Fallout-era topic whose `DATA` flags lack `Top-level`
         // is choice-only: never an opening entry. `None` (any other game,
         // or no `DATA` authored) keeps the pre-#5224 shape.
@@ -202,7 +235,9 @@ fn topic_entry(index: &EsmIndex, record: &DialRecord) -> TopicEntry {
 }
 
 /// The NPC's topic list outside a blocking branch: every owned Top-Level
-/// entry with an INFO that passes for this NPC.
+/// entry with an INFO that passes for this NPC. `added` is the `NAME` "Add
+/// Topics" row of the line being spoken (Oblivion only, #7844), whose topics
+/// count as known for the list that follows it.
 fn top_level_menu<'a>(
     index: &'a EsmIndex,
     owned: &[&'a DialRecord],
@@ -210,11 +245,14 @@ fn top_level_menu<'a>(
     npc: EntityId,
     player: EntityId,
     selected: Option<(&'a DialRecord, &'a InfoRecord)>,
+    added: &[u32],
 ) -> Vec<(&'a DialRecord, &'a InfoRecord)> {
     let mut menu: Vec<_> = owned
         .iter()
         .copied()
-        .filter(|record| topic_entry(index, record) == TopicEntry::TopLevel)
+        .filter(|record| {
+            topic_entry(index, record, player_knows_topic(world, record.form_id, added)) == TopicEntry::TopLevel
+        })
         .filter_map(|record| {
             let info = selected
                 .filter(|(selected_record, _)| selected_record.form_id == record.form_id)
@@ -294,6 +332,21 @@ fn select_on_topic<'a>(
     let linked = linked_menu(index, info, world, npc, player);
     let choices = !linked.is_empty();
     let single = [(record, info)];
+    // #7844 — on Oblivion the list after a spoken line is the player's known topics, and the
+    // line's own `NAME` "Add Topics" row joins that set as it is spoken (CS *Category:Editing
+    // Dialogue*): lay the list out with the row's topics already in it, so what the line teaches
+    // is clickable right after it.
+    let oblivion_menu;
+    let fallback_menu: &[(&'a DialRecord, &'a InfoRecord)] =
+        if !choices && index.game == GameKind::Oblivion {
+            let owned_quests = npc_topic_quests(world, index, npc);
+            let owned = owned_topic_records(index, &owned_quests);
+            oblivion_menu =
+                top_level_menu(index, &owned, world, npc, player, Some((record, info)), &info.added_topics);
+            &oblivion_menu
+        } else {
+            fallback_menu
+        };
     let menu: &[(&DialRecord, &InfoRecord)] = if !linked.is_empty() {
         &linked
     } else if !fallback_menu.is_empty() {
@@ -369,7 +422,7 @@ fn open_conversation<'a>(
     player: EntityId,
 ) -> Option<(NpcDialogueTopic, &'a DialRecord)> {
     let blocking = owned.iter().copied().find_map(|record| {
-        (topic_entry(index, record) == TopicEntry::Blocking)
+        (topic_entry(index, record, player_knows_topic(world, record.form_id, &[])) == TopicEntry::Blocking)
             .then(|| select_first_info(record, world, Some(npc), Some(player)))
             .flatten()
             .map(|info| (record, info))
@@ -379,10 +432,11 @@ fn open_conversation<'a>(
         // normal topics.
         return select_on_topic(index, record, info, world, npc, player, &[]);
     }
-    let menu = top_level_menu(index, owned, world, npc, player, None);
-    // FO3 / FNV open on GREETING — the NPC's first line — followed by its
-    // choices or, when it links nowhere, the default Top-level topics.
-    if index.game == byroredux_plugin::esm::reader::GameKind::Fallout3NV
+    let menu = top_level_menu(index, owned, world, npc, player, None, &[]);
+    // FO3 / FNV and Oblivion open on GREETING — the NPC's first line —
+    // followed by its choices or, when it links nowhere, the NPC's default
+    // topic list (FO3 / FNV Top-level, Oblivion's known topics).
+    if matches!(index.game, GameKind::Fallout3NV | GameKind::Oblivion)
         && let Some((greeting, info)) = generic_greeting_record(index).and_then(|greeting| {
             select_first_info(greeting, world, Some(npc), Some(player)).map(|info| (greeting, info))
         }) {
@@ -407,6 +461,19 @@ fn apply_selection(world: &World, npc: EntityId, topic: NpcDialogueTopic, record
         && let Some(mut ledger) = world.try_resource_mut::<byroredux_scripting::obscript_ledger::ObScriptLedger>() {
             ledger.note_talked_to_player(form);
         }
+    // #7844 — a spoken line's `NAME` "Add Topics" row joins the player's known-topics list as the
+    // line is spoken (CS *Category:Editing Dialogue*), which Oblivion's dialogue menu reads.
+    if is_oblivion(world)
+        && let Some(info) = record.infos.iter().find(|info| info.form_id == topic.info_form_id)
+        && !info.added_topics.is_empty()
+        && let Some(mut ledger) = world.try_resource_mut::<byroredux_scripting::obscript_ledger::ObScriptLedger>()
+    {
+        for &added in &info.added_topics {
+            if added != 0 {
+                ledger.add_known_topic(added);
+            }
+        }
+    }
     // The outgoing line ends before the new one begins (vanilla's OnEnd
     // ordering). One live selection (#5038) means every existing stamp IS
     // the outgoing line.
@@ -698,7 +765,7 @@ pub(crate) fn forcegreet_open(world: &World, npc: EntityId, topic: Option<u32>) 
     // NPC's default topics — the same list an activation opens with.
     let owned_quests = npc_topic_quests(world, &index, npc);
     let owned = owned_topic_records(&index, &owned_quests);
-    let menu = top_level_menu(&index, &owned, world, npc, player, Some((record, info)));
+    let menu = top_level_menu(&index, &owned, world, npc, player, Some((record, info)), &[]);
     let Some((selected, record)) = select_on_topic(&index, record, info, world, npc, player, &menu)
     else {
         return false;
@@ -1094,8 +1161,8 @@ pub(crate) fn select_topic_by_form_id(
         .and_then(|info_form_id| record.infos.iter().find(|info| info.form_id == info_form_id));
     // A topic is selectable when one of the NPC's topic quests owns it
     // ([`npc_topic_quests`]: alias-bound on Skyrim+, every running quest on
-    // FO3 / FNV), or when the open menu offers it (the spoken line's `TCLT`
-    // links, the only route on Oblivion until #5350).
+    // FO3 / FNV and Oblivion), or when the open menu offers it (the spoken
+    // line's `TCLT` links, and the route on every game from a menu entry).
     let owned_quests = npc_topic_quests(world, &index, npc);
     let owned = owned_topic_records(&index, &owned_quests);
     if offered.is_none() && !owned.iter().any(|owned| owned.form_id == topic_form_id) {
@@ -1113,7 +1180,7 @@ pub(crate) fn select_topic_by_form_id(
             "no INFO on topic {topic_form_id:08X} passes its conditions right now"
         ));
     };
-    let menu = top_level_menu(&index, &owned, world, npc, player, Some((record, info)));
+    let menu = top_level_menu(&index, &owned, world, npc, player, Some((record, info)), &[]);
     let Some((topic, record)) = select_on_topic(&index, record, info, world, npc, player, &menu)
     else {
         return Err(format!(
@@ -1491,7 +1558,7 @@ mod tests {
         let npc = world.spawn();
         let player = world.spawn();
 
-        let menu = top_level_menu(&index, &owned, &world, npc, player, None);
+        let menu = top_level_menu(&index, &owned, &world, npc, player, None, &[]);
         let (selected_record, selected_info) = menu
             .first()
             .copied()
@@ -2449,6 +2516,150 @@ mod tests {
         assert!(selected(&world, eltrys).is_some(), "awake: talks");
     }
 
+    // ── #7844 — Oblivion's known-topics list ───────────────────────────
+
+    const OBLIVION_GREETING: u32 = 0x0000_00C8;
+    const OBLIVION_INFO_GREETING: u32 = 0x21_0001;
+    const OBLIVION_TOPIC_RUMORS: u32 = 0x21_0010;
+    const OBLIVION_INFO_RUMORS: u32 = 0x21_0011;
+    const OBLIVION_TOPIC_PERSUASION: u32 = 0x21_0020;
+    const OBLIVION_INFO_PERSUASION: u32 = 0x21_0021;
+    const OBLIVION_OTHER_BASE: u32 = 0x20_0002;
+
+    fn oblivion_info(form_id: u32, text: &str) -> InfoRecord {
+        InfoRecord { form_id, quest: QUEST, response_text: text.to_string(), ..Default::default() }
+    }
+
+    /// An Oblivion world: the running fixture quest, a GREETING topic, a "Rumors" topic learned
+    /// only through a `NAME` "Add Topics" row (or script) and a speaker-locked topic named only by
+    /// a `TCLT` link, plus a second NPC whose base the locked INFO does not name. `greeting`
+    /// shapes the GREETING line's `added_topics` / `topic_links`.
+    fn oblivion_dialogue_world(greeting: impl FnOnce(&mut InfoRecord)) -> (World, EntityId, EntityId, EntityId) {
+        let mut world = World::new();
+        byroredux_scripting::story_manager::register(&mut world);
+        world.register::<ActivateEvent>();
+        world.register::<NpcDialogueTopic>();
+        world.register::<SceneAliasCandidate>();
+        world.register::<Dead>();
+        world.insert_resource(DialogueRegistry::default());
+        world.insert_resource(DialogueSurfaceState::default());
+        world.insert_resource(byroredux_scripting::obscript_ledger::ObScriptLedger::default());
+        let player = spawn_player(&mut world);
+        let npc = spawn_actor(&mut world, SPEAKER_REF, SPEAKER_BASE);
+        let other = spawn_actor(&mut world, OTHER_REF, OBLIVION_OTHER_BASE);
+        start_quest(&mut world);
+        let mut greeting_info = oblivion_info(OBLIVION_INFO_GREETING, "Hello there.");
+        greeting(&mut greeting_info);
+        let mut persuasion = oblivion_info(OBLIVION_INFO_PERSUASION, "I can be persuaded.");
+        // Oblivion has no quest aliases: the INFO's own ANAM/conditions decide the speaker.
+        persuasion.actor_form_id = SPEAKER_BASE;
+        let mut index = EsmIndex { game: GameKind::Oblivion, ..Default::default() };
+        index.dialogues.insert(
+            OBLIVION_GREETING,
+            DialRecord {
+                form_id: OBLIVION_GREETING,
+                editor_id: "GREETING".to_string(),
+                quest_refs: vec![QUEST],
+                infos: vec![greeting_info],
+                ..Default::default()
+            },
+        );
+        index.dialogues.insert(
+            OBLIVION_TOPIC_RUMORS,
+            DialRecord {
+                form_id: OBLIVION_TOPIC_RUMORS,
+                editor_id: "Rumors".to_string(),
+                full_name: "Rumors".to_string(),
+                quest_refs: vec![QUEST],
+                infos: vec![oblivion_info(OBLIVION_INFO_RUMORS, "They say the ruin is haunted.")],
+                ..Default::default()
+            },
+        );
+        index.dialogues.insert(
+            OBLIVION_TOPIC_PERSUASION,
+            DialRecord {
+                form_id: OBLIVION_TOPIC_PERSUASION,
+                editor_id: "Persuasion".to_string(),
+                full_name: "Persuasion".to_string(),
+                quest_refs: vec![QUEST],
+                infos: vec![persuasion],
+                ..Default::default()
+            },
+        );
+        world.insert_resource(LoadedCellIndex(Arc::new(index)));
+        (world, player, npc, other)
+    }
+
+    /// #7844 — Oblivion's menu is the player's known-topics list: a branch-less topic is a list
+    /// entry only once known (an `AddTopic` script command or a spoken INFO's `NAME` row). Every
+    /// running quest's topics are candidates and each INFO's own conditions pick the speaker, so
+    /// the greeting's `NAME` row makes Rumors clickable right after the line and the other NPC,
+    /// whose base the speaker-locked INFO does not name, is not offered Persuasion.
+    #[test]
+    fn an_oblivion_topic_is_listed_only_when_known_and_one_of_its_infos_passes_for_the_speaker() {
+        let (mut world, player, npc, other) =
+            oblivion_dialogue_world(|info| info.added_topics = vec![OBLIVION_TOPIC_RUMORS]);
+        {
+            let index = world.resource::<LoadedCellIndex>().0.clone();
+            let record = index.dialogues.get(&OBLIVION_TOPIC_RUMORS).unwrap();
+            assert_eq!(topic_entry(&index, record, false), TopicEntry::LinkOnly, "unknown: link-only");
+            assert_eq!(topic_entry(&index, record, true), TopicEntry::TopLevel, "known: a list entry");
+        }
+        // Learn the speaker-locked topic by script (`AddTopic`, #7844).
+        world
+            .resource_mut::<byroredux_scripting::obscript_ledger::ObScriptLedger>()
+            .add_known_topic(OBLIVION_TOPIC_PERSUASION);
+
+        world.insert(npc, ActivateEvent { activator: player });
+        npc_dialogue_selection_system(&world);
+
+        let topic = selected(&world, npc).expect("the greeting opens");
+        assert_eq!((topic.topic_form_id, topic.info_form_id), (OBLIVION_GREETING, OBLIVION_INFO_GREETING));
+        assert_eq!(
+            topic.topics.iter().map(|entry| entry.topic_form_id).collect::<Vec<_>>(),
+            vec![OBLIVION_TOPIC_RUMORS, OBLIVION_TOPIC_PERSUASION],
+            "the known topics with a passing INFO for this speaker, Rumors already learned by the line"
+        );
+        assert!(
+            world.resource::<byroredux_scripting::obscript_ledger::ObScriptLedger>().knows_topic(OBLIVION_TOPIC_RUMORS),
+            "the greeting's NAME row adds Rumors to the known-topics list"
+        );
+        // The learned topic is clickable and speaks its line.
+        select_topic_by_form_id(&world, npc, OBLIVION_TOPIC_RUMORS).expect("the learned topic is selectable");
+        let topic = selected(&world, npc).expect("selection applied");
+        assert_eq!((topic.topic_form_id, topic.info_form_id), (OBLIVION_TOPIC_RUMORS, OBLIVION_INFO_RUMORS));
+
+        // The other NPC: the locked INFO's ANAM names the first NPC's base, so Persuasion has no
+        // passing INFO for this speaker and the menu holds only Rumors.
+        world.insert(other, ActivateEvent { activator: player });
+        npc_dialogue_selection_system(&world);
+        let topic = selected(&world, other).expect("a second Oblivion NPC opens on the greeting");
+        assert_eq!(
+            topic.topics.iter().map(|entry| entry.topic_form_id).collect::<Vec<_>>(),
+            vec![OBLIVION_TOPIC_RUMORS],
+            "the INFO's own conditions decide the speaker: Persuasion is not listed for this NPC"
+        );
+    }
+
+    /// #7844 — an Oblivion `TCLT` "Choices" topic is reached through its link without being in
+    /// the known-topics list; the list the spoken line leaves is the choices, not the known menu.
+    #[test]
+    fn an_oblivion_tclt_choice_is_reachable_without_being_a_known_topic() {
+        let (mut world, player, npc, _other) =
+            oblivion_dialogue_world(|info| info.topic_links = vec![OBLIVION_TOPIC_PERSUASION]);
+        world.insert(npc, ActivateEvent { activator: player });
+        npc_dialogue_selection_system(&world);
+        let topic = selected(&world, npc).expect("the greeting opens");
+        assert!(topic.choices, "the list is the line's TCLT choices");
+        assert_eq!(
+            topic.topics.iter().map(|entry| entry.topic_form_id).collect::<Vec<_>>(),
+            vec![OBLIVION_TOPIC_PERSUASION]
+        );
+        let ledger = world.resource::<byroredux_scripting::obscript_ledger::ObScriptLedger>();
+        assert!(!ledger.knows_topic(OBLIVION_TOPIC_PERSUASION), "the link does not teach the topic");
+        assert!(!ledger.knows_topic(OBLIVION_TOPIC_RUMORS), "nor is Rumors known");
+    }
+
     /// #5224 — a branch-less FO3/FNV topic is a list entry only when its
     /// DIAL `DATA` flags carry `Top-level` (0x02); the choice-only rest
     /// are reached through a link. Unknown flags (`None` — other games,
@@ -2461,9 +2672,9 @@ mod tests {
         let mut top = fixture_topic();
         top.data_flags = Some(0x02);
         let unknown = fixture_topic();
-        assert_eq!(topic_entry(&index, &choice_only), TopicEntry::LinkOnly);
-        assert_eq!(topic_entry(&index, &top), TopicEntry::TopLevel);
-        assert_eq!(topic_entry(&index, &unknown), TopicEntry::TopLevel);
+        assert_eq!(topic_entry(&index, &choice_only, false), TopicEntry::LinkOnly);
+        assert_eq!(topic_entry(&index, &top, false), TopicEntry::TopLevel);
+        assert_eq!(topic_entry(&index, &unknown, false), TopicEntry::TopLevel);
     }
 
     /// #5037 fixture: MS01's real shape in miniature. A blocking branch

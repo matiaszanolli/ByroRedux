@@ -1226,8 +1226,9 @@ SCTX frontend (`ScriptSource::Obscript` placeholder).
   `ShowBarterMenu` is an `EFFECT_COMMANDS` row (0x1173, a discount outside -100..=100 declines) raising
   `PendingBarterMenu` (`edf8ad551`; the barter runtime is `/audit-gameplay`'s).
 - **Ledger honesty** (#6190 `7e867cf47`): a command whose value no system, gate or UI reads back declines instead of
-  storing it in the saved `ObScriptLedger` and reporting done (`AddTopic`, `ModDisposition`, `SetQuestObject`,
-  `SetItemValue` were removed; `GetTalkedToPC` is written by `apply_selection`). The form column broke it for ~40 `Set...` rows (`SetCombatStyle`, `SetCellOwnership`, `SetHardcore`, `SetForceRun` ...): each now points at the one `obscript_more::no_reader` handler, which declines (the command-table census stays intact), and the ledger lost its `forms` column (`FORMAT_MAJOR` 143, #7309 `ed8c4c968`) — a new `Set...` row that stores a value must name its reader or take `no_reader`. Mod-supplied accumulators saturate
+  storing it in the saved `ObScriptLedger` and reporting done (`ModDisposition`, `SetQuestObject`,
+  `SetItemValue` were removed; `GetTalkedToPC` is written by `apply_selection`; `AddTopic` runs on Oblivion since
+  #7844, where Oblivion's known-topics dialogue list reads its `known_topics` set, and still declines on FO3/FNV). The form column broke it for ~40 `Set...` rows (`SetCombatStyle`, `SetCellOwnership`, `SetHardcore`, `SetForceRun` ...): each now points at the one `obscript_more::no_reader` handler, which declines (the command-table census stays intact), and the ledger lost its `forms` column (`FORMAT_MAJOR` 143, #7309 `ed8c4c968`) — a new `Set...` row that stores a value must name its reader or take `no_reader`. Mod-supplied accumulators saturate
   (`ModCrimeGold`/`ModDisposition`, #6187 `50e743a56`). The compiled and source `If`/`ElseIf`/`Else` line forms share one
   `parse_conditional` recursion that enforces `MAX_LEGACY_OBSCRIPT_NESTING` once (#6159 `3c553b7ca`). Same rule since 2026-11: `SendTrespassAlarm` declines
 until trespass is routed into the crime runtime (#6511 `baa93fe87`); Oblivion's caller-scoped `GetCrimeGold` / `SetCrimeGold` /

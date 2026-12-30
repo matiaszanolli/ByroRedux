@@ -760,7 +760,10 @@ pub const FORMAT_MAGIC: &[u8; 8] = b"BYRSAVE\0";
 ///
 /// v163 -> v164 (#7664): `QuestAliasInjectionState` gained the required `taken_quest_objects`, the quest objects
 /// the player picked up (stable FormIDs). A v163 save cannot tell them from ordinary copies.
-pub const FORMAT_MAJOR: u16 = 164;
+///
+/// v164 -> v165 (#7844): `ObScriptLedger` gained the required `known_topics` (Oblivion's known-topics list:
+/// `AddTopic` and a spoken INFO's `NAME` "Add Topics" row), so a v164 ledger no longer decodes.
+pub const FORMAT_MAJOR: u16 = 165;
 /// Additive-format version. Bumped when fields are added compatibly.
 pub const FORMAT_MINOR: u16 = 0;
 

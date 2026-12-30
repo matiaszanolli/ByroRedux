@@ -34,6 +34,12 @@ complete than the roadmap's one-liner credit:
   `select_info` in `crates/scripting/src/dialogue.rs`), UI re-selection
   door, refusals, the native dialogue page (debug-UI) with its
   open-once cue, and OnBegin/OnEnd `TIF_` fragment dispatch (#5152).
+- **Oblivion's known-topics list** (#7844): Oblivion has no branches, no DIAL
+  flags byte and no quest aliases. `open_conversation` opens on `GREETING` and
+  the menu is the player's known topics (`ObScriptLedger::known_topics`, filled
+  by `AddTopic` and by a spoken INFO's `NAME` "Add Topics" row), every running
+  quest's topics candidates with the INFO conditions picking the speaker; a
+  `TCLT`-only topic is link-only until it is learned.
 - **Parse side is deep**: typed `InfoDataHeader` (Goodbye / Random /
   SayOnce bits, #4469/#5295), response segments with emotion +
   per-segment text (#3616), `ConversationTree` PNAM chains + TCLT

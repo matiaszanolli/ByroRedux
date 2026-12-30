@@ -449,10 +449,20 @@ fn cmd_1055(world: &World, _fallout: bool, _cmd: u16, args: &[ObScriptValue], _c
     }
 }
 
-// GECK *AddTopic* declines: the topic list is built from the topics' own conditions when a
-// conversation opens, and nothing gates a topic on the player's "known topics".
-fn add_topic(_world: &World, _fallout: bool, _cmd: u16, _args: &[ObScriptValue], _ctx: &Context) -> Action {
-    Action::Declined
+// CS *AddTopic <topic>*: "adds a topic to the Player's list of known topics. Only topics in this
+// list can appear in an NPC's topic list during dialogue." Oblivion's opening menu is that list
+// (#7844, read by `npc_dialogue`). Fallout 3 / New Vegas list their topics from the DIAL
+// `Top-level` bit instead, so the known set has no reader there and the command keeps declining
+// (#6190) rather than store a value nothing consults. A missing or null topic declines too.
+fn add_topic(world: &World, fallout: bool, _cmd: u16, args: &[ObScriptValue], _ctx: &Context) -> Action {
+    if fallout {
+        return Action::Declined;
+    }
+    let Some(topic) = form_arg(args, 0) else { return Action::Declined };
+    if ledger_mut(world, |ledger| ledger.add_known_topic(topic)).is_none() {
+        return Action::Declined;
+    }
+    done(format!("AddTopic {topic:08X}"))
 }
 
 // GECK *GetPlayerControlsDisabled [movement pipboy fighting pov looking rollover sneaking]*: 1 when

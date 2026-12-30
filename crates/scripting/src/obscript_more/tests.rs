@@ -287,12 +287,22 @@ fn fallout_enemy_of_faction_flag_and_its_clear() {
 
 #[test]
 fn state_nothing_reads_back_declines_instead_of_reporting_done() {
-    // AddTopic / ModDisposition / SetQuestObject / SetItemValue have no consumer in the engine; the
+    // ModDisposition / SetQuestObject / SetItemValue have no consumer in the engine; the
     // decline-on-unmodeled rule keeps them from reporting a stored no-op as handled.
     let (fnv_world, ..) = world(GameKind::Fallout3NV);
     let c = ctx(Some(ACTOR));
-    assert_eq!(run(&fnv_world, 0x1058, &refs(&[0x0005_0001]), &c), Action::Declined, "AddTopic");
     let (oblivion_world, ..) = world(GameKind::Oblivion);
+    // #7844 — AddTopic runs on Oblivion: it fills the known-topics list Oblivion's dialogue menu
+    // reads. Fallout 3 / New Vegas list from the DIAL Top-level bit, so the set has no reader
+    // there and the command keeps declining.
+    assert_eq!(run(&fnv_world, 0x1058, &refs(&[0x0005_0001]), &c), Action::Declined, "AddTopic on Fallout");
+    let added = run(&oblivion_world, 0x1058, &refs(&[0x0005_0001]), &c);
+    assert!(is_done(&added), "AddTopic on Oblivion: {added:?}");
+    assert!(
+        oblivion_world.try_resource::<ObScriptLedger>().unwrap().knows_topic(0x0005_0001),
+        "the topic joins the known-topics list"
+    );
+    assert_eq!(run(&oblivion_world, 0x1058, &[], &c), Action::Declined, "AddTopic with no topic");
     assert_eq!(run(&oblivion_world, 0x1053, &nums(&[5.0]), &c), Action::Declined, "ModDisposition");
     assert_eq!(
         run(&fnv_world, 0x110d, &[ObScriptValue::Ref(ITEM), ObScriptValue::Num(1.0)], &c),
