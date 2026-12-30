@@ -256,6 +256,45 @@ fn vanilla_fnv_chem_resistant_halves_the_addiction_chance() {
     }
 }
 
+/// #8140 on the real records: the unarmed special moves' flag hooks compose from their vanilla perks —
+/// Paralyzing Palm on both masters, and New Vegas's four learned moves (Legion Assault, Ranger Takedown,
+/// Scribe Counter, Khan Trick's two lateral variants).
+#[test]
+#[ignore = "needs FalloutNV.esm and Fallout3.esm on disk"]
+fn vanilla_unarmed_special_moves_compose_from_their_perks() {
+    use byroredux_scripting::perk_entry_points::{
+        compose_paralyzing_palm, compose_unarmed_special_move, UnarmedSpecialMove,
+    };
+    for (master, dir) in [("Fallout3.esm", test_paths::fo3_data_dir()), ("FalloutNV.esm", test_paths::fnv_data_dir())] {
+        let Some(index) = master_index(dir.join(master)) else {
+            common::require_or_skip(master, &dir.join(master).display());
+            continue;
+        };
+        let paralyzing = perk_id(&index, "ParalyzingPalm");
+        let (world, actor) = actor_with(&index, &[(paralyzing, 1)]);
+        assert!(compose_paralyzing_palm(&world, actor), "{master}: ParalyzingPalm");
+        let (bare, actor) = actor_with(&index, &[]);
+        assert!(!compose_paralyzing_palm(&bare, actor), "{master}: without ParalyzingPalm");
+
+        if master == "FalloutNV.esm" {
+            for (name, moves) in [
+                ("LegionAssault", &[UnarmedSpecialMove::ForwardPowerAttack][..]),
+                ("RangerTakedown", &[UnarmedSpecialMove::BackPowerAttack][..]),
+                ("ScribeCounter", &[UnarmedSpecialMove::CounterAttack][..]),
+                ("KhanTrick", &[UnarmedSpecialMove::LeftPowerAttack, UnarmedSpecialMove::RightPowerAttack][..]),
+            ] {
+                let perk = perk_id(&index, name);
+                let (world, actor) = actor_with(&index, &[(perk, 1)]);
+                for &move_ in moves {
+                    assert!(compose_unarmed_special_move(&world, actor, move_, None), "{master}: {name} grants {}", move_.name());
+                }
+                let (bare, actor) = actor_with(&index, &[]);
+                assert!(!compose_unarmed_special_move(&bare, actor, moves[0], None), "{master}: {name} is not held");
+            }
+        }
+    }
+}
+
 /// PERK-SUB-002 on the real records: each perk does what its description says, with the real weapons.
 #[test]
 #[ignore = "needs FalloutNV.esm on disk"]
@@ -641,9 +680,9 @@ struct HookMetrics {
 /// is Consumed and has no row here fails the measurement rather than being guessed at.
 fn supplied_tabs(dialect: PerkEntryPointDialect, hook: u8) -> usize {
     match (dialect, hook) {
-        (PerkEntryPointDialect::Fallout3NV, 9 | 10 | 20 | 22 | 23 | 25 | 31 | 32 | 33 | 42 | 44 | 55) => 0,
+        (PerkEntryPointDialect::Fallout3NV, 9 | 10 | 20 | 22 | 23 | 25 | 29 | 31 | 32 | 33 | 42 | 44 | 55 | 61 | 65 | 66) => 0,
         (PerkEntryPointDialect::Fallout3NV, 4 | 21 | 27 | 39 | 40 | 43) => 1,
-        (PerkEntryPointDialect::Fallout3NV, 0 | 2 | 8 | 35 | 56 | 58) => 2,
+        (PerkEntryPointDialect::Fallout3NV, 0 | 2 | 8 | 35 | 56 | 58 | 62 | 64) => 2,
         (PerkEntryPointDialect::Skyrim, 10 | 15) => 0,
         (PerkEntryPointDialect::Skyrim, 8 | 9 | 14 | 47 | 48 | 57 | 60 | 76) => 1,
         (PerkEntryPointDialect::Skyrim, 0 | 18 | 35) => 2,
@@ -711,8 +750,8 @@ fn hook_metrics(index: &EsmIndex) -> HookMetrics {
 #[ignore = "needs Fallout3.esm, FalloutNV.esm and Skyrim.esm on disk"]
 fn vanilla_hook_coverage_and_fireability() {
     let games = [
-        ("Fallout3.esm", test_paths::fo3_data_dir(), (35, 42, 30, 20, 22)),
-        ("FalloutNV.esm", test_paths::fnv_data_dir(), (99, 143, 92, 53, 53)),
+        ("Fallout3.esm", test_paths::fo3_data_dir(), (36, 42, 31, 20, 22)),
+        ("FalloutNV.esm", test_paths::fnv_data_dir(), (105, 143, 98, 53, 53)),
         ("Skyrim.esm", test_paths::skyrim_se_data_dir(), (123, 449, 114, 10, 66)),
     ];
     let mut wrong = Vec::new();

@@ -1071,7 +1071,8 @@ pub struct MgefRecord {
 
 /// #4415 — a magic effect's archetype, the canonical subset the runtime
 /// applies (xEdit `wbDefinitions{FO3,FNV,TES5,FO4}.pas` MGEF DATA
-/// archetype enum; FO3/FNV have only Value Modifier of these four).
+/// archetype enum; FO3/FNV and later all number Value Modifier 0 and
+/// Paralysis 24).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MagicArchetype {
     /// Modifies one actor value by the effect magnitude.
@@ -1083,6 +1084,9 @@ pub enum MagicArchetype {
     DualValueModifier,
     /// Skyrim/FO4 — damages the target's value and restores the caster's.
     Absorb,
+    /// GECK *Base Effect* #24: sets the target's `Paralysis` actor value to 1 (the effect's own
+    /// primary actor value) and clears it when the Recover effect ends.
+    Paralysis,
     /// Any other archetype, by its raw per-game value.
     Other(u32),
 }
@@ -1175,6 +1179,8 @@ mod mgef_data {
     pub const ARCHETYPE_VALUE_MODIFIER: u32 = 0;
     pub const ARCHETYPE_ABSORB: u32 = 4;
     pub const ARCHETYPE_DUAL_VALUE_MODIFIER: u32 = 5;
+    /// GECK *Base Effect* #24, `GetBaseEffectArchetype` / `wbMGEFArchetype` Paralysis.
+    pub const ARCHETYPE_PARALYSIS: u32 = 24;
     /// Skyrim+ "Peak Value Modifier"; the same id is FO3/FNV's "Value and
     /// Parts" (modifies the actor value *and* every body part's condition —
     /// stimpacks; GECK "Base Effect" archetype list).
@@ -1242,6 +1248,7 @@ fn decode_mgef_archetype(
         GameKind::Fallout3NV if data.len() >= d::FO3NV_LEN => {
             out.archetype = Some(match read(d::ARCHETYPE) {
                 d::ARCHETYPE_VALUE_MODIFIER => MagicArchetype::ValueModifier,
+                d::ARCHETYPE_PARALYSIS => MagicArchetype::Paralysis,
                 other => MagicArchetype::Other(other),
             });
             out.primary_actor_value = index_ref(read(d::PRIMARY_AV));
@@ -1254,6 +1261,7 @@ fn decode_mgef_archetype(
                 d::ARCHETYPE_ABSORB => MagicArchetype::Absorb,
                 d::ARCHETYPE_DUAL_VALUE_MODIFIER => MagicArchetype::DualValueModifier,
                 d::ARCHETYPE_PEAK_VALUE_MODIFIER => MagicArchetype::PeakValueModifier,
+                d::ARCHETYPE_PARALYSIS => MagicArchetype::Paralysis,
                 other => MagicArchetype::Other(other),
             });
             let skyrim = game == GameKind::Skyrim;

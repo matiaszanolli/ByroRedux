@@ -74,6 +74,8 @@ pub struct VatsActionContext {
     pub explode: bool,
     pub dismember: bool,
     pub cripple: bool,
+    /// The landed hit is a Paralyzing Palm VATS strike (FO3 / FNV hook 29, `GetVATSValue` query 17).
+    pub paralyzing_palm: bool,
     /// How far the camera can move from the target before something solid stops it, out from each side
     /// (`GetVATS{Front,Left,Back,Right}AreaFree`, FO3 / FNV 518-521). Creation Kit wiki *GetVATSFrontAreaFree*
     /// and its siblings: "the distance that the VATS (kill) camera can move before being obstructed by an object
@@ -116,8 +118,9 @@ pub fn get_vats_value(query: u32, parameter: u32, world: &World) -> f32 {
         query::DISMEMBER_PART => truth(ctx.dismember),
         query::CRIPPLE_PART => truth(ctx.cripple),
         query::WEAPON_TYPE_IS => truth(u32::from(ctx.weapon_anim_type) == parameter),
-        // FNV's Stranger and Paralyzing Palm perks have no runtime here.
-        query::IS_STRANGER | query::IS_PARALYZING_PALM => 0.0,
+        // FNV's Stranger perk has no runtime here; Paralyzing Palm marks the strike that rolled its effect.
+        query::IS_PARALYZING_PALM => truth(ctx.paralyzing_palm),
+        query::IS_STRANGER => 0.0,
         _ => 0.0,
     }
 }
@@ -155,6 +158,7 @@ mod tests {
             explode: false,
             dismember: false,
             cripple: true,
+            paralyzing_palm: true,
             area_free: VatsSides::default(),
             target_visible: VatsSides::default(),
         });
@@ -172,6 +176,7 @@ mod tests {
         assert_eq!(ask(query::IS_FATAL, 0), 1.0);
         assert_eq!(ask(query::CRIPPLE_PART, 0), 1.0);
         assert_eq!(ask(query::EXPLODE_PART, 0), 0.0);
+        assert_eq!(ask(query::IS_PARALYZING_PALM, 0), 1.0);
         assert_eq!(ask(query::WEAPON_TYPE_IS, 3), 1.0);
         assert_eq!(ask(query::WEAPON_TYPE_IS, 5), 0.0);
         assert_eq!(ask(99, 0), 0.0, "an unknown query is 0");

@@ -43,6 +43,8 @@ pub(crate) fn register_combat_input_systems(scheduler: &mut Scheduler) {
             .reads::<byroredux_core::ecs::components::ActorValues>()
             .reads::<byroredux_core::character::CharacterLevel>()
             .reads::<byroredux_core::ecs::components::Dead>()
+            // #8140 — Ranger Takedown queues a PushActorAway knockdown on the target.
+            .writes::<byroredux_scripting::obscript_more::PushActorRequest>()
             // #4574 — the cooldown arm's own query_mut/query on MeleeState
             // (#3709) and attack_damage's CreatureAttack read.
             .reads::<crate::combat::MeleeState>()

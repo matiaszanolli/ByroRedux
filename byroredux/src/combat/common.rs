@@ -57,6 +57,37 @@ impl CombatState {
 pub(crate) struct MeleeState {
     pub(crate) cooldown_remaining: f32,
     pub(crate) blocking: bool,
+    /// Seconds left in which a standard unarmed attack after a blocked melee/unarmed hit is a Scribe Counter
+    /// (#8140). Armed when `combat_damage_system` resolves a successful block; consumed by the next swing.
+    pub(crate) counter_window_remaining: f32,
+}
+
+/// How long after a successful block the player may throw a Scribe Counter. No source gives the original's
+/// window; this engine treats the block reaction's own beat as the window (`docs/engine/charal-fnv-fo3-ruleset.md`,
+/// unarmed special moves).
+pub(crate) const COUNTER_WINDOW_SECONDS: f32 = 1.0;
+
+/// Whether `actor` fights unarmed: no equipped weapon, or a hand-to-hand weapon (`WEAP` animation type 0 —
+/// knuckles, power fists, the `Fists` record). An equipped weapon the loaded index does not describe is not
+/// treated as unarmed.
+pub(crate) fn is_unarmed_attacker(world: &World, actor: EntityId) -> bool {
+    if world.get::<EquippedWeapon>(actor).is_none() {
+        return true;
+    }
+    equipped_weapon_anim_type(world, actor) == Some(0)
+}
+
+/// Whether a landed hit is a melee or unarmed strike (not a shot or arrow): the shape a block's counter window
+/// reacts to (Scribe Counter: "a standard attack out of a block hit reaction", #8140). A gun's record carries a
+/// ranged animation type; a trap has no equipped weapon but also no `ActorVitals`, which `target_block` gates on.
+pub(crate) fn is_melee_or_unarmed_strike(world: &World, event: &byroredux_scripting::HitEvent) -> bool {
+    if event.arrow {
+        return false;
+    }
+    match world.get::<EquippedWeapon>(event.aggressor) {
+        None => true,
+        Some(_) => matches!(equipped_weapon_anim_type(world, event.aggressor), Some(0..=2)),
+    }
 }
 
 impl Component for MeleeState {

@@ -25,9 +25,11 @@
 //! several effect scripts that reuse a name. The calling reference of the script is the actor the effect
 //! is on.
 //!
-//! Not modelled: an effect's archetype beyond script and value modifier (summons, light, paralysis,
-//! cure, dispel-by-effect …), area and touch/target delivery (every effect lands on its target at once),
-//! magic resistance, and the visual (`PlayMagicShaderVisuals` and friends have their own sink).
+//! The Paralysis archetype (24) is modelled as the GECK *Base Effect* page describes it: it sets the target's
+//! `Paralysis` actor value to 1 for the effect's duration (Recover gives it back at the end). The other
+//! archetypes beyond script and value modifier (summons, light, cure, dispel-by-effect …), area and
+//! touch/target delivery (every effect lands on its target at once), magic resistance, and the visual
+//! (`PlayMagicShaderVisuals` and friends have their own sink) are not modelled.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -93,6 +95,10 @@ impl CastEffect {
     }
 }
 
+/// The hard-coded default form `PerkParalyzingPalm` (GECK *Default Form* index 5):
+/// a 30-second spell whose `Paralysis` base effect (archetype 24) is the Paralyzing Palm perk's effect.
+pub const PARALYZING_PALM_SPELL: u32 = 0x0006_B20B;
+
 /// Translate one authored effect item (see the module docs for where its script comes from).
 pub fn cast_effect(index: &EsmIndex, item: &MagicEffectItem) -> CastEffect {
     let mgef = index.resolve_magic_effect(item.effect_form_id);
@@ -105,12 +111,24 @@ pub fn cast_effect(index: &EsmIndex, item: &MagicEffectItem) -> CastEffect {
             .unwrap_or(0)
     };
     let value = mgef.and_then(|mgef| {
-        if !item.magnitude.is_finite() || !matches!(mgef.archetype, Some(MagicArchetype::ValueModifier)) {
-            return None;
+        let recovery = mgef.effect_flags & MGEF_FLAG_RECOVER != 0;
+        match mgef.archetype? {
+            MagicArchetype::Paralysis => {
+                // GECK *Base Effect* #24: "Sets the Paralysis actor value to 1"; Recover restores it when the effect
+                // ends. The actor value comes from the effect's primary AV (Paralysis on the vanilla base effect).
+                let actor_value = index.effect_actor_value(mgef, item).and_then(|reference| index.resolve_actor_value(reference))?;
+                Some(ValueEffect { actor_value, amount: 1.0, recover: recovery })
+            }
+            MagicArchetype::ValueModifier => {
+                if !item.magnitude.is_finite() {
+                    return None;
+                }
+                let actor_value = index.effect_actor_value(mgef, item).and_then(|reference| index.resolve_actor_value(reference))?;
+                let sign = if mgef.effect_flags & MGEF_FLAG_DETRIMENTAL != 0 { -1.0 } else { 1.0 };
+                Some(ValueEffect { actor_value, amount: sign * item.magnitude, recover: recovery })
+            }
+            _ => None,
         }
-        let actor_value = index.effect_actor_value(mgef, item).and_then(|reference| index.resolve_actor_value(reference))?;
-        let sign = if mgef.effect_flags & MGEF_FLAG_DETRIMENTAL != 0 { -1.0 } else { 1.0 };
-        Some(ValueEffect { actor_value, amount: sign * item.magnitude, recover: mgef.effect_flags & MGEF_FLAG_RECOVER != 0 })
     });
     let conditions = (!item.conditions.is_empty()).then(|| Arc::new(item.conditions.clone()));
     // A `MGEF` that has no area reads 0 whatever the spell authors (the cost equation's rule too).
@@ -939,6 +957,48 @@ mod tests {
         magic_effect_system(&world, 1.0);
         assert_eq!(health(&world, target), 100.0);
         assert!(!has_effect(&world, target, 0x77));
+    }
+
+    #[test]
+    fn a_paralysis_effect_sets_the_paralysis_value_and_gives_it_back_at_its_end() {
+        use byroredux_core::ecs::components::ActorValues;
+        const PARALYSIS: u32 = 0x5DD;
+        let mut index = EsmIndex { game: GameKind::Fallout3NV, ..Default::default() };
+        index.actor_values.insert(PARALYSIS, AvifRecord { form_id: PARALYSIS, editor_id: "AVParalysis".into(), ..Default::default() });
+        index.magic_effects.insert(
+            0x77,
+            MgefRecord {
+                form_id: 0x77,
+                effect_flags: MGEF_FLAG_RECOVER | MGEF_FLAG_DETRIMENTAL,
+                archetype: Some(MagicArchetype::Paralysis),
+                primary_actor_value: Some(ActorValueRef::Index(47)),
+                ..Default::default()
+            },
+        );
+        index.spells.insert(
+            0x500,
+            SpelRecord {
+                form_id: 0x500,
+                effects: vec![MagicEffectItem { effect_form_id: 0x77, magnitude: 1.0, area: 0, duration: 30, actor_value: None, script_form_id: 0, range: None, script_school: None, conditions: Vec::new() }],
+                ..Default::default()
+            },
+        );
+        let (world, target) = world_with(index);
+        assert!(cast_spell(&world, None, target, 0x500));
+        magic_effect_system(&world, 0.0);
+        assert_eq!(world.get::<ActorValues>(target).unwrap().current(PARALYSIS), 1.0);
+        assert!(crate::is_paralyzed(&world, target));
+        let mut held = Vec::new();
+        crate::collect_unconscious(&world, &mut held);
+        assert!(held.contains(&target), "a paralyzed actor is held out of the AI");
+        magic_effect_system(&world, 29.0);
+        assert!(crate::is_paralyzed(&world, target), "still active before 30 s");
+        magic_effect_system(&world, 1.0);
+        assert_eq!(world.get::<ActorValues>(target).unwrap().current(PARALYSIS), 0.0);
+        assert!(!crate::is_paralyzed(&world, target));
+        crate::collect_unconscious(&world, &mut held);
+        assert!(!held.contains(&target), "the recovery releases the actor");
+        assert!(world.get::<ActiveMagicEffects>(target).is_none());
     }
 
     #[test]

@@ -151,7 +151,7 @@ fn a_blocking_defender_stops_a_share_of_the_hit_and_earns_block() {
         world.insert_resource(PlayerEntity(Some(target)));
         world.register::<MeleeState>();
         world.register::<EquipmentSlots>();
-        world.insert(target, MeleeState { cooldown_remaining: 0.0, blocking });
+        world.insert(target, MeleeState { cooldown_remaining: 0.0, blocking, ..Default::default() });
         world.get_mut::<ActorValues>(target).unwrap().set_base(BLOCK_AV, skill);
         if weapon {
             world.insert(target, EquippedWeapon { inventory_index: InventoryIndex(0), base_form_id: 0x1, damage: 5.0, reach: 0.0, speed: 0.0 });
@@ -2293,6 +2293,7 @@ fn two_combatants_have_independent_cooldowns() {
         MeleeState {
             cooldown_remaining: 0.2,
             blocking: true,
+            ..Default::default()
         },
     );
     press_attack(&world);
@@ -2509,4 +2510,81 @@ fn an_attack_speed_perk_shortens_the_cooldown() {
     world.insert(aggressor, perks);
     assert!((attack_cooldown_seconds(&world, aggressor) - MELEE_COOLDOWN_SECONDS / 1.25).abs() < 1e-6);
     assert_eq!(attack_cooldown_seconds(&world, target), MELEE_COOLDOWN_SECONDS, "no perk");
+}
+
+/// #8140 — the directional unarmed moves compose their flag hooks and only select a move the player holds.
+#[test]
+fn directional_unarmed_special_moves_require_their_flag_hook() {
+    use byroredux_core::character::Perks;
+    use byroredux_plugin::esm::reader::GameKind;
+    use byroredux_plugin::esm::records::{EsmIndex, PerkEntry, PerkEntryBody, PerkFunctionData, PerkRecord};
+    use byroredux_scripting::perk_entry_points::{install_perk_entry_points, UnarmedSpecialMove};
+    let entry = |hook: u8| PerkEntry {
+        rank: 0,
+        priority: 0,
+        body: PerkEntryBody::EntryPoint {
+            entry_point_index: hook,
+            function: 1,
+            tab_count: 1,
+            param_type: 1,
+            function_data: PerkFunctionData::Float(1.0),
+            formatter: Vec::new(),
+            extra_flags: Vec::new(),
+            details: Default::default(),
+        },
+        condition_tabs: Vec::new(),
+    };
+    let mut index = EsmIndex {
+        game: GameKind::Fallout3NV,
+        character_rules: byroredux_core::character::CharacterRulesProfile::FALLOUT_NEW_VEGAS,
+        ..Default::default()
+    };
+    let hooks = [61u8, 62, 64, 65, 66];
+    for (n, hook) in hooks.into_iter().enumerate() {
+        let id = 0x0009_0000 + n as u32;
+        index.perks.insert(id, PerkRecord { form_id: id, entries: vec![entry(hook)], ..Default::default() });
+    }
+    let mut world = World::new();
+    byroredux_scripting::register(&mut world);
+    world.register::<Perks>();
+    install_perk_entry_points(&mut world, &index);
+    let player = world.spawn();
+    let target = world.spawn();
+    let mut perks = Perks::default();
+    for n in 0..hooks.len() as u32 {
+        perks.set_rank(0x0009_0000 + n, 1);
+    }
+    world.insert(player, perks);
+    let one = |forward, backward, left, right, counter_ready| AttackDirection {
+        counter_ready,
+        forward,
+        backward,
+        left,
+        right,
+    };
+    assert_eq!(unarmed_special_move(&world, player, target, one(true, false, false, false, false)), Some(UnarmedSpecialMove::ForwardPowerAttack));
+    assert_eq!(unarmed_special_move(&world, player, target, one(false, true, false, false, false)), Some(UnarmedSpecialMove::BackPowerAttack));
+    assert_eq!(unarmed_special_move(&world, player, target, one(false, false, true, false, false)), Some(UnarmedSpecialMove::LeftPowerAttack));
+    assert_eq!(unarmed_special_move(&world, player, target, one(false, false, false, true, false)), Some(UnarmedSpecialMove::RightPowerAttack));
+    assert_eq!(unarmed_special_move(&world, player, target, one(false, false, false, false, true)), Some(UnarmedSpecialMove::CounterAttack));
+    assert_eq!(unarmed_special_move(&world, player, target, one(false, false, false, false, false)), None, "no direction");
+
+    // Without the perks, the same directions are ordinary attacks.
+    let bare = world.spawn();
+    assert_eq!(unarmed_special_move(&world, bare, target, one(true, true, true, true, true)), None);
+}
+
+/// #8140 — a successful block of a melee/unarmed hit opens the Scribe Counter window on the defender; a blocked
+/// shot does not, and the window decays out through `MeleeState`.
+#[test]
+fn a_blocked_melee_hit_opens_the_scribe_counter_window() {
+    use byroredux_core::character::BlockModel;
+    let (mut world, aggressor, target) = damage_fixture(50.0, None, false);
+    world.register::<MeleeState>();
+    world.insert(aggressor, ActorVitals { health: 0x2D4 });
+    world.insert(target, MeleeState { blocking: true, ..Default::default() });
+    world.insert_resource(BlockModel::OBLIVION);
+    combat_damage_system(&world, 0.0);
+    let state = world.query::<MeleeState>().unwrap().get(target).copied().unwrap();
+    assert_eq!(state.counter_window_remaining, COUNTER_WINDOW_SECONDS);
 }

@@ -1107,11 +1107,46 @@ fn vats_action_for_anim_type(anim_type: u8) -> u32 {
     }
 }
 
+/// PERK-HOOK-014 / #8140 — whether a landed unarmed VATS attack is a Paralyzing Palm strike. The hook (`Has
+/// Paralyzing Palm`, FO3 / FNV 29) is a flag composed from 0; the chance per landed attack is the GECK *VATS
+/// Settings* `fVATSParalyzePalmChance` (0.3). Only unarmed (`Hand to Hand` or bare-handed) attacks roll; the
+/// roll uses the session's deterministic die so VATS playback stays replayable.
+fn roll_paralyzing_palm(world: &World, player: EntityId, hits: u32) -> bool {
+    if hits == 0
+        || !crate::combat::is_unarmed_attacker(world, player)
+        || !byroredux_scripting::perk_entry_points::compose_paralyzing_palm(world, player)
+    {
+        return false;
+    }
+    let chance = world
+        .try_resource::<VatsModel>()
+        .map_or(0.0, |model| model.paralyze_palm_chance);
+    if !chance.is_finite() || chance <= 0.0 {
+        return false;
+    }
+    if chance >= 1.0 {
+        return true;
+    }
+    let Some(mut vats) = world.try_resource_mut::<VatsState>() else {
+        return false;
+    };
+    vats.roll_state = vats.roll_state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+    let roll = (vats.roll_state >> 16) as f32 / 65_536.0;
+    roll < chance
+}
+
 /// The context `GetVATSValue` reads for one playback attack (VATS-PERK-002), as of its landing. `fatal` is the
 /// damage funnel's outcome, so [`vats_camera_select_system`] sets it once the funnel has run. `critical`, `cripple`,
 /// `explode` and `dismember` stay false because no hit does any of them: there is no critical-hit system, no hit
 /// damages a limb's condition (VATS-LIMB-004) and none severs or explodes a part (VATS-NG-005).
-fn action_context(world: &World, player: EntityId, attack: &VatsTargetPart, hit: bool) -> byroredux_scripting::vats_context::VatsActionContext {
+/// `paralyzing_palm` is #8140's strike flag.
+fn action_context(
+    world: &World,
+    player: EntityId,
+    attack: &VatsTargetPart,
+    hit: bool,
+    paralyzing_palm: bool,
+) -> byroredux_scripting::vats_context::VatsActionContext {
     use byroredux_scripting::condition::ConditionFunction;
     let (weapon, weapon_anim_type) = world
         .get::<EquippedWeapon>(player)
@@ -1140,6 +1175,7 @@ fn action_context(world: &World, player: EntityId, attack: &VatsTargetPart, hit:
         targeted_part: (attack.limb_actor_value != u8::MAX).then_some(u32::from(attack.limb_actor_value)),
         action: vats_action_for_anim_type(weapon_anim_type),
         success: hit,
+        paralyzing_palm,
         area_free,
         target_visible,
         ..Default::default()
@@ -1252,15 +1288,29 @@ pub(crate) fn vats_playback_system(world: &World, _dt: f32) {
             let rounds = player.and_then(|player| attack_burst(world, player)).map_or(1, |(rounds, _)| rounds);
             let hits = (0..rounds).filter(|_| roll_attack(world, &attack)).count() as u32;
             let hit = hits > 0;
+            let paralyzing_palm = player.is_some_and(|player| roll_paralyzing_palm(world, player, hits));
             if let Some(player) = player {
                 // The context first (perks on the hit read it too), then the damage. The camera path is picked
                 // after the funnel, by `vats_camera_select_system`.
-                let next = action_context(world, player, &attack, hit);
+                let next = action_context(world, player, &attack, hit, paralyzing_palm);
                 if let Some(mut context) = world.try_resource_mut::<byroredux_scripting::vats_context::VatsActionContext>() {
                     *context = next;
                 }
             }
             let struck = player.and_then(|player| apply_attack(world, player, &attack, hits));
+            if paralyzing_palm
+                && struck.is_some()
+                && let Some(player) = player
+            {
+                // The default form's PerkParalyzingPalm spell: a 30-second Paralysis base effect whose own
+                // condition excludes robots (GECK *Default Form* #5 / *Base Effect* #24).
+                byroredux_scripting::magic_effects::cast_spell(
+                    world,
+                    Some(player),
+                    attack.entity,
+                    byroredux_scripting::magic_effects::PARALYZING_PALM_SPELL,
+                );
+            }
             // The attack's slot is as long as its animation (VATS-PLAY-010).
             let slot_secs = player.map_or(0.0, |player| {
                 crate::systems::vats_anim::attack_slot_secs(world, player)
@@ -1991,6 +2041,25 @@ mod scan_tests {
         assert_eq!(world.resource::<VatsState>().world_time_scale(), 1.0, "the world runs again after playback");
     }
 
+    /// #8140 — Paralyzing Palm: the flag hook gates the roll, an unarmed attacker is required, and the chance is
+    /// `fVATSParalyzePalmChance` (1.0 here makes the deterministic roll certain).
+    #[test]
+    fn paralyzing_palm_rolls_only_for_an_unarmed_attacker_holding_the_perk() {
+        let (mut world, _npc) = scan_world();
+        grant_hook_perk(&mut world, 0x0004_4CAA, 29, 1, 1.0);
+        let player = PlayerEntity::get(&world).unwrap();
+        // The scan fixture's weapon stub is hand-to-hand (anim_type 0); an equipped weapon the index does not
+        // describe is the armed case `is_unarmed_attacker` refuses.
+        world.query_mut::<EquippedWeapon>().unwrap().get_mut(player).unwrap().base_form_id = 0xDEAD_BEEF;
+        world.insert_resource(VatsModel { paralyze_palm_chance: 1.0, ..VatsModel::FALLOUT3 });
+        assert!(!roll_paralyzing_palm(&world, player, 1), "an armed attacker cannot Paralyzing Palm");
+        world.query_mut::<EquippedWeapon>().unwrap().remove(player);
+        assert!(roll_paralyzing_palm(&world, player, 1), "unarmed + perk + certain chance");
+        assert!(!roll_paralyzing_palm(&world, player, 0), "no landed hit, no roll");
+        world.insert_resource(VatsModel { paralyze_palm_chance: 0.0, ..VatsModel::FALLOUT3 });
+        assert!(!roll_paralyzing_palm(&world, player, 1), "chance 0 never triggers");
+    }
+
     /// #7725 - the camera-path area checks read the room around the target: one ray out from each side of the way it
     /// faces, to the first solid geometry. The visibility checks read the same rays, stopped by a loose object too.
     /// A path's `GetDistance` with no reference reads the distance to the target.
@@ -2025,7 +2094,7 @@ mod scan_tests {
         vats_scan(&world);
         let attack = torso(&world, npc);
 
-        let context = action_context(&world, player, &attack, true);
+        let context = action_context(&world, player, &attack, true, false);
         let free = context.area_free;
         for (side, got, wanted) in [("front", free.front, 95.0), ("right", free.right, 55.0), ("back", free.back, 195.0)] {
             assert!((got - wanted).abs() < 0.5, "{side}: {got}");

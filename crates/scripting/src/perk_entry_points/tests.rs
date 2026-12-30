@@ -652,6 +652,83 @@ fn chem_resistant_halves_the_addiction_chance() {
     assert_eq!(compose_addiction_chance(&world, actor, 0.2), 0.2, "hook 23 is FO3/FNV only");
 }
 
+/// #8140 — the unarmed special moves are flag hooks composed from 0: Paralyzing Palm (29, FO3 and FNV) and the
+/// four New Vegas directional/counter moves (61, 62, 64, 65, 66). The back and counter hooks carry the weapon and
+/// target tabs, so a target-conditioned entry fires only once the target is supplied.
+#[test]
+fn unarmed_special_moves_are_flags_their_perks_set() {
+    use crate::perk_entry_points::{UnarmedSpecialMove, compose_paralyzing_palm, compose_unarmed_special_move};
+    let idx = index(
+        GameKind::Fallout3NV,
+        vec![
+            perk(1, vec![entry_point(0, 0, fnv::HAS_PARALYZING_PALM, 1, float(1.0), vec![])]),
+            perk(2, vec![entry_point(0, 0, fnv::HAS_UNARMED_FORWARD_POWER_ATTACK, 1, float(1.0), vec![])]),
+            perk(3, vec![entry_point(0, 0, fnv::HAS_UNARMED_BACK_POWER_ATTACK, 1, float(1.0), vec![])]),
+            perk(4, vec![entry_point(0, 0, fnv::HAS_UNARMED_COUNTER_ATTACK, 1, float(1.0), vec![])]),
+            perk(5, vec![entry_point(0, 0, fnv::HAS_UNARMED_LEFT_POWER_ATTACK, 1, float(1.0), vec![])]),
+            perk(6, vec![entry_point(0, 0, fnv::HAS_UNARMED_RIGHT_POWER_ATTACK, 1, float(1.0), vec![])]),
+        ],
+    );
+    let (world, actor) = world_with(&idx, &[(1, 1), (2, 1), (3, 1), (4, 1), (5, 1), (6, 1)]);
+    assert!(compose_paralyzing_palm(&world, actor), "Paralyzing Palm (29)");
+    for (move_, name) in [
+        (UnarmedSpecialMove::ForwardPowerAttack, "forward (61)"),
+        (UnarmedSpecialMove::BackPowerAttack, "back (62)"),
+        (UnarmedSpecialMove::CounterAttack, "counter (64)"),
+        (UnarmedSpecialMove::LeftPowerAttack, "left (65)"),
+        (UnarmedSpecialMove::RightPowerAttack, "right (66)"),
+    ] {
+        assert!(compose_unarmed_special_move(&world, actor, move_, None), "{name}");
+        assert_eq!(move_.calculation().hook(PerkEntryPointDialect::Fallout3NV), Some(match move_ {
+            UnarmedSpecialMove::ForwardPowerAttack => 61,
+            UnarmedSpecialMove::BackPowerAttack => 62,
+            UnarmedSpecialMove::CounterAttack => 64,
+            UnarmedSpecialMove::LeftPowerAttack => 65,
+            UnarmedSpecialMove::RightPowerAttack => 66,
+        }));
+    }
+    let (bare, actor) = world_with(&idx, &[]);
+    assert!(!compose_paralyzing_palm(&bare, actor), "no perk, no Paralyzing Palm");
+    for move_ in [
+        UnarmedSpecialMove::ForwardPowerAttack,
+        UnarmedSpecialMove::BackPowerAttack,
+        UnarmedSpecialMove::CounterAttack,
+        UnarmedSpecialMove::LeftPowerAttack,
+        UnarmedSpecialMove::RightPowerAttack,
+    ] {
+        assert!(!compose_unarmed_special_move(&bare, actor, move_, None), "no perk, no {}", move_.name());
+    }
+
+    // Back (62) and counter (64) supply the target tab: a target-conditioned entry is gated until one is given.
+    let idx = index(
+        GameKind::Fallout3NV,
+        vec![perk(
+            7,
+            vec![entry_point(
+                0,
+                0,
+                fnv::HAS_UNARMED_BACK_POWER_ATTACK,
+                1,
+                float(1.0),
+                vec![tab(2, vec![condition(GET_DEAD, 1.0)])],
+            )],
+        )],
+    );
+    let (mut world, actor) = world_with(&idx, &[(7, 1)]);
+    let target = world.spawn();
+    assert!(!compose_unarmed_special_move(&world, actor, UnarmedSpecialMove::BackPowerAttack, Some(target)));
+    world.insert(target, Dead);
+    assert!(compose_unarmed_special_move(&world, actor, UnarmedSpecialMove::BackPowerAttack, Some(target)));
+    assert!(!compose_unarmed_special_move(&world, actor, UnarmedSpecialMove::BackPowerAttack, None), "no target subject");
+
+    let skyrim = index(
+        GameKind::Skyrim,
+        vec![perk(1, vec![entry_point(0, 0, fnv::HAS_PARALYZING_PALM, 1, float(1.0), vec![])])],
+    );
+    let (world, actor) = world_with(&skyrim, &[(1, 1)]);
+    assert!(!compose_paralyzing_palm(&world, actor), "hook 29 is FO3/FNV only");
+}
+
 /// #6760 -- the entry-point dialect is the profile's row, not a `GameKind`
 /// match: an index whose game and profile disagree decodes by the profile.
 #[test]
@@ -1163,11 +1240,11 @@ mod catalog {
     #[test]
     fn vanilla_fnv_hooks_without_a_calculation_are_blocked_on_an_owning_issue() {
         let state = |index| hook(PerkEntryPointDialect::Fallout3NV, index).unwrap().state;
-        for index in [1, 11, 12, 28, 29, 34, 36, 37, 38, 41, 46, 47, 48, 51, 52, 53, 54, 57, 59, 61, 62, 64, 65, 66, 67, 68, 69, 70, 71, 72] {
+        for index in [1, 11, 12, 28, 34, 36, 37, 38, 41, 46, 47, 48, 51, 52, 53, 54, 57, 59, 67, 68, 69, 70, 71, 72] {
             let HookState::Blocked { owner, .. } = state(index) else { panic!("hook {index}: {:?}", state(index)) };
             assert!(owner.starts_with('#'), "hook {index} names an issue: {owner}");
         }
-        for index in [2, 4, 20, 23, 25, 32, 42, 43, 44, 55] {
+        for index in [2, 4, 20, 23, 25, 29, 32, 42, 43, 44, 55, 61, 62, 64, 65, 66] {
             assert!(matches!(state(index), HookState::Consumed { .. }), "hook {index}: {:?}", state(index));
         }
     }

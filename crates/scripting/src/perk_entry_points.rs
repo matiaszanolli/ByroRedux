@@ -126,6 +126,20 @@ pub mod fnv {
     /// `Modify Addiction Chance`: "Run when the player takes a drug; Modifies the chance that the player will
     /// become addicted" (GECK *Entry Point*). Vanilla `ChemResistant` authors one Multiply-0.5 entry here.
     pub const MODIFY_ADDICTION_CHANCE: u8 = 23;
+    /// `Has Paralyzing Palm` (xEdit `wbPERKEntryPoints` 29; GECK *Entry Point*: "Run when the player enters
+    /// VATS … If the value is modified to be non-zero, the player may use the paralyzing palm"). Vanilla
+    /// `ParalyzingPalm` authors one Set-to-1.0 entry here.
+    pub const HAS_PARALYZING_PALM: u8 = 29;
+    /// `Has Unarmed Forward Power Attack` (xEdit 61; FNV only): `LegionAssault` authors one Set-to-1.0 entry.
+    pub const HAS_UNARMED_FORWARD_POWER_ATTACK: u8 = 61;
+    /// `Has Unarmed Back Power Attack` (xEdit 62; FNV only): `RangerTakedown` authors one Set-to-1.0 entry.
+    pub const HAS_UNARMED_BACK_POWER_ATTACK: u8 = 62;
+    /// `Has Unarmed Counter Attack` (xEdit 64; FNV only): `ScribeCounter` authors one Set-to-1.0 entry.
+    pub const HAS_UNARMED_COUNTER_ATTACK: u8 = 64;
+    /// `Has Unarmed Left Power Attack` (xEdit 65; FNV only): `KhanTrick` authors one Set-to-1.0 entry.
+    pub const HAS_UNARMED_LEFT_POWER_ATTACK: u8 = 65;
+    /// `Has Unarmed Right Power Attack` (xEdit 66; FNV only): `KhanTrick` authors one Set-to-1.0 entry.
+    pub const HAS_UNARMED_RIGHT_POWER_ATTACK: u8 = 66;
 }
 
 /// Skyrim entry-point indices (`wbEntryPointsEnum`, xEdit `wbDefinitionsTES5`).
@@ -263,6 +277,21 @@ pub enum PerkCalculation {
     RadiationConsumed,
     /// A flag composed from 0: non-zero makes the owner's light items weigh half (FNV 55).
     LightItems,
+    /// Whether an FO3 / FNV actor's unarmed VATS attacks may trigger Paralyzing Palm (hook 29), a flag
+    /// composed from 0.
+    ParalyzingPalm,
+    /// Whether the owner knows the forward unarmed power attack (FNV 61, `LegionAssault`), a flag from 0.
+    UnarmedForwardPowerAttack,
+    /// Whether the owner knows the backward unarmed power attack (FNV 62, `RangerTakedown`), a flag from 0;
+    /// its tabs are the attacker's weapon and the target.
+    UnarmedBackPowerAttack,
+    /// Whether the owner knows the unarmed counter attack after a block (FNV 64, `ScribeCounter`), a flag from
+    /// 0; its tabs are the attacker's weapon and the target.
+    UnarmedCounterAttack,
+    /// Whether the owner knows the left unarmed power attack (FNV 65, `KhanTrick`), a flag from 0.
+    UnarmedLeftPowerAttack,
+    /// Whether the owner knows the right unarmed power attack (FNV 66, `KhanTrick`), a flag from 0.
+    UnarmedRightPowerAttack,
 }
 
 impl PerkCalculation {
@@ -312,6 +341,12 @@ impl PerkCalculation {
             (Self::AttackSpeed, Fallout3NV) => Some(fnv::MODIFY_ATTACK_SPEED),
             (Self::RadiationConsumed, Fallout3NV) => Some(fnv::MODIFY_RADIATION_CONSUMED),
             (Self::LightItems, Fallout3NV) => Some(fnv::MODIFY_LIGHT_ITEMS),
+            (Self::ParalyzingPalm, Fallout3NV) => Some(fnv::HAS_PARALYZING_PALM),
+            (Self::UnarmedForwardPowerAttack, Fallout3NV) => Some(fnv::HAS_UNARMED_FORWARD_POWER_ATTACK),
+            (Self::UnarmedBackPowerAttack, Fallout3NV) => Some(fnv::HAS_UNARMED_BACK_POWER_ATTACK),
+            (Self::UnarmedCounterAttack, Fallout3NV) => Some(fnv::HAS_UNARMED_COUNTER_ATTACK),
+            (Self::UnarmedLeftPowerAttack, Fallout3NV) => Some(fnv::HAS_UNARMED_LEFT_POWER_ATTACK),
+            (Self::UnarmedRightPowerAttack, Fallout3NV) => Some(fnv::HAS_UNARMED_RIGHT_POWER_ATTACK),
             _ => None,
         }
     }
@@ -983,6 +1018,78 @@ pub fn compose_radiation_consumed(world: &World, actor: EntityId, rads: f32) -> 
 /// weight it covers is the perk's own description, not an entry value.
 pub fn compose_light_items_flag(world: &World, actor: EntityId) -> bool {
     compose_calculation(world, actor, PerkCalculation::LightItems, 0.0, &[]) != 0.0
+}
+
+/// The out-of-VATS unarmed special moves a FO3 / FNV perk can teach (`docs/prd/perk-entry-points.md`
+/// PERK-HOOK-014, #8140). Each is a flag hook composed from 0; the caller supplies the target for the two
+/// hooks whose tab list includes the weapon and the target (xEdit `epcWeaponTarget`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnarmedSpecialMove {
+    /// Forward power attack (`LegionAssault`, hook 61).
+    ForwardPowerAttack,
+    /// Backward power attack (`RangerTakedown`, hook 62).
+    BackPowerAttack,
+    /// Left power attack (`KhanTrick`, hook 65).
+    LeftPowerAttack,
+    /// Right power attack (`KhanTrick`, hook 66).
+    RightPowerAttack,
+    /// Standard attack immediately after a blocked melee/unarmed hit (`ScribeCounter`, hook 64).
+    CounterAttack,
+}
+
+impl UnarmedSpecialMove {
+    /// The calculation this move asks the perk composer for.
+    pub fn calculation(self) -> PerkCalculation {
+        match self {
+            Self::ForwardPowerAttack => PerkCalculation::UnarmedForwardPowerAttack,
+            Self::BackPowerAttack => PerkCalculation::UnarmedBackPowerAttack,
+            Self::LeftPowerAttack => PerkCalculation::UnarmedLeftPowerAttack,
+            Self::RightPowerAttack => PerkCalculation::UnarmedRightPowerAttack,
+            Self::CounterAttack => PerkCalculation::UnarmedCounterAttack,
+        }
+    }
+
+    /// A short name for telemetry and diagnostics.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::ForwardPowerAttack => "forward power attack",
+            Self::BackPowerAttack => "back power attack",
+            Self::LeftPowerAttack => "left power attack",
+            Self::RightPowerAttack => "right power attack",
+            Self::CounterAttack => "counter attack",
+        }
+    }
+}
+
+/// Whether `actor`'s perks teach `move_` (FO3 / FNV). The flag is composed from 0, as GECK *Entry Point* says
+/// ("If the value is modified to be non-zero, the player may use …"). Back and counter carry the weapon and
+/// target tabs; the attacker's weapon is lent by [`with_attacker_weapon`] (bare hands are the `Fists` record).
+pub fn compose_unarmed_special_move(
+    world: &World,
+    actor: EntityId,
+    move_: UnarmedSpecialMove,
+    target: Option<EntityId>,
+) -> bool {
+    let calculation = move_.calculation();
+    let value = match move_ {
+        UnarmedSpecialMove::BackPowerAttack | UnarmedSpecialMove::CounterAttack => {
+            with_attacker_weapon(world, actor, |weapon| {
+                compose_calculation(world, actor, calculation, 0.0, &[weapon, target])
+            })
+        }
+        UnarmedSpecialMove::ForwardPowerAttack
+        | UnarmedSpecialMove::LeftPowerAttack
+        | UnarmedSpecialMove::RightPowerAttack => {
+            compose_calculation(world, actor, calculation, 0.0, &[])
+        }
+    };
+    value != 0.0
+}
+
+/// Whether `actor`'s perks allow a paralyzing-palm VATS strike (FO3 / FNV hook 29, `ParalyzingPalm`), a flag
+/// composed from 0. A true answer still needs an unarmed attack and the `fVATSParalyzePalmChance` roll.
+pub fn compose_paralyzing_palm(world: &World, actor: EntityId) -> bool {
+    compose_calculation(world, actor, PerkCalculation::ParalyzingPalm, 0.0, &[]) != 0.0
 }
 
 /// Whether `actor` holds a perk that grants VATS Concentrated Fire (FO3 / FNV entry point 33,

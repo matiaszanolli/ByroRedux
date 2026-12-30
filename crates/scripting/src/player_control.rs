@@ -5,6 +5,7 @@
 //! lets the app input/controller layer consume the same state without hosting
 //! Papyrus-specific logic.
 
+use byroredux_core::ecs::components::ActorValues;
 use byroredux_core::ecs::resource::Resource;
 use byroredux_core::ecs::sparse_set::SparseSetStorage;
 use byroredux_core::ecs::storage::{Component, EntityId};
@@ -199,16 +200,33 @@ pub fn is_unconscious(world: &World, entity: EntityId) -> bool {
         || crate::bleedout::is_bleeding_out(world, entity)
 }
 
+/// Whether `entity` is paralyzed: its `Paralysis` actor value reads above zero (GECK *Stats List*:
+/// "If nonzero, the actor is paralyzed"; the base effect archetype sets it to 1 for its duration).
+/// `GetKnockedState` already reads the same value; this is the gameplay-control half.
+pub fn is_paralyzed(world: &World, entity: EntityId) -> bool {
+    let Some(avif) = world
+        .try_resource::<crate::ActorValueNames>()
+        .and_then(|names| names.resolve("Paralysis"))
+    else {
+        return false;
+    };
+    world
+        .get::<ActorValues>(entity)
+        .is_some_and(|values| values.get(avif).is_some_and(|value| value.current() > 0.0))
+}
+
 /// Whether `entity` is in the set [`collect_unconscious`] gathers: unconscious (bleedout included),
-/// held out of the AI by the engine ([`AiSuspended`]: knocked down, running from a `ForceFlee`), or
-/// switched off by a script (`SetActorsAI 0`). The scalar of that bulk form — a per-frame scan uses
-/// one, an activation path the other, and #6287 was the two disagreeing — so they share the pieces
-/// and `incapacity_scalar_and_bulk_forms_agree` pins them against each other over the state matrix.
-/// [`is_unconscious`] stays the strict question ("is it unconscious"), which the ObScript query
-/// functions answer; a fleeing actor is incapacitated, not unconscious.
+/// held out of the AI by the engine ([`AiSuspended`]: knocked down, running from a `ForceFlee`),
+/// paralyzed (`Paralysis` actor value), or switched off by a script (`SetActorsAI 0`). The scalar of
+/// that bulk form — a per-frame scan uses one, an activation path the other, and #6287 was the two
+/// disagreeing — so they share the pieces and `incapacity_scalar_and_bulk_forms_agree` pins them
+/// against each other over the state matrix. [`is_unconscious`] stays the strict question ("is it
+/// unconscious"), which the ObScript query functions answer; a fleeing or paralyzed actor is
+/// incapacitated, not unconscious.
 pub fn is_incapacitated(world: &World, entity: EntityId) -> bool {
     is_unconscious(world, entity)
         || world.get::<AiSuspended>(entity).is_some()
+        || is_paralyzed(world, entity)
         || crate::obscript_more::ai_disabled_actors(world).contains(&entity)
 }
 
@@ -264,7 +282,7 @@ pub fn restrained_actors_may_fight(world: &World) -> bool {
 }
 
 /// Refill `out` with every incapacitated entity — unconscious (bleedout included),
-/// [`AiSuspended`], or `SetActorsAI 0` ([`is_incapacitated`] is its scalar) — taking
+/// [`AiSuspended`], paralyzed, or `SetActorsAI 0` ([`is_incapacitated`] is its scalar) — taking
 /// one guard at a time and dropping each before returning (#5017). Per-frame
 /// systems collect this first, so they never take the guards while holding
 /// their own queries.
@@ -299,6 +317,17 @@ pub fn collect_unconscious(world: &World, out: &mut Vec<EntityId>) {
                 .filter(|entity| !out.contains(entity))
                 .collect::<Vec<_>>(),
         );
+    }
+    if let Some(avif) = world
+        .try_resource::<crate::ActorValueNames>()
+        .and_then(|names| names.resolve("Paralysis"))
+        && let Some(values) = world.query::<ActorValues>()
+    {
+        for (entity, values) in values.iter() {
+            if values.get(avif).is_some_and(|value| value.current() > 0.0) && !out.contains(&entity) {
+                out.push(entity);
+            }
+        }
     }
 }
 

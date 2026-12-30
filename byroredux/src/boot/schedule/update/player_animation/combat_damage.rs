@@ -58,6 +58,8 @@ fn register_damage_pass(scheduler: &mut Scheduler) {
             .reads_resource::<byroredux_core::character::ArmorRatingModel>()
             .reads::<byroredux_core::ecs::components::EquipmentSlots>()
             .reads::<crate::combat::MeleeState>()
+            // #8140 — a blocked melee/unarmed hit opens the Scribe Counter window on the defender's MeleeState.
+            .writes::<crate::combat::MeleeState>()
             .reads_resource::<byroredux_scripting::ActorValueNames>()
             .reads::<byroredux_core::ecs::components::EquippedWeapon>()
             .reads::<byroredux_core::ecs::components::ActorVitals>()

@@ -86,6 +86,15 @@ pub(crate) fn combat_damage_system(world: &World, _dt: f32) {
         };
         // #7054 — the target's own guard can stop a share of the hit.
         let guard = if event.blocked { None } else { target_block(world, &event, target) };
+        // #8140 — Scribe Counter: a blocked melee/unarmed hit lets the defender's next standard attack be a
+        // counter during the short window (`COUNTER_WINDOW_SECONDS`); only a melee/unarmed strike opens it.
+        if guard.is_some()
+            && is_melee_or_unarmed_strike(world, &event)
+            && let Some(mut melee_states) = world.query_mut::<MeleeState>()
+            && let Some(state) = melee_states.get_mut(target)
+        {
+            state.counter_window_remaining = COUNTER_WINDOW_SECONDS;
+        }
         // Oblivion's armor rating and Resist Normal Weapons (the weapon-damage formula's last two terms).
         let defense = weapon_defense(world, &event, target);
         let vats_multiplier = if PlayerEntity::get(world) == Some(target) && crate::systems::vats::vats_active(world) {

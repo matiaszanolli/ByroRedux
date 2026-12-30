@@ -35,6 +35,9 @@ pub(crate) const MELEE_COOLDOWN_SECONDS: f32 = 0.45;
 /// playable with one explicit unarmed damage rule instead of inventing an
 /// item/equipment record.
 pub(crate) const UNARMED_DAMAGE: f32 = 8.0;
+/// Ranger Takedown's knockdown push (`PushActorAway` force) on a back unarmed power attack. The GECK names no
+/// number for the move; this matches the script command's mid-range force, well below `fKnockbackForceMax`.
+const RANGER_TAKEDOWN_FORCE: f32 = 100.0;
 
 /// Why a sweep along the player's aim found no live actor ([`actor_in_reach`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,18 +186,62 @@ fn draw_weapon(world: &World, player: EntityId) {
     }
 }
 
+/// The direction/state the player's attack edge carried, snapshotted with the press. `counter_ready` is the
+/// Scribe Counter window a blocked melee/unarmed hit opened (`MeleeState::counter_window_remaining`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct AttackDirection {
+    pub(crate) counter_ready: bool,
+    pub(crate) forward: bool,
+    pub(crate) backward: bool,
+    pub(crate) left: bool,
+    pub(crate) right: bool,
+}
+
+/// The unarmed special move `aggressor`'s attack makes against `target`: the first candidate direction or the
+/// counter window whose FO3 / FNV flag hook (`Has Unarmed …`, PERK-HOOK-014) the player's perks answer true.
+/// `None` for an armed attacker, a plain attack with no direction, or a direction the player has not learned;
+/// the caller then takes the ordinary swing path. The back and counter hooks carry the attacker's weapon and the
+/// target as condition tabs, so `target` is supplied to the composition.
+pub(crate) fn unarmed_special_move(
+    world: &World,
+    aggressor: EntityId,
+    target: EntityId,
+    direction: AttackDirection,
+) -> Option<byroredux_scripting::perk_entry_points::UnarmedSpecialMove> {
+    use byroredux_scripting::perk_entry_points::{compose_unarmed_special_move, UnarmedSpecialMove};
+    if !is_unarmed_attacker(world, aggressor) {
+        return None;
+    }
+    let candidates = [
+        (direction.counter_ready, UnarmedSpecialMove::CounterAttack),
+        (direction.forward, UnarmedSpecialMove::ForwardPowerAttack),
+        (direction.backward, UnarmedSpecialMove::BackPowerAttack),
+        (direction.left, UnarmedSpecialMove::LeftPowerAttack),
+        (direction.right, UnarmedSpecialMove::RightPowerAttack),
+    ];
+    candidates
+        .into_iter()
+        .find_map(|(wanted, move_)| {
+            (wanted && compose_unarmed_special_move(world, aggressor, move_, Some(target))).then_some(move_)
+        })
+}
+
 /// Physical Attack/Block action frontend and melee-hit producer.
 pub(crate) fn combat_input_system(world: &World, dt: f32) {
-    let (attack_pressed, block_held, ready_pressed) = world
+    let (attack_pressed, block_held, ready_pressed, move_forward, move_backward, strafe_left, strafe_right) = world
         .try_resource::<ActionState>()
         .map(|actions| {
             (
                 actions.was_pressed(InputAction::Attack),
                 actions.is_held(InputAction::Block),
                 actions.was_pressed(InputAction::ReadyWeapon),
+                actions.is_held(InputAction::MoveForward),
+                actions.is_held(InputAction::MoveBackward),
+                actions.is_held(InputAction::StrafeLeft),
+                actions.is_held(InputAction::StrafeRight),
             )
         })
-        .unwrap_or((false, false, false));
+        .unwrap_or((false, false, false, false, false, false, false));
 
     // Resolved once up front: both the cooldown arm below and the reach
     // used for the ray cast need the equipped weapon.
@@ -243,29 +290,32 @@ pub(crate) fn combat_input_system(world: &World, dt: f32) {
     // there is nowhere to attach that state, and no attack could resolve
     // past the `let Some(aggressor) = aggressor else { record_miss(...) }`
     // bail below regardless.
-    let attack_ready = match aggressor {
-        Some(aggressor) => world.query_mut::<MeleeState>().is_some_and(|mut melee| {
+    let (attack_ready, counter_ready) = match aggressor {
+        Some(aggressor) => world.query_mut::<MeleeState>().map_or((false, false), |mut melee| {
             if melee.get_mut(aggressor).is_none() {
                 melee.insert(aggressor, MeleeState::default());
             }
             let state = melee
                 .get_mut(aggressor)
                 .expect("just inserted if it was missing");
-            // Continuous state, not an edge: the cooldown clock and the
-            // block flag keep tracking in every mode, so entering and
-            // leaving fly-cam neither freezes a running cooldown nor
+            // Continuous state, not an edge: the cooldown clock, block flag
+            // and counter window keep tracking in every mode, so entering
+            // and leaving fly-cam neither freezes a running cooldown nor
             // strands `blocking` true.
             // #7337 — a locked-out player does not hold a guard either.
             state.blocking = block_held && fight_allowed;
             state.cooldown_remaining = (state.cooldown_remaining - dt.max(0.0)).max(0.0);
+            state.counter_window_remaining = (state.counter_window_remaining - dt.max(0.0)).max(0.0);
             if attack_pressed && can_swing && state.cooldown_remaining <= 0.0 {
                 state.cooldown_remaining = armed_cooldown;
-                true
+                let counter = state.counter_window_remaining > 0.0;
+                state.counter_window_remaining = 0.0;
+                (true, counter)
             } else {
-                false
+                (false, false)
             }
         }),
-        None => false,
+        None => (false, false),
     };
     if attack_ready {
         if let Some(mut state) = world.try_resource_mut::<CombatState>() {
@@ -322,6 +372,30 @@ pub(crate) fn combat_input_system(world: &World, dt: f32) {
         }
     };
 
+    // #8140 — a directional unarmed attack, or a standard attack inside the Scribe Counter window, runs the
+    // learned special move when the player's perk flag hook composes true. `power_attack` marks the four
+    // directional power attacks; the counter is a standard attack out of a block (`ScribeCounter`).
+    let special_move = unarmed_special_move(
+        world,
+        aggressor,
+        target,
+        AttackDirection {
+            counter_ready,
+            forward: move_forward,
+            backward: move_backward,
+            left: strafe_left,
+            right: strafe_right,
+        },
+    );
+    let power_attack = matches!(
+        special_move,
+        Some(
+            byroredux_scripting::perk_entry_points::UnarmedSpecialMove::ForwardPowerAttack
+                | byroredux_scripting::perk_entry_points::UnarmedSpecialMove::BackPowerAttack
+                | byroredux_scripting::perk_entry_points::UnarmedSpecialMove::LeftPowerAttack
+                | byroredux_scripting::perk_entry_points::UnarmedSpecialMove::RightPowerAttack
+        )
+    );
     let damage = attack_damage_against(world, aggressor, target);
     // M65 (SNK-ATK-001, -003) — the sneaking player's strike on an unaware target.
     let (damage, sneak_attack) = sneak_strike(world, aggressor, target, damage);
@@ -352,7 +426,7 @@ pub(crate) fn combat_input_system(world: &World, dt: f32) {
             // to recompute from.
             damage,
             physical,
-            power_attack: false,
+            power_attack,
             sneak_attack,
             bash_attack: false,
             // `block_held` is the *aggressor's* own Block state, snapshotted
@@ -362,15 +436,28 @@ pub(crate) fn combat_input_system(world: &World, dt: f32) {
             // NPC strikes (#4324). Wiring the aggressor's own hold here at least makes the
             // field live and testable rather than a permanently-false
             // constant: swinging while holding Block now deals no damage
-            // instead of costing the player nothing. `projectile`,
-            // `power_attack` and `bash_attack` stay `false` — no power-attack
-            // charge or bash input exists. `sneak_attack` is M65's (above).
+            // instead of costing the player nothing. `projectile` and
+            // `bash_attack` stay `false` — no bash input exists;
+            // `power_attack` is #8140's directional unarmed power attack;
+            // `sneak_attack` is M65's (above).
             blocked: block_held,
             arrow: false,
             ignores_resistance,
         },
     );
     drop(events);
+    // Ranger Takedown (`RangerTakedown` perk, hook 62): a backward unarmed power attack knocks the target
+    // down through the existing `PushActorAway` ragdoll cycle. The other directional moves are the power
+    // attack itself (`power_attack` above); Khan Trick's dirt stun and Legion Assault's extra knockback are
+    // not modelled (`docs/engine/charal-fnv-fo3-ruleset.md`).
+    if special_move == Some(byroredux_scripting::perk_entry_points::UnarmedSpecialMove::BackPowerAttack)
+        && let Some(mut requests) = world.query_mut::<byroredux_scripting::obscript_more::PushActorRequest>()
+    {
+        requests.insert(
+            target,
+            byroredux_scripting::obscript_more::PushActorRequest { from: aggressor, force: RANGER_TAKEDOWN_FORCE },
+        );
+    }
     if let Some(mut state) = world.try_resource_mut::<CombatState>() {
         state.record(
             true,
@@ -381,7 +468,10 @@ pub(crate) fn combat_input_system(world: &World, dt: f32) {
                 health_before: None,
                 health_after: None,
                 killed: false,
-                outcome: format!("HitEvent queued from collider {collider_entity}"),
+                outcome: match special_move {
+                    Some(move_) => format!("HitEvent queued from collider {collider_entity} ({})", move_.name()),
+                    None => format!("HitEvent queued from collider {collider_entity}"),
+                },
             },
         );
     }

@@ -104,6 +104,14 @@ pub(super) fn register_early_systems(scheduler: &mut Scheduler) {
             .reads_resource::<byroredux_core::character::VatsModel>()
             .reads_resource::<crate::components::VatsAttackClips>()
             .reads_resource::<byroredux_core::animation::AnimationClipRegistry>()
+            // #8140 — Paralyzing Palm: the flag hook composes through the shared perk access, and a triggered
+            // strike casts the default PerkParalyzingPalm spell through `magic_effects::cast_spell`.
+            .with(byroredux_scripting::perk_entry_points::perk_entry_composition_access)
+            .with(byroredux_scripting::perk_entry_points::perk_fragment_report_access)
+            .reads_resource::<byroredux_scripting::magic::SpellCatalog>()
+            .writes::<byroredux_scripting::magic_effects::ActiveMagicEffects>()
+            .writes_resource::<byroredux_scripting::magic_effects::PendingMagicHits>()
+            .writes::<byroredux_scripting::story_manager::StoryEvent>()
             .reads::<byroredux_core::ecs::components::Dead>()
             .reads::<byroredux_core::ecs::components::EquippedWeapon>()
             // VATS-PLAY-004 / VATS-PERK-002 — the per-attack `GetVATSValue` context and the camera path's

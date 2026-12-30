@@ -609,6 +609,39 @@ they can be checked against a document.
   by `wbDefinitionsFO3.pas` (FNV identical for the wired hooks), the dialect the
   value-math composition reads (`docs/prd/perk-entry-points.md`).
 
+## Unarmed special moves — BUILT (#8140)
+
+Sources: GECK *Entry Point* (the *Has Unarmed … Power Attack* / *Has Paralyzing Palm* rows), GECK *Base Effect*
+(archetype 24, Paralysis), GECK *Default Form* #5 (`Paralyzing Palm`, `0x0006B20B`), GECK *VATS Settings*
+(`fVATSParalyzePalmChance` 0.3), xEdit `wbPERKEntryPoints` (`wbDefinitionsFNV.pas`: hooks 29, 61, 62, 64, 65,
+66; hooks 62 and 64 carry `epcWeaponTarget`), and the vanilla records in `Fallout3.esm` and `FalloutNV.esm`:
+`ParalyzingPalm` `0x00044CAA` (one Set-to-1.0 entry on 29, in both masters), `LegionAssault` `0x0015B8E9` (61),
+`RangerTakedown` `0x0015B8E8` (62), `ScribeCounter` `0x0015B8EA` (64) and `KhanTrick` `0x0015B8E7` (65 and 66) —
+all hidden perks whose value-math entries set the flag to 1.0; `PerkParalyzingPalm` `0x0006B20B` is a
+30-second spell whose `MGEF` `0x0006B20C` is Paralysis archetype 24 (primary AV index 47, `Paralysis`; Recover and
+Detrimental flags) and whose effect condition function 438 (`GetIsCreatureType` 6, robot) equals 0.
+
+**Out of V.A.T.S. (#8140).** An unarmed attack is one with no equipped weapon or a `WEAP` `anim_type` 0
+(hand-to-hand). The Attack edge snapshots the held movement keys: forward, back, left and right select the
+matching directional move, and a standard attack inside the Scribe Counter window selects the counter. Each is a
+flag hook composed from 0 by `compose_unarmed_special_move`; hooks 62 (back) and 64 (counter) receive the
+attacker's weapon (`Fists` `0x1F4` when bare-handed) and the struck target as their condition subjects. A move
+whose flag is true marks the swing's `HitEvent::power_attack` (all four directional moves; the counter is a
+standard attack out of a block) and names the move in `CombatState`'s trace outcome. Ranger Takedown (back)
+queues the existing `PushActorAway` knockdown (`PushActorRequest`, force 100); the original's Legion Assault
+knockback and Khan Trick ground-dust stun are not modelled beyond the power-attack flag. The Scribe Counter window
+is an engine rule: 1.0 s after a successful block of a melee/unarmed hit (`COUNTER_WINDOW_SECONDS`); no source
+gives the original's window.
+
+**Paralyzing Palm in V.A.T.S. (#8140).** On a landed unarmed V.A.T.S. attack, hook 29 is composed from 0; when
+true, `fVATSParalyzePalmChance` (a fraction, 0.3 in both masters) is rolled on the session's deterministic VATS
+die. A hit rolls successfully by casting the default spell `0x0006B20B` on the target (its own robot condition
+keeps it off robots): the Paralysis archetype sets the target's `Paralysis` actor value to 1 for 30 s and restores
+it at the end. `GetVATSValue Is Paralyzing Palm` reads true for that strike, and `is_paralyzed` (the `Paralysis`
+value above zero) joins `is_incapacitated` / `collect_unconscious` so the target stops acting while paralyzed.
+The engine's V.A.T.S. scan still requires an equipped weapon record, so bare-handed V.A.T.S. is not reachable yet;
+a hand-to-hand weapon is unarmed for this hook.
+
 ## VATS tuning, Action Points regen and the radiation gauge — BUILT (#6350)
 
 `VatsModel` (`crates/core/src/character/vats.rs`) is the FO3/FNV VATS tuning

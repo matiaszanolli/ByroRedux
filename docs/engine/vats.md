@@ -101,7 +101,12 @@ fatal. *Is Critical*, the critical-effect queries, *Explode*, *Dismember* and
 *Cripple Part* answer 0 because the engine never does any of them: there is no
 critical-hit system (VATS-AP-005), no hit damages a limb's condition
 (VATS-LIMB-004) and none severs or explodes a part (VATS-NG-005). *Is Stranger*
-and *Is Paralyzing Palm* answer 0 as well.
+answers 0. *Is Paralyzing Palm* is true on the strike that rolled Paralyzing Palm
+(#8140): an unarmed landed attack with the owner's `Has Paralyzing Palm` hook 29
+composed non-zero rolls `fVATSParalyzePalmChance` on the VATS die, then casts the
+default `PerkParalyzingPalm` spell (`0x6B20B`, 30 s Paralysis archetype 24) on
+the target; the `Paralysis` actor value suspends the target through
+`collect_unconscious`.
 
 **Path selection (VATS-PLAY-004).** The first, deepest `CPTH` whose conditions
 hold plays (GECK *Camera Paths*). What the conditions read (#7725):

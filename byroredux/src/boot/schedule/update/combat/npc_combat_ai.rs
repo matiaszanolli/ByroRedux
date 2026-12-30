@@ -47,6 +47,8 @@ fn register_npc_combat_ai(scheduler: &mut Scheduler) {
             .reads::<byroredux_scripting::AiSuspended>()
             .reads::<byroredux_scripting::Bleedout>()
             .reads_resource::<byroredux_scripting::obscript_ledger::ObScriptLedger>()
+            // #8140 — `collect_unconscious` now reads the `Paralysis` actor value too (names + values).
+            .reads_resource::<byroredux_scripting::ActorValueNames>()
             .reads_resource::<byroredux_scripting::papyrus_demo::PapyrusPlayerEntity>()
             .reads::<byroredux_core::ecs::components::FormIdComponent>()
             .reads_resource::<byroredux_core::form_id::FormIdPool>()
