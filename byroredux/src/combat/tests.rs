@@ -2588,3 +2588,94 @@ fn a_blocked_melee_hit_opens_the_scribe_counter_window() {
     let state = world.query::<MeleeState>().unwrap().get(target).copied().unwrap();
     assert_eq!(state.counter_window_remaining, COUNTER_WINDOW_SECONDS);
 }
+
+/// #8141 — *Has Meltdown* (FNV hook 46): a player kill with an Energy Weapon queues a blast from the DOBJ
+/// default explosion (`MinePlasmaExplosion` 150 damage / 192 radius), hitting the player at 20 units for full
+/// damage; a non-energy weapon or the missing perk queues nothing.
+#[test]
+fn energy_weapon_kills_trigger_meltdown_through_hook_46() {
+    use byroredux_core::character::{CharacterRulesProfile, Perks};
+    use byroredux_core::ecs::components::{ActorValues, GlobalTransform};
+    use byroredux_plugin::esm::reader::GameKind;
+    use byroredux_plugin::esm::records::{
+        ExplRecord, EsmIndex, ItemKind, ItemRecord, PerkEntry, PerkEntryBody, PerkFunctionData, PerkRecord,
+    };
+    use byroredux_scripting::perk_entry_points::{fnv, install_perk_entry_points};
+    use byroredux_scripting::PendingTrapHits;
+    const ENERGY: u32 = 0x40;
+    const BALLISTIC: u32 = 0x41;
+    const MELTDOWN_PERK: u32 = 0x14609A;
+    const BLAST: u32 = 0x7078C;
+    let run = |energy: bool, perk: bool| {
+        let (mut world, aggressor, target) = damage_fixture(10.0, Some(20.0), false);
+        world.register::<GlobalTransform>();
+        world.register::<Perks>();
+        world.insert_resource(PlayerEntity(Some(aggressor)));
+        world.insert_resource(PendingTrapHits::default());
+        world.insert(aggressor, ActorVitals { health: 0x2D4 });
+        world.insert(aggressor, ActorValues::from_pairs([(0x2D4, 100.0)]));
+        world.insert(aggressor, GlobalTransform { translation: byroredux_core::math::Vec3::new(20.0, 0.0, 0.0), ..Default::default() });
+        world.insert(target, GlobalTransform::default());
+        world.get_mut::<EquippedWeapon>(aggressor).unwrap().base_form_id = if energy { ENERGY } else { BALLISTIC };
+        let mut index = EsmIndex {
+            game: GameKind::Fallout3NV,
+            character_rules: CharacterRulesProfile::FALLOUT_NEW_VEGAS,
+            default_meltdown_explosion: Some(BLAST),
+            ..Default::default()
+        };
+        index.items.insert(
+            ENERGY,
+            ItemRecord { form_id: ENERGY, common: Default::default(), kind: ItemKind::weapon_stub(20, 12).with_weapon_skill(34) },
+        );
+        index.items.insert(
+            BALLISTIC,
+            ItemRecord { form_id: BALLISTIC, common: Default::default(), kind: ItemKind::weapon_stub(20, 12).with_weapon_skill(41) },
+        );
+        index.explosions.insert(BLAST, ExplRecord { form_id: BLAST, damage: 150.0, radius: 192.0, inner_radius: 192.0, ..Default::default() });
+        let mut perk_index = EsmIndex {
+            game: GameKind::Fallout3NV,
+            character_rules: CharacterRulesProfile::FALLOUT_NEW_VEGAS,
+            ..Default::default()
+        };
+        if perk {
+            perk_index.perks.insert(
+                MELTDOWN_PERK,
+                PerkRecord {
+                    form_id: MELTDOWN_PERK,
+                    entries: vec![PerkEntry {
+                        rank: 0,
+                        priority: 0,
+                        body: PerkEntryBody::EntryPoint {
+                            entry_point_index: fnv::HAS_MELTDOWN,
+                            function: 1,
+                            tab_count: 1,
+                            param_type: 1,
+                            function_data: PerkFunctionData::Float(1.0),
+                            formatter: Vec::new(),
+                            extra_flags: Vec::new(),
+                            details: Default::default(),
+                        },
+                        condition_tabs: Vec::new(),
+                    }],
+                    ..Default::default()
+                },
+            );
+        }
+        install_perk_entry_points(&mut world, &perk_index);
+        let mut perks = Perks::default();
+        if perk {
+            perks.set_rank(MELTDOWN_PERK, 1);
+        }
+        world.insert(aggressor, perks);
+        world.insert_resource(crate::components::LoadedCellIndex::from_arc(std::sync::Arc::new(index)));
+        combat_damage_system(&world, 0.0);
+        assert!(world.has::<Dead>(target), "the hit kills the target");
+        let queued = world.resource::<PendingTrapHits>().0.clone();
+        let hits: Vec<_> = queued.iter().map(|hit| (hit.target, hit.damage)).collect();
+        (aggressor, hits)
+    };
+    let (player, hits) = run(true, true);
+    assert_eq!(hits, vec![(player, 150.0)], "the player is inside the 192-unit blast");
+    assert!(run(true, false).1.is_empty(), "without Meltdown no blast");
+    assert!(run(false, true).1.is_empty(), "a ballistic weapon is not Energy Weapons");
+}

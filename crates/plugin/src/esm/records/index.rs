@@ -484,6 +484,9 @@ pub struct EsmIndex {
     /// The `DOBJ` music slots. Fallout 3 / New Vegas use positional entries and Skyrim / Fallout 4
     /// use named entries. A later plugin's music table replaces the earlier one.
     pub default_music: Option<DefaultMusic>,
+    /// Fallout 3 / New Vegas `DOBJ` default object 24: the Meltdown explosion (`MinePlasmaExplosion` in
+    /// `FalloutNV.esm`), used when the player's *Has Meltdown* hook (46) kills with an energy weapon.
+    pub default_meltdown_explosion: Option<u32>,
     /// Skyrim+ `DLBR` dialogue branches, keyed by form id — the
     /// Top-Level / Blocking structure `DialRecord::branch` points into
     /// (#5037). Empty on Oblivion / FO3 / FNV.
@@ -1717,6 +1720,9 @@ impl EsmIndex {
         if other.default_music.is_some() {
             self.default_music = other.default_music;
         }
+        if other.default_meltdown_explosion.is_some() {
+            self.default_meltdown_explosion = other.default_meltdown_explosion;
+        }
         // M41.0 Phase 1b — preserve the latest plugin's game variant on the
         // merged index. Multi-plugin loads always share a single game in
         // practice (master + DLC of the same game), so last-write-wins is
@@ -2686,6 +2692,11 @@ mod tests {
             (
                 "default_music",
                 "scalar read from positional or named DOBJ music slots; the DOBJ record itself is counted in `default_objects`",
+            ),
+            // The Meltdown explosion slot of the same `DOBJ`, another scalar read out of one record (#8141).
+            (
+                "default_meltdown_explosion",
+                "scalar read from DOBJ data slot 24; the DOBJ record itself is counted in `default_objects`",
             ),
             (
                 "oblivion_actor_value_slot",

@@ -245,6 +245,20 @@ pub fn parse_default_music(subs: &[SubRecord], remap: &Option<FormIdRemap>) -> O
     Some(DefaultMusic { default: slot(), battle: slot(), death: slot(), success: slot(), level_up: slot() })
 }
 
+/// The Fallout 3 / New Vegas `DOBJ` slot for the Meltdown explosion (default object 24; `FalloutNV.esm`
+/// names `MinePlasmaExplosion`). `DATA` is a flat array of FormIDs, one per default object.
+const DOBJ_MELTDOWN_EXPLOSION_SLOT: usize = 24;
+
+/// Read the Meltdown explosion FormID from a Fallout 3 / New Vegas `DOBJ` (`DATA` slot 24), load-order
+/// remapped. `None` when the payload is too short or the slot is null.
+pub fn parse_default_meltdown_explosion(subs: &[SubRecord], remap: &Option<FormIdRemap>) -> Option<u32> {
+    let data = &subs.iter().find(|sub| &sub.sub_type == b"DATA")?.data;
+    let offset = DOBJ_MELTDOWN_EXPLOSION_SLOT * 4;
+    let bytes = data.get(offset..offset + 4)?;
+    let form = remap_fid(u32::from_le_bytes(bytes.try_into().ok()?), remap);
+    (form != 0).then_some(form)
+}
+
 /// Read the Skyrim / Fallout 4 music entries of the named default-object table.
 /// xEdit's TES5 and FO4 DOBJ definitions give the four-character keys.
 pub(crate) fn parse_named_default_music(subs: &[SubRecord], remap: &Option<FormIdRemap>) -> Option<DefaultMusic> {
@@ -419,6 +433,17 @@ mod tests {
         assert_eq!((music.success, music.level_up), (Some(0x13), Some(0x14)));
         let short = [SubRecord { sub_type: *b"DATA", data: data[..4 * 12].to_vec() }];
         assert_eq!(parse_default_music(&short, &None), None);
+    }
+
+    #[test]
+    fn the_meltdown_explosion_is_dobj_data_slot_24() {
+        let mut data = vec![0u8; 4 * 24];
+        data.extend_from_slice(&0x0100_0123u32.to_le_bytes());
+        let remap = Some(FormIdRemap::regular(2, vec![0]));
+        assert_eq!(parse_default_meltdown_explosion(&[sub(b"DATA", &data)], &remap), Some(0x0200_0123));
+        data[4 * 24..4 * 25].copy_from_slice(&0u32.to_le_bytes());
+        assert_eq!(parse_default_meltdown_explosion(&[sub(b"DATA", &data)], &None), None, "null slot");
+        assert_eq!(parse_default_meltdown_explosion(&[sub(b"DATA", &data[..4 * 24])], &None), None, "short payload");
     }
 
     #[test]

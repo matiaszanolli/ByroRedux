@@ -256,6 +256,43 @@ fn vanilla_fnv_chem_resistant_halves_the_addiction_chance() {
     }
 }
 
+/// #8141 on the real records: Mysterious Stranger (FO3 and FNV), Miss Fortune, Meltdown and Friendly Help
+/// compose their vanilla VATS hooks.
+#[test]
+#[ignore = "needs FalloutNV.esm and Fallout3.esm on disk"]
+fn vanilla_vats_helper_and_meltdown_hooks_compose() {
+    use byroredux_scripting::perk_entry_points::{
+        compose_has_meltdown, compose_miss_fortune, compose_mysterious_stranger, compose_vats_helper_chance,
+    };
+    for (master, dir) in [("Fallout3.esm", test_paths::fo3_data_dir()), ("FalloutNV.esm", test_paths::fnv_data_dir())] {
+        let Some(index) = master_index(dir.join(master)) else {
+            common::require_or_skip(master, &dir.join(master).display());
+            continue;
+        };
+        let stranger = perk_id(&index, "MysteriousStranger");
+        let (world, actor) = actor_with(&index, &[(stranger, 1)]);
+        assert!(compose_mysterious_stranger(&world, actor), "{master}: Mysterious Stranger");
+        let (bare, actor) = actor_with(&index, &[]);
+        assert!(!compose_mysterious_stranger(&bare, actor), "{master}: without the perk");
+        if master == "FalloutNV.esm" {
+            assert_eq!(index.default_meltdown_explosion, Some(0x0007_078C), "DOBJ slot 24 is MinePlasmaExplosion");
+            let fortune = perk_id(&index, "MissFortunePerk");
+            let (world, actor) = actor_with(&index, &[(fortune, 1)]);
+            assert!(compose_miss_fortune(&world, actor), "Miss Fortune");
+            let melter = perk_id(&index, "Meltdown");
+            let (world, actor) = actor_with(&index, &[(melter, 1)]);
+            assert!(compose_has_meltdown(&world, actor), "Meltdown");
+            let friendly = perk_id(&index, "VATSHelperChallengePerk");
+            let (world, actor) = actor_with(&index, &[(friendly, 1)]);
+            assert!((compose_vats_helper_chance(&world, actor, 0.1) - 0.2).abs() < 1e-5, "Friendly Help doubles");
+            let (bare, actor) = actor_with(&index, &[]);
+            assert!(!compose_miss_fortune(&bare, actor));
+            assert!(!compose_has_meltdown(&bare, actor));
+            assert!((compose_vats_helper_chance(&bare, actor, 0.1) - 0.1).abs() < 1e-6);
+        }
+    }
+}
+
 /// #8148 on the real records: Hand Loader (Guns) and Vigilant Recycler (Energy Weapons) double the
 /// *Modify Chance for Ammo Item* (57) only for a weapon of their skill type.
 #[test]
@@ -753,7 +790,7 @@ struct HookMetrics {
 /// is Consumed and has no row here fails the measurement rather than being guessed at.
 fn supplied_tabs(dialect: PerkEntryPointDialect, hook: u8) -> usize {
     match (dialect, hook) {
-        (PerkEntryPointDialect::Fallout3NV, 9 | 10 | 11 | 20 | 22 | 23 | 25 | 29 | 31 | 32 | 33 | 42 | 44 | 48 | 55 | 61 | 65 | 66 | 68) => 0,
+        (PerkEntryPointDialect::Fallout3NV, 9 | 10 | 11 | 20 | 22 | 23 | 25 | 28 | 29 | 31 | 32 | 33 | 41 | 42 | 44 | 46 | 48 | 55 | 61 | 65 | 66 | 67 | 68) => 0,
         (PerkEntryPointDialect::Fallout3NV, 4 | 21 | 27 | 39 | 40 | 43 | 57) => 1,
         (PerkEntryPointDialect::Fallout3NV, 0 | 2 | 8 | 35 | 56 | 58 | 62 | 64) => 2,
         (PerkEntryPointDialect::Skyrim, 10 | 15) => 0,
@@ -823,8 +860,8 @@ fn hook_metrics(index: &EsmIndex) -> HookMetrics {
 #[ignore = "needs Fallout3.esm, FalloutNV.esm and Skyrim.esm on disk"]
 fn vanilla_hook_coverage_and_fireability() {
     let games = [
-        ("Fallout3.esm", test_paths::fo3_data_dir(), (37, 42, 32, 20, 22)),
-        ("FalloutNV.esm", test_paths::fnv_data_dir(), (112, 143, 105, 53, 53)),
+        ("Fallout3.esm", test_paths::fo3_data_dir(), (38, 42, 33, 20, 22)),
+        ("FalloutNV.esm", test_paths::fnv_data_dir(), (116, 143, 109, 53, 53)),
         ("Skyrim.esm", test_paths::skyrim_se_data_dir(), (123, 449, 114, 10, 66)),
     ];
     let mut wrong = Vec::new();

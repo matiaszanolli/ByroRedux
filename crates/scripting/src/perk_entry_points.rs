@@ -153,6 +153,18 @@ pub mod fnv {
     /// ammunition. Each ammo type has its own chance" (GECK *Entry Point*); `HandLoader` (Guns) and
     /// `VigilantRecycler` (Energy Weapons) author Multiply-2.0 entries.
     pub const MODIFY_CHANCE_FOR_AMMO_ITEM: u8 = 57;
+    /// `Mysterious Stranger` (FO3 / FNV): "Run when the player enters VATS … If the value is modified to be
+    /// non-zero, the mysterious stranger may appear" (GECK *Entry Point*); the vanilla perk Sets 1.0.
+    pub const MYSTERIOUS_STRANGER: u8 = 28;
+    /// `Miss Fortune` (FNV only): the GECK *Entry Point* names the VATS helper that may appear when non-zero;
+    /// `MissFortunePerk` Sets 1.0.
+    pub const MISS_FORTUNE: u8 = 41;
+    /// `Has Meltdown` (FNV only): enemies killed with Energy Weapons explode (GECK *Entry Point*); `Meltdown`
+    /// Sets 1.0.
+    pub const HAS_MELTDOWN: u8 = 46;
+    /// `VATS HelperChance` (FNV only): modifies the chance of a VATS helper appearing; `VATSHelperChallengePerk`
+    /// ("Friendly Help") authors Multiply 2.0.
+    pub const VATS_HELPER_CHANCE: u8 = 67;
 }
 
 /// Skyrim entry-point indices (`wbEntryPointsEnum`, xEdit `wbDefinitionsTES5`).
@@ -314,6 +326,14 @@ pub enum PerkCalculation {
     ItemDamage,
     /// The chance, out of 100, that firing recovers an ammo item (FNV 57, *Modify Chance for Ammo Item*).
     AmmoCaseChance,
+    /// Whether the Mysterious Stranger may appear at the end of a VATS sequence (FO3 / FNV 28).
+    MysteriousStranger,
+    /// Whether Miss Fortune may appear at the end of a VATS sequence (FNV 41).
+    MissFortune,
+    /// Whether a player's Energy Weapon kill triggers a Meltdown explosion (FNV 46).
+    HasMeltdown,
+    /// The chance that a VATS helper appears at the end of a sequence (FNV 67, *VATS HelperChance*).
+    VatsHelperChance,
 }
 
 impl PerkCalculation {
@@ -373,6 +393,10 @@ impl PerkCalculation {
             (Self::JuryRigging, Fallout3NV) => Some(fnv::HAS_JURY_RIGGING),
             (Self::ItemDamage, Fallout3NV) => Some(fnv::MODIFY_ITEM_DAMAGE),
             (Self::AmmoCaseChance, Fallout3NV) => Some(fnv::MODIFY_CHANCE_FOR_AMMO_ITEM),
+            (Self::MysteriousStranger, Fallout3NV) => Some(fnv::MYSTERIOUS_STRANGER),
+            (Self::MissFortune, Fallout3NV) => Some(fnv::MISS_FORTUNE),
+            (Self::HasMeltdown, Fallout3NV) => Some(fnv::HAS_MELTDOWN),
+            (Self::VatsHelperChance, Fallout3NV) => Some(fnv::VATS_HELPER_CHANCE),
             _ => None,
         }
     }
@@ -1143,6 +1167,33 @@ pub fn compose_ammo_case_chance(world: &World, actor: EntityId, base: f32) -> f3
         compose_calculation(world, actor, PerkCalculation::AmmoCaseChance, base, &[weapon])
     });
     if modified.is_finite() { modified.clamp(0.0, 100.0) } else { base }
+}
+
+/// Whether `actor`'s perks let the Mysterious Stranger appear at the end of a VATS sequence (FO3 / FNV hook
+/// 28): a flag composed from 0. Games without the dialect return false.
+pub fn compose_mysterious_stranger(world: &World, actor: EntityId) -> bool {
+    compose_calculation(world, actor, PerkCalculation::MysteriousStranger, 0.0, &[]) != 0.0
+}
+
+/// Whether `actor`'s perks let Miss Fortune appear at the end of a VATS sequence (FNV hook 41): a flag composed
+/// from 0. Games without the dialect return false.
+pub fn compose_miss_fortune(world: &World, actor: EntityId) -> bool {
+    compose_calculation(world, actor, PerkCalculation::MissFortune, 0.0, &[]) != 0.0
+}
+
+/// Whether `actor`'s perks give an Energy Weapon kill a Meltdown explosion (FNV hook 46): a flag composed from
+/// 0. Games without the dialect return false.
+pub fn compose_has_meltdown(world: &World, actor: EntityId) -> bool {
+    compose_calculation(world, actor, PerkCalculation::HasMeltdown, 0.0, &[]) != 0.0
+}
+
+/// The chance (fraction in `[0, 1]`) that a VATS helper appears for `actor` at the end of a sequence, from
+/// `base` (`fVATSStrangerOdds`, 0.1) through *VATS HelperChance* (FNV hook 67; Friendly Help ×2). Clamped to
+/// `[0, 1]`; games without the dialect return `base` clamped.
+pub fn compose_vats_helper_chance(world: &World, actor: EntityId, base: f32) -> f32 {
+    let base = if base.is_finite() { base.clamp(0.0, 1.0) } else { 0.0 };
+    let modified = compose_calculation(world, actor, PerkCalculation::VatsHelperChance, base, &[]);
+    if modified.is_finite() { modified.clamp(0.0, 1.0) } else { base }
 }
 
 /// Whether `actor`'s perks allow a paralyzing-palm VATS strike (FO3 / FNV hook 29, `ParalyzingPalm`), a flag

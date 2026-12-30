@@ -812,6 +812,44 @@ fn ammo_case_chance_composes_and_clamps() {
     assert_eq!(PerkCalculation::AmmoCaseChance.hook(PerkEntryPointDialect::Fallout3NV), Some(57));
 }
 
+/// #8141 — the VATS helper flags (28 Mysterious Stranger, 41 Miss Fortune) and Meltdown flag (46) compose
+/// from 0, and hook 67 scales the helper chance (Friendly Help ×2) clamped to a fraction.
+#[test]
+fn vats_helper_flags_and_chance_compose() {
+    use super::{compose_has_meltdown, compose_miss_fortune, compose_mysterious_stranger, compose_vats_helper_chance};
+    let idx = index(
+        GameKind::Fallout3NV,
+        vec![
+            perk(0x31DBC, vec![entry_point(0, 0, fnv::MYSTERIOUS_STRANGER, 1, float(1.0), vec![])]),
+            perk(0x137800, vec![entry_point(0, 0, fnv::MISS_FORTUNE, 1, float(1.0), vec![])]),
+            perk(0x14609A, vec![entry_point(0, 0, fnv::HAS_MELTDOWN, 1, float(1.0), vec![])]),
+            perk(0x15EAE3, vec![entry_point(0, 0, fnv::VATS_HELPER_CHANCE, 3, float(2.0), vec![])]),
+        ],
+    );
+    let (world, actor) = world_with(&idx, &[(0x31DBC, 1), (0x137800, 1), (0x14609A, 1), (0x15EAE3, 1)]);
+    assert!(compose_mysterious_stranger(&world, actor));
+    assert!(compose_miss_fortune(&world, actor));
+    assert!(compose_has_meltdown(&world, actor));
+    assert!((compose_vats_helper_chance(&world, actor, 0.1) - 0.2).abs() < 1e-6);
+    assert_eq!(compose_vats_helper_chance(&world, actor, 0.8), 1.0, "clamped to one");
+    let (bare, actor) = world_with(&idx, &[]);
+    assert!(!compose_mysterious_stranger(&bare, actor));
+    assert!(!compose_miss_fortune(&bare, actor));
+    assert!(!compose_has_meltdown(&bare, actor));
+    assert_eq!(compose_vats_helper_chance(&bare, actor, 0.1), 0.1);
+    let skyrim = index(GameKind::Skyrim, vec![perk(1, vec![entry_point(0, 0, fnv::MYSTERIOUS_STRANGER, 1, float(1.0), vec![])])]);
+    let (world, actor) = world_with(&skyrim, &[(1, 1)]);
+    assert!(!compose_mysterious_stranger(&world, actor), "VATS helper hooks are FO3/FNV only");
+    for calculation in [
+        PerkCalculation::MysteriousStranger,
+        PerkCalculation::MissFortune,
+        PerkCalculation::HasMeltdown,
+        PerkCalculation::VatsHelperChance,
+    ] {
+        assert!(calculation.hook(PerkEntryPointDialect::Fallout3NV).is_some());
+    }
+}
+
 /// #6760 -- the entry-point dialect is the profile's row, not a `GameKind`
 /// match: an index whose game and profile disagree decodes by the profile.
 #[test]
@@ -1323,11 +1361,11 @@ mod catalog {
     #[test]
     fn vanilla_fnv_hooks_without_a_calculation_are_blocked_on_an_owning_issue() {
         let state = |index| hook(PerkEntryPointDialect::Fallout3NV, index).unwrap().state;
-        for index in [1, 12, 28, 34, 36, 37, 38, 41, 46, 47, 51, 52, 53, 54, 59, 67, 69, 70, 71, 72] {
+        for index in [1, 12, 34, 36, 37, 38, 47, 51, 52, 53, 54, 59, 69, 70, 71, 72] {
             let HookState::Blocked { owner, .. } = state(index) else { panic!("hook {index}: {:?}", state(index)) };
             assert!(owner.starts_with('#'), "hook {index} names an issue: {owner}");
         }
-        for index in [2, 4, 11, 20, 23, 25, 29, 32, 42, 43, 44, 48, 55, 57, 61, 62, 64, 65, 66, 68] {
+        for index in [2, 4, 11, 20, 23, 25, 28, 29, 32, 41, 42, 43, 44, 46, 48, 55, 57, 61, 62, 64, 65, 66, 67, 68] {
             assert!(matches!(state(index), HookState::Consumed { .. }), "hook {index}: {:?}", state(index));
         }
     }

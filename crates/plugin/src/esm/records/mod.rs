@@ -96,7 +96,7 @@ pub use items::{
     parse_scrl, parse_weap, ItemKind, ItemRecord, ObjectModRecord, SummedEdit, WeaponAttack, WeaponSoundLevel,
 };
 pub use misc::{
-    parse_musc, parse_must, first_playable_track, parse_default_music, DefaultMusic, parse_aloc, FactionNotFound, LoopingOption, MediaLocationRecord, MuscRecord, MustKind, MustLoop, MustRecord, parse_mset, IncidentalMediaSet, MediaSetKind, MediaSetRecord,
+    parse_musc, parse_must, first_playable_track, parse_default_music, parse_default_meltdown_explosion, DefaultMusic, parse_aloc, FactionNotFound, LoopingOption, MediaLocationRecord, MuscRecord, MustKind, MustLoop, MustRecord, parse_mset, IncidentalMediaSet, MediaSetKind, MediaSetRecord,
     challenge_kind, parse_chal, ChalRecord, FLAG_RECURRING as CHALLENGE_FLAG_RECURRING,
     FLAG_START_DISABLED as CHALLENGE_FLAG_START_DISABLED,
     parse_acti, parse_arma, parse_avif, ActorValueRef, MagicArchetype, SpellType,

@@ -87,6 +87,10 @@ pub(super) fn dispatch_misc_stub_group(
                 && let Some(music) = super::misc::parse_named_default_music(subs, &remap) {
                     index.default_music = Some(music);
                 }
+            if game == GameKind::Fallout3NV
+                && let Some(explosion) = super::misc::parse_default_meltdown_explosion(subs, &remap) {
+                    index.default_meltdown_explosion = Some(explosion);
+                }
             index
                 .default_objects
                 .insert(fid, parse_minimal_esm_record(fid, subs));

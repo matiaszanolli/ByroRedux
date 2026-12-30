@@ -143,6 +143,9 @@ fn register_damage_pass(scheduler: &mut Scheduler) {
             .reads_resource::<crate::combat::DamageThresholdRules>()
             .reads::<byroredux_scripting::HitShots>()
             .reads::<byroredux_scripting::HitParts>()
+            // #8141 — Meltdown queues blast hits through the trap-hit queue; its blast actor positions and the
+            // helper's queued hit ride the same path.
+            .writes_resource::<byroredux_scripting::PendingTrapHits>()
             .reads::<crate::ragdoll::RagdollActive>()
             // Kill XP: the rules, the damage the player dealt, and the level / points they raise.
             .reads_resource::<crate::combat::ExperienceRules>()

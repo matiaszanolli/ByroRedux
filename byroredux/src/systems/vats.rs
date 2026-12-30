@@ -1135,6 +1135,137 @@ fn roll_paralyzing_palm(world: &World, player: EntityId, hits: u32) -> bool {
     roll < chance
 }
 
+/// Which VATS helper the player's perks may call in (#8141).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum VatsHelper {
+    MysteriousStranger,
+    MissFortune,
+}
+
+impl VatsHelper {
+    /// The misc stat the appearance counts (`wbMiscStatEnum` 25 / 28 in `challenges::MISC_STAT_NAMES`).
+    fn misc_stat(self) -> &'static str {
+        match self {
+            Self::MysteriousStranger => "Mysterious Stranger Visits",
+            Self::MissFortune => "Miss Fortunate Occurrences",
+        }
+    }
+    /// The authored vanilla helper weapon whose shot damage is used (the unique .44 Magnum / Miss Fortune gun).
+    fn weapon_editor_id(self) -> &'static str {
+        match self {
+            Self::MysteriousStranger => "MysteriousStranger44Magnum",
+            Self::MissFortune => "WeapNVMissFortuneGun",
+        }
+    }
+    fn log_name(self) -> &'static str {
+        match self {
+            Self::MysteriousStranger => "Mysterious Stranger",
+            Self::MissFortune => "Miss Fortune",
+        }
+    }
+}
+
+/// One deterministic VATS die in `[0, 1)` (the session's replayable LCG, `VatsState::roll_state`).
+fn next_vats_die(world: &World) -> Option<f32> {
+    let mut vats = world.try_resource_mut::<VatsState>()?;
+    vats.roll_state = vats.roll_state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+    Some((vats.roll_state >> 16) as f32 / 65_536.0)
+}
+
+/// `target`'s current Health actor value, when it carries both `ActorVitals` and the value's entry.
+fn target_health(world: &World, target: EntityId) -> Option<f32> {
+    let health = world.get::<byroredux_core::ecs::components::ActorVitals>(target)?.health;
+    let value = world
+        .get::<byroredux_core::ecs::components::ActorValues>(target)?
+        .get(health)?
+        .current();
+    value.is_finite().then_some(value)
+}
+
+/// The authored damage of the helper's weapon (`editor_id`) from the loaded index; 0 when the record is missing.
+fn helper_weapon_damage(world: &World, editor_id: &str) -> f32 {
+    let Some(index) = world
+        .try_resource::<LoadedCellIndex>()
+        .map(|index| index.0.clone())
+    else {
+        return 0.0;
+    };
+    index
+        .items
+        .values()
+        .find(|item| item.common.editor_id.eq_ignore_ascii_case(editor_id))
+        .and_then(|item| match item.kind {
+            ItemKind::Weapon { damage, .. } => Some(damage as f32),
+            _ => None,
+        })
+        .unwrap_or(0.0)
+}
+
+/// #8141 — roll a VATS helper appearance for `player` at the end of a sequence, against the last living target
+/// `target`.
+///
+/// The shared chance is `fVATSStrangerOdds` composed through *VATS HelperChance* (hook 67; Friendly Help ×2),
+/// rolled on the session VATS die; the flag hooks gate which helper may appear (28 Mysterious Stranger, 41 Miss
+/// Fortune). Taking both flags does not increase the chance — one shared roll runs, and a second die picks which
+/// helper (Mysterious Stranger on a roll under 0.5) so the two never appear together. The helper only acts on a
+/// living target at or below `iVATSStrangerMaxHP`, adds its misc-stat visit counter, and queues its unique
+/// weapon's shot damage against the target via `PendingTrapHits`. Returns the helper chosen, if any.
+pub(crate) fn roll_vats_helper(world: &World, player: EntityId, target: EntityId) -> Option<VatsHelper> {
+    if world.has::<Dead>(player) || world.has::<Dead>(target) {
+        return None;
+    }
+    let model = world.try_resource::<VatsModel>().map(|model| *model)?;
+    let health = target_health(world, target)?;
+    if health <= 0.0 || health > model.stranger_max_hp {
+        return None;
+    }
+    let stranger = byroredux_scripting::perk_entry_points::compose_mysterious_stranger(world, player);
+    let fortune = byroredux_scripting::perk_entry_points::compose_miss_fortune(world, player);
+    if !stranger && !fortune {
+        return None;
+    }
+    let chance = byroredux_scripting::perk_entry_points::compose_vats_helper_chance(world, player, model.stranger_odds);
+    if !chance.is_finite() || chance <= 0.0 {
+        return None;
+    }
+    if chance < 1.0 && next_vats_die(world).is_none_or(|roll| roll >= chance) {
+        return None;
+    }
+    let helper = match (stranger, fortune) {
+        (true, false) => VatsHelper::MysteriousStranger,
+        (false, true) => VatsHelper::MissFortune,
+        (true, true) => {
+            if next_vats_die(world).unwrap_or(0.0) < 0.5 {
+                VatsHelper::MysteriousStranger
+            } else {
+                VatsHelper::MissFortune
+            }
+        }
+        (false, false) => return None,
+    };
+    let damage = helper_weapon_damage(world, helper.weapon_editor_id());
+    if damage > 0.0
+        && let Some(mut pending) = world.try_resource_mut::<byroredux_scripting::PendingTrapHits>()
+    {
+        pending.0.push(byroredux_scripting::TrapHit {
+            target,
+            trap: player,
+            damage,
+            physical: None,
+            sneak_attack: false,
+            arrow: false,
+            ignores_resistance: false,
+        });
+    }
+    byroredux_scripting::obscript_more::mod_misc_stat(world, helper.misc_stat(), 1);
+    log::info!(
+        "VATS: {} appeared against {target:?} (health {health:.1}, chance {:.1}%)",
+        helper.log_name(),
+        chance * 100.0
+    );
+    Some(helper)
+}
+
 /// The context `GetVATSValue` reads for one playback attack (VATS-PERK-002), as of its landing. `fatal` is the
 /// damage funnel's outcome, so [`vats_camera_select_system`] sets it once the funnel has run. `critical`, `cripple`,
 /// `explode` and `dismember` stay false because no hit does any of them: there is no critical-hit system, no hit
@@ -1415,21 +1546,23 @@ pub(crate) fn vats_sequence_end_system(world: &World, _dt: f32) {
     let Some(player) = PlayerEntity::get(world) else {
         return;
     };
-    let Some(killed) = targets.iter().copied().find(|&target| world.has::<Dead>(target)) else {
-        return;
-    };
-    let reward = byroredux_scripting::perk_entry_points::compose_player_kill_ap_reward(world, player, killed);
-    if reward <= 0.0 {
-        return;
-    }
-    let Some((ap_avif, _)) = player_ap(world) else {
-        return;
-    };
-    if let Some(mut avs_q) = world.query_mut::<ActorValues>()
-        && let Some(avs) = avs_q.get_mut(player) {
-            avs.restore(ap_avif, reward);
+    if let Some(killed) = targets.iter().copied().find(|&target| world.has::<Dead>(target)) {
+        let reward = byroredux_scripting::perk_entry_points::compose_player_kill_ap_reward(world, player, killed);
+        if reward > 0.0
+            && let Some((ap_avif, _)) = player_ap(world)
+        {
+            if let Some(mut avs_q) = world.query_mut::<ActorValues>()
+                && let Some(avs) = avs_q.get_mut(player) {
+                    avs.restore(ap_avif, reward);
+                }
+            log::info!("VATS: a kill restored {reward} action points");
         }
-    log::info!("VATS: a kill restored {reward} action points");
+    }
+    // #8141 — the VATS helper event runs at the end of the sequence against the last struck target (if it
+    // survived), after the damage funnel has resolved the last attack.
+    if let Some(&last) = targets.last() {
+        let _ = roll_vats_helper(world, player, last);
+    }
 }
 
 /// Cancel: leave every mode without spending.
@@ -2832,4 +2965,172 @@ mod scan_tests {
         assert_eq!(grouped[&a], HashSet::from([body(0), body(2)]));
         assert_eq!(grouped[&b], HashSet::from([body(1)]));
     }
+
+    /// #8141 — the VATS helper event: hooks 28 (Mysterious Stranger), 41 (Miss Fortune) and 67 (VATS HelperChance)
+    /// compose at sequence end. With a certain chance the helper's unique weapon shot is queued and its misc-stat
+    /// counter rises; a target above `iVATSStrangerMaxHP` or no helper perk never calls one.
+    #[test]
+    fn vats_helper_perks_call_a_helper_at_sequence_end() {
+        use byroredux_core::character::{CharacterRulesProfile, Perks};
+        use byroredux_plugin::esm::reader::GameKind;
+        use byroredux_plugin::esm::records::common::CommonItemFields;
+        use byroredux_plugin::esm::records::{
+            EsmIndex, ItemKind, ItemRecord, PerkEntry, PerkEntryBody, PerkFunctionData, PerkRecord,
+        };
+        use byroredux_scripting::perk_entry_points::{fnv, install_perk_entry_points};
+        use byroredux_scripting::{MiscStats, PendingTrapHits};
+        use std::sync::Arc;
+        const STRANGER_PERK: u32 = 0x31DBC;
+        const FORTUNE_PERK: u32 = 0x137800;
+        const FRIENDLY_PERK: u32 = 0x15EAE3;
+        const HEALTH: u32 = 0x2D4;
+        const STRANGER_GUN: u32 = 0x10;
+        const FORTUNE_GUN: u32 = 0x11;
+        let entry = |hook, function, value| PerkEntry {
+            rank: 0,
+            priority: 0,
+            body: PerkEntryBody::EntryPoint {
+                entry_point_index: hook,
+                function,
+                tab_count: 1,
+                param_type: 1,
+                function_data: PerkFunctionData::Float(value),
+                formatter: Vec::new(),
+                extra_flags: Vec::new(),
+                details: Default::default(),
+            },
+            condition_tabs: Vec::new(),
+        };
+        let mut perk_index = EsmIndex {
+            game: GameKind::Fallout3NV,
+            character_rules: CharacterRulesProfile::FALLOUT_NEW_VEGAS,
+            ..Default::default()
+        };
+        for (form, hook, function, value) in [
+            (STRANGER_PERK, fnv::MYSTERIOUS_STRANGER, 1, 1.0),
+            (FORTUNE_PERK, fnv::MISS_FORTUNE, 1, 1.0),
+            (FRIENDLY_PERK, fnv::VATS_HELPER_CHANCE, 3, 2.0),
+        ] {
+            perk_index.perks.insert(
+                form,
+                PerkRecord { form_id: form, entries: vec![entry(hook, function, value)], ..Default::default() },
+            );
+        }
+        let misses_half = (1u32..)
+            .find(|state| {
+                let next = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (next >> 16) as f32 / 65_536.0 >= 0.5
+            })
+            .expect("a deterministic VATS die state that misses a half roll");
+        let setup = |ranks: &[(u32, u8)], target_health: f32, odds: f32, roll_state: u32| {
+            let (mut world, npc) = scan_world();
+            let loaded = world.remove_resource::<LoadedCellIndex>().expect("the scan fixture has an index");
+            let mut index = Arc::try_unwrap(loaded.0).unwrap_or_else(|_| panic!("the fixture index is unique"));
+            let gun = |form, editor_id: &str, damage| ItemRecord {
+                form_id: form,
+                common: CommonItemFields { editor_id: editor_id.into(), ..Default::default() },
+                kind: ItemKind::weapon_stub(damage, 6),
+            };
+            index.items.insert(STRANGER_GUN, gun(STRANGER_GUN, "MysteriousStranger44Magnum", 9000));
+            index.items.insert(FORTUNE_GUN, gun(FORTUNE_GUN, "WeaponNVMissFortuneGun", 10));
+            // The app's lookup is case-insensitive against the authored EDID.
+            if let Some(item) = index.items.get_mut(&FORTUNE_GUN) {
+                item.common.editor_id = "WeapNVMissFortuneGun".into();
+            }
+            world.insert_resource(LoadedCellIndex(Arc::new(index)));
+            install_perk_entry_points(&mut world, &perk_index);
+            world.register::<Perks>();
+            let player = world.resource::<PlayerEntity>().0.unwrap();
+            let mut perks = Perks::default();
+            for &(perk, rank) in ranks {
+                perks.set_rank(perk, rank);
+            }
+            world.insert(player, perks);
+            world.insert(npc, ActorVitals { health: HEALTH });
+            world.insert(npc, ActorValues::from_pairs([(HEALTH, target_health)]));
+            world.insert_resource(MiscStats::default());
+            world.insert_resource(PendingTrapHits::default());
+            world.insert_resource(VatsModel { stranger_odds: odds, ..VatsModel::FALLOUT_NV });
+            world.resource_mut::<VatsState>().roll_state = roll_state;
+            (world, npc, player)
+        };
+        let hits = |world: &World| world.resource::<PendingTrapHits>().0.clone();
+
+        let (world, npc, player) = setup(&[(STRANGER_PERK, 1)], 100.0, 1.0, 1);
+        world.resource_mut::<VatsState>().sequence_targets = vec![npc];
+        vats_sequence_end_system(&world, 0.0);
+        assert_eq!(world.resource::<MiscStats>().get("Mysterious Stranger Visits"), 1);
+        let queued = hits(&world);
+        assert_eq!(queued.len(), 1, "one .44 Magnum shot");
+        assert_eq!((queued[0].target, queued[0].trap, queued[0].damage), (npc, player, 9000.0));
+
+        let (world, npc, _) = setup(&[(FORTUNE_PERK, 1)], 100.0, 1.0, 1);
+        world.resource_mut::<VatsState>().sequence_targets = vec![npc];
+        vats_sequence_end_system(&world, 0.0);
+        assert_eq!(world.resource::<MiscStats>().get("Miss Fortunate Occurrences"), 1);
+        assert_eq!(hits(&world)[0].damage, 10.0, "Miss Fortune's Bad Luck Bringer");
+
+        // Both perks still trigger one shared roll and one visit, never two helpers.
+        let (world, npc, _) = setup(&[(STRANGER_PERK, 1), (FORTUNE_PERK, 1)], 100.0, 1.0, 1);
+        world.resource_mut::<VatsState>().sequence_targets = vec![npc];
+        vats_sequence_end_system(&world, 0.0);
+        let (visits, fortunes) = {
+            let stats = world.resource::<MiscStats>();
+            (
+                stats.get("Mysterious Stranger Visits"),
+                stats.get("Miss Fortunate Occurrences"),
+            )
+        };
+        assert_eq!(visits + fortunes, 1);
+        assert_eq!(hits(&world).len(), 1);
+
+        // Hook 67 (Friendly Help, Multiply 2.0) turns a 0.5 base chance into 1.0 on a die that misses 0.5.
+        let (world, npc, _) = setup(&[(STRANGER_PERK, 1)], 100.0, 0.5, misses_half);
+        world.resource_mut::<VatsState>().sequence_targets = vec![npc];
+        vats_sequence_end_system(&world, 0.0);
+        assert!(hits(&world).is_empty(), "a 0.5 base chance misses this die without hook 67");
+        let (world, npc, _) = setup(
+            &[(STRANGER_PERK, 1), (FRIENDLY_PERK, 1)],
+            100.0,
+            0.5,
+            misses_half,
+        );
+        world.resource_mut::<VatsState>().sequence_targets = vec![npc];
+        vats_sequence_end_system(&world, 0.0);
+        assert_eq!(hits(&world).len(), 1, "Friendly Help doubles a 0.5 chance to 1.0");
+        assert_eq!(world.resource::<MiscStats>().get("Mysterious Stranger Visits"), 1);
+        // With both helper flags, the doubled chance still makes one shared roll and calls one helper.
+        let (world, npc, _) = setup(
+            &[(STRANGER_PERK, 1), (FORTUNE_PERK, 1), (FRIENDLY_PERK, 1)],
+            100.0,
+            0.5,
+            misses_half,
+        );
+        world.resource_mut::<VatsState>().sequence_targets = vec![npc];
+        vats_sequence_end_system(&world, 0.0);
+        let (visits, fortunes) = {
+            let stats = world.resource::<MiscStats>();
+            (
+                stats.get("Mysterious Stranger Visits"),
+                stats.get("Miss Fortunate Occurrences"),
+            )
+        };
+        assert_eq!(visits + fortunes, 1, "one shared helper roll, never two helpers");
+        assert_eq!(hits(&world).len(), 1);
+
+        // The chance needs the flag, the target needs to be under iVATSStrangerMaxHP, and the helper needs a perk.
+        let (world, npc, _) = setup(&[(STRANGER_PERK, 1)], 200.0, 1.0, 1);
+        world.resource_mut::<VatsState>().sequence_targets = vec![npc];
+        vats_sequence_end_system(&world, 0.0);
+        assert!(hits(&world).is_empty(), "target above fVATSStrangerMaxHP");
+        let (world, npc, _) = setup(&[(STRANGER_PERK, 1)], 100.0, 0.0, 1);
+        world.resource_mut::<VatsState>().sequence_targets = vec![npc];
+        vats_sequence_end_system(&world, 0.0);
+        assert!(hits(&world).is_empty(), "zero chance");
+        let (world, npc, _) = setup(&[(FRIENDLY_PERK, 1)], 100.0, 1.0, 1);
+        world.resource_mut::<VatsState>().sequence_targets = vec![npc];
+        vats_sequence_end_system(&world, 0.0);
+        assert!(hits(&world).is_empty(), "no helper flag");
+    }
+
 }

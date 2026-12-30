@@ -4,10 +4,11 @@ use super::common::*;
 use crate::combat::*;
 
 use byroredux_core::ecs::components::{
-    ActorVitals, Dead,
+    ActorVitals, Dead, EquippedWeapon, GlobalTransform,
 };
 use byroredux_core::ecs::storage::EntityId;
 use byroredux_core::ecs::World;
+use byroredux_plugin::esm::records::ItemKind;
 
 use crate::systems::PlayerEntity;
 
@@ -24,6 +25,91 @@ pub(crate) fn attack_damage_against(world: &World, aggressor: EntityId, target: 
 }
 
 
+
+/// #8141 — *Has Meltdown* (FNV hook 46): an enemy killed by the player's Energy Weapon explodes at its position
+/// with the load order's DOBJ default meltdown explosion (`MinePlasmaExplosion` in `FalloutNV.esm`: 150 damage,
+/// radius 192), damaging every living actor in the blast (player and bystanders included). The blast hits are
+/// queued through `PendingTrapHits` so they land through the normal damage funnel next Update; a death they
+/// cause runs this again, which is the original's chain reaction. Energy Weapons are the weapons whose `DNAM`
+/// skill code is 34 (the FO3 / FNV `EnergyWeapons` actor value).
+fn trigger_meltdown(world: &World, aggressor: EntityId, victim: EntityId) {
+    if PlayerEntity::get(world) != Some(aggressor)
+        || !byroredux_scripting::perk_entry_points::compose_has_meltdown(world, aggressor)
+    {
+        return;
+    }
+    let Some(weapon_form) = world.get::<EquippedWeapon>(aggressor).map(|weapon| weapon.base_form_id) else {
+        return;
+    };
+    let Some(index) = world
+        .try_resource::<crate::components::LoadedCellIndex>()
+        .map(|index| index.0.clone())
+    else {
+        return;
+    };
+    let energy_weapon = matches!(
+        index.items.get(&weapon_form).map(|item| &item.kind),
+        Some(ItemKind::Weapon { skill_actor_value: Some(34), .. })
+    );
+    if !energy_weapon {
+        return;
+    }
+    let explosion_form = index
+        .default_meltdown_explosion
+        .or_else(|| {
+            index
+                .explosions
+                .values()
+                .find(|explosion| explosion.editor_id.eq_ignore_ascii_case("MinePlasmaExplosion"))
+                .map(|explosion| explosion.form_id)
+        });
+    let Some(blast) = explosion_form.and_then(|form| index.explosions.get(&form)) else {
+        return;
+    };
+    let Some(center) = world.get::<GlobalTransform>(victim).map(|transform| transform.translation) else {
+        return;
+    };
+    let mut actors = crate::systems::faction_hostility::living_actors(world);
+    if let Some(player) = PlayerEntity::get(world)
+        && !actors.contains(&player)
+    {
+        actors.push(player);
+    }
+    let inner = blast.inner_radius.max(0.0);
+    let outer = blast.radius.max(inner);
+    let damage = blast.damage.max(0.0);
+    let mut hits = Vec::new();
+    for actor in actors {
+        if actor == victim || world.has::<Dead>(actor) {
+            continue;
+        }
+        let Some(at) = world.get::<GlobalTransform>(actor).map(|transform| transform.translation) else {
+            continue;
+        };
+        let hit = crate::systems::mines::blast_damage(damage, inner, outer, at.distance(center));
+        if hit > 0.0 {
+            hits.push((actor, hit));
+        }
+    }
+    if hits.is_empty() {
+        return;
+    }
+    let hit_count = hits.len();
+    if let Some(mut pending) = world.try_resource_mut::<byroredux_scripting::PendingTrapHits>() {
+        for (target, damage) in hits {
+            pending.0.push(byroredux_scripting::TrapHit {
+                target,
+                trap: aggressor,
+                damage,
+                physical: None,
+                sneak_attack: false,
+                arrow: false,
+                ignores_resistance: false,
+            });
+        }
+    }
+    log::info!("Meltdown: {victim:?} explodes for {damage} over {outer} units ({hit_count} hit(s))");
+}
 
 /// Same-frame HitEvent → Health damage → death transition.
 pub(crate) fn combat_damage_system(world: &World, _dt: f32) {
@@ -183,6 +269,7 @@ pub(crate) fn combat_damage_system(world: &World, _dt: f32) {
             outcome.push_str(&reconcile_new_death(world, target));
             award_kill_experience(world, target, vitals.health);
             add_death_leveled_lists(world, event.aggressor, target);
+            trigger_meltdown(world, event.aggressor, target);
         }
         if crime || (killed && players_fight) {
             crate::crime::report_strike(world, event.aggressor, target, killed);

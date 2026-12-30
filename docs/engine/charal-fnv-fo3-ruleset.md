@@ -704,6 +704,40 @@ value above zero) joins `is_incapacitated` / `collect_unconscious` so the target
 The engine's V.A.T.S. scan still requires an equipped weapon record, so bare-handed V.A.T.S. is not reachable yet;
 a hand-to-hand weapon is unarmed for this hook.
 
+## V.A.T.S. helpers and Meltdown — BUILT (#8141)
+
+Sources: GECK *Entry Point* (28 *Mysterious Stranger*, 41 *Miss Fortune*, 46 *Has Meltdown*, 67 *VATS HelperChance*),
+GECK *VATS Settings* (`fVATSStrangerOdds` 0.1, `iVATSStrangerMaxHP` 150), xEdit (FNV / FO3 `wbPERKEntryPoints` and
+`wbMiscStatEnum`), and the vanilla records in `Fallout3.esm` / `FalloutNV.esm`:
+`MysteriousStranger` `0x00031DBC` (28 Set 1.0, both masters; the only one of the four in FO3),
+`MissFortunePerk` `0x00137800` (41 Set 1.0), `Meltdown` `0x0014609A` (46 Set 1.0), `VATSHelperChallengePerk`
+`0x0015EAE3` (67 Multiply 2.0, "Friendly Help"), helper weapons `MysteriousStranger44Magnum` `0x00050F92`
+(damage 9000) and `WeapNVMissFortuneGun` `0x0013568B` (damage 10), and `DOBJ` `DATA` slot 24
+`MinePlasmaExplosion` `0x0007078C` (damage 150, inner and outer radius 192; decoded into
+`EsmIndex::default_meltdown_explosion`).
+
+**Helpers.** At the end of a V.A.T.S. sequence (`vats_sequence_end_system`), the last struck target is offered to
+`roll_vats_helper` if it is alive and its current Health is at or below `iVATSStrangerMaxHP`. Hook 28 gates the
+Mysterious Stranger and hook 41 gates Miss Fortune; both flags are composed from 0. The chance is
+`fVATSStrangerOdds` composed through hook 67 and clamped to a fraction; one roll on the session's deterministic
+VATS die is shared when both flags are true (a second die chooses between them, Mysterious Stranger below 0.5),
+so taking both does not increase the chance. On success the chosen helper's authored weapon damage is queued as a
+`TrapHit` against the target through `PendingTrapHits`, and the Pip-Boy misc stat (`Mysterious Stranger Visits` or
+`Miss Fortunate Occurrences`) is incremented. Limits: the helper NPC is not spawned and has no arrival scene,
+weapon animation or dialogue; the shot ignores cover, range (`fVATSStrangerDistance` is unread) and hit chance;
+Miss Fortune's scripted cripple / knockdown effects are not modelled; the original's separate `fVATSFortuneOdds`
+is not read (both helpers use `fVATSStrangerOdds`), and `GetVATSValue Is Stranger` still answers 0.
+
+**Meltdown.** When the player kills an actor with an Energy Weapon (`WEAP` `DNAM` skill actor value 34) and
+`compose_has_meltdown` / hook 46 is non-zero, `trigger_meltdown` detonates the load order's `DOBJ` slot 24
+explosion (`MinePlasmaExplosion` on FNV) at the victim's position. Every living actor within the outer radius
+takes the explosion's damage inside the inner radius and linear falloff between the two (the same
+`mines::blast_damage` rule as placed mines); the player and bystanders are included and the dead victim is not.
+The blast hits queue through `PendingTrapHits` so they land through the combat funnel next frame, and another
+kill they cause triggers Meltdown again (the chain reaction). Limits: explosion visuals, sound, force, ragdoll
+impulse and the `Meltdown` explosion's own projectile / conditions are not modelled; the weapon check reads the
+player's equipped weapon at the kill, not the killing hit's source.
+
 ## VATS tuning, Action Points regen and the radiation gauge — BUILT (#6350)
 
 `VatsModel` (`crates/core/src/character/vats.rs`) is the FO3/FNV VATS tuning

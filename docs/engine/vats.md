@@ -101,12 +101,24 @@ fatal. *Is Critical*, the critical-effect queries, *Explode*, *Dismember* and
 *Cripple Part* answer 0 because the engine never does any of them: there is no
 critical-hit system (VATS-AP-005), no hit damages a limb's condition
 (VATS-LIMB-004) and none severs or explodes a part (VATS-NG-005). *Is Stranger*
-answers 0. *Is Paralyzing Palm* is true on the strike that rolled Paralyzing Palm
+answers 0 (the end-of-sequence helper roll below does not set it). *Is Paralyzing
+Palm* is true on the strike that rolled Paralyzing Palm
 (#8140): an unarmed landed attack with the owner's `Has Paralyzing Palm` hook 29
 composed non-zero rolls `fVATSParalyzePalmChance` on the VATS die, then casts the
 default `PerkParalyzingPalm` spell (`0x6B20B`, 30 s Paralysis archetype 24) on
 the target; the `Paralysis` actor value suspends the target through
 `collect_unconscious`.
+
+**V.A.T.S. helpers and Meltdown (#8141).** At sequence end the last living
+target at or below `iVATSStrangerMaxHP` can draw the Mysterious Stranger
+(hook 28) or Miss Fortune (hook 41), with the shared chance `fVATSStrangerOdds`
+composed through *VATS HelperChance* (hook 67); the chosen helper queues its
+unique weapon's authored damage against the target and increments its misc stat
+(`Mysterious Stranger Visits` / `Miss Fortunate Occurrences`). The helper's
+arrival scene and Miss Fortune's status effects are not modelled. A player kill
+with an Energy Weapon while holding *Has Meltdown* (hook 46) detonates the
+`DOBJ` slot 24 explosion at the victim and queues mine-style blast hits,
+chaining on further kills.
 
 **Path selection (VATS-PLAY-004).** The first, deepest `CPTH` whose conditions
 hold plays (GECK *Camera Paths*). What the conditions read (#7725):
@@ -201,7 +213,7 @@ Billboards keep facing the player's eye during a shot.
 | Limb routing | Per-shot `HitParts` metadata, per-part health damage, limb reporting, crippled movement/spread/melee and saved dismemberment record | #6646 owns limb-condition damage and healing parity, VATS and ordinary hit routing, and A4. |
 | Playback and camera | Confirm charges the AP and enters `Playback` (value 4); `vats_playback_system` lands the queue one attack per tick, rolling each at its landing, and returns to `None` after the last (VATS-PLAY-001/002). Each attack plays under the first, deepest `CPTH` whose conditions hold against its `GetVATSValue` context (function 408 on FO3/FNV: weapon, target, targeted part, action, distance, success, fatal; the area and visibility checks and a reference-less `GetDistance`, above; VATS-PLAY-004, VATS-PERK-002), and the world time scale follows the active shot's Global multiplier (VATS-PLAY-005). `VatsClock` carries the un-scaled frame time during every mode; playback and the shot timers read it (VATS-PLAY-006). Each attack plays the equipped weapon's attack animation, which sets its slot length (VATS-PLAY-010, above), and the player and the attacked target animate and move at the shot's Player and Target multipliers. The plugin reader decodes FO3/FNV/FO4 CAMS and CPTH. | Each shot's authored camera draws the view (VATS-PLAY-003, above). `GetScriptVariable` (53) stays unmodelled; #6647 still owns camera collision, turning the player, landing at the clip's impact key, and the FO4 `GetVATSValue` (407, #6650). `fVATSPlaybackDelay` stays unread until PLAY-009 verifies its meaning. With no path resolving a shot the world stays frozen and the player's view is kept; the vanilla fallback (PLAY-007) is not yet captured. |
 | Menu | FO3/FNV installed MenuXml feed, input delegation, screen-space part marker and A6 gate | #6648 owns the shared rendered and scripted body-part highlight. #6650 owns the FO4 Scaleform leg. |
-| Perks | Hook 8 composes scan hit chance. The queue adds Concentrated Fire for repeat shots on one limb group. Hooks 39 and 40 compose the player's AP regen rate and queued attack cost. | #6649 owns vanilla confirmation of grouped repeats and the incoming-limb hook. |
+| Perks | Hook 8 composes scan hit chance. The queue adds Concentrated Fire for repeat shots on one limb group. Hooks 39 and 40 compose the player's AP regen rate and queued attack cost. Hooks 28, 41 and 67 compose the end-of-sequence V.A.T.S. helper roll, and hook 46 triggers Meltdown on Energy Weapon kills (#8141); the helper queues its weapon damage and counts its misc stat. | #6649 owns vanilla confirmation of grouped repeats and the incoming-limb hook. The helper NPC's scene and Miss Fortune's status effects remain unmodelled. |
 | Fallout 4 | The plugin reader decodes the race's body-part link and the part's limb-condition AVIF. The ruleset describes the AP pool. | #6650 owns runtime limb seeding and lookup, selection scale, chance, regen, Scaleform, and playback parity. VATS-FO4-006 waits on the combat critical-hit system. |
 
 The New Vegas master stores Math Wrath (PERK `00135EC3`) as Multiply
@@ -224,7 +236,9 @@ vanilla timing measurement.
 | `player_damage_mult` | Incoming player weapon damage in the combat funnel while VATS is active. |
 | `critical_chance_bonus` | Deferred with VATS-AP-005 and VATS-FO4-006. |
 | `shot_burst_time`, `shot_long_burst_time`, `playback_delay` | Phase 3. The delay reader depends on the vanilla finding. |
-| `spread_mult`, `stealth_mult`, `automatic_melee_damage_mult`, `damage_to_weapon_mult`, `destructible_mult`, `melee_warp_distance_mult`, `h2h_warp_distance_mult`, `paralyze_palm_chance`, `stranger_odds`, `stranger_max_hp`, `stranger_distance`, `range_spread_max`, `range_spread_uncertainty` | Outside the delivered VATS phases. Scripted destructible eligibility is tracked separately under VATS-SCR-003. |
+| `paralyze_palm_chance` | Unarmed special moves: rolls Paralyzing Palm (#8140). |
+| `stranger_odds`, `stranger_max_hp` | End-of-sequence V.A.T.S. helper roll (#8141). |
+| `spread_mult`, `stealth_mult`, `automatic_melee_damage_mult`, `damage_to_weapon_mult`, `destructible_mult`, `melee_warp_distance_mult`, `h2h_warp_distance_mult`, `stranger_distance`, `range_spread_max`, `range_spread_uncertainty` | Outside the delivered VATS phases. Scripted destructible eligibility is tracked separately under VATS-SCR-003. |
 
 ## Vanilla captures
 

@@ -84,7 +84,7 @@ pub use location::{carried as lctn_carried, parse_lctn, LctnRecord, LctnRefTable
 pub use media_location::{parse_aloc, FactionNotFound, LoopingOption, MediaLocationRecord};
 pub use media_set::{parse_mset, IncidentalMediaSet, MediaSetKind, MediaSetRecord};
 pub use music::{
-    first_playable_track, parse_default_music, parse_musc, parse_must, DefaultMusic, MuscRecord, MustKind, MustLoop,
+    first_playable_track, parse_default_music, parse_default_meltdown_explosion, parse_musc, parse_must, DefaultMusic, MuscRecord, MustKind, MustLoop,
     MustRecord, MUSC_ABRUPT_TRANSITION, MUSC_CYCLE_TRACKS, MUSC_DUCKS_CURRENT_TRACK,
     MUSC_MAINTAIN_TRACK_ORDER, MUSC_PLAYS_ONE_SELECTION,
 };
