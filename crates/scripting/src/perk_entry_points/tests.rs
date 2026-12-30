@@ -994,6 +994,70 @@ fn throwing_and_explosion_hooks_compose_on_the_weapon_tab() {
     }
 }
 
+/// #8139 — the critical and knockdown hooks compose over their weapon and target tabs: Calculate My Critical
+/// Hit Chance adds/multiplies for the right weapons, Modify Enemy Critical Hit Chance halves the target's
+/// chance, and Knockdown Chance sets the chance only for a melee weapon in its lists and animation type.
+#[test]
+fn critical_and_knockdown_hooks_compose_on_their_tabs() {
+    use super::{
+        compose_critical_chance, compose_enemy_critical_hit_chance, compose_knockdown_chance,
+    };
+    use byroredux_plugin::esm::records::FlstRecord;
+    const LASER_LIST: u32 = 0x4201;
+    const MELEE_LIST: u32 = 0x4202;
+    const AUTOMATIC_LIST: u32 = 0x4203;
+    let in_list = |list| Condition { param_1: list, ..condition(IS_IN_LIST, 1.0) };
+    let on = |f: u32, p1: u32, comparand: f32| Condition {
+        function_index: f,
+        param_1: p1,
+        comparand: ConditionValue::Literal(comparand),
+        run_on: RunOn::Subject,
+        ..Default::default()
+    };
+    let mut idx = fnv_arsenal(vec![
+        perk(1, vec![entry_point(0, 0, fnv::CALCULATE_MY_CRITICAL_HIT_CHANCE, 2, float(10.0), vec![tab(1, vec![in_list(LASER_LIST)])])]),
+        perk(2, vec![entry_point(0, 0, fnv::CALCULATE_MY_CRITICAL_HIT_CHANCE, 3, float(1.15), vec![tab(1, vec![is_skill(MELEE_WEAPONS)])])]),
+        perk(3, vec![entry_point(0, 0, fnv::MODIFY_ENEMY_CRITICAL_HIT_CHANCE, 3, float(0.5), vec![])]),
+        perk(4, vec![entry_point(0, 0, fnv::KNOCKDOWN_CHANCE, 1, float(0.15), vec![
+            tab(0, vec![
+                Condition { comparator: ComparisonOp::Ne, ..on(399, AUTOMATIC_LIST, 1.0) },
+                on(399, MELEE_LIST, 1.0),
+                Condition { comparator: ComparisonOp::Lt, ..on(108, 0, 3.0) },
+            ]),
+        ])]),
+        perk(5, vec![entry_point(0, 0, fnv::KNOCKDOWN_CHANCE, 1, float(0.3), vec![
+            tab(0, vec![
+                Condition { comparator: ComparisonOp::Ne, ..on(399, AUTOMATIC_LIST, 1.0) },
+                on(399, MELEE_LIST, 1.0),
+                on(108, 0, 3.0),
+            ]),
+        ])]),
+    ]);
+    idx.form_lists.insert(LASER_LIST, FlstRecord { form_id: LASER_LIST, entries: vec![PISTOL], ..Default::default() });
+    idx.form_lists.insert(MELEE_LIST, FlstRecord { form_id: MELEE_LIST, entries: vec![KNIFE], ..Default::default() });
+    idx.form_lists.insert(AUTOMATIC_LIST, FlstRecord { form_id: AUTOMATIC_LIST, entries: vec![], ..Default::default() });
+    let (world, actor, target) = fnv_world(&idx, &[(1, 1), (2, 1)]);
+    assert!((compose_critical_chance(&world, actor, target, Some(PISTOL), 10.0) - 20.0).abs() < 1e-4, "laser list adds 10");
+    assert!((compose_critical_chance(&world, actor, target, Some(KNIFE), 10.0) - 11.5).abs() < 1e-4, "melee ×1.15");
+
+    let (world, defender, attacker) = fnv_world(&idx, &[(3, 1)]);
+    assert!((compose_enemy_critical_hit_chance(&world, defender, attacker, Some(PISTOL), 20.0) - 10.0).abs() < 1e-4, "Dream Crusher ×0.5");
+    let (world, _actor, attacker) = fnv_world(&idx, &[]);
+    assert!((compose_enemy_critical_hit_chance(&world, attacker, attacker, Some(PISTOL), 20.0) - 20.0).abs() < 1e-4, "no perk");
+
+    let (mut world, actor, _) = fnv_world(&idx, &[(4, 1), (5, 1)]);
+    equip(&mut world, actor, KNIFE);
+    // Set the weapon type code by editing the weapon record used: KNIFE has anim_type 0 -> GetWeaponAnimType 1 (<3).
+    assert!((compose_knockdown_chance(&world, actor, Some(KNIFE), 0.0) - 0.15).abs() < 1e-4, "one-handed 15%");
+    // A gun is not in the melee list.
+    equip(&mut world, actor, PISTOL);
+    assert!((compose_knockdown_chance(&world, actor, Some(PISTOL), 0.0) - 0.0).abs() < 1e-4);
+    for calculation in [PerkCalculation::CriticalChance, PerkCalculation::EnemyCriticalHitChance, PerkCalculation::KnockdownChance] {
+        assert!(calculation.hook(PerkEntryPointDialect::Fallout3NV).is_some());
+        assert!(calculation.hook(PerkEntryPointDialect::Skyrim).is_none());
+    }
+}
+
 /// #6760 -- the entry-point dialect is the profile's row, not a `GameKind`
 /// match: an index whose game and profile disagree decodes by the profile.
 #[test]
@@ -1505,11 +1569,11 @@ mod catalog {
     #[test]
     fn vanilla_fnv_hooks_without_a_calculation_are_blocked_on_an_owning_issue() {
         let state = |index| hook(PerkEntryPointDialect::Fallout3NV, index).unwrap().state;
-        for index in [1, 12, 36, 47, 51, 52, 69, 70, 71] {
+        for index in [12, 47, 51, 69, 70, 71] {
             let HookState::Blocked { owner, .. } = state(index) else { panic!("hook {index}: {:?}", state(index)) };
             assert!(owner.starts_with('#'), "hook {index} names an issue: {owner}");
         }
-        for index in [2, 4, 11, 20, 23, 25, 28, 29, 32, 34, 37, 38, 41, 42, 43, 44, 46, 48, 53, 54, 55, 57, 59, 61, 62, 64, 65, 66, 67, 68, 72] {
+        for index in [1, 2, 4, 11, 20, 23, 25, 28, 29, 32, 34, 36, 37, 38, 41, 42, 43, 44, 46, 48, 52, 53, 54, 55, 57, 59, 61, 62, 64, 65, 66, 67, 68, 72] {
             assert!(matches!(state(index), HookState::Consumed { .. }), "hook {index}: {:?}", state(index));
         }
     }

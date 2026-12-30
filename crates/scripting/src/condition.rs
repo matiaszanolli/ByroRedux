@@ -22,7 +22,7 @@
 //! ## Function catalog status
 //!
 //! Bethesda ships ~300 condition functions across the four-game
-//! lineage. This catalog ships **124 functions** at their canonical CTDA
+//! lineage. This catalog ships **125 functions** at their canonical CTDA
 //! function indices, verified against TES5Edit `wbDefinitions*.pas`
 //! (the same value `parse_ctda` reads from CTDA bytes 8–11; FO3 == FNV
 //! for every shared function):
@@ -107,6 +107,7 @@
 //! | 109   | IsWeaponSkillType      | `WeaponSkillTable`, the weapon or the actor's weapon (FO3/FNV, Skyrim) |
 //! | 108   | GetWeaponAnimType      | `WeaponAnimTypes`, the weapon or the actor's equipped weapon (FO3/FNV) |
 //! | 372   | IsInList               | the Run-On's base against `FormLists` (FO3/FNV) |
+//! | 399   | IsWeaponInList         | the Run-On's equipped weapon against `FormLists` (FO3/FNV) |
 //! | 408   | GetVATSValue           | a query on the VATS action being played (FO3/FNV), 0 outside playback |
 //! | 518   | GetVATSRightAreaFree   | the VATS target's free room (FO3/FNV, camera paths), 0 outside playback |
 //! | 519   | GetVATSLeftAreaFree    | the VATS target's free room (FO3/FNV, camera paths), 0 outside playback |

@@ -97,10 +97,14 @@ the world's rate: physics bodies, ragdolls included, and a scripted cart route.
 **Camera queries (VATS-PERK-002).** The camera path is picked after the damage
 funnel has resolved the landing's hit (`vats_camera_select_system`), so *Is
 Fatal* is true when the hit killed. An essential actor sent into bleedout is not
-fatal. *Is Critical*, the critical-effect queries, *Explode*, *Dismember* and
-*Cripple Part* answer 0 because the engine never does any of them: there is no
-critical-hit system (VATS-AP-005), no hit damages a limb's condition
-(VATS-LIMB-004) and none severs or explodes a part (VATS-NG-005). *Is Stranger*
+fatal. *Is Critical* is true when the landing's critical roll succeeded (#8139;
+`apply_attack` rolls each landed round with the attacker's *Calculate My
+Critical Hit Chance* hook 1, the target's *Modify Enemy Critical Hit Chance*
+hook 36 and `fVATSCriticalChanceBonus`, and sets the context from it). The
+critical-effect queries, *Explode*, *Dismember* and *Cripple Part* stay 0
+because the engine never does any of them: no hit applies a `CRDT` critical
+effect, damages a limb's condition (VATS-LIMB-004) or severs/explodes a part
+(VATS-NG-005). *Is Stranger*
 answers 0 (the end-of-sequence helper roll below does not set it). *Is Paralyzing
 Palm* is true on the strike that rolled Paralyzing Palm
 (#8140): an unarmed landed attack with the owner's `Has Paralyzing Palm` hook 29
@@ -207,13 +211,13 @@ Billboards keep facing the player's eye during a shot.
 
 | Mechanism | Implemented | Remaining |
 |---|---|---|
-| Tuning and AP | FO3/FNV profiles, merged GMSTs, player AP pool and regen, player damage scaling in the combat funnel | #6645 owns measured regen units, default weapon pricing and reload. VATS-AP-005 waits on a combat critical-hit system. |
+| Tuning and AP | FO3/FNV profiles, merged GMSTs, player AP pool and regen, player damage scaling in the combat funnel, and the critical-hit roll's `fVATSCriticalChanceBonus` per landed round (#8139) | #6645 owns measured regen units, default weapon pricing and reload. |
 | Scan and to-hit | BPTD, weapon AP override, equipped weapon skill, aim nodes, limb groups and three-ray cover | #6645 owns the vanilla-pinned chance chain, projected cover and melee. #6403 tracks the empty ground-truth fixture. |
 | Mode and queue | Target select, AP reservation, confirm and cancel, death/cell/load exits, save refusal during active VATS | #6645 owns the saved die sequence and script/scan integration. |
 | Limb routing | Per-shot `HitParts` metadata, per-part health damage, limb reporting, crippled movement/spread/melee and saved dismemberment record | #6646 owns limb-condition damage and healing parity, VATS and ordinary hit routing, and A4. |
 | Playback and camera | Confirm charges the AP and enters `Playback` (value 4); `vats_playback_system` lands the queue one attack per tick, rolling each at its landing, and returns to `None` after the last (VATS-PLAY-001/002). Each attack plays under the first, deepest `CPTH` whose conditions hold against its `GetVATSValue` context (function 408 on FO3/FNV: weapon, target, targeted part, action, distance, success, fatal; the area and visibility checks and a reference-less `GetDistance`, above; VATS-PLAY-004, VATS-PERK-002), and the world time scale follows the active shot's Global multiplier (VATS-PLAY-005). `VatsClock` carries the un-scaled frame time during every mode; playback and the shot timers read it (VATS-PLAY-006). Each attack plays the equipped weapon's attack animation, which sets its slot length (VATS-PLAY-010, above), and the player and the attacked target animate and move at the shot's Player and Target multipliers. The plugin reader decodes FO3/FNV/FO4 CAMS and CPTH. | Each shot's authored camera draws the view (VATS-PLAY-003, above). `GetScriptVariable` (53) stays unmodelled; #6647 still owns camera collision, turning the player, landing at the clip's impact key, and the FO4 `GetVATSValue` (407, #6650). `fVATSPlaybackDelay` stays unread until PLAY-009 verifies its meaning. With no path resolving a shot the world stays frozen and the player's view is kept; the vanilla fallback (PLAY-007) is not yet captured. |
 | Menu | FO3/FNV installed MenuXml feed, input delegation, screen-space part marker and A6 gate | #6648 owns the shared rendered and scripted body-part highlight. #6650 owns the FO4 Scaleform leg. |
-| Perks | Hook 8 composes scan hit chance. The queue adds Concentrated Fire for repeat shots on one limb group. Hooks 39 and 40 compose the player's AP regen rate and queued attack cost. Hooks 28, 41 and 67 compose the end-of-sequence V.A.T.S. helper roll, and hook 46 triggers Meltdown on Energy Weapon kills (#8141); the helper queues its weapon damage and counts its misc stat. | #6649 owns vanilla confirmation of grouped repeats and the incoming-limb hook. The helper NPC's scene and Miss Fortune's status effects remain unmodelled. |
+| Perks | Hook 8 composes scan hit chance. The queue adds Concentrated Fire for repeat shots on one limb group. Hooks 39 and 40 compose the player's AP regen rate and queued attack cost. Hooks 1 and 36 compose each landed round's critical chance with `fVATSCriticalChanceBonus` (#8139), and hook 2 its critical damage. Hooks 28, 41 and 67 compose the end-of-sequence V.A.T.S. helper roll, and hook 46 triggers Meltdown on Energy Weapon kills (#8141); the helper queues its weapon damage and counts its misc stat. | #6649 owns vanilla confirmation of grouped repeats and the incoming-limb hook. The helper NPC's scene and Miss Fortune's status effects remain unmodelled. |
 | Fallout 4 | The plugin reader decodes the race's body-part link and the part's limb-condition AVIF. The ruleset describes the AP pool. | #6650 owns runtime limb seeding and lookup, selection scale, chance, regen, Scaleform, and playback parity. VATS-FO4-006 waits on the combat critical-hit system. |
 
 The New Vegas master stores Math Wrath (PERK `00135EC3`) as Multiply
@@ -234,7 +238,7 @@ vanilla timing measurement.
 | `hit_chance_mult`, `max_chance`, `distance_factor`, `skill_factor`, `max_engage_distance`, `screen_percent_factor`, `concentrated_fire_bonus` | Scan, to-hit and queue pricing. |
 | `melee_max_distance`, `melee_reach_mult` | Phase 1 reach. |
 | `player_damage_mult` | Incoming player weapon damage in the combat funnel while VATS is active. |
-| `critical_chance_bonus` | Deferred with VATS-AP-005 and VATS-FO4-006. |
+| `critical_chance_bonus` | FO3/FNV per-round critical chance (#8139); FO4 waits with VATS-FO4-006. |
 | `shot_burst_time`, `shot_long_burst_time`, `playback_delay` | Phase 3. The delay reader depends on the vanilla finding. |
 | `paralyze_palm_chance` | Unarmed special moves: rolls Paralyzing Palm (#8140). |
 | `stranger_odds`, `stranger_max_hp` | End-of-sequence V.A.T.S. helper roll (#8141). |

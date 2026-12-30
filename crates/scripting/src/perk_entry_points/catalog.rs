@@ -88,7 +88,7 @@ pub fn hook(dialect: PerkEntryPointDialect, index: u8) -> Option<&'static Hook> 
 // Generated once from xEdit `wbPERKEntryPoints` (FNV) and `wbEntryPointsEnum` (TES5); states are the PRD's.
 pub(super) const FALLOUT3_NV_HOOKS: &[Hook] = &[
     Hook { index: 0, name: "Calculate Weapon Damage", state: HookState::Consumed { site: "byroredux/src/combat/damage.rs::attack_damage_against" }, subjects: Some(&["Weapon", "Target"]) },
-    Hook { index: 1, name: "Calculate My Critical Hit Chance", state: HookState::Blocked { system: "critical-hit chance rolls", owner: "#8139" }, subjects: Some(&["Weapon", "Target"]) },
+    Hook { index: 1, name: "Calculate My Critical Hit Chance", state: HookState::Consumed { site: "byroredux/src/combat/critical.rs::critical_hit_chance" }, subjects: Some(&["Weapon", "Target"]) },
     Hook { index: 2, name: "Calculate My Critical Hit Damage", state: HookState::Consumed { site: "byroredux/src/combat/common.rs::sneak_strike" }, subjects: Some(&["Weapon", "Target"]) },
     Hook { index: 3, name: "Calculate Weapon Attack AP Cost", state: HookState::Pending { id: "PERK-HOOK-005" }, subjects: Some(&["Weapon"]) },
     Hook { index: 4, name: "Calculate Mine Explode Chance", state: HookState::Consumed { site: "byroredux/src/systems/mines.rs::mine_system" }, subjects: Some(&["Item"]) },
@@ -130,7 +130,7 @@ pub(super) const FALLOUT3_NV_HOOKS: &[Hook] = &[
     Hook { index: 33, name: "Has Concentrated Fire", state: HookState::Consumed { site: "byroredux/src/systems/vats.rs::vats_queue_part" }, subjects: Some(&[]) },
     Hook { index: 34, name: "Calculate Gun Spread", state: HookState::Consumed { site: "byroredux/src/combat/weapon_handling.rs::gun_spread_radians" }, subjects: Some(&["Weapon"]) },
     Hook { index: 35, name: "Player Kill AP Reward", state: HookState::Consumed { site: "byroredux/src/systems/vats.rs::vats_sequence_end_system" }, subjects: Some(&["Weapon", "Target"]) },
-    Hook { index: 36, name: "Modify Enemy Critical Hit Chance", state: HookState::Blocked { system: "critical-hit chance rolls", owner: "#8139" }, subjects: Some(&["Weapon", "Target"]) },
+    Hook { index: 36, name: "Modify Enemy Critical Hit Chance", state: HookState::Consumed { site: "byroredux/src/combat/critical.rs::critical_hit_chance" }, subjects: Some(&["Weapon", "Target"]) },
     Hook { index: 37, name: "Reload Speed", state: HookState::Consumed { site: "byroredux/src/combat/weapon_handling.rs::reload_seconds" }, subjects: Some(&["Weapon"]) },
     Hook { index: 38, name: "Equip Speed", state: HookState::Consumed { site: "byroredux/src/combat/weapon_handling.rs::equip_seconds" }, subjects: Some(&["Weapon"]) },
     Hook { index: 39, name: "Action Point Regen", state: HookState::Consumed { site: "byroredux/src/systems/vats.rs::pool_regen_tick_system" }, subjects: Some(&["Weapon"]) },
@@ -146,7 +146,7 @@ pub(super) const FALLOUT3_NV_HOOKS: &[Hook] = &[
     Hook { index: 49, name: "Modify Threat Range", state: HookState::Pending { id: UNCLASSIFIED }, subjects: Some(&["Weapon"]) },
     Hook { index: 50, name: "Modify Thread", state: HookState::Pending { id: UNCLASSIFIED }, subjects: Some(&["Weapon"]) },
     Hook { index: 51, name: "Has Fast Travel Always", state: HookState::Blocked { system: "fast travel", owner: "#8150" }, subjects: Some(&[]) },
-    Hook { index: 52, name: "Knockdown Chance", state: HookState::Blocked { system: "on-hit knockdown rolls", owner: "#8139" }, subjects: Some(&["Weapon"]) },
+    Hook { index: 52, name: "Knockdown Chance", state: HookState::Consumed { site: "byroredux/src/combat/critical.rs::roll_knockdown" }, subjects: Some(&["Weapon"]) },
     Hook { index: 53, name: "Modify Weapon Strength Req", state: HookState::Consumed { site: "byroredux/src/combat/weapon_handling.rs::gun_spread_radians" }, subjects: Some(&["Weapon"]) },
     Hook { index: 54, name: "Modify Aiming Move Speed", state: HookState::Consumed { site: "byroredux/src/systems/character.rs::character_controller_system" }, subjects: Some(&["Weapon"]) },
     Hook { index: 55, name: "Modify Light Items", state: HookState::Consumed { site: "byroredux/src/encumbrance.rs::encumbrance_system" }, subjects: Some(&[]) },

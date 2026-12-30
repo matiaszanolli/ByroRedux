@@ -730,6 +730,7 @@ pub fn evaluate_function(
         ConditionFunction::IsInList => truth(
             crate::form_lists::base_is_in_list(world, entity, condition.param_1).unwrap_or(false),
         ),
+        ConditionFunction::IsWeaponInList => truth(actor::weapon_is_in_list(world, entity, condition.param_1)),
         ConditionFunction::IsWeaponSkillType => {
             truth(actor::weapon_skill_of(world, entity) == Some(condition.param_1))
         }

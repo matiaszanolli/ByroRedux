@@ -83,8 +83,18 @@ use crate::story_manager::StoryManagerRng;
 /// consumes are named.
 pub mod fnv {
     pub const CALCULATE_WEAPON_DAMAGE: u8 = 0;
+    /// `Calculate My Critical Hit Chance` (FO3 / FNV): modifies a weapon hit's critical chance; `SetLasersForFunPerk`
+    /// adds 2.0 / 4.0 for Energy Weapons, `LaserCommander` adds 10.0 for its laser list, and `Ninja` multiplies by
+    /// 1.15 for melee / unarmed. The weapon is tab 1 and the target tab 2.
     pub const CALCULATE_MY_CRITICAL_HIT_CHANCE: u8 = 1;
     pub const CALCULATE_MY_CRITICAL_HIT_DAMAGE: u8 = 2;
+    /// `Modify Enemy Critical Hit Chance` (FO3 / FNV): modifies an enemy's critical chance against the perk owner;
+    /// `MS03DreamCrusherPerk` ("Dream Crusher") multiplies it by 0.5. The attacker's weapon is tab 1 and the
+    /// attacker tab 2.
+    pub const MODIFY_ENEMY_CRITICAL_HIT_CHANCE: u8 = 36;
+    /// `Knockdown Chance` (FNV): modifies an attack's knockdown probability (a 0..1 chance); `SuperSlam` sets it to
+    /// 0.15 or 0.30 under its weapon-type conditions. The weapon is tab 1.
+    pub const KNOCKDOWN_CHANCE: u8 = 52;
     pub const ADJUST_EXPERIENCE_POINTS: u8 = 9;
     /// `Calculate Mine Explode Chance`: "Run when the player comes within proximity of an armed mine; Modifies the
     /// default chance of 100%" (GECK *Entry Point*).
@@ -370,6 +380,12 @@ pub enum PerkCalculation {
     ThrowingVelocity,
     /// The radius of a player explosion (FNV 72, *Adjust Explosion Radius*).
     ExplosionRadius,
+    /// An attacker's critical hit chance (FO3 / FNV 1, *Calculate My Critical Hit Chance*).
+    CriticalChance,
+    /// An enemy's critical hit chance against the perk owner (FO3 / FNV 36, *Modify Enemy Critical Hit Chance*).
+    EnemyCriticalHitChance,
+    /// The chance an attack knocks its target down (FNV 52, *Knockdown Chance*).
+    KnockdownChance,
 }
 
 impl PerkCalculation {
@@ -440,6 +456,9 @@ impl PerkCalculation {
             (Self::AimingMoveSpeed, Fallout3NV) => Some(fnv::MODIFY_AIMING_MOVE_SPEED),
             (Self::ThrowingVelocity, Fallout3NV) => Some(fnv::MODIFY_THROWING_VELOCITY),
             (Self::ExplosionRadius, Fallout3NV) => Some(fnv::ADJUST_EXPLOSION_RADIUS),
+            (Self::CriticalChance, Fallout3NV) => Some(fnv::CALCULATE_MY_CRITICAL_HIT_CHANCE),
+            (Self::EnemyCriticalHitChance, Fallout3NV) => Some(fnv::MODIFY_ENEMY_CRITICAL_HIT_CHANCE),
+            (Self::KnockdownChance, Fallout3NV) => Some(fnv::KNOCKDOWN_CHANCE),
             _ => None,
         }
     }
@@ -1071,9 +1090,67 @@ pub fn compose_detection(world: &World, target: EntityId, detector: EntityId, ca
 /// `attacker`'s critical damage on `target`: `base` (the weapon's, or the unarmed critical) through *Calculate My
 /// Critical Hit Damage*, its tabs the attacking weapon and the target.
 pub fn compose_critical_damage(world: &World, attacker: EntityId, target: EntityId, base: f32) -> f32 {
-    with_attacker_weapon(world, attacker, |weapon| {
+    compose_critical_damage_for_weapon(world, attacker, target, crate::condition::attacking_weapon(world, attacker), base)
+}
+
+/// [`compose_critical_damage`] with an explicit weapon form on tab 1 (for a projectile or thrown copy whose weapon
+/// is no longer the attacker's equipped item).
+pub fn compose_critical_damage_for_weapon(
+    world: &World,
+    attacker: EntityId,
+    target: EntityId,
+    weapon: Option<u32>,
+    base: f32,
+) -> f32 {
+    with_weapon_subject(world, weapon, |weapon| {
         compose_calculation(world, attacker, PerkCalculation::CriticalDamage, base, &[weapon, Some(target)])
     })
+}
+
+/// `attacker`'s critical hit chance on `target`, from `base` (percentage points) through *Calculate My Critical
+/// Hit Chance* (FO3 / FNV hook 1) with the attacking weapon on tab 1 and the target on tab 2. Clamped to 0..=100;
+/// games without the dialect return the clamped `base`.
+pub fn compose_critical_chance(
+    world: &World,
+    attacker: EntityId,
+    target: EntityId,
+    weapon: Option<u32>,
+    base: f32,
+) -> f32 {
+    let base = if base.is_finite() { base.clamp(0.0, 100.0) } else { 0.0 };
+    let modified = with_weapon_subject(world, weapon, |weapon| {
+        compose_calculation(world, attacker, PerkCalculation::CriticalChance, base, &[weapon, Some(target)])
+    });
+    if modified.is_finite() { modified.clamp(0.0, 100.0) } else { base }
+}
+
+/// The critical hit chance `defender`'s perks leave an `attacker` with, from `base` (percentage points) through
+/// *Modify Enemy Critical Hit Chance* (FO3 / FNV hook 36): the defender is the perk owner, the attacker's weapon
+/// is tab 1 and the attacker is tab 2 (`Dream Crusher` ×0.5). Clamped to 0..=100; games without the dialect
+/// return the clamped `base`.
+pub fn compose_enemy_critical_hit_chance(
+    world: &World,
+    defender: EntityId,
+    attacker: EntityId,
+    weapon: Option<u32>,
+    base: f32,
+) -> f32 {
+    let base = if base.is_finite() { base.clamp(0.0, 100.0) } else { 0.0 };
+    let modified = with_weapon_subject(world, weapon, |weapon| {
+        compose_calculation(world, defender, PerkCalculation::EnemyCriticalHitChance, base, &[weapon, Some(attacker)])
+    });
+    if modified.is_finite() { modified.clamp(0.0, 100.0) } else { base }
+}
+
+/// The knockdown chance (a fraction in 0..=1) `actor`'s perks give an attack with `weapon` on tab 1, from `base`
+/// through *Knockdown Chance* (FNV hook 52; `SuperSlam` sets 0.15 / 0.30). Clamped to 0..=1; games without the
+/// dialect return the clamped `base`.
+pub fn compose_knockdown_chance(world: &World, actor: EntityId, weapon: Option<u32>, base: f32) -> f32 {
+    let base = if base.is_finite() { base.clamp(0.0, 1.0) } else { 0.0 };
+    let modified = with_weapon_subject(world, weapon, |weapon| {
+        compose_calculation(world, actor, PerkCalculation::KnockdownChance, base, &[weapon])
+    });
+    if modified.is_finite() { modified.clamp(0.0, 1.0) } else { base }
 }
 
 /// The chance, out of 100, that `mine` trips when `actor` comes near it. 100 without a perk.

@@ -1,6 +1,7 @@
 # VATS and Action Points — Product Requirements
 
-**Status**: ACTIVE (2026-12-09). Revision 14 folds in review round 6. The
+**Status**: ACTIVE (2026-12-30). Revision 14 folds in review round 6; revision 15
+records VATS-AP-005 built over the FO3 / FNV critical-hit roll (#8139). The
 history of every revision is in §12.
 Statements about how the original engines
 behave cite external sources (the GECK and Fallout 4 CK wiki dumps under
@@ -210,7 +211,7 @@ a crate.
 | VATS-AP-001 | not met | `resolve_weapon` prices a weapon with no override at `ap.attack_pistol` |
 | VATS-AP-002 | not met | The New Vegas row reads the rate per frame (`restore_rate_per_frame`, `crates/core/src/character/vats.rs`); the unit is unmeasured |
 | VATS-AP-003 | not met | The queue holds attacks only |
-| VATS-AP-005 | not met | No critical-chance roll exists; the only criticals are sneak attacks (`sneak_strike`, `combat.rs`) |
+| VATS-AP-005 | built | `critical_hit_chance` (`byroredux/src/combat/critical.rs`) adds `fVATSCriticalChanceBonus` to each V.A.T.S. round's critical chance and `apply_attack` rolls each round; `GetVATSValue Is Critical` reports a critical landed round (#8139) |
 | VATS-LIMB-001 | half met | FO3 and FNV seed 100 (`body_condition_base`, read by `derive_resolved_actor_values`); the Fallout 4 row seeds none (Phase 6) |
 | VATS-LIMB-004 | not met | No hit lowers a limb condition; the formula is unverified |
 | VATS-LIMB-005 | built | `vats.limbs` reports a part crippled at or below 0 (`LimbRow::crippled`); scenario 4's `vats-limbs.sh` does not exist |
@@ -317,10 +318,12 @@ a crate.
   matches "The player character receives only 75% of the normal damage in
   V.A.T.S.", Fallout wiki
   [*Fallout: New Vegas V.A.T.S.*](https://fallout.wiki/wiki/Fallout:_New_Vegas_V.A.T.S.)).
-- **VATS-AP-005.** A VATS attack's critical chance SHOULD include
+- **VATS-AP-005.** A VATS attack's critical chance MUST include
   `fVATSCriticalChanceBonus` (GECK wiki *VATS Settings*: "Used in the Critical
-  Hit Chance Formula") once the combat funnel models critical hits. It waits
-  on that system, and Phase 1 records the dependency.
+  Hit Chance Formula") once the combat funnel models critical hits. The FO3 /
+  FNV critical-hit roll (`byroredux/src/combat/critical.rs`, #8139) composes
+  it for every landed V.A.T.S. round and `GetVATSValue Is Critical` reports
+  whether a round was critical.
 
 ### 5.3 Limb damage and limb health (`VATS-LIMB`)
 
@@ -596,7 +599,7 @@ perk-specific branch.
 | 3 | `fActionPointsRestoreRate` in the game's own unit | FNV value read per frame at 60 Hz | — | FNV regen off by up to 60× → VATS-AP-002 |
 | 4 | A vanilla actor's limb table comes from `DefaultBodyPartData` (humanoids, GECK *GetHitLocation*), `CREA.PNAM` (FO3/FNV creatures) or `RACE.GNAM` (FO4) | An actor with no resolvable table gets one "Body" part (`vats_scan`, `byroredux/src/systems/vats.rs`) | — | Modded creatures, and every FO4 actor until VATS-FO4-007, lose limb targeting silently → `vats.limbs` (VATS-LIMB-005) reports actors without a table, and the limb-table resolution metric (§8) counts them |
 | 5 | **Phase 0: verify** whether the original keeps VATS mode state in a save, settled by VATS-MODE-002's capture (quicksave in target select and in playback, then load) | `VatsState` transient | — | A save taken mid-VATS restores outside VATS with AP already charged or a queue lost → VATS-MODE-002, VATS-MODE-003 |
-| 6 | **Phase 0: verify** that each round of a VATS burst resolves as its own hit, by reading the target's health between the rounds of one automatic attack | Each queued attack lands on its own; an automatic attack's rounds land as one `HitEvent` with `HitShots` and one `PartStrike` per round, and the damage funnel applies Damage Threshold per round and the part multiplier per strike (`damage_threshold_applies_once_per_folded_shot`, `byroredux/src/combat.rs`) | — | An effect that should apply per round beyond those two is applied once: only the first round can be a sneak attack, and no round can be a critical → VATS-PLAY-008, VATS-AP-005 |
+| 6 | **Phase 0: verify** that each round of a VATS burst resolves as its own hit, by reading the target's health between the rounds of one automatic attack | Each queued attack lands on its own; an automatic attack's rounds land as one `HitEvent` with `HitShots` and one `PartStrike` per round, and the damage funnel applies Damage Threshold per round and the part multiplier per strike (`damage_threshold_applies_once_per_folded_shot`, `byroredux/src/combat.rs`) | — | An effect that should apply per round beyond those two is applied once: only the first round can be a sneak attack, while since #8139 each round rolls its own critical → VATS-PLAY-008, VATS-AP-005 |
 | 7 | FO3/FNV pause, FO4 slow-down | One time-scale axis per profile row | — | None while the scale comes from the row (VATS-FO4-002); a hard-coded scale would be the per-game branch §1 forbids |
 | 8 | A severed or exploded limb is drawn gone, with gore (GECK wiki *Weapons*, On Hit: "The weapon will calculate the chance to sever and explode limbs") | Which limb is gone is recorded, not drawn (VATS-NG-005) | — | An actor scripts report as limb-gone still shows the limb → VATS-LIMB-008 keeps the record so a later gore feature reads it |
 | 9 | An automatic weapon's burst length is `fVATSShotBurstTime` or `fVATSShotLongBurstTime`, which "determines the number of shots" (GECK wiki *VATS Settings*); the page states no rounding | Rounds = seconds × "Attack Shots/Sec", rounded down, at least one; one AP charge per queued attack (owner decision, 2026-12-04; [design](../engine/vats.md#ownership-and-frame-flow), *Automatic bursts*) | — | A round count unlike the original's → VATS-PLAY-008; a capture of round counts settles it |
@@ -845,3 +848,4 @@ Each needs the project owner. The recommendation is the first option.
 | 12 | 2026-12-06 | Review round 5 folded in: the state table keeps only unmet requirements, re-measured at `9a53efd08` (PLAY-004 met since `TargetVisible` landed); new VATS-NG-009 for unapplied camera shot settings; VATS-SCR-003 sourced from GECK *SetVatsTarget* and xEdit `DEST`, covers targeting off and the base setting, and is named in Phase 1; VATS-LIMB-005 split into new VATS-LIMB-012, VATS-PLAY-006 into new VATS-UI-008; VATS-UI-002's second MUST reworded as its observable; AP-001 and Concentrated Fire cited; §6 rows 6 (unsourced premise made a verify item), 12 split into 12, 14 and 15, new rows 16–18; scenarios 3 and 6 match the scripts; the §8 ROADMAP note | claude: revise |
 | 13 | 2026-12-06 | Revision 12's text approved: VATS-NG-009, the widened VATS-SCR-003, the new VATS-LIMB-012 and VATS-UI-008, §6 rows 14–18, the three new verify items and the state table of unmet requirements | owner: approved |
 | 14 | 2026-12-09 | Review round 6 folded in: §6 row 5's assumed save behaviour made a verify item; scenario 7 names the Dugout Inn fixture from the design's capture table; VATS-AP-003 observable; the VATS-menu Related row points at vats.md's ownership section; sibling-PRD phase references link their delivery sections instead of naming old revisions | claude: revise |
+| 15 | 2026-12-30 | #8139: VATS-AP-005 built — the FO3 / FNV critical-hit roll adds `fVATSCriticalChanceBonus` per landed V.A.T.S. round, each round rolls its own critical and `GetVATSValue Is Critical` reports it; recorded in `charal-fnv-fo3-ruleset.md` and `vats.md` | claude: revise |

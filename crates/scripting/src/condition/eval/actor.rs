@@ -293,6 +293,15 @@ pub(crate) fn weapon_anim_type_of(world: &World, entity: EntityId) -> Option<u8>
     world.try_resource::<crate::obscript_state::WeaponAnimTypes>()?.get(weapon)
 }
 
+/// Whether `entity`'s equipped weapon (or bare-hand `Fists` record) is in `list` (`IsWeaponInList`, FO3 / FNV
+/// 399). A missing list or a subject with no weapon form answers false.
+pub(crate) fn weapon_is_in_list(world: &World, entity: EntityId, list: u32) -> bool {
+    let Some(weapon) = attacking_weapon(world, entity) else {
+        return false;
+    };
+    crate::form_lists::forms_of(world, list, &[]).is_some_and(|forms| forms.contains(&weapon))
+}
+
 /// The skill `entity`'s weapon uses (`IsWeaponSkillType`): a weapon's own, by its base form, or the one
 /// an actor attacks with. `None` when it has no weapon or the table does not know it.
 pub(crate) fn weapon_skill_of(world: &World, entity: EntityId) -> Option<u32> {

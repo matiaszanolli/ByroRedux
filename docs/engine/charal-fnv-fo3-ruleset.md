@@ -140,10 +140,10 @@ mult); FO4 only raised the base, FO76 only lowered the mult. Source: fandom *Car
 Weight*.
 
 Critical Chance: base `Luck × 1%` is the `critchance` AV; the per-hit crit is
-`base × weapon Critical Multiplier` (+15 % in VATS) — the weapon multiplier is a combat
--layer factor, not part of the derived AV. FO4's Luck instead drives crit-meter
-*recharge* (table-based) — different mechanic, same governing stat. Source: fandom
-*Critical Chance*.
+`base × weapon Critical Multiplier` plus FNV's `fVATSCriticalChanceBonus` in VATS — the weapon multiplier is a
+combat-layer factor, not part of the derived AV, and the full built formula is under *Critical hits and on-hit
+knockdown* below. FO4's Luck instead drives crit-meter *recharge* (table-based) — different mechanic, same
+governing stat. Source: fandom *Critical Chance*.
 
 Unarmed Damage: `ceil((10 + Unarmed)/20)` — governed by the **Unarmed *skill***, not
 STR (the page is explicit: STR drives Melee Damage only). Added to unarmed weapon /
@@ -773,6 +773,57 @@ engine-policy 0.5 s divided by the weapon's Animation Multiplier and hook 38 (`Q
 cannot fire. Limits: there is no manual reload key (reload is automatic on the last round), no separate clip
 storage beyond the magazine counter, no reload/equip animation, and the 0.5 s base equip duration is an engine
 choice because no record authors one.
+
+## Critical hits and on-hit knockdown — BUILT (#8139)
+
+Sources: GECK *Critical Hit Chance Formula*, *Weapon Damage Formula*, *Weapons* ("Crit % Mult ... If set to
+zero, the weapon will not cause any critical hits, even for sneak attacks"; "Crit Dmg ... The added damage the
+weapon will do on a critical hit"), *Entry Point* (1 *Calculate My Critical Hit Chance*, 36 *Modify Enemy
+Critical Hit Chance*, 52 *Knockdown Chance*), GECK *IsWeaponInList* (399) and *GetWeaponAnimType* (108), the
+FNV vanilla perks `SetLasersForFunPerk` `0x0015EADD` (+2 / +4 Energy Weapons), `LaserCommander` `0x00165789`
+(+10 on `LaserCommanderWeaponsList`), `Ninja` `0x00031DCC` (×1.15 melee/unarmed), `BetterCriticals` `0x00031DBB`
+(×1.5 critical damage), `MS03DreamCrusherPerk` `0x00030FEB` (×0.5 enemy critical chance) and `SuperSlam`
+`0x0014609E` (Set 0.15 / 0.30 under `IsWeaponInList` and `GetWeaponAnimType` tab-0 conditions), and the
+`fWeaponConditionCriticalChanceMult` / `fVATSCriticalChanceBonus` / `fCombatUnarmedCritDamageMult` settings.
+`Fallout3.esm` authors hook 36 (`MS03DreamCrusherPerk`) but none of the other FNV hook entries.
+
+**Critical chance (hooks 1, 36).** `critical_hit_chance` (`byroredux/src/combat/critical.rs`) computes
+`fWeaponConditionCriticalChanceMult × (10 × condition fraction) × CritChance × WeaponMultiplier`. `CritChance` is
+the derived actor value (`fAVDCritLuckBase + fAVDCritLuckMult × Luck`, capped at 10 by the ruleset row, plus
+modifier layers such as Finesse's +5); the weapon's `CRDT` Crit % Mult is divided by Attack Shots/Sec when the
+weapon is automatic; a weapon whose Crit % Mult is 0 returns 0. The value in percent is composed through hook 1
+with the attacker's weapon on tab 1 and the target on tab 2 (`Fast Shot`-style or `SetLasersForFunPerk` additions,
+`LaserCommander` +10, `Ninja` ×1.15), then `fVATSCriticalChanceBonus` (`VatsModel::critical_chance_bonus`: FNV 5,
+FO3 default 15) is added on a V.A.T.S. attack, then hook 36 composes on the target with the attacker's weapon on
+tab 1 and the attacker on tab 2 (`Dream Crusher` ×0.5). The source's formula places the VATS bonus after the
+attacker's hook 1 and does not place hook 36, so that order is this engine's reading. The separated bonus after
+hook 1 also means `SetLasersForFunPerk` additions are multiplied by `Ninja` only if on a melee/unarmed entry; the
+vanilla entries condition on distinct weapon skills. Every normal/automatic/projectile/NPC melee/V.A.T.S. hit
+rolls the chance on the session `StoryManagerRng` (`unit_inclusive() * 100 < chance`; a 100 % chance or a sneak
+attack succeeds without a draw). A sneak attack already carries its guaranteed critical from `sneak_strike` and is
+not doubled.
+
+**Critical damage.** A critical hit adds the weapon's `CRDT` Critical Damage, or for unarmed
+`damage × fCombatUnarmedCritDamageMult` (1.0 in both masters), composed through hook 2 with the weapon and target
+tabs (`BetterCriticals` ×1.5, `HeavyHanded` ×0.4 on unarmed/melee, `TheProfessional` on its weapon list, etc.) and
+added before the damage funnel's defenses. `HitEvent` carries the resulting damage; `GetVATSValue Is Critical`
+reports whether the landed V.A.T.S. attack had a critical round. Limits: the `CRDT` Critical Effect spell /
+actor effect is not applied, the critical bonus's separate Damage Resistance bypass is not modelled, and
+explosions/traps/scripted `ProcessTrapHit` do not crit.
+
+**Knockdown (hook 52).** `roll_knockdown` composes *Knockdown Chance* from base 0 with the weapon on tab 1, so
+`SuperSlam` sets 0.15 (one-handed/unarmed: `GetWeaponAnimType < 3`) or 0.30 (two-handed: `== 3`) only when its
+`IsWeaponInList` conditions pass (`WeaponListMeleeALL` required, `WeaponsAutomaticMeleeLIST` excluded). CTDA 399
+`IsWeaponInList` (the Run-On actor's equipped weapon, or the `Fists` record, against a FormList) is now catalogued
+and evaluated as condition function 399 on FO3/FNV; 399 is foreign in the other games where it is not that
+function. A successful `StoryManagerRng` roll (`unit_inclusive() < chance`) queues the existing
+`PushActorRequest` knockdown on a living, non-player target with engine-policy force 100 BU/s (no source gives a
+perk knockdown's force; the ragdoll path caps at `fKnockbackForceMax`, 512 in the masters). Every weapon hit path
+that calls the roll (player melee, projectiles, NPC melee AI, V.A.T.S.) can trigger it, so shotgun knockdown perks
+on the same hook work; the player is never a target because the knockdown ragdoll has no player get-up. Limits:
+explosion knockdown's `Explosion Knockdown Formula` settings and `fKnockdownBaseHealthThreshold` /
+`fKnockdownCurrentHealthThreshold` are separate and not modelled; a blocked hit still rolls, as the perk's note
+says it can trigger through a guard.
 
 ## Thrown weapons and projectile explosions — BUILT (#8143)
 

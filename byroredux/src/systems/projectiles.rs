@@ -580,7 +580,7 @@ pub(crate) fn projectile_flight_system(world: &World, dt: f32) {
                         landings.push((projectile.shooter, target, spell))
                     }
                     (Some(spell), _) => misses.push(spell),
-                    (None, Some(target)) => hits.push(byroredux_scripting::TrapHit {
+                    (None, Some(target)) => hits.push((byroredux_scripting::TrapHit {
                         target,
                         trap: projectile.shooter,
                         damage: projectile.damage,
@@ -591,7 +591,7 @@ pub(crate) fn projectile_flight_system(world: &World, dt: f32) {
                         sneak_attack: false,
                         arrow: projectile.arrow,
                         ignores_resistance: projectile.ignores_resistance,
-                    }),
+                    }, projectile.weapon)),
                     (None, None) => {}
                 }
             }
@@ -611,7 +611,7 @@ pub(crate) fn projectile_flight_system(world: &World, dt: f32) {
         // the take), so the survivors simply come back.
         active.0.extend(remaining);
     }
-    hits.retain(|hit| hit.target != hit.trap && world.get::<Dead>(hit.target).is_none());
+    hits.retain(|(hit, _)| hit.target != hit.trap && world.get::<Dead>(hit.target).is_none());
     if hits.is_empty() {
         return;
     }
@@ -621,11 +621,18 @@ pub(crate) fn projectile_flight_system(world: &World, dt: f32) {
     // already struck this frame.
     // M65 (SNK-ATK-001, -003) — a shot from the sneaking player on a target unaware of them. Resolved before
     // the queue's write guard is taken: the detection test takes its own locks.
-    for hit in &mut hits {
+    // #8139 — the projectile's critical roll and on-hit knockdown chance use the firing weapon form.
+    for (hit, weapon) in &mut hits {
         (hit.damage, hit.sneak_attack) = crate::combat::sneak_strike(world, hit.trap, hit.target, hit.damage);
+        let weapon_form = (*weapon != 0).then_some(*weapon);
+        let (damage, _critical) = crate::combat::resolve_critical_hit(
+            world, hit.trap, hit.target, weapon_form, hit.damage, hit.sneak_attack, false,
+        );
+        hit.damage = damage;
+        crate::combat::roll_knockdown(world, hit.trap, hit.target, weapon_form);
     }
     if let Some(mut pending) = world.try_resource_mut::<byroredux_scripting::PendingTrapHits>() {
-        pending.0.extend(hits);
+        pending.0.extend(hits.into_iter().map(|(hit, _)| hit));
     }
 }
 

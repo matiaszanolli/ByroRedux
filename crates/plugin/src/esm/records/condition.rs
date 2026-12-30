@@ -587,6 +587,7 @@ pub fn param1_is_form_id(function_index: u32) -> bool {
         | 264 // HasSpell — spell FormID (Skyrim and later)
         | 382 // GetHasNote — NOTE FormID, FO3/FNV (#6460)
         | 372 // IsInList — FLST FormID, FO3/FNV (#6460)
+        | 399 // IsWeaponInList — FLST FormID, FO3/FNV (#8139)
         | 32  // GetInSameCell — reference FormID, FO3/FNV (#6460)
         | 45  // GetDetected — actor FormID, every game (#6558)
         | 161 // GetIsCurrentPackage — PACK FormID, every game (#6558)

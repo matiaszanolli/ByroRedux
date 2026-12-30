@@ -1042,7 +1042,7 @@ pub(crate) fn attack_burst(world: &World, player: EntityId) -> Option<(u32, f32)
 /// `HitEvent` is one component per entity and the funnel reads it the frame it is raised, so a landing carries
 /// its rounds as one event with `HitShots` and one `PartStrike` each: the funnel applies the target's per-shot
 /// defences (Damage Threshold) to every round at its own part-adjusted damage.
-fn apply_attack(world: &World, player: EntityId, attack: &VatsTargetPart, hits: u32) -> Option<EntityId> {
+fn apply_attack(world: &World, player: EntityId, attack: &VatsTargetPart, hits: u32) -> Option<(EntityId, bool)> {
     let target = attack.entity;
     // A target the sequence already killed (or that left the world) takes no further shot.
     if hits == 0 || world.has::<Dead>(target) {
@@ -1058,9 +1058,24 @@ fn apply_attack(world: &World, player: EntityId, attack: &VatsTargetPart, hits: 
     // first round can be one: it is what alerts the target. The strike carries the bonus too, because the funnel
     // reads the strikes' damage over the event's.
     let (first_damage, sneak_attack) = crate::combat::sneak_strike(world, player, target, strike.damage);
+    // #8139 — each landed round rolls its own critical chance (hook 1, hook 36 on the target, VATS bonus).
+    let weapon_form = world
+        .get::<byroredux_core::ecs::components::EquippedWeapon>(player)
+        .map(|weapon| weapon.base_form_id);
+    let (first_damage, mut any_critical) = crate::combat::resolve_critical_hit(
+        world, player, target, weapon_form, first_damage, sneak_attack, true,
+    );
     let mut strikes = vec![strike; hits as usize];
     strikes[0].damage = first_damage;
+    for strike in strikes.iter_mut().skip(1) {
+        let (damage, critical) = crate::combat::resolve_critical_hit(
+            world, player, target, weapon_form, strike.damage, false, true,
+        );
+        strike.damage = damage;
+        any_critical |= critical;
+    }
     let damage = strikes.iter().map(|strike| strike.damage).sum();
+    crate::combat::roll_knockdown(world, player, target, weapon_form);
     let mut events = world.query_mut::<byroredux_scripting::HitEvent>()?;
     events.insert(
         target,
@@ -1087,7 +1102,7 @@ fn apply_attack(world: &World, player: EntityId, attack: &VatsTargetPart, hits: 
     if let Some(mut parts) = world.query_mut::<byroredux_scripting::HitParts>() {
         parts.insert(target, byroredux_scripting::HitParts(strikes));
     }
-    Some(target)
+    Some((target, any_critical))
 }
 
 /// The VATS action (xEdit `wbConditionVATSValueEnum`) a weapon's animation type (`wbWeaponAnimTypeEnum`) plays.
@@ -1429,6 +1444,12 @@ pub(crate) fn vats_playback_system(world: &World, _dt: f32) {
                 }
             }
             let struck = player.and_then(|player| apply_attack(world, player, &attack, hits));
+            let struck_target = struck.map(|(target, _)| target);
+            if let Some((_, critical)) = struck
+                && let Some(mut context) = world.try_resource_mut::<byroredux_scripting::vats_context::VatsActionContext>()
+            {
+                context.critical = critical;
+            }
             if paralyzing_palm
                 && struck.is_some()
                 && let Some(player) = player
@@ -1450,8 +1471,8 @@ pub(crate) fn vats_playback_system(world: &World, _dt: f32) {
                 && let Some(playback) = vats.playback.as_mut()
             {
                 playback.landed(slot_secs);
-                playback.pending_camera = Some(struck);
-                if let Some(target) = struck
+                playback.pending_camera = Some(struck_target);
+                if let Some(target) = struck_target
                     && !playback.struck.contains(&target)
                 {
                     playback.struck.push(target);

@@ -244,6 +244,15 @@ fn npc_combat_ai_system_inner(world: &World, dt: f32, scratch: &mut CombatAiScra
                 });
             } else if state.attack_cooldown_remaining <= 0.0 {
                 let damage = crate::combat::attack_damage_against(world, entity, state.target);
+                // #8139 — NPC attacks roll their critical chance (hook 1; Dream Crusher's hook 36 on the target)
+                // and the knockdown chance (hook 52) before the flat HitEvent lands.
+                let weapon_form = world
+                    .get::<byroredux_core::ecs::components::EquippedWeapon>(entity)
+                    .map(|weapon| weapon.base_form_id);
+                let (damage, _) = crate::combat::resolve_critical_hit(
+                    world, entity, state.target, weapon_form, damage, false, false,
+                );
+                crate::combat::roll_knockdown(world, entity, state.target, weapon_form);
                 decisions.push(Decision {
                     entity,
                     new_translation: actor_translation,

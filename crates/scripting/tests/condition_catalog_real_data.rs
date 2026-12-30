@@ -76,8 +76,8 @@ fn fnv_dialogue_declined_by_unmodeled_conditions() {
     // GetHitLocation 391): 641 -> 613. GetFriendHit 288 (9) and GetFactionRelation 450 (6) stay
     // declined: all their authored conditions carry a zero target the bodies cannot read.
     // b73899734 (Refs #6657) bridged three more (GetSleeping 49, GetUnconscious 242,
-    // GetIsCreatureType 438): 613 -> 609 (#7357).
-    assert_eq!(declined_infos, 609, "declined FNV INFOs moved");
+    // GetIsCreatureType 438): 613 -> 609 (#7357). #8139 catalogued IsWeaponInList (399): 609 -> 605.
+    assert_eq!(declined_infos, 605, "declined FNV INFOs moved");
     // Four quests were declined whole by IsChild (GenericAdultCombat, GenericKids),
     // IsInList (Followers) and GetTalkedToPC (DialogueCrimeKarma) until #6460.
     assert_eq!(declined_quests, 0, "declined FNV quest dialogue gates moved");
@@ -106,8 +106,8 @@ fn fo3_index() -> Option<EsmIndex> {
 /// then b73899734's `GetSleeping` (49), `GetUnconscious` (242) and `GetIsCreatureType` (438).
 /// Neither commit re-pinned this leg, so it sat red at 1,152 (#7357). `955e9676e` then catalogued
 /// `GetOffersServicesNow` (255), which 145 `Fallout3.esm` INFOs carry and `FalloutNV.esm` none, and did
-/// not re-pin it either: 1,009 (#7879). A new catalog row moves this number whenever its `Games`
-/// include FO3; re-run this leg with the change.
+/// not re-pin it either: 1,009 (#7879). #8139 catalogued `IsWeaponInList` (399): 1,009 -> 1,002.
+/// A new catalog row moves this number whenever its `Games` include FO3; re-run this leg with the change.
 #[test]
 #[ignore = "needs Fallout3.esm on disk"]
 fn fo3_dialogue_declined_by_unmodeled_conditions() {
@@ -125,7 +125,7 @@ fn fo3_dialogue_declined_by_unmodeled_conditions() {
     let declined_infos = infos.iter().filter(|info| declines(&info.conditions)).count();
     let declined_quests = index.quests.values().filter(|quest| declines(&quest.dialogue_conditions)).count();
     eprintln!("FO3 declined INFOs {declined_infos} of {}, quests {declined_quests}", infos.len());
-    assert_eq!(declined_infos, 1009, "declined FO3 INFOs moved");
+    assert_eq!(declined_infos, 1002, "declined FO3 INFOs moved");
     assert_eq!(declined_quests, 0, "declined FO3 quest dialogue gates moved");
 }
 

@@ -30,6 +30,8 @@ pub(crate) fn register_combat_input_systems(scheduler: &mut Scheduler) {
             .reads_resource::<byroredux_core::character::MeleeDamageConfig>()
             .reads_resource::<crate::limbs::LimbEffects>()
             .reads_resource::<byroredux_core::character::CharacterRuleset>()
+            // #8139 — a V.A.T.S. attack's critical chance adds the model's fVATSCriticalChanceBonus.
+            .reads_resource::<byroredux_core::character::VatsModel>()
             // BOW-DRW-001 — `bow_in_hand`: a wielded bow is not a melee swing.
             .reads_resource::<byroredux_core::character::BowModel>()
             .reads_resource::<crate::components::LoadedCellIndex>()

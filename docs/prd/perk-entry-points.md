@@ -1,6 +1,6 @@
 # Perk Entry Points — Product Requirements
 
-**Status**: ACTIVE (2026-12-30). Revisions 11 to 15 (PERK-HOOK-013 with its condition 214 follow-ups, then Skyrim's tab subjects and Phase 3's state) are approved by revision 16. Revision 17 (PERK-HOOK-014) is approved by revision 18. Revision 19, which records PERK-HOOK-014's hooks composed and corrects its account of hook 12, is approved by revision 20. Revision 21, which blocks the three companion perception hooks and records Phase 3's exit, is approved by revision 22; revision 23 records hooks 20 and 32 composed, revision 24 records hook 23 composed, revision 25 records the unarmed special moves' hooks composed, revision 26 records hook 11 composed, revision 27 records hooks 48 and 68 composed, revision 28 records hook 57 composed, revision 29 records hooks 28, 41, 46 and 67 composed, revision 30 records hooks 34, 37, 38, 53 and 54 composed, and revision 31 records hooks 59 and 72 composed and awaits the owner's approval of that wording; revision 10 recorded the owner's approval of revision 9, which folds in review round 5; the history is §12. Statements
+**Status**: ACTIVE (2026-12-30). Revisions 11 to 15 (PERK-HOOK-013 with its condition 214 follow-ups, then Skyrim's tab subjects and Phase 3's state) are approved by revision 16. Revision 17 (PERK-HOOK-014) is approved by revision 18. Revision 19, which records PERK-HOOK-014's hooks composed and corrects its account of hook 12, is approved by revision 20. Revision 21, which blocks the three companion perception hooks and records Phase 3's exit, is approved by revision 22; revision 23 records hooks 20 and 32 composed, revision 24 records hook 23 composed, revision 25 records the unarmed special moves' hooks composed, revision 26 records hook 11 composed, revision 27 records hooks 48 and 68 composed, revision 28 records hook 57 composed, revision 29 records hooks 28, 41, 46 and 67 composed, revision 30 records hooks 34, 37, 38, 53 and 54 composed, revision 31 records hooks 59 and 72 composed, and revision 32 records hooks 1, 36 and 52 composed and awaits the owner's approval of that wording; revision 10 recorded the owner's approval of revision 9, which folds in review round 5; the history is §12. Statements
 about how an original engine, format or tool behaves cite external sources
 (the Creation Kit and GECK wikis in their local dumps, xEdit's record
 definitions); a claim that could not be verified is marked **Phase 0:
@@ -632,10 +632,30 @@ these close the Phase 0 verify rows they name):
     living actor in its radius (player included) with the mine blast falloff through `PendingTrapHits`. The player's
     projectile explosion radius is composed through hook 72 (`SplashDamage` ×1.25, weapon on tab 1), scaling the
     inner and outer radii together. No throw animation, arc, bounce, mine placement, explosion visuals or force are
-    modelled; NPC throwing and placed-mine/Meltdown radius scaling are not covered.
+    modelled; NPC throwing and placed-mine/Meltdown radius scaling are not covered;
+  - *Calculate My Critical Hit Chance* (1) and *Modify Enemy Critical Hit Chance* (36) (#8139), over the FO3 / FNV
+    critical-hit roll: a weapon hit's critical chance is `fWeaponConditionCriticalChanceMult × WeaponCondition ×
+    CritChance × WeaponMultiplier` (the `CritChance` actor value, `fAVDCritLuckMult × Luck` capped by the derived row,
+    plus modifiers such as Finesse; `CRDT` Crit % Mult divided by Attack Shots/Sec for an automatic weapon; the
+    condition fraction scales the condition term), composed through hook 1 with the attacker's weapon on tab 1 and
+    the target on tab 2 (`SetLasersForFunPerk` adds 2 / 4 for Energy Weapons, `LaserCommander` adds 10 for its laser
+    list, `Ninja` multiplies melee/unarmed by 1.15), then plus `fVATSCriticalChanceBonus` on a V.A.T.S. attack, then
+    through the target's hook 36 (`MS03DreamCrusherPerk` "Dream Crusher" ×0.5). A weapon whose Crit % Mult is 0 never
+    critically hits. A hit rolls the chance on `StoryManagerRng`; a critical adds the weapon's `CRDT` Critical Damage
+    (or unarmed `damage × fCombatUnarmedCritDamageMult`) composed through hook 2 (`BetterCriticals` ×1.5), before the
+    damage funnel's defenses, and a sneak attack's already-guaranteed critical is not added twice. Each landed
+    V.A.T.S. round rolls its own chance and sets `GetVATSValue Is Critical` when a round is critical. The critical
+    effect spell, the bonus's separate DR bypass, explosion/trap criticals and non-FO3/FNV critical systems are not
+    modelled;
+  - *Knockdown Chance* (52) (#8139), over an attack's on-hit knockdown roll: the chance starts at 0 and is composed
+    through hook 52 with the weapon on tab 1; `SuperSlam` sets 0.15 for one-handed/unarmed melee and 0.30 for
+    two-handed melee through its `IsWeaponInList` (CTDA 399, newly modelled: `WeaponsAutomaticMeleeLIST` excluded,
+    `WeaponListMeleeALL` required) and `GetWeaponAnimType` conditions. A successful `StoryManagerRng` roll queues the
+    existing `PushActorRequest` knockdown on a living non-player target with the engine-policy force 100; the
+    player is never knocked down by this path. The hook runs on weapon hits (so shotgun knockdown perks can use it
+    too) and no source gives a perk knockdown's force.
 
-  Blocked: hooks 1, 36 and 52 (#8139);
-  47 (#8149); 51 (#8150); *Modify Recovered Health* (12), which the GECK runs on the natural healing rate, and
+  Blocked: hooks 47 (#8149); 51 (#8150); *Modify Recovered Health* (12), which the GECK runs on the natural healing rate, and
   nothing regenerates Health (#8151); the companion perception hooks 69, 70 and 71, which need compass enemy
   markers and target and item highlighting (#8152). SNK-PERK-006 held those three Pending until the sneak
   design's verify item V19 settled what they do.
@@ -1123,3 +1143,4 @@ Each needs the project owner. The recommendation is the first option.
 | 29 | 2026-12-30 | #8141: PERK-HOOK-014's hooks 28 (*Mysterious Stranger*), 41 (*Miss Fortune*), 46 (*Has Meltdown*) and 67 (*VATS HelperChance*) composed over FO3 / FNV V.A.T.S. sequence end and Energy Weapon kills: the helper roll uses `fVATSStrangerOdds` composed through hook 67, queues the helper weapon's authored damage and counts its misc stat; Meltdown detonates `DOBJ` slot 24 (`MinePlasmaExplosion`) with the mine blast falloff; `charal-fnv-fo3-ruleset.md` and `vats.md` record the mechanics and limits | claude: revise |
 | 30 | 2026-12-30 | #8142: PERK-HOOK-014's hooks 34 (*Calculate Gun Spread*), 37 (*Reload Speed*), 38 (*Equip Speed*), 53 (*Modify Weapon Strength Req*) and 54 (*Modify Aiming Move Speed*) composed over FNV weapon handling: the player gun-spread formula and deterministic shot cone, the `DNAM` Reload Time / Strength Requirement decode, aim state, reload and equip timing, and CTDA 108 `GetWeaponAnimType`; recorded in `charal-fnv-fo3-ruleset.md` | claude: revise |
 | 31 | 2026-12-30 | #8143: PERK-HOOK-014's hooks 59 (*Modify Throwing Velocity*) and 72 (*Adjust Explosion Radius*) composed over FO3 / FNV thrown weapons and projectile explosions: the player's throw of ammo-less Grenade Throw / Thrown weapons, `PROJ` projectile explosion on impact or fuse with `PendingTrapHits` blast falloff, and the player explosion-radius scaling; recorded in `charal-fnv-fo3-ruleset.md` | claude: revise |
+| 32 | 2026-12-30 | #8139: PERK-HOOK-014's hooks 1 (*Calculate My Critical Hit Chance*), 36 (*Modify Enemy Critical Hit Chance*) and 52 (*Knockdown Chance*) composed over the FO3 / FNV critical-hit and on-hit knockdown rolls: the GECK critical-chance formula with `CRDT` weapon multiplier and condition, hook 1 / hook 36, VATS bonus and per-round V.A.T.S. criticals, critical damage through hook 2, and the `IsWeaponInList` (399) condition over `SuperSlam`'s knockdown chance queueing `PushActorRequest`; recorded in `charal-fnv-fo3-ruleset.md` | claude: revise |

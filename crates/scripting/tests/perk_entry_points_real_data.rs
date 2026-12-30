@@ -367,6 +367,74 @@ fn vanilla_throwing_and_explosion_hooks_compose() {
     assert!((compose_explosion_radius(&world, actor, Some(grenade), 900.0) - 900.0).abs() < 1e-3, "without SplashDamage");
 }
 
+/// #8139 on the real records: SetLasersForFunPerk, Ninja and LaserCommander compose Calculate My Critical
+/// Hit Chance (1); Dream Crusher composes Modify Enemy Critical Hit Chance (36); SuperSlam composes Knockdown
+/// Chance (52) for melee and unarmed weapons, not automatic melee or guns.
+#[test]
+#[ignore = "needs FalloutNV.esm on disk"]
+fn vanilla_critical_and_knockdown_hooks_compose() {
+    use byroredux_plugin::esm::records::ItemKind;
+    use byroredux_scripting::perk_entry_points::{
+        compose_critical_chance, compose_enemy_critical_hit_chance, compose_knockdown_chance,
+    };
+    let Some(index) = master_index(test_paths::fnv_data_dir().join("FalloutNV.esm")) else {
+        common::require_or_skip("FalloutNV.esm", &"vanilla_critical_and_knockdown_hooks_compose()");
+        return;
+    };
+    let weapon_named = |name: &str| {
+        index
+            .items
+            .values()
+            .find(|item| item.common.editor_id == name)
+            .unwrap_or_else(|| panic!("a vanilla weapon {name}"))
+            .form_id
+    };
+    let energy = weapon_named("WeapLaserRifle");
+    let one_hand = weapon_named("WeapNVMachete");
+    let two_hand = weapon_named("WeapSuperSledge");
+    let automatic_melee = weapon_named("WeapRipper");
+    let gun = index
+        .items
+        .values()
+        .find(|item| matches!(&item.kind, ItemKind::Weapon { anim_type: 3, skill_actor_value: Some(41), .. }))
+        .expect("a vanilla pistol")
+        .form_id;
+
+    // Hook 1: Set Lasers for Fun adds +2/+4 to Energy Weapons only.
+    for (rank, want) in [(1u8, 12.0f32), (2, 14.0)] {
+        let (mut world, actor, target) = combat_world(&index, &[(perk_id(&index, "SetLasersForFunPerk"), rank)]);
+        assert!((compose_critical_chance(&world, actor, target, Some(energy), 10.0) - want).abs() < 1e-3, "rank {rank}: Energy Weapons");
+        equip(&mut world, actor, energy);
+        assert!((compose_critical_chance(&world, actor, target, Some(gun), 10.0) - 10.0).abs() < 1e-3, "rank {rank}: a gun");
+    }
+    // Ninja multiplies critical chance for melee/unarmed, not guns.
+    let (world, actor, target) = combat_world(&index, &[(perk_id(&index, "Ninja"), 1)]);
+    assert!((compose_critical_chance(&world, actor, target, Some(one_hand), 10.0) - 11.5).abs() < 1e-3, "Ninja ×1.15 melee");
+    assert!((compose_critical_chance(&world, actor, target, Some(gun), 10.0) - 10.0).abs() < 1e-3, "Ninja leaves a gun");
+    // Laser Commander adds +10 for its laser list.
+    let (world, actor, target) = combat_world(&index, &[(perk_id(&index, "LaserCommander"), 1)]);
+    assert!((compose_critical_chance(&world, actor, target, Some(energy), 10.0) - 20.0).abs() < 1e-3, "Laser Commander adds 10");
+    assert!((compose_critical_chance(&world, actor, target, Some(gun), 10.0) - 10.0).abs() < 1e-3, "not a listed laser");
+
+    // Hook 36: Dream Crusher halves the enemy's critical chance against the perk owner.
+    let (world, defender, attacker) = combat_world(&index, &[(perk_id(&index, "MS03DreamCrusherPerk"), 1)]);
+    assert!((compose_enemy_critical_hit_chance(&world, defender, attacker, Some(gun), 20.0) - 10.0).abs() < 1e-3, "Dream Crusher ×0.5");
+    let (world, defender, attacker) = combat_world(&index, &[]);
+    assert!((compose_enemy_critical_hit_chance(&world, defender, attacker, Some(gun), 20.0) - 20.0).abs() < 1e-3, "without Dream Crusher");
+
+    // Hook 52: Super Slam's 15% / 30% is gated by IsWeaponInList and GetWeaponAnimType.
+    let (mut world, actor, _) = combat_world(&index, &[(perk_id(&index, "SuperSlam"), 1)]);
+    for (weapon, want, what) in [
+        (one_hand, 0.15, "one-handed melee is 15%"),
+        (two_hand, 0.30, "two-handed melee is 30%"),
+        (automatic_melee, 0.0, "automatic melee is excluded"),
+        (gun, 0.0, "a gun is not melee"),
+    ] {
+        equip(&mut world, actor, weapon);
+        assert!((compose_knockdown_chance(&world, actor, Some(weapon), 0.0) - want).abs() < 1e-5, "{what}");
+    }
+}
+
 /// #8141 on the real records: Mysterious Stranger (FO3 and FNV), Miss Fortune, Meltdown and Friendly Help
 /// compose their vanilla VATS hooks.
 #[test]
@@ -902,8 +970,8 @@ struct HookMetrics {
 fn supplied_tabs(dialect: PerkEntryPointDialect, hook: u8) -> usize {
     match (dialect, hook) {
         (PerkEntryPointDialect::Fallout3NV, 9 | 10 | 11 | 20 | 22 | 23 | 25 | 28 | 29 | 31 | 32 | 33 | 41 | 42 | 44 | 46 | 48 | 55 | 61 | 65 | 66 | 67 | 68) => 0,
-        (PerkEntryPointDialect::Fallout3NV, 4 | 21 | 27 | 34 | 37 | 38 | 39 | 40 | 43 | 53 | 54 | 57 | 59 | 72) => 1,
-        (PerkEntryPointDialect::Fallout3NV, 0 | 2 | 8 | 35 | 56 | 58 | 62 | 64) => 2,
+        (PerkEntryPointDialect::Fallout3NV, 4 | 21 | 27 | 34 | 37 | 38 | 39 | 40 | 43 | 52 | 53 | 54 | 57 | 59 | 72) => 1,
+        (PerkEntryPointDialect::Fallout3NV, 0 | 1 | 2 | 8 | 35 | 36 | 56 | 58 | 62 | 64) => 2,
         (PerkEntryPointDialect::Skyrim, 10 | 15) => 0,
         (PerkEntryPointDialect::Skyrim, 8 | 9 | 14 | 47 | 48 | 57 | 60 | 76) => 1,
         (PerkEntryPointDialect::Skyrim, 0 | 18 | 35) => 2,
@@ -971,8 +1039,8 @@ fn hook_metrics(index: &EsmIndex) -> HookMetrics {
 #[ignore = "needs Fallout3.esm, FalloutNV.esm and Skyrim.esm on disk"]
 fn vanilla_hook_coverage_and_fireability() {
     let games = [
-        ("Fallout3.esm", test_paths::fo3_data_dir(), (38, 42, 35, 20, 22)),
-        ("FalloutNV.esm", test_paths::fnv_data_dir(), (127, 143, 122, 53, 53)),
+        ("Fallout3.esm", test_paths::fo3_data_dir(), (39, 42, 36, 20, 22)),
+        ("FalloutNV.esm", test_paths::fnv_data_dir(), (134, 143, 129, 53, 53)),
         ("Skyrim.esm", test_paths::skyrim_se_data_dir(), (123, 449, 114, 10, 66)),
     ];
     let mut wrong = Vec::new();

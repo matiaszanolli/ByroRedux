@@ -409,6 +409,11 @@ pub enum ConditionFunction {
     /// `IsInList(form_list) → f32` (#6460): 1.0 when the Run-On actor's base is in `param_1`. FO3 /
     /// FNV index **372**; the ObScript getter's body.
     IsInList,
+    /// `IsWeaponInList(form_list) → f32` (#8139): 1.0 when the Run-On actor's equipped weapon (or its
+    /// bare-hand `Fists` record) is in `param_1`; FO3 / FNV index **399**. Super Slam's tab-0 conditions
+    /// use it to confine its knockdown chance to melee and unarmed weapons. The other games' 399 is a
+    /// different function ([`FOREIGN_INDICES`]).
+    IsWeaponInList,
     /// `GetLocked → f32` (#6460): 1.0 while the Run-On reference is locked, 2.0 once a failed hack
     /// locked a terminal out or a failed pick broke a lock (#8144). FO3 / FNV and Oblivion (#6554)
     /// index **5**; the ObScript getter's body.
@@ -702,6 +707,7 @@ const ROWS: &[Row] = &[
     Row { func: ConditionFunction::IsWeaponSkillType, indices: &[109], name: "IsWeaponSkillType", first_param_form_id: false, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetWeaponAnimType, indices: &[108], name: "GetWeaponAnimType", first_param_form_id: false, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::IsInList, indices: &[372], name: "IsInList", first_param_form_id: true, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
+    Row { func: ConditionFunction::IsWeaponInList, indices: &[399], name: "IsWeaponInList", first_param_form_id: true, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetVATSValue, indices: &[408], name: "GetVATSValue", first_param_form_id: false, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetVATSRightAreaFree, indices: &[518], name: "GetVATSRightAreaFree", first_param_form_id: true, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetVATSLeftAreaFree, indices: &[519], name: "GetVATSLeftAreaFree", first_param_form_id: true, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
@@ -818,6 +824,9 @@ const OBLIVION_DIALECT: &[(u32, ConditionFunction)] = &[
 const FOREIGN_INDICES: &[(u32, &[GameKind])] = &[
     // `HasSpell` is Skyrim's and later; Oblivion, FO3 and FNV author 264 as `GetBarterGold`.
     (264, &[GameKind::Oblivion, GameKind::Fallout3NV]),
+    // `IsWeaponInList` is FO3 / FNV's (GECK *IsWeaponInList*, index 399); Skyrim and later use 399 for `PlayIdle`,
+    // and Oblivion's weapon-list test is not this evaluator's (`attacking_weapon` has no Oblivion form).
+    (399, &[GameKind::Oblivion, GameKind::Skyrim, GameKind::Fallout4, GameKind::Fallout76, GameKind::Starfield]),
     // `IsWeaponSkillType` reads the skill only the FO3 / FNV and Skyrim weapon decodes carry. On Oblivion 109 is
     // `GetWeaponSkillType`, a different function with no argument.
     (109, &[GameKind::Oblivion, GameKind::Fallout4, GameKind::Fallout76, GameKind::Starfield]),
@@ -946,7 +955,7 @@ impl ConditionFunction {
     /// declined count: re-run the `--ignored` legs of
     /// `crates/scripting/tests/condition_catalog_real_data.rs` with the change and
     /// re-pin them (the FO3 leg drifted silently three times, #7879).
-    pub const CATALOG: [ConditionFunction; 124] = [
+    pub const CATALOG: [ConditionFunction; 125] = [
         Self::GetDistance,
         Self::GetQuestVariable,
         Self::GetActorValue,
@@ -1023,6 +1032,7 @@ impl ConditionFunction {
         Self::IsWeaponSkillType,
         Self::GetWeaponAnimType,
         Self::IsInList,
+        Self::IsWeaponInList,
         Self::GetVATSValue,
         Self::GetVATSRightAreaFree,
         Self::GetVATSLeftAreaFree,
@@ -1337,6 +1347,7 @@ mod tests {
                 ConditionFunction::IsWeaponSkillType |
                 ConditionFunction::GetWeaponAnimType |
                 ConditionFunction::IsInList |
+                ConditionFunction::IsWeaponInList |
                 ConditionFunction::GetLocked |
                 ConditionFunction::GetCurrentTime |
                 ConditionFunction::GetInSameCell |

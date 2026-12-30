@@ -429,6 +429,10 @@ pub(crate) fn combat_input_system(world: &World, dt: f32) {
     let damage = attack_damage_against(world, aggressor, target);
     // M65 (SNK-ATK-001, -003) — the sneaking player's strike on an unaware target.
     let (damage, sneak_attack) = sneak_strike(world, aggressor, target, damage);
+    // #8139 — the critical-chance roll (hooks 1 / 36) and the on-hit knockdown chance (hook 52).
+    let weapon_form = world.get::<EquippedWeapon>(aggressor).map(|weapon| weapon.base_form_id);
+    let (damage, _critical) = resolve_critical_hit(world, aggressor, target, weapon_form, damage, sneak_attack, false);
+    roll_knockdown(world, aggressor, target, weapon_form);
     // #7302 — resolved before the events guard is taken (it reads `EquippedWeapon` and the
     // loaded-cell index), as the VATS producer does: nothing is acquired under the HitEvent write.
     let ignores_resistance = weapon_ignores_resistance(world, aggressor);

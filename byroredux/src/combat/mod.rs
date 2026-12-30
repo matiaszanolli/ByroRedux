@@ -7,6 +7,7 @@
 //! transition. Transient HitEvent cleanup remains in the scripting Late stage.
 
 mod common;
+mod critical;
 mod damage;
 mod death;
 mod defense;
@@ -16,6 +17,7 @@ mod throwing;
 mod weapon_handling;
 
 pub(crate) use common::*;
+pub(crate) use critical::*;
 pub(crate) use damage::*;
 pub(crate) use death::*;
 pub(crate) use defense::*;
