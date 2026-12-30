@@ -187,16 +187,14 @@ pub(crate) fn build_static_object_from_subs(
                 let mut r = crate::esm::sub_reader::SubReader::new(&sub.data);
                 let count = r.u32_or_default() as usize;
                 for _ in 0..count {
-                    let name_len = r.u8_or_default() as usize;
-                    let shape_name = match r.take(name_len) {
-                        Ok(bytes) => String::from_utf8_lossy(bytes).into_owned(),
-                        Err(_) => String::new(),
-                    };
-                    let txst_form_id = super::super::records::common::remap_fid(
-                        r.u32_or_default(),
-                        remap,
-                    );
-                    let shape_index = r.i32_or_default();
+                    // Fallout4.esm can reach this arm with an incompatible payload.
+                    // Never synthesize entries up to the declared count at EOF.
+                    let Ok(name_len) = r.u8() else { break };
+                    let Ok(name) = r.take(name_len as usize) else { break };
+                    let Ok(txst) = r.u32() else { break };
+                    let Ok(shape_index) = r.i32() else { break };
+                    let shape_name = String::from_utf8_lossy(name).into_owned();
+                    let txst_form_id = super::super::records::common::remap_fid(txst, remap);
                     alternate_textures.push(AlternateTexture {
                         shape_name,
                         txst_form_id,
@@ -1454,6 +1452,22 @@ mod starfield_armo_modl_tests {
         // placement mesh, so it must simply decline the StaticObject without
         // logging the generic #1620 corrupt-path warning.
         assert!(build_static_object_from_subs(0x42, b"ARMO", false, &subs, &None, None).is_none());
+    }
+
+    #[test]
+    fn alternate_textures_stop_at_the_first_incomplete_entry() {
+        let mut data = 3u32.to_le_bytes().to_vec();
+        data.extend_from_slice(b"\x01A");
+        data.extend_from_slice(&42u32.to_le_bytes());
+        data.extend_from_slice(&1i32.to_le_bytes());
+        data.extend_from_slice(b"\x08truncated");
+        let subs = [
+            SubRecord { sub_type: *b"MODL", data: b"fixture.nif\0".to_vec() },
+            SubRecord { sub_type: *b"MODS", data },
+        ];
+        let object = build_static_object_from_subs(1, b"STAT", false, &subs, &None, None).unwrap();
+        assert_eq!(object.alternate_textures.len(), 1);
+        assert_eq!(object.alternate_textures[0].txst_form_id, 42);
     }
 
     fn model_of(record_type: &[u8; 4], subs: &[(&[u8; 4], &[u8])]) -> String {
