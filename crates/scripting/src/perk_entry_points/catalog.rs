@@ -153,7 +153,7 @@ pub(super) const FALLOUT3_NV_HOOKS: &[Hook] = &[
     Hook { index: 56, name: "Modify Damage Threshold (defender)", state: HookState::Consumed { site: "byroredux/src/combat/defense.rs::apply_damage_threshold" }, subjects: Some(&["Weapon", "Target"]) },
     Hook { index: 57, name: "Modify Chance for Ammo Item", state: HookState::Consumed { site: "byroredux/src/ammo_recovery.rs::recover_spent_casing" }, subjects: Some(&["Weapon"]) },
     Hook { index: 58, name: "Modify Damage Threshold (attacker)", state: HookState::Consumed { site: "byroredux/src/combat/defense.rs::apply_damage_threshold" }, subjects: Some(&["Weapon", "Target"]) },
-    Hook { index: 59, name: "Modify Throwing Velocity", state: HookState::Blocked { system: "thrown weapons", owner: "#8143" }, subjects: Some(&["Weapon"]) },
+    Hook { index: 59, name: "Modify Throwing Velocity", state: HookState::Consumed { site: "byroredux/src/combat/throwing.rs::throw_player_weapon" }, subjects: Some(&["Weapon"]) },
     Hook { index: 60, name: "Chance for Item on Fire", state: HookState::Pending { id: UNCLASSIFIED }, subjects: Some(&["Weapon"]) },
     Hook { index: 61, name: "Has Unarmed Forward Power Attack", state: HookState::Consumed { site: "byroredux/src/combat/input.rs::unarmed_special_move" }, subjects: Some(&[]) },
     Hook { index: 62, name: "Has Unarmed Back Power Attack", state: HookState::Consumed { site: "byroredux/src/combat/input.rs::unarmed_special_move" }, subjects: Some(&["Weapon", "Target"]) },
@@ -166,7 +166,7 @@ pub(super) const FALLOUT3_NV_HOOKS: &[Hook] = &[
     Hook { index: 69, name: "Has Improved Detection", state: HookState::Blocked { system: "enemy markers on the compass", owner: "#8152" }, subjects: Some(&[]) },
     Hook { index: 70, name: "Has Improved Spotting", state: HookState::Blocked { system: "hostile-target highlighting", owner: "#8152" }, subjects: Some(&[]) },
     Hook { index: 71, name: "Has Improved Item Detection", state: HookState::Blocked { system: "item highlighting", owner: "#8152" }, subjects: Some(&[]) },
-    Hook { index: 72, name: "Adjust Explosion Radius", state: HookState::Blocked { system: "the player's explosions", owner: "#8143" }, subjects: Some(&["Weapon"]) },
+    Hook { index: 72, name: "Adjust Explosion Radius", state: HookState::Consumed { site: "byroredux/src/systems/projectiles.rs::detonate_projectile" }, subjects: Some(&["Weapon"]) },
     Hook { index: 73, name: "Reserved", state: HookState::Inert { source: "xEdit wbPERKEntryPoints names it 'Reserved'" }, subjects: Some(&["Weapon"]) },
 ];
 

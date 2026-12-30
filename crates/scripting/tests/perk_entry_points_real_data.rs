@@ -322,6 +322,51 @@ fn vanilla_weapon_handling_hooks_compose() {
     check("RunNGun", pistol, 2.0, "×2.0 on a one-handed gun", &aim);
 }
 
+/// #8143 on the real records: HeaveHo and LooseCannon compose Modify Throwing Velocity (59), and
+/// SplashDamage composes Adjust Explosion Radius (72). LooseCannon's `IsInList` condition fires only for
+/// the weapons in `PerkLooseCannonWeapons`.
+#[test]
+#[ignore = "needs FalloutNV.esm on disk"]
+fn vanilla_throwing_and_explosion_hooks_compose() {
+    use byroredux_scripting::perk_entry_points::{compose_explosion_radius, compose_throwing_velocity};
+    let Some(index) = master_index(test_paths::fnv_data_dir().join("FalloutNV.esm")) else {
+        common::require_or_skip("FalloutNV.esm", &"vanilla_throwing_and_explosion_hooks_compose()");
+        return;
+    };
+    let weapon_named = |name: &str| {
+        index
+            .items
+            .values()
+            .find(|item| item.common.editor_id == name)
+            .unwrap_or_else(|| panic!("a vanilla weapon {name}"))
+            .form_id
+    };
+    let grenade = weapon_named("WeapGrenadeFrag");
+    let not_listed = weapon_named("WeapNVGrenadeIncendiary");
+
+    let (mut world, actor, _) = combat_world(&index, &[(perk_id(&index, "HeaveHo"), 1)]);
+    equip(&mut world, actor, grenade);
+    assert!((compose_throwing_velocity(&world, actor, 1200.0) - 1800.0).abs() < 1e-3, "HeaveHo ×1.5");
+    let (bare, actor, _) = combat_world(&index, &[]);
+    let mut world = bare;
+    equip(&mut world, actor, grenade);
+    assert!((compose_throwing_velocity(&world, actor, 1200.0) - 1200.0).abs() < 1e-3, "without HeaveHo");
+
+    let (mut world, actor, _) = combat_world(&index, &[(perk_id(&index, "LooseCannon"), 1)]);
+    equip(&mut world, actor, grenade);
+    assert!((compose_throwing_velocity(&world, actor, 1200.0) - 900.0).abs() < 1e-3, "LooseCannon ×0.75");
+    equip(&mut world, actor, not_listed);
+    assert!(
+        (compose_throwing_velocity(&world, actor, 1200.0) - 1200.0).abs() < 1e-3,
+        "LooseCannon skips a weapon outside PerkLooseCannonWeapons"
+    );
+
+    let (world, actor, _) = combat_world(&index, &[(perk_id(&index, "SplashDamage"), 1)]);
+    assert!((compose_explosion_radius(&world, actor, Some(grenade), 900.0) - 1125.0).abs() < 1e-3, "SplashDamage ×1.25");
+    let (world, actor, _) = combat_world(&index, &[]);
+    assert!((compose_explosion_radius(&world, actor, Some(grenade), 900.0) - 900.0).abs() < 1e-3, "without SplashDamage");
+}
+
 /// #8141 on the real records: Mysterious Stranger (FO3 and FNV), Miss Fortune, Meltdown and Friendly Help
 /// compose their vanilla VATS hooks.
 #[test]
@@ -857,7 +902,7 @@ struct HookMetrics {
 fn supplied_tabs(dialect: PerkEntryPointDialect, hook: u8) -> usize {
     match (dialect, hook) {
         (PerkEntryPointDialect::Fallout3NV, 9 | 10 | 11 | 20 | 22 | 23 | 25 | 28 | 29 | 31 | 32 | 33 | 41 | 42 | 44 | 46 | 48 | 55 | 61 | 65 | 66 | 67 | 68) => 0,
-        (PerkEntryPointDialect::Fallout3NV, 4 | 21 | 27 | 34 | 37 | 38 | 39 | 40 | 43 | 53 | 54 | 57) => 1,
+        (PerkEntryPointDialect::Fallout3NV, 4 | 21 | 27 | 34 | 37 | 38 | 39 | 40 | 43 | 53 | 54 | 57 | 59 | 72) => 1,
         (PerkEntryPointDialect::Fallout3NV, 0 | 2 | 8 | 35 | 56 | 58 | 62 | 64) => 2,
         (PerkEntryPointDialect::Skyrim, 10 | 15) => 0,
         (PerkEntryPointDialect::Skyrim, 8 | 9 | 14 | 47 | 48 | 57 | 60 | 76) => 1,
@@ -927,7 +972,7 @@ fn hook_metrics(index: &EsmIndex) -> HookMetrics {
 fn vanilla_hook_coverage_and_fireability() {
     let games = [
         ("Fallout3.esm", test_paths::fo3_data_dir(), (38, 42, 35, 20, 22)),
-        ("FalloutNV.esm", test_paths::fnv_data_dir(), (124, 143, 119, 53, 53)),
+        ("FalloutNV.esm", test_paths::fnv_data_dir(), (127, 143, 122, 53, 53)),
         ("Skyrim.esm", test_paths::skyrim_se_data_dir(), (123, 449, 114, 10, 66)),
     ];
     let mut wrong = Vec::new();

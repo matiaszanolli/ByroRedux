@@ -13,13 +13,21 @@
 //! lifetime. A hit on a live actor queues a [`HitEvent`] for the damage pipeline
 //! (so health, death, bleedout, `OnHit` and the story events all follow) worth
 //! the weapon's damage plus the ammo's (Skyrim: a bow's damage and its arrow's
-//! add). Not modelled, and said so: a non-hitscan projectile with a non-zero
+//! add). A projectile whose `PROJ` `DATA` carries the *Explosion* flag and an
+//! `EXPL` detonates on impact or when its authored fuse runs out: every living
+//! actor in the blast takes the record's damage through the same trap-hit queue
+//! (with the linear falloff of `mines::blast_damage`), and the player's
+//! explosion radius is composed through *Adjust Explosion Radius* (FNV hook 72,
+//! #8143). Not modelled, and said so: a non-hitscan projectile with a non-zero
 //! gravity (the unit is unspecified, so it is refused rather than guessed; a
 //! Hitscan one ray-traces and ignores it outside VATS, GECK *Projectile*), the
-//! projectile model, impact force on bodies, and the explosion a record names.
+//! projectile model, impact force on bodies, bouncing and explosion visuals.
 //!
 //! The player's gun fires the same projectile (`player_shot`), along the
-//! camera's aim, spending a round of the ammunition the player carries.
+//! camera's aim, spending a round of the ammunition the player carries. A thrown
+//! weapon (`thrown_shot`) follows the same flight straight-line from the camera
+//! with its `PROJ` speed composed through *Modify Throwing Velocity* (FNV hook
+//! 59, #8143); its gravity field is not applied because the unit is unspecified.
 //!
 //! Projectiles are plain data in [`ActiveProjectiles`], not entities: systems
 //! cannot spawn, and nothing here needs a scene node. Transient, never saved.
@@ -55,6 +63,11 @@ pub(crate) struct Projectile {
     pub damage: f32,
     pub weapon_base_damage: Option<f32>,
     pub shooter: EntityId,
+    /// The weapon base form that launched the shot, for conditions that name the weapon (`0` when the
+    /// shot is not a weapon's, #8143).
+    pub weapon: u32,
+    /// The `EXPL` form detonated on impact or fuse expiry, `0` for a non-explosive shot (#8143).
+    pub explosion: u32,
     pub radius: f32,
     /// A Target spell's projectile (player-spellcasting PRD PSC-TGT-003): on a live actor it starts the spell's Target
     /// effects as the shooter's cast and queues no damage; `None` for a weapon's shot.
@@ -142,6 +155,19 @@ pub(crate) fn resolve_ammunition(
     }
 }
 
+/// The projectile's authored lifetime (Skyrim+), or its alternate-trigger fuse when it is an exploding
+/// projectile with no separate lifetime (FNV's grenades and dynamite carry a 2.5 s timer). `None` means it
+/// flies until it hits something or spends its range.
+fn projectile_lifetime(proj: &byroredux_plugin::esm::records::ProjRecord) -> Option<f32> {
+    if proj.lifetime > 0.0 {
+        Some(proj.lifetime)
+    } else if proj.explosion_form() != 0 && proj.alt_trigger_timer > 0.0 {
+        Some(proj.alt_trigger_timer)
+    } else {
+        None
+    }
+}
+
 /// Why a launch did not start (logged at debug).
 fn launch_of(
     world: &World,
@@ -184,10 +210,12 @@ fn launch_of(
         position: start,
         velocity: direction * proj.muzzle_speed,
         range_left: if proj.range > 0.0 { proj.range } else { f32::INFINITY },
-        lifetime_left: (proj.lifetime > 0.0).then_some(proj.lifetime),
+        lifetime_left: projectile_lifetime(proj),
         damage: if launch.harmless { 0.0 } else { weapon_damage + ammo_damage.max(0.0) },
         weapon_base_damage: (!launch.harmless).then_some(weapon_damage),
         shooter: source,
+        weapon: launch.weapon,
+        explosion: if launch.harmless { 0 } else { proj.explosion_form() },
         radius: proj.collision_radius.max(0.0),
         spell: None,
         arrow: false,
@@ -235,10 +263,48 @@ pub(crate) fn player_shot(
         position: origin + direction * MUZZLE_OFFSET_BU,
         velocity: direction * proj.muzzle_speed,
         range_left: if proj.range > 0.0 { proj.range } else { f32::INFINITY },
-        lifetime_left: (proj.lifetime > 0.0).then_some(proj.lifetime),
+        lifetime_left: projectile_lifetime(proj),
         damage: weapon_damage + ammo_damage.max(0.0),
         weapon_base_damage: Some(weapon_damage),
         shooter: player,
+        weapon,
+        explosion: proj.explosion_form(),
+        radius: proj.collision_radius.max(0.0),
+        spell: None,
+        arrow: false,
+        ignores_resistance: false,
+        launcher_bodies: bodies_of(world, player),
+    })
+}
+
+/// The player's thrown shot with `weapon` from `origin` along `direction` (#8143): the weapon's `PROJ` record
+/// gives the range, collision radius and explosion, and `speed` is its authored speed already composed through
+/// *Modify Throwing Velocity* (hook 59). The flight is straight: the projectile's gravity field is not applied
+/// (its unit is unspecified, #8143). `None` for a zero direction or non-positive speed.
+pub(crate) fn thrown_shot(
+    world: &World,
+    player: EntityId,
+    weapon: u32,
+    damage: f32,
+    proj: &byroredux_plugin::esm::records::ProjRecord,
+    speed: f32,
+    origin: Vec3,
+    direction: Vec3,
+) -> Option<Projectile> {
+    let direction = direction.normalize_or_zero();
+    if direction == Vec3::ZERO || !(speed.is_finite() && speed > 0.0) {
+        return None;
+    }
+    Some(Projectile {
+        position: origin + direction * MUZZLE_OFFSET_BU,
+        velocity: direction * speed,
+        range_left: if proj.range > 0.0 { proj.range } else { f32::INFINITY },
+        lifetime_left: projectile_lifetime(proj),
+        damage: damage.max(0.0),
+        weapon_base_damage: Some(damage.max(0.0)),
+        shooter: player,
+        weapon,
+        explosion: proj.explosion_form(),
         radius: proj.collision_radius.max(0.0),
         spell: None,
         arrow: false,
@@ -280,6 +346,8 @@ pub(crate) fn arrow_shot(world: &World, player: EntityId, arrow: ArrowSpec, orig
         damage: arrow.damage,
         weapon_base_damage: Some(arrow.weapon_base_damage),
         shooter: player,
+        weapon: 0,
+        explosion: 0,
         radius: arrow.radius.max(0.0),
         spell: None,
         arrow: true,
@@ -320,6 +388,8 @@ pub(crate) fn spell_shot(
         damage: 0.0,
         weapon_base_damage: None,
         shooter: player,
+        weapon: 0,
+        explosion: 0,
         radius: 0.0,
         spell: Some(launch.spell),
         arrow: false,
@@ -378,8 +448,8 @@ pub(crate) fn projectile_launch_system(world: &World, _dt: f32) {
 pub(crate) enum Step {
     /// Still flying, now at this projectile.
     Flying(Projectile),
-    /// Ended without hitting anything (range or lifetime).
-    Expired,
+    /// Ended without hitting anything (range or lifetime), at this position.
+    Expired { position: Vec3 },
     /// Ended on a hit `distance` along its step, on this body.
     Hit { distance: f32 },
 }
@@ -398,11 +468,12 @@ pub(crate) fn advance(projectile: Projectile, dt: f32, mut first_hit: impl FnMut
     }
     let range_left = projectile.range_left - length;
     let lifetime_left = projectile.lifetime_left.map(|left| left - dt);
+    let end = projectile.position + direction * length;
     if range_left <= 0.0 || lifetime_left.is_some_and(|left| left <= 0.0) {
-        return Step::Expired;
+        return Step::Expired { position: end };
     }
     Step::Flying(Projectile {
-        position: projectile.position + direction * length,
+        position: end,
         range_left,
         lifetime_left,
         ..projectile
@@ -415,6 +486,9 @@ pub(crate) fn projectile_flight_system(world: &World, dt: f32) {
         Some(mut active) if !active.0.is_empty() => std::mem::take(&mut active.0),
         _ => return,
     };
+    let index = world
+        .try_resource::<crate::components::LoadedCellIndex>()
+        .map(|index| index.0.clone());
     // Resolve body ownership before taking the physics world (the melee sweep's
     // lock order).
     let owners: std::collections::HashMap<_, _> = world
@@ -437,6 +511,8 @@ pub(crate) fn projectile_flight_system(world: &World, dt: f32) {
     // A Target spell's projectile ends in a landing on a live actor or a miss (player_cast::land_target, missed_target).
     let mut landings: Vec<(EntityId, EntityId, u32)> = Vec::new();
     let mut misses: Vec<u32> = Vec::new();
+    // Explosive projectiles (PROJ Explosion flag + EXPL): (blast centre, EXPL form, shooter, weapon).
+    let mut blasts: Vec<(Vec3, u32, EntityId, u32)> = Vec::new();
     for projectile in flying {
         let excluded = projectile.launcher_bodies.as_ref();
         let is_actor_body = |body| actor_bodies.contains(&body);
@@ -466,13 +542,20 @@ pub(crate) fn projectile_flight_system(world: &World, dt: f32) {
                 Some(hit.distance)
             })
         };
+        let explodes = projectile.explosion != 0 && projectile.spell.is_none();
         match step {
             Step::Flying(next) => remaining.push(next),
-            Step::Expired => {
-                log::debug!("projectile from {} expired at {:?}", projectile.shooter, projectile.position);
-                misses.extend(projectile.spell);
+            Step::Expired { position } => {
+                log::debug!("projectile from {} expired at {position:?}", projectile.shooter);
+                if explodes {
+                    blasts.push((position, projectile.explosion, projectile.shooter, projectile.weapon));
+                } else {
+                    misses.extend(projectile.spell);
+                }
             }
             Step::Hit { distance } => {
+                let impact = projectile.position
+                    + projectile.velocity.normalize_or_zero() * distance;
                 let target = hit_body.and_then(|body| {
                     owners.get(&body).and_then(|collider| resolve_actor(world, *collider))
                 });
@@ -481,6 +564,11 @@ pub(crate) fn projectile_flight_system(world: &World, dt: f32) {
                     projectile.shooter,
                     hit_body.and_then(|body| owners.get(&body).copied())
                 );
+                if explodes {
+                    // An exploding projectile's impact is its blast, not a separate direct hit (#8143).
+                    blasts.push((impact, projectile.explosion, projectile.shooter, projectile.weapon));
+                    continue;
+                }
                 // A hit on an object reaches the object script above the collider: New Vegas's
                 // shooting tutorial counts sarsaparilla bottles in their `Begin OnHitWith` block.
                 let target = target.or_else(|| {
@@ -509,6 +597,9 @@ pub(crate) fn projectile_flight_system(world: &World, dt: f32) {
             }
         }
     }
+    for (at, explosion, shooter, weapon) in blasts {
+        detonate_projectile(world, index.as_deref(), at, explosion, shooter, weapon);
+    }
     for (caster, target, spell) in landings {
         byroredux_scripting::player_cast::land_target(world, caster, target, spell);
     }
@@ -536,6 +627,78 @@ pub(crate) fn projectile_flight_system(world: &World, dt: f32) {
     if let Some(mut pending) = world.try_resource_mut::<byroredux_scripting::PendingTrapHits>() {
         pending.0.extend(hits);
     }
+}
+
+/// Detonate a projectile's `EXPL` at `at` (#8143). Every living actor in the blast — the player included — takes
+/// the record's damage scaled by the two-radius falloff (`mines::blast_damage`); hits queue through
+/// `PendingTrapHits` so they land through the one damage funnel. For the player's explosions the radius is
+/// composed through *Adjust Explosion Radius* (FNV hook 72) with the launching weapon on tab 1, scaling the
+/// inner and outer radii together. Explosion visuals, force and ragdoll impulse are not modelled.
+fn detonate_projectile(
+    world: &World,
+    index: Option<&byroredux_plugin::esm::records::EsmIndex>,
+    at: Vec3,
+    explosion: u32,
+    shooter: EntityId,
+    weapon: u32,
+) {
+    let Some(blast) = index.and_then(|index| index.explosions.get(&explosion)) else {
+        log::debug!("projectile explosion {explosion:08X} has no EXPL record");
+        return;
+    };
+    let base_inner = blast.inner_radius.max(0.0);
+    let base_outer = blast.radius.max(base_inner).max(0.0);
+    let outer = if crate::systems::PlayerEntity::get(world) == Some(shooter) {
+        byroredux_scripting::perk_entry_points::compose_explosion_radius(
+            world,
+            shooter,
+            (weapon != 0).then_some(weapon),
+            base_outer,
+        )
+        .max(base_inner)
+    } else {
+        base_outer
+    };
+    let scale = if base_outer > 0.0 { outer / base_outer } else { 1.0 };
+    let inner = (base_inner * scale).min(outer);
+    let damage = blast.damage.max(0.0);
+    let mut actors = crate::systems::faction_hostility::living_actors(world);
+    if let Some(player) = crate::systems::PlayerEntity::get(world)
+        && !actors.contains(&player)
+    {
+        actors.push(player);
+    }
+    let mut hits = Vec::new();
+    for actor in actors {
+        if world.has::<Dead>(actor) {
+            continue;
+        }
+        let Some(position) = world.get::<GlobalTransform>(actor).map(|transform| transform.translation) else {
+            continue;
+        };
+        let hit = crate::systems::mines::blast_damage(damage, inner, outer, position.distance(at));
+        if hit > 0.0 {
+            hits.push((actor, hit));
+        }
+    }
+    if hits.is_empty() {
+        return;
+    }
+    let hit_count = hits.len();
+    if let Some(mut pending) = world.try_resource_mut::<byroredux_scripting::PendingTrapHits>() {
+        for (target, damage) in hits {
+            pending.0.push(byroredux_scripting::TrapHit {
+                target,
+                trap: shooter,
+                damage,
+                physical: None,
+                sneak_attack: false,
+                arrow: false,
+                ignores_resistance: false,
+            });
+        }
+    }
+    log::info!("projectile explosion {explosion:08X} at {at:?}: {damage} damage over {outer:.0} units ({hit_count} hit(s))");
 }
 
 /// How many parents up a collider entity is searched for its launcher.
@@ -630,6 +793,8 @@ impl Projectile {
             damage: 12.0,
             weapon_base_damage: Some(9.0),
             shooter,
+            weapon: 0,
+            explosion: 0,
             radius: 1.0,
             spell: None,
             arrow: true,
@@ -696,6 +861,8 @@ mod tests {
             damage: 12.0,
             weapon_base_damage: Some(9.0),
             shooter: 7,
+            weapon: 0,
+            explosion: 0,
             radius: 1.0,
             spell: None,
             arrow: false,
@@ -1006,6 +1173,115 @@ mod tests {
         assert_eq!(landed(&world), Some((shooter, 12.0)));
     }
 
+    /// #8143 — an exploding projectile detonates when its range/fuse runs out, and a player's blast radius
+    /// composes `Adjust Explosion Radius` (FNV hook 72): `SplashDamage` ×1.25 reaches an actor outside the
+    /// authored 100-unit radius, while the same shot without the perk leaves that actor unhurt.
+    #[test]
+    fn an_exploding_projectile_detonates_and_composes_the_explosion_radius_hook() {
+        use byroredux_core::character::{CharacterRulesProfile, Perks};
+        use byroredux_core::ecs::components::ActorVitals;
+        use byroredux_plugin::esm::records::common::CommonItemFields;
+        use byroredux_plugin::esm::records::{
+            ActorAiData, Aggression, Confidence, EsmIndex, ExplRecord, ItemRecord, PerkEntry, PerkEntryBody,
+            PerkFunctionData, PerkRecord,
+        };
+        use byroredux_scripting::perk_entry_points::{fnv, install_perk_entry_points};
+        use byroredux_scripting::PendingTrapHits;
+        const BLAST: u32 = 0x600;
+        const SPLASH_DAMAGE: u32 = 0x601;
+        let run = |with_perk: bool| {
+            let mut index = EsmIndex {
+                game: byroredux_plugin::esm::reader::GameKind::Fallout3NV,
+                character_rules: CharacterRulesProfile::FALLOUT_NEW_VEGAS,
+                ..Default::default()
+            };
+            index.items.insert(
+                0x500,
+                ItemRecord {
+                    form_id: 0x500,
+                    common: CommonItemFields { editor_id: "Launcher".into(), ..Default::default() },
+                    kind: ItemKind::weapon_stub(1, 0),
+                },
+            );
+            index.explosions.insert(
+                BLAST,
+                ExplRecord { form_id: BLAST, damage: 100.0, radius: 100.0, inner_radius: 100.0, ..Default::default() },
+            );
+            index.perks.insert(
+                SPLASH_DAMAGE,
+                PerkRecord {
+                    form_id: SPLASH_DAMAGE,
+                    entries: vec![PerkEntry {
+                        rank: 0,
+                        priority: 0,
+                        body: PerkEntryBody::EntryPoint {
+                            entry_point_index: fnv::ADJUST_EXPLOSION_RADIUS,
+                            function: 3,
+                            tab_count: 2,
+                            param_type: 1,
+                            function_data: PerkFunctionData::Float(1.25),
+                            formatter: Vec::new(),
+                            extra_flags: Vec::new(),
+                            details: Default::default(),
+                        },
+                        condition_tabs: Vec::new(),
+                    }],
+                    ..Default::default()
+                },
+            );
+            let mut world = World::new();
+            byroredux_scripting::register(&mut world);
+            world.register::<Perks>();
+            world.register::<GlobalTransform>();
+            world.register::<crate::systems::faction_hostility::CombatDisposition>();
+            world.register::<Dead>();
+            world.register::<ActorVitals>();
+            let index = std::sync::Arc::new(index);
+            world.insert_resource(crate::components::LoadedCellIndex::from_arc(index.clone()));
+            world.insert_resource(ActiveProjectiles::default());
+            install_perk_entry_points(&mut world, &index);
+            let player = world.spawn();
+            let mut perks = Perks::default();
+            if with_perk {
+                perks.set_rank(SPLASH_DAMAGE, 1);
+            }
+            world.insert(player, perks);
+            world.insert_resource(crate::systems::PlayerEntity(Some(player)));
+            let target = world.spawn();
+            world.insert(target, GlobalTransform { translation: Vec3::new(120.0, 0.0, 0.0), ..Default::default() });
+            world.insert(
+                target,
+                crate::systems::faction_hostility::CombatDisposition(ActorAiData {
+                    aggression: Aggression::Unaggressive,
+                    confidence: Confidence::Average,
+                    responsibility: None,
+                    attack_radius: None,
+                }),
+            );
+            world.resource_mut::<ActiveProjectiles>().0.push(Projectile {
+                position: Vec3::new(0.0, 0.0, 100.0),
+                velocity: Vec3::new(0.0, 0.0, -1000.0),
+                range_left: 100.0,
+                lifetime_left: None,
+                damage: 0.0,
+                weapon_base_damage: None,
+                shooter: player,
+                weapon: 0x500,
+                explosion: BLAST,
+                radius: 0.0,
+                spell: None,
+                arrow: false,
+                ignores_resistance: false,
+                launcher_bodies: std::sync::Arc::from([]),
+            });
+            projectile_flight_system(&world, 1.0);
+            world.resource::<PendingTrapHits>().0.iter().map(|hit| (hit.target, hit.damage)).collect::<Vec<_>>()
+        };
+        let hits = run(true);
+        assert_eq!(hits, vec![(hits[0].0, 100.0)], "SplashDamage ×1.25 reaches the actor at 120 units");
+        assert!(run(false).is_empty(), "without the perk the 100-unit radius misses the actor at 120 units");
+    }
+
     /// A projectile advances speed × dt along its velocity, spending range, and
     /// ends on range or lifetime.
     #[test]
@@ -1014,9 +1290,16 @@ mod tests {
         assert!((next.position.z + 130.0).abs() < 1e-3, "{:?}", next.position);
         assert!((next.range_left - 9870.0).abs() < 1e-3);
         let short = Projectile { range_left: 100.0, ..dart() };
-        assert_eq!(advance(short, 0.1, |_, _, _| None), Step::Expired, "130 units spend a 100 unit range");
+        assert_eq!(
+            advance(short, 0.1, |_, _, _| None),
+            Step::Expired { position: Vec3::new(0.0, 0.0, -100.0) },
+            "130 units spend a 100 unit range"
+        );
         let timed = Projectile { lifetime_left: Some(0.05), ..dart() };
-        assert_eq!(advance(timed, 0.1, |_, _, _| None), Step::Expired);
+        assert_eq!(
+            advance(timed, 0.1, |_, _, _| None),
+            Step::Expired { position: Vec3::new(0.0, 0.0, -130.0) }
+        );
     }
 
     /// The sweep asks about exactly the step ahead, and a hit ends the flight.

@@ -774,6 +774,41 @@ cannot fire. Limits: there is no manual reload key (reload is automatic on the l
 storage beyond the magazine counter, no reload/equip animation, and the 0.5 s base equip duration is an engine
 choice because no record authors one.
 
+## Thrown weapons and projectile explosions — BUILT (#8143)
+
+Sources: GECK *Entry Point* (59 *Modify Throwing Velocity*, 72 *Adjust Explosion Radius*), xEdit / fopdoc `WEAP`
+`DNAM` (animation type at offset 0; the `PROJ` at offset 36), `PROJ` `DATA` (flags, gravity, muzzle speed, range,
+explosion at offset 36, alternate-trigger timer at 32), `EXPL` `DATA` (damage and radius), and the FNV vanilla
+records: `HeaveHo` `0x0014609C` (hook 59 ×1.5), `LooseCannon` `0x00164ED1` (59 ×0.75, conditioned by `IsInList`
+on `PerkLooseCannonWeapons` `0x0016B00E`), `SplashDamage` `0x00165AF0` (72 ×1.25), and the throwable weapons with
+`WEAP` animation type 10 (Grenade Throw: frag/plasma/pulse/stun/incendiary/gas grenades, dynamite, a baseball) or
+13 (Thrown: throwing knife, spear, hatchet). The projectile records name the `PROJ` speed: frag grenade
+`GrenadeFragProjectile` `0x000043F9` (1200 u/s, flags `0x0006` *Explosion* + *Alt. Trigger*, timer 2.5 s,
+explosion `GrenadeFragExplosion` `0x000179DA`, 125 damage, radius 900); throwing knife/spear/hatchet carry the
+`0x0144`/`0x0B44` flags without *Explosion* and are not explosive even though two name a stale dynamite explosion
+link. FO3 authors none of these five hooks; only FNV does.
+
+**Throwing (59).** A thrown weapon is an ammo-less `WEAP` (`ammo_form == 0`) in Fallout 3 / New Vegas whose raw
+`DNAM` animation type is 10 or 13. On the player's Attack edge with one equipped, the runtime takes the record's
+`DNAM` projectile form, starts its `PROJ` at the camera's aim with velocity `PROJ` muzzle speed composed through
+hook 59 with the weapon on tab 1 (`HeaveHo` ×1.5; `LooseCannon` ×0.75 when the `IsInList` condition passes for
+`PerkLooseCannonWeapons`), spends one carried copy through the inventory removal path (so the last copy unequips
+and `OnObjectRemoved` fires), and pushes the shot onto the shared projectile flight. The throw uses the attack
+cooldown and the `PROJ` range/collision radius. Limits: flight is straight-line because the `PROJ` gravity unit is
+unspecified, so there is no arc or bounce; there is no throw animation, trajectory preview, or NPC throwing path;
+mine placement (`anim_type` 11/12) is not a throw and still has no player placement path. A thrown non-explosive
+weapon (knife, spear, hatchet, baseball) hits on the shared projectile damage path.
+
+**Projectile explosions (72).** A projectile whose `PROJ` `DATA` carries the *Explosion* flag (bit 1) and names an
+`EXPL` detonates instead of doing a direct hit: on the first impact or when its lifetime/fuse expires (the
+`alt_trigger_timer` serves as the fuse for an exploding projectile with no `lifetime`). Every living actor within
+the explosion's radius — the player included — takes `blast_damage(damage, inner, outer, distance)` queued through
+`PendingTrapHits` (the same funnel as Meltdown and scripts), which lands as a normal `HitEvent`; a death can start a
+Meltdown. When the shooter is the player the radius is composed through hook 72 with the launching weapon on tab 1
+(`SplashDamage` ×1.25), scaling the inner and outer radii together; the weapon form rides the projectile because a
+thrown last copy leaves the equipment slot before the blast. Explosion visuals, sound, force, ragdoll impulse, the
+`PROJ` impact force, non-explosion gravity, bouncing and placed-mine/Meltdown radius scaling are not modelled.
+
 ## VATS tuning, Action Points regen and the radiation gauge — BUILT (#6350)
 
 `VatsModel` (`crates/core/src/character/vats.rs`) is the FO3/FNV VATS tuning

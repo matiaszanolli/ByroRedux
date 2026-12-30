@@ -1,6 +1,6 @@
 # Perk Entry Points — Product Requirements
 
-**Status**: ACTIVE (2026-12-30). Revisions 11 to 15 (PERK-HOOK-013 with its condition 214 follow-ups, then Skyrim's tab subjects and Phase 3's state) are approved by revision 16. Revision 17 (PERK-HOOK-014) is approved by revision 18. Revision 19, which records PERK-HOOK-014's hooks composed and corrects its account of hook 12, is approved by revision 20. Revision 21, which blocks the three companion perception hooks and records Phase 3's exit, is approved by revision 22; revision 23 records hooks 20 and 32 composed, revision 24 records hook 23 composed, revision 25 records the unarmed special moves' hooks composed, revision 26 records hook 11 composed, revision 27 records hooks 48 and 68 composed, revision 28 records hook 57 composed, revision 29 records hooks 28, 41, 46 and 67 composed, and revision 30 records hooks 34, 37, 38, 53 and 54 composed and awaits the owner's approval of that wording; revision 10 recorded the owner's approval of revision 9, which folds in review round 5; the history is §12. Statements
+**Status**: ACTIVE (2026-12-30). Revisions 11 to 15 (PERK-HOOK-013 with its condition 214 follow-ups, then Skyrim's tab subjects and Phase 3's state) are approved by revision 16. Revision 17 (PERK-HOOK-014) is approved by revision 18. Revision 19, which records PERK-HOOK-014's hooks composed and corrects its account of hook 12, is approved by revision 20. Revision 21, which blocks the three companion perception hooks and records Phase 3's exit, is approved by revision 22; revision 23 records hooks 20 and 32 composed, revision 24 records hook 23 composed, revision 25 records the unarmed special moves' hooks composed, revision 26 records hook 11 composed, revision 27 records hooks 48 and 68 composed, revision 28 records hook 57 composed, revision 29 records hooks 28, 41, 46 and 67 composed, revision 30 records hooks 34, 37, 38, 53 and 54 composed, and revision 31 records hooks 59 and 72 composed and awaits the owner's approval of that wording; revision 10 recorded the owner's approval of revision 9, which folds in review round 5; the history is §12. Statements
 about how an original engine, format or tool behaves cite external sources
 (the Creation Kit and GECK wikis in their local dumps, xEdit's record
 definitions); a claim that could not be verified is marked **Phase 0:
@@ -621,9 +621,20 @@ these close the Phase 0 verify rows they name):
     (fallback 2 s) divided by hook 37 (`RapidReload` ×1.25), rejecting fire until it completes and refilling from
     the inventory; switching weapons starts an equip delay of the engine-policy 0.5 s divided by the weapon's
     Animation Multiplier and hook 38 (`QuickDraw` ×1.5). There is no manual reload input or equip animation; the
-    magazine counter reads the inventory's total rounds rather than removing rounds into a separate clip.
+    magazine counter reads the inventory's total rounds rather than removing rounds into a separate clip;
+  - *Modify Throwing Velocity* (59) and *Adjust Explosion Radius* (72) (#8143), over FO3 / FNV thrown weapons and
+    projectile explosions: a thrown weapon is an ammo-less `WEAP` whose `DNAM` animation type is Grenade Throw (10)
+    or Thrown (13); the player's Attack throws one carried copy along the camera's aim, spending it through the
+    inventory path, at the `PROJ` `DATA` speed composed through hook 59 with the weapon on tab 1 (`HeaveHo` ×1.5,
+    `LooseCannon` ×0.75 when `IsInList` `PerkLooseCannonWeapons` passes). The shot rides the shared straight-line
+    projectile flight (the `PROJ` gravity field is not applied); a projectile whose `PROJ` `DATA` carries the
+    *Explosion* bit and an `EXPL` detonates on impact or when its `alt_trigger_timer` fuse expires, hitting every
+    living actor in its radius (player included) with the mine blast falloff through `PendingTrapHits`. The player's
+    projectile explosion radius is composed through hook 72 (`SplashDamage` ×1.25, weapon on tab 1), scaling the
+    inner and outer radii together. No throw animation, arc, bounce, mine placement, explosion visuals or force are
+    modelled; NPC throwing and placed-mine/Meltdown radius scaling are not covered.
 
-  Blocked: hooks 1, 36 and 52 (#8139); 59 and 72 (#8143);
+  Blocked: hooks 1, 36 and 52 (#8139);
   47 (#8149); 51 (#8150); *Modify Recovered Health* (12), which the GECK runs on the natural healing rate, and
   nothing regenerates Health (#8151); the companion perception hooks 69, 70 and 71, which need compass enemy
   markers and target and item highlighting (#8152). SNK-PERK-006 held those three Pending until the sneak
@@ -1111,3 +1122,4 @@ Each needs the project owner. The recommendation is the first option.
 | 28 | 2026-12-30 | #8148: PERK-HOOK-014's hook 57 (*Modify Chance for Ammo Item*, Hand Loader / Vigilant Recycler) composed over FO3 / FNV ammunition case recovery: `AMMO.DAT2` consumed percentage and casing form decoded, a player's shot rolls the composed chance (clamped 0–100, weapon on tab 1) with `StoryManagerRng` and adds the casing; recorded in `charal-fnv-fo3-ruleset.md` | claude: revise |
 | 29 | 2026-12-30 | #8141: PERK-HOOK-014's hooks 28 (*Mysterious Stranger*), 41 (*Miss Fortune*), 46 (*Has Meltdown*) and 67 (*VATS HelperChance*) composed over FO3 / FNV V.A.T.S. sequence end and Energy Weapon kills: the helper roll uses `fVATSStrangerOdds` composed through hook 67, queues the helper weapon's authored damage and counts its misc stat; Meltdown detonates `DOBJ` slot 24 (`MinePlasmaExplosion`) with the mine blast falloff; `charal-fnv-fo3-ruleset.md` and `vats.md` record the mechanics and limits | claude: revise |
 | 30 | 2026-12-30 | #8142: PERK-HOOK-014's hooks 34 (*Calculate Gun Spread*), 37 (*Reload Speed*), 38 (*Equip Speed*), 53 (*Modify Weapon Strength Req*) and 54 (*Modify Aiming Move Speed*) composed over FNV weapon handling: the player gun-spread formula and deterministic shot cone, the `DNAM` Reload Time / Strength Requirement decode, aim state, reload and equip timing, and CTDA 108 `GetWeaponAnimType`; recorded in `charal-fnv-fo3-ruleset.md` | claude: revise |
+| 31 | 2026-12-30 | #8143: PERK-HOOK-014's hooks 59 (*Modify Throwing Velocity*) and 72 (*Adjust Explosion Radius*) composed over FO3 / FNV thrown weapons and projectile explosions: the player's throw of ammo-less Grenade Throw / Thrown weapons, `PROJ` projectile explosion on impact or fuse with `PendingTrapHits` blast falloff, and the player explosion-radius scaling; recorded in `charal-fnv-fo3-ruleset.md` | claude: revise |

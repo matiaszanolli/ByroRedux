@@ -181,6 +181,12 @@ pub mod fnv {
     /// `Modify Aiming Move Speed` (FNV only): modifies the targeting movement/speed term with the weapon on tab
     /// 1; `RunNGun` multiplies it by 2.0.
     pub const MODIFY_AIMING_MOVE_SPEED: u8 = 54;
+    /// `Modify Throwing Velocity` (FNV only): modifies the velocity of a thrown weapon with the weapon on tab 1;
+    /// `HeaveHo` multiplies it by 1.5 and `LooseCannon` by 0.75 for the weapons of `PerkLooseCannonWeapons`.
+    pub const MODIFY_THROWING_VELOCITY: u8 = 59;
+    /// `Adjust Explosion Radius` (FNV only): modifies the radius of the player's explosions with the weapon on
+    /// tab 1; `SplashDamage` multiplies it by 1.25.
+    pub const ADJUST_EXPLOSION_RADIUS: u8 = 72;
 }
 
 /// Skyrim entry-point indices (`wbEntryPointsEnum`, xEdit `wbDefinitionsTES5`).
@@ -360,6 +366,10 @@ pub enum PerkCalculation {
     WeaponStrengthReq,
     /// The multiplier on the aiming-movement term (FNV 54, *Modify Aiming Move Speed*).
     AimingMoveSpeed,
+    /// The velocity of a thrown weapon (FNV 59, *Modify Throwing Velocity*).
+    ThrowingVelocity,
+    /// The radius of a player explosion (FNV 72, *Adjust Explosion Radius*).
+    ExplosionRadius,
 }
 
 impl PerkCalculation {
@@ -428,6 +438,8 @@ impl PerkCalculation {
             (Self::EquipSpeed, Fallout3NV) => Some(fnv::EQUIP_SPEED),
             (Self::WeaponStrengthReq, Fallout3NV) => Some(fnv::MODIFY_WEAPON_STRENGTH_REQ),
             (Self::AimingMoveSpeed, Fallout3NV) => Some(fnv::MODIFY_AIMING_MOVE_SPEED),
+            (Self::ThrowingVelocity, Fallout3NV) => Some(fnv::MODIFY_THROWING_VELOCITY),
+            (Self::ExplosionRadius, Fallout3NV) => Some(fnv::ADJUST_EXPLOSION_RADIUS),
             _ => None,
         }
     }
@@ -858,13 +870,19 @@ impl WeaponSkillTable {
     }
 }
 
-/// Run `f` with `attacker`'s weapon as a condition subject; `None` when it has no weapon form.
-fn with_attacker_weapon<R>(world: &World, attacker: EntityId, f: impl FnOnce(Option<EntityId>) -> R) -> R {
+/// Run `f` with `weapon` as a condition subject; `None` when the caller has no weapon form or the world has no
+/// scratch subject.
+fn with_weapon_subject<R>(world: &World, weapon: Option<u32>, f: impl FnOnce(Option<EntityId>) -> R) -> R {
     let subject = world.try_resource::<WeaponSubject>().map(|subject| subject.0);
-    match (subject, crate::condition::attacking_weapon(world, attacker)) {
+    match (subject, weapon) {
         (Some(subject), Some(weapon)) => lend_base_form(world, subject, weapon, || f(Some(subject))),
         _ => f(None),
     }
+}
+
+/// Run `f` with `attacker`'s weapon as a condition subject; `None` when it has no weapon form.
+fn with_attacker_weapon<R>(world: &World, attacker: EntityId, f: impl FnOnce(Option<EntityId>) -> R) -> R {
+    with_weapon_subject(world, crate::condition::attacking_weapon(world, attacker), f)
 }
 
 /// Whether a non-value entry is a body the consumer of its hook reads: `Add Leveled List` (function 8) on the
@@ -1251,6 +1269,29 @@ pub fn compose_equip_speed(world: &World, actor: EntityId, base: f32) -> f32 {
 /// `1.0` without one. The caller floors it at 1 where the spread formula's movement divisor demands it.
 pub fn compose_aiming_move_speed(world: &World, actor: EntityId, base: f32) -> f32 {
     compose_weapon_speed_multiplier(world, actor, PerkCalculation::AimingMoveSpeed, base)
+}
+
+/// The throwing velocity for `actor` from the projectile's authored `base` speed through *Modify Throwing
+/// Velocity* (FNV hook 59) with the equipped weapon on tab 1 (`HeaveHo` ×1.5, `LooseCannon` ×0.75 on its
+/// weapon list). A non-finite or non-positive result falls back to `base`.
+pub fn compose_throwing_velocity(world: &World, actor: EntityId, base: f32) -> f32 {
+    let base = if base.is_finite() && base >= 0.0 { base } else { 0.0 };
+    let modified = with_attacker_weapon(world, actor, |weapon| {
+        compose_calculation(world, actor, PerkCalculation::ThrowingVelocity, base, &[weapon])
+    });
+    if modified.is_finite() && modified > 0.0 { modified } else { base }
+}
+
+/// The explosion radius from `base` through *Adjust Explosion Radius* (FNV hook 72) for `actor`, with `weapon`
+/// on tab 1 (the launcher the shot came from; `None` when it has no form). The caller supplies the weapon
+/// explicitly because a thrown weapon may have just left the inventory. Non-finite or negative results fall back
+/// to `base`.
+pub fn compose_explosion_radius(world: &World, actor: EntityId, weapon: Option<u32>, base: f32) -> f32 {
+    let base = if base.is_finite() { base.max(0.0) } else { 0.0 };
+    let modified = with_weapon_subject(world, weapon, |subject| {
+        compose_calculation(world, actor, PerkCalculation::ExplosionRadius, base, &[subject])
+    });
+    if modified.is_finite() { modified.max(0.0) } else { base }
 }
 
 fn compose_weapon_speed_multiplier(

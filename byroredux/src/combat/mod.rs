@@ -12,6 +12,7 @@ mod death;
 mod defense;
 mod experience;
 mod input;
+mod throwing;
 mod weapon_handling;
 
 pub(crate) use common::*;
@@ -20,6 +21,7 @@ pub(crate) use death::*;
 pub(crate) use defense::*;
 pub(crate) use experience::*;
 pub(crate) use input::*;
+pub(crate) use throwing::*;
 pub(crate) use weapon_handling::*;
 
 #[cfg(test)]

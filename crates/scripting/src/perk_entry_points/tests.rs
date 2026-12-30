@@ -941,6 +941,59 @@ fn weapon_handling_hooks_compose_and_gate_on_the_weapon_tab() {
     }
 }
 
+/// #8143 — the thrown-weapon and explosion-radius hooks compose over their weapon-tab values: HeaveHo
+/// ×1.5 on throwing velocity, LooseCannon ×0.75 only for the weapons of `PerkLooseCannonWeapons` (an
+/// `IsInList` condition on tab 1), and SplashDamage ×1.25 on an explosion radius. Games without the
+/// FO3/FNV dialect leave every base unchanged.
+#[test]
+fn throwing_and_explosion_hooks_compose_on_the_weapon_tab() {
+    use super::{compose_explosion_radius, compose_throwing_velocity};
+    use byroredux_plugin::esm::records::FlstRecord;
+    const LOOSE_CANNON_LIST: u32 = 0x4101;
+    let in_list = Condition { param_1: LOOSE_CANNON_LIST, ..condition(IS_IN_LIST, 1.0) };
+    let mut idx = fnv_arsenal(vec![
+        perk(1, vec![entry_point(0, 0, fnv::MODIFY_THROWING_VELOCITY, 3, float(1.5), vec![])]),
+        perk(
+            2,
+            vec![entry_point(0, 0, fnv::MODIFY_THROWING_VELOCITY, 3, float(0.75), vec![tab(1, vec![in_list])])],
+        ),
+        perk(3, vec![entry_point(0, 0, fnv::ADJUST_EXPLOSION_RADIUS, 3, float(1.25), vec![])]),
+    ]);
+    idx.form_lists.insert(
+        LOOSE_CANNON_LIST,
+        FlstRecord { form_id: LOOSE_CANNON_LIST, entries: vec![GRENADE], ..Default::default() },
+    );
+    let (mut world, attacker, _) = fnv_world(&idx, &[(1, 1)]);
+    equip(&mut world, attacker, GRENADE);
+    assert!((compose_throwing_velocity(&world, attacker, 1200.0) - 1800.0).abs() < 1e-3, "HeaveHo ×1.5");
+    let (mut world, attacker, _) = fnv_world(&idx, &[(2, 1)]);
+    equip(&mut world, attacker, GRENADE);
+    assert!((compose_throwing_velocity(&world, attacker, 1200.0) - 900.0).abs() < 1e-3, "LooseCannon ×0.75");
+    equip(&mut world, attacker, KNIFE);
+    assert!((compose_throwing_velocity(&world, attacker, 1200.0) - 1200.0).abs() < 1e-3, "a weapon not in the list");
+    let (mut world, attacker, _) = fnv_world(&idx, &[(1, 1), (2, 1)]);
+    equip(&mut world, attacker, GRENADE);
+    assert!((compose_throwing_velocity(&world, attacker, 1200.0) - 1350.0).abs() < 1e-3, "both velocity entries");
+    let (world, attacker, _) = fnv_world(&idx, &[(3, 1)]);
+    assert!((compose_explosion_radius(&world, attacker, Some(GRENADE), 900.0) - 1125.0).abs() < 1e-3, "SplashDamage ×1.25");
+    assert!((compose_explosion_radius(&world, attacker, None, 900.0) - 1125.0).abs() < 1e-3, "no condition needs the subject");
+
+    let (world, attacker, _) = fnv_world(&idx, &[]);
+    assert_eq!(compose_throwing_velocity(&world, attacker, 1200.0), 1200.0);
+    assert_eq!(compose_explosion_radius(&world, attacker, Some(GRENADE), 900.0), 900.0);
+    let sky = index(
+        GameKind::Skyrim,
+        vec![perk(1, vec![entry_point(0, 0, fnv::MODIFY_THROWING_VELOCITY, 3, float(2.0), vec![])])],
+    );
+    let (world, attacker) = world_with(&sky, &[(1, 1)]);
+    assert_eq!(compose_throwing_velocity(&world, attacker, 1200.0), 1200.0, "hooks are FO3/FNV only");
+    assert_eq!(compose_explosion_radius(&world, attacker, Some(GRENADE), 900.0), 900.0);
+    for calculation in [PerkCalculation::ThrowingVelocity, PerkCalculation::ExplosionRadius] {
+        assert!(calculation.hook(PerkEntryPointDialect::Fallout3NV).is_some());
+        assert!(calculation.hook(PerkEntryPointDialect::Skyrim).is_none());
+    }
+}
+
 /// #6760 -- the entry-point dialect is the profile's row, not a `GameKind`
 /// match: an index whose game and profile disagree decodes by the profile.
 #[test]
@@ -1452,11 +1505,11 @@ mod catalog {
     #[test]
     fn vanilla_fnv_hooks_without_a_calculation_are_blocked_on_an_owning_issue() {
         let state = |index| hook(PerkEntryPointDialect::Fallout3NV, index).unwrap().state;
-        for index in [1, 12, 36, 47, 51, 52, 59, 69, 70, 71, 72] {
+        for index in [1, 12, 36, 47, 51, 52, 69, 70, 71] {
             let HookState::Blocked { owner, .. } = state(index) else { panic!("hook {index}: {:?}", state(index)) };
             assert!(owner.starts_with('#'), "hook {index} names an issue: {owner}");
         }
-        for index in [2, 4, 11, 20, 23, 25, 28, 29, 32, 34, 37, 38, 41, 42, 43, 44, 46, 48, 53, 54, 55, 57, 61, 62, 64, 65, 66, 67, 68] {
+        for index in [2, 4, 11, 20, 23, 25, 28, 29, 32, 34, 37, 38, 41, 42, 43, 44, 46, 48, 53, 54, 55, 57, 59, 61, 62, 64, 65, 66, 67, 68, 72] {
             assert!(matches!(state(index), HookState::Consumed { .. }), "hook {index}: {:?}", state(index));
         }
     }
@@ -1701,6 +1754,7 @@ mod dialect_boundary {
             include_str!("../../../../byroredux/src/combat/death.rs"),
             include_str!("../../../../byroredux/src/combat/defense.rs"),
             include_str!("../../../../byroredux/src/combat/input.rs"),
+            include_str!("../../../../byroredux/src/combat/throwing.rs"),
         );
         for (name, src) in [
             ("byroredux/src/combat/damage.rs", combat_src),

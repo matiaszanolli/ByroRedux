@@ -1004,6 +1004,7 @@ mod system_access_declaration_tests {
         include_str!("../../combat/defense.rs"), "\n",
         include_str!("../../combat/experience.rs"), "\n",
         include_str!("../../combat/input.rs"), "\n",
+        include_str!("../../combat/throwing.rs"), "\n",
     );
     const LIMBS_SRC: &str = include_str!("../../limbs.rs");
     const VATS_COMPONENTS_SRC: &str = include_str!("../../components/vats.rs");

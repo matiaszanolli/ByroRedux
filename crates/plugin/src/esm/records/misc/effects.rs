@@ -186,6 +186,13 @@ impl ProjRecord {
     pub fn is_proximity_mine(&self) -> bool {
         self.projectile_flags() & 0x4 != 0 && self.alt_trigger_proximity > 0.0 && self.explosion != 0
     }
+
+    /// The `EXPL` form a projectile detonates into when its `DATA` flag bit 1 *Explosion* is set; `0` when the
+    /// flag is off, even if the reference field names a form (FNV's throwing-knife/spear records carry a stale
+    /// `NVDynamiteExplosion` link without the flag, #8143).
+    pub fn explosion_form(&self) -> u32 {
+        (self.projectile_flags() & 0x2 != 0).then_some(self.explosion).unwrap_or(0)
+    }
 }
 
 /// `PROJ` `DATA` (FO3 / FNV / Skyrim; xEdit `wbPROJ`): the decode reads flags, gravity and speed before
@@ -898,11 +905,17 @@ mod tests {
         assert_eq!((p.alt_trigger_proximity, p.alt_trigger_timer, p.explosion), (100.0, 1.5, 0x000E_ECE9));
         assert_eq!(p.projectile_type(), 2);
         assert!(p.is_proximity_mine());
+        assert_eq!(p.explosion_form(), 0x000E_ECE9, "flags 0x66 carry the Explosion bit");
         // The same projectile without the alt-trigger flag (a thrown grenade) is not a mine.
         let mut grenade = dnam.clone();
         grenade[0..2].copy_from_slice(&0x2u16.to_le_bytes());
         let g = parse_proj(1, &[sub(b"DNAM", &grenade)], crate::esm::reader::GameKind::Fallout4, &None);
         assert!(!g.is_proximity_mine());
+        assert_eq!(g.explosion_form(), 0x000E_ECE9, "flags 0x02 carry the Explosion bit");
+        // Flags 0x04 alone do not: a reference without the Explosion bit is not an exploding projectile.
+        grenade[0..2].copy_from_slice(&0x4u16.to_le_bytes());
+        let stale = parse_proj(2, &[sub(b"DNAM", &grenade)], crate::esm::reader::GameKind::Fallout4, &None);
+        assert_eq!(stale.explosion_form(), 0);
 
         let mut data = vec![0u8; 84];
         data[24..28].copy_from_slice(&2000.0f32.to_le_bytes());

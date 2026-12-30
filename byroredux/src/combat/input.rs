@@ -161,7 +161,7 @@ pub(crate) fn fire_player_gun(world: &World, player: EntityId, origin: byroredux
 }
 
 /// A swing or shot of the player's that struck nothing.
-fn record_miss(world: &World, outcome: &str) {
+pub(super) fn record_miss(world: &World, outcome: &str) {
     if let Some(mut state) = world.try_resource_mut::<CombatState>() {
         state.record(
             true,
@@ -200,7 +200,7 @@ pub(crate) fn holster_weapon(world: &World, actor: EntityId) {
 /// An attack with a weapon draws it: the player's `WeaponDrawn` mark (`IsWeaponOut`, which New
 /// Vegas's shooting tutorial bottles test before they count a hit). It stays until the Ready
 /// Weapon key puts the weapon away, the weapon is unequipped, or a script clears it (#6942).
-fn draw_weapon(world: &World, player: EntityId) {
+pub(super) fn draw_weapon(world: &World, player: EntityId) {
     if world.has::<byroredux_scripting::obscript_state::WeaponDrawn>(player) {
         return;
     }
@@ -379,6 +379,11 @@ pub(crate) fn combat_input_system(world: &World, dt: f32) {
         return;
     };
 
+    // A thrown weapon (FNV/FO3 grenade, dynamite, knife, spear, hatchet) spends one carried copy and
+    // launches the weapon's projectile along the camera's aim; its speed composes Modify Throwing Velocity (59).
+    if throw_player_weapon(world, aggressor, origin, direction) {
+        return;
+    }
     // A gun fires: one round of the ammunition the player carries, as a projectile along the
     // camera's aim. A melee weapon (or none) swings below.
     if fire_player_gun(world, aggressor, origin, direction) {
