@@ -1051,3 +1051,282 @@ Package-driven passage waits for DRT-STATE-001, DRT-ACT-001, DRT-ACT-003, DRT-MO
 | Oblivion Find at locked door | Oblivion (vanilla `TempleMothCatacombs02`) | Priest's Find selects container, reaches door, door stays closed, route reports `cannot reach` |
 
 These scenarios are implemented in `docs/smoke-tests/m42-oblivion-packages.sh` extensions.
+
+## 13. M42 Phase 0 Census Output (AIP-DX-003)
+
+The figures in §3.1–§3.3, §5.1, §5.2, §5.4 and §5.6 of the [AI Packages
+Completion PRD](../prd/ai-packages-completion.md) were previously "Phase 0:
+confirm" figures taken from uncommitted scripts. They are now reproduced by the
+checked-in census tool
+`crates/plugin/examples/ambient_package_census.rs`, run against each vanilla
+master below. Every count matches the hand-written PRD tables, so those tables
+are regenerated from this tool and no longer carry the "Phase 0: confirm"
+qualifier.
+
+Run the census:
+```
+cargo run --release -p byroredux-plugin --example ambient_package_census -- <ESM>
+cargo run --release -p byroredux-plugin --example ambient_package_census   # all six masters
+```
+
+### 13.1 Oblivion (`Oblivion.esm`)
+
+```
+================================================================================
+Oblivion (Oblivion)
+================================================================================
+NPC_ records: 2482
+PACK records: 7209
+SCEN records: 0
+NPCs carrying >=1 PKID entry: 2350
+distinct packages referenced by some NPC's PKID list: 5729
+
+--- §3.1 flat-shape procedures (all PACK records by PKDT byte) ---
+  proc 0   741 packages
+  proc 1   208 packages
+  proc 2   75 packages
+  proc 3   829 packages
+  proc 4   725 packages
+  proc 5   1820 packages
+  proc 6   1924 packages
+  proc 7   40 packages
+  proc 8   751 packages
+  proc 9   80 packages
+  proc 10  11 packages
+  proc 11  5 packages
+
+--- §5.1 AIP-FIND object types (Find packages) ---
+  10 Flora                       4 packages
+  10 Misc                        7 packages
+  11 Furniture                   5 packages
+  12 Weapon                      1 packages
+  13 Ammo                        1 packages
+  14 NPCs                        35 packages
+  18 Food                        2 packages
+  4 Book                         1 packages
+  6 Container                    7 packages
+  8 Ingredient                   2 packages
+  unsupported-object-type        19 packages
+
+--- §5.6 PSDT schedule fields ---
+  7209 packages, 306 day-constrained, 0 month-constrained, 273 zero-duration
+
+--- AIP-SEAT-007 FURN records with SNAM ---
+  0 FURN records author at least one SNAM marker
+```
+
+### 13.2 Fallout 3 (`Fallout3.esm`)
+
+```
+================================================================================
+Fallout3 (Fallout3NV)
+================================================================================
+NPC_ records: 1647
+PACK records: 3266
+SCEN records: 0
+NPCs carrying >=1 PKID entry: 1372
+distinct packages referenced by some NPC's PKID list: 2834
+
+--- §3.1 flat-shape procedures (all PACK records by PKDT byte) ---
+  proc 0   78 packages
+  proc 1   115 packages
+  proc 2   30 packages
+  proc 3   296 packages
+  proc 4   246 packages
+  proc 5   42 packages
+  proc 6   907 packages
+  proc 7   24 packages
+  proc 8   20 packages
+  proc 9   25 packages
+  proc 10  8 packages
+  proc 12  681 packages
+  proc 13  180 packages
+  proc 14  172 packages
+  proc 15  386 packages
+  proc 16  56 packages
+
+--- §5.1 AIP-FIND object types (Find packages) ---
+  11 Furniture                   17 packages
+  12 Weapon                      3 packages
+  13 Ammo                        2 packages
+  14 NPCs                        4 packages
+  17 Alchemy                     1 packages
+  18 Food                        2 packages
+  unsupported-object-type        1 packages
+
+--- §5.2 AIP-UW weapon classes (UseWeapon packages) ---
+  12 Weapons: Any                2 packages
+  21 Weapons: Ranged             2 packages
+  23 Weapons: NONE               19 packages
+
+--- §5.6 PSDT schedule fields ---
+  3266 packages, 90 day-constrained, 0 month-constrained, 34 zero-duration
+
+--- AIP-SEAT-007 FURN records with SNAM ---
+  0 FURN records author at least one SNAM marker
+```
+
+### 13.3 Fallout: New Vegas (`FalloutNV.esm`)
+
+```
+================================================================================
+FalloutNV (Fallout3NV)
+================================================================================
+NPC_ records: 3816
+PACK records: 4163
+SCEN records: 0
+NPCs carrying >=1 PKID entry: 3073
+distinct packages referenced by some NPC's PKID list: 1966
+
+--- §3.1 flat-shape procedures (all PACK records by PKDT byte) ---
+  proc 0   81 packages
+  proc 1   132 packages
+  proc 2   12 packages
+  proc 3   317 packages
+  proc 4   390 packages
+  proc 5   31 packages
+  proc 6   1260 packages
+  proc 7   14 packages
+  proc 8   26 packages
+  proc 9   38 packages
+  proc 10  15 packages
+  proc 12  753 packages
+  proc 13  505 packages
+  proc 14  175 packages
+  proc 15  332 packages
+  proc 16  82 packages
+
+--- §5.1 AIP-FIND object types (Find packages) ---
+  10 Flora                       7 packages
+  11 Furniture                   16 packages
+  12 Weapon                      2 packages
+  13 Ammo                        1 packages
+  14 NPCs                        4 packages
+  17 Alchemy                     1 packages
+  18 Food                        12 packages
+  28/29 Actors: Any              1 packages
+  unsupported-object-type        5 packages
+
+--- §5.2 AIP-UW weapon classes (UseWeapon packages) ---
+  21 Weapons: Ranged             1 packages
+  22 Weapons: Melee              6 packages
+  23 Weapons: NONE               13 packages
+
+--- §5.6 PSDT schedule fields ---
+  4163 packages, 53 day-constrained, 0 month-constrained, 12 zero-duration
+
+--- AIP-SEAT-007 FURN records with SNAM ---
+  0 FURN records author at least one SNAM marker
+```
+
+### 13.4 Skyrim SE (`Skyrim.esm`)
+
+```
+================================================================================
+Skyrim (Skyrim)
+================================================================================
+NPC_ records: 5118
+PACK records: 5961
+SCEN records: 1706
+NPCs carrying >=1 PKID entry: 2052
+distinct packages referenced by some NPC's PKID list: 2315
+
+--- §3.2 tree-shape leaves (PKID-referenced packages) ---
+  leaf Activate                     1 packages
+  leaf Find                         1 packages
+  leaf Follow                       2 packages
+  leaf Guard                        3 packages
+  leaf KeepAnEyeOn                  1 packages
+  leaf Patrol                       2 packages
+  leaf Sandbox                      6 packages
+  leaf Sit                          9 packages
+  leaf Sleep                        3 packages
+  leaf Travel                       9 packages
+  leaf UnlockDoors                  4 packages
+  leaf Wait                         2 packages
+
+--- §5.6 PSDT schedule fields ---
+  5961 packages, 53 day-constrained, 0 month-constrained, 7 zero-duration
+
+--- AIP-SEAT-007 FURN records with SNAM ---
+  0 FURN records author at least one SNAM marker
+```
+
+### 13.5 Fallout 4 (`Fallout4.esm`)
+
+```
+================================================================================
+Fallout4 (Fallout4)
+================================================================================
+NPC_ records: 3015
+PACK records: 3828
+SCEN records: 3568
+NPCs carrying >=1 PKID entry: 1120
+distinct packages referenced by some NPC's PKID list: 723
+
+--- §3.2 tree-shape leaves (PKID-referenced packages) ---
+  leaf Eat                          3 packages
+  leaf ForceGreet                   2 packages
+  leaf Headtrack                    1 packages
+  leaf Sandbox                      4 packages
+  leaf Sit                          13 packages
+  leaf Sleep                        1 packages
+  leaf Travel                       11 packages
+  leaf UnlockDoors                  7 packages
+  leaf UseWeapon                    1 packages
+  leaf Wait                         6 packages
+
+--- §5.6 PSDT schedule fields ---
+  3828 packages, 4 day-constrained, 0 month-constrained, 1 zero-duration
+
+--- AIP-SEAT-007 FURN records with SNAM ---
+  598 FURN records author at least one SNAM marker
+```
+
+### 13.6 Starfield (`Starfield.esm`)
+
+```
+================================================================================
+Starfield (Starfield)
+================================================================================
+NPC_ records: 7131
+PACK records: 3548
+SCEN records: 7613
+NPCs carrying >=1 PKID entry: 1768
+distinct packages referenced by some NPC's PKID list: 847
+
+--- §3.2 tree-shape leaves (PKID-referenced packages) ---
+  leaf Combat Travel                4 packages
+  leaf Follow                       1 packages
+  leaf HeadTrack                    1 packages
+  leaf Patrol                       16 packages
+  leaf Sandbox                      1 packages
+  leaf Sit                          2 packages
+  leaf Travel                       15 packages
+  leaf UnlockDoors                  1 packages
+  leaf UseWeapon                    7 packages
+  leaf Wait                         1 packages
+
+--- §5.6 PSDT schedule fields ---
+  3548 packages, 1 day-constrained, 0 month-constrained, 0 zero-duration
+
+--- AIP-SEAT-007 FURN records with SNAM ---
+  844 FURN records author at least one SNAM marker
+```
+
+### 13.7 Furniture markers (§5.4)
+
+The legacy `position_ref_1` histogram (Oblivion / FO3 / FNV mesh archives) is
+produced by the sibling example
+`crates/nif/examples/furniture_marker_census.rs`:
+
+```
+cargo run --release -p byroredux-nif --example furniture_marker_census -- <meshes.bsa>
+```
+
+Its output feeds the marker-ref table in §5.4 of this document (legacy marker
+refs 1–23) and the Skyrim / FO4 `AnimationType` 0 / 1 / 2 / 4 counts come from
+the `BSFurnitureMarker` census recorded there. Starfield's `SNAM` positions
+are reported in §13.6 above.
+```
+

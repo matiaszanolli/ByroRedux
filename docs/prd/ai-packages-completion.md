@@ -142,18 +142,22 @@ and is reported in its own column.
 | `no-runtime` | `no-runtime` or `no runtime for this procedure` |
 
 **Census provenance.** The counts in §3.1, §5.1, §5.2 and §5.4 were taken
-on 2026-11-01 and 2026-11-03 with uncommitted Python scripts that walk the
-ESM GRUP tree (PACK counts) or the BSA / BA2 mesh archives (furniture
-markers). No checked-in code reproduces them, so they are **Phase 0:
-confirm** figures, not checked-in facts (AIP-DX-003). The `PSDT` counts of
-§5.6 are reproduced by `crates/plugin/tests/package_schedule_census.rs`, and
-install and decline counts by the `real_*_esm_package_install_counts` tests
-(AIP-DX-004); both are checked in.
+on 2026-11-01 and 2026-11-03 and are reproduced by the checked-in census
+tool `crates/plugin/examples/ambient_package_census.rs` (AIP-DX-003),
+whose per-master output is checked into
+[docs/engine/npc-spawn-ai-packages.md §13](../engine/npc-spawn-ai-packages.md#13-m42-phase-0-census-output-aip-dx-003).
+The figures below are those checked-in counts; they are no longer
+**Phase 0: confirm** figures. The `PSDT` counts of §5.6 are reproduced by
+`crates/plugin/tests/package_schedule_census.rs`, and install and decline
+counts by the `real_*_esm_package_install_counts` tests (AIP-DX-004);
+both are checked in.
 
 ### 3.1 Flat-shape procedures
 
-Counts are `PACK` records by `PKDT` procedure byte, per master (uncommitted
-census, see above). The **Today** column is the state at HEAD on
+Counts are `PACK` records by `PKDT` procedure byte, per master (census
+tool `crates/plugin/examples/ambient_package_census.rs`, output checked
+into [docs/engine/npc-spawn-ai-packages.md §13](../engine/npc-spawn-ai-packages.md#13-m42-phase-0-census-output-aip-dx-003)).
+The **Today** column is the state at HEAD on
 2026-11-22: revision 16 re-checked every row by its symbol; revision 15's §3
 is the earlier record. Where a procedure shipped, the cell
 names the issue and the design owns the detail
@@ -323,7 +327,9 @@ entry removes the 28 slot). Oblivion's enum is in xEdit
 Soul Gems 17 shifting every later value), which agrees with the comment in
 `find_behavior`.
 
-Vanilla `PTDT` type-2 targets in Find packages (uncommitted census, §3):
+Vanilla `PTDT` type-2 targets in Find packages (census tool
+`crates/plugin/examples/ambient_package_census.rs`, output checked into
+[docs/engine/npc-spawn-ai-packages.md §13.1–13.3](../engine/npc-spawn-ai-packages.md#13-m42-phase-0-census-output-aip-dx-003)):
 
 | Object type (fopdoc) | FO3 | FNV | Requirement |
 |---|---:|---:|---|
@@ -650,7 +656,11 @@ Skyrim+ `BSFurnitureMarker` / `BSFurnitureMarkerNode` positions carry an
 
 ### 5.6 Schedules (`AIP-SCHED`)
 
-`PSDT` fields authored by the vanilla masters (uncommitted census, §3):
+`PSDT` fields authored by the vanilla masters (census tool
+`crates/plugin/examples/ambient_package_census.rs`, output checked into
+[docs/engine/npc-spawn-ai-packages.md §13.1–13.6](../engine/npc-spawn-ai-packages.md#13-m42-phase-0-census-output-aip-dx-003); the
+`PSDT` counts are also reproduced by
+`crates/plugin/tests/package_schedule_census.rs`):
 
 | Master | `PSDT` | Day-of-week constrained | Month byte | Date byte |
 |---|---:|---:|---|---|
