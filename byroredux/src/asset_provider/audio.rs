@@ -144,18 +144,29 @@ impl SoundArchiveProvider {
     pub(crate) fn extract_dialogue(&self, path: &str) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
         use byroredux_audio::fuz::{MAX_LIP_BYTES, parse_fuz};
 
-        let (rank, audio) = self.extract_ranked(path, 0, None)?;
-        let lip = path.rsplit_once('.').and_then(|(stem, _)| {
-            let minimum_rank = match parse_fuz(&audio) {
-                Some(fuz) if (1..=MAX_LIP_BYTES).contains(&fuz.lip.len()) && lip_is_not_defective(path, fuz.lip) => rank,
-                _ => 0,
-            };
-            let lip_path = format!("{stem}.lip");
-            self.extract_ranked(&lip_path, minimum_rank, Some(MAX_LIP_BYTES))
-                .map(|(_, bytes)| bytes)
-                .filter(|bytes| lip_is_not_defective(&lip_path, bytes))
+        let (rank, audio) = self.extract_ranked(path, 0, None, |_| true)?;
+        let fuz = parse_fuz(&audio);
+        let embedded = fuz.map(|container| container.lip).filter(|bytes| {
+            (1..=MAX_LIP_BYTES).contains(&bytes.len()) && lip_is_not_defective(path, bytes)
         });
-        Some((audio, lip))
+        let minimum_rank = if embedded.is_some() { rank } else { 0 };
+        let sidecar = path.rsplit_once('.').and_then(|(stem, _)| {
+            let lip_path = format!("{stem}.lip");
+            self.extract_ranked(&lip_path, minimum_rank, Some(MAX_LIP_BYTES), |bytes| {
+                lip_is_not_defective(&lip_path, bytes)
+            })
+            .map(|(_, bytes)| bytes)
+        });
+
+        // Give the cache the final selection. Passing the original FUZE with
+        // no sidecar would let it recover a rejected embedded lip (#8172).
+        match fuz {
+            Some(container) => {
+                let lip = sidecar.or_else(|| embedded.map(|bytes| bytes.to_vec()));
+                Some((container.xwma.to_vec(), lip))
+            }
+            None => Some((audio, sidecar)),
+        }
     }
 
     /// Report the source that actually supplied the bytes, including when an
@@ -165,6 +176,7 @@ impl SoundArchiveProvider {
         path: &str,
         minimum_rank: usize,
         limit: Option<usize>,
+        accept: impl Fn(&[u8]) -> bool,
     ) -> Option<(usize, Vec<u8>)> {
         for (pool, base) in [(&self.loose, self.archives.len()), (&self.archives, 0)] {
             let first = minimum_rank.saturating_sub(base);
@@ -177,6 +189,7 @@ impl SoundArchiveProvider {
                 }
                 if let Some(bytes) = archive.extract_or_warn(path)
                     && allowed(bytes.len())
+                    && accept(&bytes)
                 {
                     return Some((base + first + offset, bytes));
                 }
@@ -240,7 +253,7 @@ fn lip_is_not_defective(path: &str, bytes: &[u8]) -> bool {
         return true;
     };
     if super::report_once("lip-parse", path) {
-        log::warn!("voice '{path}': its lip data does not decode ({why}); the speaker's face stays still");
+        log::warn!("voice '{path}': its lip data does not decode ({why}); skipping this candidate");
     }
     false
 }
@@ -385,6 +398,60 @@ mod tests {
             "/nonexistent/path/does-not-exist.bsa".to_string(),
         ]);
         assert!(provider.is_empty());
+    }
+
+    /// #8172 — exercise both tiers and the cache's embedded fallback.
+    #[test]
+    fn rejected_lips_fall_through_only_to_eligible_sources() {
+        use crate::xwma_fixture;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path().join("base.ba2");
+        let patch = tmp.path().join("patch.ba2");
+        let loose = tmp.path().join("loose");
+        std::fs::create_dir_all(loose.join("sound/voice")).unwrap();
+        let path = r"sound\voice\line.fuz";
+        let lip_path = r"sound\voice\line.lip";
+        let broken = [1_u32, 16 + 8 + 132, 1].map(u32::to_le_bytes).concat();
+        let clip = |marker| {
+            let mut bytes = broken.clone();
+            bytes.extend_from_slice(&[1, 0, 3, 0, marker, 0, 3, 0, 0, 132, 0]);
+            assert!(byroredux_facegen::lip::LipClip::parse(&bytes).is_ok());
+            bytes
+        };
+        let standalone = clip(1);
+        let embedded = clip(2);
+        crate::asset_provider::tests::write_ba2(&base, &[(lip_path, &standalone, false)]);
+        std::fs::write(loose.join("sound/voice/line.lip"), &broken).unwrap();
+
+        let load = |payload: &[u8], include_base: bool| {
+            let mut voice = b"FUZE\x01\0\0\0".to_vec();
+            voice.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+            voice.extend_from_slice(payload);
+            voice.extend(xwma_fixture::stream(&xwma_fixture::format(1), 6_144));
+            crate::asset_provider::tests::write_ba2(
+                &patch,
+                &[(path, &voice, false), (lip_path, &broken, false)],
+            );
+            let mut provider = build_sound_archive_provider(&[
+                crate::mod_roots::LOOSE_ROOT_FLAG.to_owned(),
+                loose.to_string_lossy().into_owned(),
+            ]);
+            assert!(provider.loose.locate(lip_path).is_some());
+            if include_base {
+                provider.archives.push(Archive::open(&base.to_string_lossy()).unwrap());
+            }
+            provider.archives.push(Archive::open(&patch.to_string_lossy()).unwrap());
+            byroredux_audio::VoiceSoundCache::default()
+                .get_or_load_dialogue(path, || provider.extract_dialogue(path))
+                .expect("audio still decodes")
+                .lip
+        };
+
+        assert_eq!(load(&[], true).as_deref(), Some(standalone.as_slice()));
+        assert_eq!(load(&broken, true).as_deref(), Some(standalone.as_slice()));
+        assert_eq!(load(&embedded, true).as_deref(), Some(embedded.as_slice()));
+        assert!(load(&broken, false).is_none());
     }
 
     /// #7889 — only lip bytes defective in their own layout are dropped (so an embedded FUZE lip
