@@ -741,7 +741,110 @@ const FO76_BA2_ARCHIVE_FLOOR: usize = 40;
 const FO76_BA2_ARCHIVE_MEASURED: usize = 43;
 const FO76_BA2_ENTRY_FLOOR: u64 = 679_240;
 
-/// #5903 — pin the complete FO4 BA2 listing before the full extraction sweep.
+// #8173 — the reference FO4 install has 371,595 entries in these 21 base
+// archives. Allow small patch changes. DLC and Creation Club are optional
+// and must never compensate for missing base archives or entries.
+const FO4_BASE_ARCHIVES: &[&str] = &[
+    "Fallout4 - Animations.ba2",
+    "Fallout4 - Interface.ba2",
+    "Fallout4 - Materials.ba2",
+    "Fallout4 - Meshes.ba2",
+    "Fallout4 - MeshesExtra.ba2",
+    "Fallout4 - Misc.ba2",
+    "Fallout4 - Nvflex.ba2",
+    "Fallout4 - Shaders.ba2",
+    "Fallout4 - Sounds.ba2",
+    "Fallout4 - Startup.ba2",
+    "Fallout4 - Textures1.ba2",
+    "Fallout4 - Textures2.ba2",
+    "Fallout4 - Textures3.ba2",
+    "Fallout4 - Textures4.ba2",
+    "Fallout4 - Textures5.ba2",
+    "Fallout4 - Textures6.ba2",
+    "Fallout4 - Textures7.ba2",
+    "Fallout4 - Textures8.ba2",
+    "Fallout4 - Textures9.ba2",
+    "Fallout4 - TexturesPatch.ba2",
+    "Fallout4 - Voices.ba2",
+];
+const FO4_BASE_ENTRY_FLOOR: usize = 370_000;
+
+fn check_fo4_extraction(
+    counts: &[(String, usize)],
+    extracted: usize,
+    errors: &[(PathBuf, String, String)],
+) {
+    let entries: usize = counts.iter().map(|(_, count)| count).sum();
+    let opened = counts.len();
+    eprintln!("[FO4] opened {opened} BA2 archives, {entries} entries, {extracted} extracted, {} errors", errors.len());
+    assert!(
+        errors.is_empty() && extracted == entries,
+        "not every FO4 BA2 entry extracted: {errors:?}"
+    );
+
+    // Like FO76 (#6482), report changes from the last measurement separately.
+    if (opened, entries) != (121, 548_138) {
+        eprintln!("[FO4] corpus changed from 121 archives and 548138 entries");
+    }
+    let mut base_entries = 0;
+    for required in FO4_BASE_ARCHIVES {
+        let (_, count) = counts
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(required))
+            .unwrap_or_else(|| panic!("missing required FO4 archive {required}"));
+        base_entries += count;
+    }
+    assert!(
+        base_entries >= FO4_BASE_ENTRY_FLOOR,
+        "FO4 base entry count {base_entries} fell below {FO4_BASE_ENTRY_FLOOR}"
+    );
+}
+
+fn fo4_base_fixture() -> Vec<(String, usize)> {
+    FO4_BASE_ARCHIVES
+        .iter()
+        .map(|name| (name.to_ascii_lowercase(), 18_000))
+        .collect()
+}
+
+#[test]
+fn fo4_census_allows_variable_optional_content() {
+    let mut counts = fo4_base_fixture();
+    check_fo4_extraction(&counts, 378_000, &[]);
+    counts.push(("DLCexample - Main.ba2".into(), 170_000));
+    for i in 0..101 {
+        counts.push((format!("cc{i} - Main.ba2"), 10));
+    }
+    check_fo4_extraction(&counts, 549_010, &[]);
+}
+
+#[test]
+#[should_panic(expected = "missing required FO4 archive Fallout4 - Meshes.ba2")]
+fn fo4_optional_content_cannot_replace_base_archive() {
+    let mut counts = fo4_base_fixture();
+    counts.retain(|(name, _)| name != "fallout4 - meshes.ba2");
+    counts.push(("DLCexample - Main.ba2".into(), 200_000));
+    check_fo4_extraction(&counts, 560_000, &[]);
+}
+
+#[test]
+#[should_panic(expected = "FO4 base entry count")]
+fn fo4_optional_content_cannot_hide_base_entry_loss() {
+    let mut counts = fo4_base_fixture();
+    counts[0].1 = 1;
+    counts.push(("ccExample - Main.ba2".into(), 200_000));
+    check_fo4_extraction(&counts, 560_001, &[]);
+}
+
+#[test]
+#[should_panic(expected = "not every FO4 BA2 entry extracted")]
+fn fo4_extraction_failure_precedes_census_failure() {
+    let counts = vec![("ccExample - Main.ba2".into(), 1)];
+    let errors = [(PathBuf::from(&counts[0].0), "file".into(), "error".into())];
+    check_fo4_extraction(&counts, 0, &errors);
+}
+
+/// #5903 — extract every selected base, DLC and Creation Club entry.
 #[test]
 #[ignore = "needs FO4 game data on disk"]
 fn fo4_ba2_vanilla_corpus_full_extract_zero_errors() {
@@ -762,7 +865,7 @@ fn fo4_ba2_vanilla_corpus_full_extract_zero_errors() {
         })
         .collect();
     archives.sort();
-    let mut entries = 0usize;
+    let mut counts = Vec::new();
     let mut extracted = 0usize;
     let mut errors = Vec::new();
     for path in &archives {
@@ -771,7 +874,8 @@ fn fo4_ba2_vanilla_corpus_full_extract_zero_errors() {
         assert!(archive.file_count() > 0, "FO4 archive {path:?} lists no files");
         let files = archive.list_files();
         assert_eq!(archive.file_count(), files.len());
-        entries += archive.file_count();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        counts.push((name, files.len()));
         for file in files {
             match archive.extract(file) {
                 Ok(_) => extracted += 1,
@@ -787,10 +891,7 @@ fn fo4_ba2_vanilla_corpus_full_extract_zero_errors() {
             break;
         }
     }
-    eprintln!("[FO4] opened {} BA2 archives, {entries} entries, {extracted} extracted, {} errors", archives.len(), errors.len());
-    assert_eq!(archives.len(), 117, "FO4 BA2 archive census changed");
-    assert_eq!(entries, 547_808, "FO4 BA2 file census changed");
-    assert_eq!(extracted, entries, "not every FO4 BA2 entry extracted: {errors:?}");
+    check_fo4_extraction(&counts, extracted, &errors);
 }
 
 /// #4665 — the FO76 DX10 path specifically: extract one DDS texture out
