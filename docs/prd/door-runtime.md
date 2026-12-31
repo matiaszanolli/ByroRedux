@@ -61,7 +61,7 @@ The inventory below is the state at HEAD on 2026-11-22. The state before the wor
 | # | Part | Class | At HEAD |
 |---|---|---|---|
 | 1 | Prompt for an in-cell door | player | `InteractionKind::OpenDoor` / `CloseDoor` from the door's state (`byroredux/src/interaction.rs`) |
-| 2 | Open state | state | every in-cell door carries `TwoStateActivator` from spawn, seeded from `Open by Default` (`attach_door`, `byroredux/src/systems/door.rs`) |
+| 2 | Open state | state | sequence-backed in-cell doors with both `Open` and `Close` clips carry `TwoStateActivator` from spawn, seeded from `Open by Default`; `attach_door` returns false without both clips. Doors with no authored motion still lack door state; the snap fallback remains pending ([Phase 1 status](../engine/door-runtime.md#5-phase-1-status-7059)). |
 | 3 | The `TwoStateTransitionBatch` consumer | state | `door_motion_system` plays the transition, holds `is_animating` while it runs and parks the pose at rest (`byroredux/src/systems/door.rs`) |
 | 4 | An authored `Open` / `Close` clip | motion | `DoorMotion::Sequence` holds the clip handles (`byroredux/src/components/door.rs`) |
 | 5 | A door through a behaviour graph | motion | reserved: no in-cell door uses one ([census](../engine/door-runtime.md#1-census-how-in-cell-doors-move)) |
