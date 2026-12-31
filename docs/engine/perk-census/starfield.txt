@@ -1,0 +1,1519 @@
+=== /mnt/data/SteamLibrary/steamapps/common/Starfield/Data/Starfield.esm (Starfield): 502 PERK
+  multi-rank CREW_Ship_Astrodynamics (0001BF38) num_ranks 4:
+    rank 0 prio 0 Ability { spell_form_id: 2645568 }
+    rank 1 prio 0 Ability { spell_form_id: 2645570 }
+    rank 2 prio 0 Ability { spell_form_id: 2645571 }
+    rank 3 prio 0 Ability { spell_form_id: 29528 }
+  multi-rank CREW_Ship_Shields (0001C06C) num_ranks 4:
+    rank 0 prio 0 Ability { spell_form_id: 1522127 }
+    rank 1 prio 0 Ability { spell_form_id: 1056245 }
+    rank 2 prio 0 Ability { spell_form_id: 1056249 }
+    rank 3 prio 0 Ability { spell_form_id: 30420 }
+  multi-rank CREW_Ship_Weapons_EM (00022274) num_ranks 3:
+    rank 0 prio 0 EntryPoint { entry_point_index: 193, function: 3, tab_count: 2, param_type: 1, function_data: None, formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(0), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 0 prio 0 EntryPoint { entry_point_index: 93, function: 3, tab_count: 4, param_type: 1, function_data: None, formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(15), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 1 prio 0 EntryPoint { entry_point_index: 193, function: 3, tab_count: 2, param_type: 1, function_data: None, formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(1), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 1 prio 0 EntryPoint { entry_point_index: 93, function: 3, tab_count: 4, param_type: 1, function_data: None, formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(6), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 2 prio 0 EntryPoint { entry_point_index: 193, function: 3, tab_count: 2, param_type: 1, function_data: None, formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(3), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 2 prio 0 EntryPoint { entry_point_index: 93, function: 3, tab_count: 4, param_type: 1, function_data: None, formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(7), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+  multi-rank Crew_Outpost_MinibotGarden (0004297E) num_ranks 3:
+    rank 0 prio 0 EntryPoint { entry_point_index: 161, function: 3, tab_count: 2, param_type: 1, function_data: None, formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(0), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 1 prio 0 EntryPoint { entry_point_index: 161, function: 3, tab_count: 2, param_type: 1, function_data: None, formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(1), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 2 prio 0 EntryPoint { entry_point_index: 161, function: 3, tab_count: 2, param_type: 1, function_data: None, formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(2), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+  multi-rank Skill_SpecialProjects (0004CE2D) num_ranks 4:
+    rank 3 prio 0 EntryPoint { entry_point_index: 161, function: 3, tab_count: 2, param_type: 1, function_data: None, formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(0), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+  multi-rank Skill_BoostAssaultTraining (0008C3EE) num_ranks 4:
+    rank 0 prio 0 EntryPoint { entry_point_index: 201, function: 10, tab_count: 2, param_type: 5, function_data: None, formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(2), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 0 prio 0 EntryPoint { entry_point_index: 201, function: 10, tab_count: 2, param_type: 5, function_data: None, formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(12), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 1 prio 0 EntryPoint { entry_point_index: 201, function: 10, tab_count: 2, param_type: 5, function_data: None, formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(3), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 1 prio 0 EntryPoint { entry_point_index: 201, function: 10, tab_count: 2, param_type: 5, function_data: None, formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(9), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 2 prio 3 EntryPoint { entry_point_index: 232, function: 1, tab_count: 1, param_type: 1, function_data: None, formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(6), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 2 prio 0 EntryPoint { entry_point_index: 201, function: 10, tab_count: 2, param_type: 5, function_data: None, formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(4), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 2 prio 0 EntryPoint { entry_point_index: 201, function: 10, tab_count: 2, param_type: 5, function_data: None, formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(10), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 3 prio 4 EntryPoint { entry_point_index: 70, function: 1, tab_count: 2, param_type: 1, function_data: None, formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(0), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 3 prio 4 EntryPoint { entry_point_index: 221, function: 10, tab_count: 2, param_type: 5, function_data: None, formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(1), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 3 prio 3 EntryPoint { entry_point_index: 232, function: 1, tab_count: 1, param_type: 1, function_data: None, formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(7), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 3 prio 0 EntryPoint { entry_point_index: 201, function: 10, tab_count: 2, param_type: 5, function_data: None, formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(5), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 3 prio 0 EntryPoint { entry_point_index: 201, function: 10, tab_count: 2, param_type: 5, function_data: None, formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(11), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+  prio  30 NPC_Starborn_Perk ep 94 fn 3 None
+  prio   7 VendorModsAkila ep 60 fn 13 None
+  prio   6 VendorModsAkila ep 8 fn 13 None
+  prio   5 VendorModsAkila ep 60 fn 13 None
+  prio   4 VendorModsAkila ep 8 fn 13 None
+  prio   3 VendorModsAkila ep 60 fn 13 None
+  prio   2 VendorModsAkila ep 8 fn 13 None
+  prio   1 VendorModsAkila ep 60 fn 13 None
+  prio   1 MagPerk_FreestarCollectiveCaptainsLog ep 99 fn 3 None
+  prio   1 MagPerk_FreestarCollectiveCaptainsLog ep 99 fn 3 None
+  prio   5 Perk_LegendaryWeapon_Incendiary_TempPerk ep 182 fn 10 None
+  prio 233 ENV_AFFL_HitSpell_Perk_Humans_NonAutomaticWeapons ep 51 fn 10 None
+  prio 223 ENV_AFFL_HitSpell_Perk_Humans_NonAutomaticWeapons ep 51 fn 10 None
+  prio 213 ENV_AFFL_HitSpell_Perk_Humans_NonAutomaticWeapons ep 51 fn 10 None
+  prio 203 ENV_AFFL_HitSpell_Perk_Humans_NonAutomaticWeapons ep 51 fn 10 None
+  prio 193 ENV_AFFL_HitSpell_Perk_Humans_NonAutomaticWeapons ep 51 fn 10 None
+  prio 183 ENV_AFFL_HitSpell_Perk_Humans_NonAutomaticWeapons ep 51 fn 10 None
+  prio 173 ENV_AFFL_HitSpell_Perk_Humans_NonAutomaticWeapons ep 51 fn 10 None
+  prio 163 ENV_AFFL_HitSpell_Perk_Humans_NonAutomaticWeapons ep 51 fn 10 None
+  prio 153 ENV_AFFL_HitSpell_Perk_Humans_NonAutomaticWeapons ep 51 fn 10 None
+  prio 143 ENV_AFFL_HitSpell_Perk_Humans_NonAutomaticWeapons ep 51 fn 10 None
+  prio 133 ENV_AFFL_HitSpell_Perk_Humans_NonAutomaticWeapons ep 51 fn 10 None
+  prio 123 ENV_AFFL_HitSpell_Perk_Humans_NonAutomaticWeapons ep 51 fn 10 None
+  prio  20 Skill_Gymnastics ep 211 fn 10 None
+  prio   5 Skill_Gymnastics ep 203 fn 3 None
+  prio   2 Skill_Gymnastics ep 58 fn 3 None
+  prio   2 Skill_EngineSystems ep 237 fn 3 None
+  prio   2 Skill_EngineSystems ep 238 fn 3 None
+  prio   2 Skill_EngineSystems ep 237 fn 3 None
+  prio   2 Skill_EngineSystems ep 238 fn 3 None
+  prio   4 Skill_EngineSystems ep 215 fn 1 None
+  prio   2 Skill_EngineSystems ep 237 fn 3 None
+  prio   2 Skill_EngineSystems ep 238 fn 3 None
+  prio   6 ModLegendaryCommonPerk ep 41 fn 14 None
+  prio   6 ModLegendaryCommonPerk ep 36 fn 14 None
+  prio   5 ModLegendaryCommonPerk ep 41 fn 14 None
+  prio   5 ModLegendaryCommonPerk ep 36 fn 14 None
+  prio   4 ModLegendaryCommonPerk ep 36 fn 14 None
+  prio   4 ModLegendaryCommonPerk ep 41 fn 14 None
+  prio   3 ModLegendaryCommonPerk ep 36 fn 14 None
+  prio   3 ModLegendaryCommonPerk ep 41 fn 14 None
+  prio   2 ModLegendaryCommonPerk ep 36 fn 14 None
+  prio   2 ModLegendaryCommonPerk ep 41 fn 14 None
+  prio   1 ModLegendaryCommonPerk ep 36 fn 14 None
+  prio   1 ModLegendaryCommonPerk ep 41 fn 14 None
+  prio   1 Mod_Weapon_Magsniper_Ammo ep 206 fn 16 None
+  prio   3 Skill_RapidReloading ep 33 fn 1 None
+  prio   4 Skill_RapidReloading ep 182 fn 10 None
+  prio   3 Skill_RapidReloading ep 33 fn 1 None
+  prio  10 MagPerk_UCDefenseManual ep 154 fn 3 None
+  prio   9 MagPerk_UCDefenseManual ep 164 fn 2 None
+  prio   9 MagPerk_UCDefenseManual ep 164 fn 2 None
+  prio   9 MagPerk_UCDefenseManual ep 164 fn 2 None
+  prio   9 MagPerk_UCDefenseManual ep 164 fn 2 None
+  prio   9 MagPerk_UCDefenseManual ep 164 fn 2 None
+  prio   9 MagPerk_UCDefenseManual ep 164 fn 2 None
+  prio   9 MagPerk_UCDefenseManual ep 164 fn 2 None
+  prio   9 MagPerk_UCDefenseManual ep 164 fn 2 None
+  prio   9 MagPerk_UCDefenseManual ep 164 fn 2 None
+  prio   9 MagPerk_UCDefenseManual ep 164 fn 2 None
+  prio   9 MagPerk_UCDefenseManual ep 164 fn 2 None
+  prio   9 MagPerk_UCDefenseManual ep 164 fn 2 None
+  prio   8 MagPerk_UCDefenseManual ep 154 fn 3 None
+  prio   9 MagPerk_UCDefenseManual ep 164 fn 2 None
+  prio   9 MagPerk_UCDefenseManual ep 164 fn 2 None
+  prio   9 MagPerk_UCDefenseManual ep 164 fn 2 None
+  prio   6 MagPerk_UCDefenseManual ep 154 fn 3 None
+  prio   9 MagPerk_UCDefenseManual ep 164 fn 2 None
+  prio   9 MagPerk_UCDefenseManual ep 164 fn 2 None
+  prio   9 MagPerk_UCDefenseManual ep 164 fn 2 None
+  prio   9 MagPerk_UCDefenseManual ep 164 fn 2 None
+  prio   9 MagPerk_UCDefenseManual ep 164 fn 2 None
+  prio   9 MagPerk_UCDefenseManual ep 164 fn 2 None
+  prio   9 MagPerk_UCDefenseManual ep 164 fn 2 None
+  prio   4 MagPerk_UCDefenseManual ep 154 fn 3 None
+  prio   9 MagPerk_UCDefenseManual ep 164 fn 2 None
+  prio   9 MagPerk_UCDefenseManual ep 164 fn 2 None
+  prio   9 MagPerk_UCDefenseManual ep 164 fn 2 None
+  prio   2 MagPerk_UCDefenseManual ep 154 fn 3 None
+  prio   5 Perk_LegendaryWeapon_Poison_TempPerk ep 182 fn 10 None
+  prio   6 Perk_LegendaryWeapon_Furious ep 35 fn 3 None
+  prio   5 Perk_LegendaryWeapon_Furious ep 35 fn 3 None
+  prio   4 Perk_LegendaryWeapon_Furious ep 35 fn 3 None
+  prio   3 Perk_LegendaryWeapon_Furious ep 35 fn 3 None
+  prio   2 Perk_LegendaryWeapon_Furious ep 35 fn 3 None
+  prio   1 Perk_LegendaryWeapon_Furious ep 35 fn 3 None
+  prio   1 ArtifactPower_PersonalAtmo_Rank ep 38 fn 3 None
+  prio   1 ArtifactPower_PersonalAtmo_Rank ep 38 fn 3 None
+  prio   1 ArtifactPower_PersonalAtmo_Rank ep 38 fn 3 None
+  prio   1 ArtifactPower_PersonalAtmo_Rank ep 38 fn 3 None
+  prio   2 Skill_Scanning ep 234 fn 1 None
+  prio   5 Perk_LegendaryWeapon_Radioactive_TempPerk ep 182 fn 10 None
+  prio  10 Backpack_Medic ep 41 fn 3 None
+  prio   1 Mod_Weapon_StabilizingStock ep 141 fn 3 None
+  prio   1 ArtifactPower_ReactiveShield_Rank ep 29 fn 1 None
+  prio   1 ArtifactPower_ReactiveShield_Rank ep 29 fn 1 None
+  prio   1 ArtifactPower_ReactiveShield_Rank ep 29 fn 1 None
+  prio   1 ArtifactPower_ReactiveShield_Rank ep 29 fn 1 None
+  prio   1 ArtifactPower_ReactiveShield_Rank ep 29 fn 1 None
+  prio   1 ArtifactPower_ReactiveShield_Rank ep 29 fn 1 None
+  prio   1 ArtifactPower_ReactiveShield_Rank ep 29 fn 1 None
+  prio   1 ArtifactPower_ReactiveShield_Rank ep 29 fn 1 None
+  prio   1 ArtifactPower_ReactiveShield_Rank ep 29 fn 1 None
+  prio   1 ArtifactPower_ReactiveShield_Rank ep 29 fn 1 None
+  prio  10 OutpostPlanetSurveyProductionBoost ep 161 fn 3 None
+  prio   9 OutpostPlanetSurveyProductionBoost ep 161 fn 3 None
+  prio   8 OutpostPlanetSurveyProductionBoost ep 161 fn 3 None
+  prio   7 OutpostPlanetSurveyProductionBoost ep 161 fn 3 None
+  prio   5 OutpostPlanetSurveyProductionBoost ep 161 fn 3 None
+  prio   5 Perk_LegendaryWeapon_Corrosive_TempPerk ep 182 fn 10 None
+  prio   1 Skill_Demolitions ep 100 fn 3 None
+  prio   1 Skill_Demolitions ep 100 fn 3 None
+  prio   1 Skill_Demolitions ep 100 fn 3 None
+  prio   1 Skill_Demolitions ep 100 fn 3 None
+  prio   3 Perk_LegendaryWeapon_Elemental ep 182 fn 10 None
+  prio   2 Perk_LegendaryWeapon_Elemental ep 182 fn 10 None
+  prio   1 Perk_LegendaryWeapon_Elemental ep 182 fn 10 None
+  prio   7 VendorModsNewAtlantis ep 60 fn 13 None
+  prio   6 VendorModsNewAtlantis ep 8 fn 13 None
+  prio   5 VendorModsNewAtlantis ep 60 fn 13 None
+  prio   4 VendorModsNewAtlantis ep 8 fn 13 None
+  prio   3 VendorModsNewAtlantis ep 60 fn 13 None
+  prio   2 VendorModsNewAtlantis ep 8 fn 13 None
+  prio   1 VendorModsNewAtlantis ep 60 fn 13 None
+  prio  30 MagPerk_ScriptureoftheGreatSerpent ep 18 fn 3 None
+  prio  28 MagPerk_ScriptureoftheGreatSerpent ep 57 fn 3 None
+  prio  26 MagPerk_ScriptureoftheGreatSerpent ep 57 fn 3 None
+  prio  24 MagPerk_ScriptureoftheGreatSerpent ep 18 fn 3 None
+  prio  24 MagPerk_ScriptureoftheGreatSerpent ep 18 fn 3 None
+  prio  23 MagPerk_ScriptureoftheGreatSerpent ep 57 fn 3 None
+  prio  21 MagPerk_ScriptureoftheGreatSerpent ep 18 fn 3 None
+  prio  20 MagPerk_ScriptureoftheGreatSerpent ep 57 fn 3 None
+  prio  18 MagPerk_ScriptureoftheGreatSerpent ep 18 fn 3 None
+  prio  17 MagPerk_ScriptureoftheGreatSerpent ep 57 fn 3 None
+  prio  15 MagPerk_ScriptureoftheGreatSerpent ep 18 fn 3 None
+  prio  14 MagPerk_ScriptureoftheGreatSerpent ep 57 fn 3 None
+  prio  12 MagPerk_ScriptureoftheGreatSerpent ep 18 fn 3 None
+  prio  11 MagPerk_ScriptureoftheGreatSerpent ep 57 fn 3 None
+  prio   9 MagPerk_ScriptureoftheGreatSerpent ep 18 fn 3 None
+  prio   8 MagPerk_ScriptureoftheGreatSerpent ep 57 fn 3 None
+  prio   6 MagPerk_ScriptureoftheGreatSerpent ep 18 fn 3 None
+  prio   5 MagPerk_ScriptureoftheGreatSerpent ep 57 fn 3 None
+  prio   3 MagPerk_ScriptureoftheGreatSerpent ep 18 fn 3 None
+  prio   2 MagPerk_ScriptureoftheGreatSerpent ep 57 fn 3 None
+  prio   6 MagPerk_ConstellationSpacefarersGuide ep 41 fn 3 None
+  prio   6 MagPerk_ConstellationSpacefarersGuide ep 41 fn 3 None
+  prio   6 MagPerk_ConstellationSpacefarersGuide ep 41 fn 3 None
+  prio 215 PlayerPerk ep 124 fn 13 None
+  prio 210 PlayerPerk ep 96 fn 13 None
+  prio 205 PlayerPerk ep 48 fn 13 None
+  prio 200 PlayerPerk ep 47 fn 13 None
+  prio 100 PlayerPerk ep 36 fn 13 None
+  prio  97 PlayerPerk ep 35 fn 13 None
+  prio  95 PlayerPerk ep 41 fn 13 None
+  prio  93 PlayerPerk ep 41 fn 13 None
+  prio  92 PlayerPerk ep 184 fn 13 None
+  prio  91 PlayerPerk ep 32 fn 13 None
+  prio  90 PlayerPerk ep 227 fn 13 None
+  prio  88 PlayerPerk ep 166 fn 13 None
+  prio  87 PlayerPerk ep 22 fn 13 None
+  prio  86 PlayerPerk ep 136 fn 13 None
+  prio  85 PlayerPerk ep 176 fn 13 None
+  prio  70 PlayerPerk ep 37 fn 3 None
+  prio  30 PlayerPerk ep 94 fn 3 None
+  prio  10 PlayerPerk ep 134 fn 3 None
+  prio  10 MagPerk_CyberRunnersHandbook ep 2 fn 3 None
+  prio  10 MagPerk_CyberRunnersHandbook ep 2 fn 3 None
+  prio  10 MagPerk_CyberRunnersHandbook ep 2 fn 3 None
+  prio  10 MagPerk_CyberRunnersHandbook ep 2 fn 3 None
+  prio   4 MagPerk_CyberRunnersHandbook ep 57 fn 3 None
+  prio  10 MagPerk_CyberRunnersHandbook ep 2 fn 3 None
+  prio   4 MagPerk_CyberRunnersHandbook ep 57 fn 3 None
+  ORDER-SENSITIVE ep 1: funcs {2, 3} prios {0, 2, 3}
+      prio   0 fn  2 Crew_Marksmanship
+      prio   0 fn  2 Crew_Marksmanship
+      prio   0 fn  2 Crew_Marksmanship
+      prio   0 fn  2 Skill_Marksmanship
+      prio   0 fn  2 Skill_Marksmanship
+      prio   0 fn  2 Skill_Marksmanship
+      prio   0 fn  2 Skill_Marksmanship
+      prio   0 fn  2 Skill_Sharpshooting
+      prio   0 fn  2 Skill_SniperCertification
+      prio   0 fn  2 Skill_SniperCertification
+      prio   0 fn  3 Skill_MartialArts
+      prio   0 fn  3 Skill_MartialArts
+      prio   0 fn  3 Skill_MartialArts
+      prio   0 fn  3 Skill_MartialArts
+      prio   0 fn  3 Skill_ParticleBeamWeaponSystems
+      prio   0 fn  3 Skill_ParticleBeams
+      prio   0 fn  3 Skill_PistolCertification
+      prio   0 fn  3 TRAIT_Empath
+      prio   0 fn  3 TRAIT_Empath
+      prio   2 fn  2 Crew_Marksmanship
+      prio   2 fn  2 Crew_Marksmanship
+      prio   2 fn  2 Crew_Marksmanship
+      prio   3 fn  3 Skill_AutomatedWeaponSystems
+      prio   3 fn  3 Skill_AutomatedWeaponSystems
+  ORDER-SENSITIVE ep 18: funcs {1, 2, 3, 14} prios {0, 3, 6, 9, 12, 15, 18, 21, 24, 30}
+      prio   0 fn  1 Skill_Concealment
+      prio   0 fn  1 Skill_Concealment
+      prio   0 fn  1 Skill_Concealment
+      prio   0 fn  1 Skill_Concealment
+      prio   0 fn  1 Skill_Concealment
+      prio   0 fn  1 Skill_Concealment
+      prio   0 fn  1 Skill_Concealment
+      prio   0 fn  1 Skill_Concealment
+      prio   0 fn  1 Skill_Concealment
+      prio   0 fn  2 Mod_Weapon_NonReflectiveMetal
+      prio   0 fn  3 Follower_Stealth
+      prio   0 fn  3 Skill_Stealth
+      prio   0 fn  3 Skill_Stealth
+      prio   0 fn  3 Skill_Stealth
+      prio   0 fn  3 Skill_Stealth
+      prio   3 fn  3 MagPerk_ScriptureoftheGreatSerpent
+      prio   6 fn  3 MagPerk_ScriptureoftheGreatSerpent
+      prio   9 fn  3 MagPerk_ScriptureoftheGreatSerpent
+      prio  12 fn  3 MagPerk_ScriptureoftheGreatSerpent
+      prio  15 fn  3 MagPerk_ScriptureoftheGreatSerpent
+      prio  18 fn  3 MagPerk_ScriptureoftheGreatSerpent
+      prio  21 fn  3 MagPerk_ScriptureoftheGreatSerpent
+      prio  24 fn  3 MagPerk_ScriptureoftheGreatSerpent
+      prio  24 fn  3 MagPerk_ScriptureoftheGreatSerpent
+      prio  30 fn  3 MagPerk_ScriptureoftheGreatSerpent
+  ORDER-SENSITIVE ep 22: funcs {1, 3, 13} prios {0, 87}
+      prio   0 fn  1 LC165_PlayerAndAlliesPerk
+      prio   0 fn  1 UC01_PilotingPerk
+      prio   0 fn  3 COM_LoversEmbrance_WellRestedXPBonus
+      prio   0 fn  3 WellRestedXPBonus
+      prio  87 fn 13 PlayerPerk
+  ORDER-SENSITIVE ep 29: funcs {1, 3} prios {0, 1, 10}
+      prio   0 fn  1 ArtifactPower_LifeForced_Rank
+      prio   0 fn  1 ArtifactPower_LifeForced_Rank
+      prio   0 fn  1 ArtifactPower_LifeForced_Rank
+      prio   0 fn  1 ArtifactPower_LifeForced_Rank
+      prio   0 fn  1 ArtifactPower_LifeForced_Rank
+      prio   0 fn  1 ArtifactPower_LifeForced_Rank
+      prio   0 fn  1 ArtifactPower_LifeForced_Rank
+      prio   0 fn  1 ArtifactPower_LifeForced_Rank
+      prio   0 fn  1 ArtifactPower_LifeForced_Rank
+      prio   0 fn  1 ArtifactPower_LifeForced_Rank
+      prio   0 fn  1 ArtifactPower_ParticleBeam_Rank
+      prio   0 fn  1 ArtifactPower_ParticleBeam_Rank
+      prio   0 fn  1 ArtifactPower_ParticleBeam_Rank
+      prio   0 fn  1 ArtifactPower_ParticleBeam_Rank
+      prio   0 fn  1 ArtifactPower_ParticleBeam_Rank
+      prio   0 fn  1 ArtifactPower_ParticleBeam_Rank
+      prio   0 fn  1 ArtifactPower_ParticleBeam_Rank
+      prio   0 fn  1 ArtifactPower_ParticleBeam_Rank
+      prio   0 fn  1 ArtifactPower_ParticleBeam_Rank
+      prio   0 fn  1 ArtifactPower_Supernova_Rank
+      prio   0 fn  1 ArtifactPower_Supernova_Rank
+      prio   0 fn  1 ArtifactPower_Supernova_Rank
+      prio   0 fn  1 ArtifactPower_Supernova_Rank
+      prio   0 fn  1 ArtifactPower_Supernova_Rank
+      prio   0 fn  1 ArtifactPower_Supernova_Rank
+      prio   0 fn  1 ArtifactPower_Supernova_Rank
+      prio   0 fn  1 ArtifactPower_Supernova_Rank
+      prio   0 fn  1 ArtifactPower_Supernova_Rank
+      prio   0 fn  3 ArtifactPower_CreateVacuum_Rank
+      prio   0 fn  3 ArtifactPower_CreateVacuum_Rank
+      prio   0 fn  3 ArtifactPower_CreateVacuum_Rank
+      prio   0 fn  3 ArtifactPower_CreateVacuum_Rank
+      prio   0 fn  3 ArtifactPower_CreateVacuum_Rank
+      prio   0 fn  3 ArtifactPower_CreateVacuum_Rank
+      prio   0 fn  3 ArtifactPower_CreateVacuum_Rank
+      prio   0 fn  3 ArtifactPower_CreateVacuum_Rank
+      prio   0 fn  3 ArtifactPower_GravWave_Rank
+      prio   0 fn  3 ArtifactPower_GravWave_Rank
+      prio   0 fn  3 ArtifactPower_GravWave_Rank
+      prio   0 fn  3 ArtifactPower_GravWave_Rank
+      prio   0 fn  3 ArtifactPower_SolarFlare_Rank
+      prio   0 fn  3 ArtifactPower_SolarFlare_Rank
+      prio   0 fn  3 ArtifactPower_SolarFlare_Rank
+      prio   0 fn  3 ArtifactPower_SolarFlare_Rank
+      prio   0 fn  3 ArtifactPower_SolarFlare_Rank
+      prio   0 fn  3 ArtifactPower_SolarFlare_Rank
+      prio   0 fn  3 ArtifactPower_SolarFlare_Rank
+      prio   0 fn  3 ArtifactPower_SolarFlare_Rank
+      prio   0 fn  3 Perk_Clothing_Common
+      prio   0 fn  3 Skill_Medicine
+      prio   0 fn  3 Skill_Medicine
+      prio   0 fn  3 Skill_Medicine
+      prio   0 fn  3 Skill_Medicine
+      prio   1 fn  1 ArtifactPower_ReactiveShield_Rank
+      prio   1 fn  1 ArtifactPower_ReactiveShield_Rank
+      prio   1 fn  1 ArtifactPower_ReactiveShield_Rank
+      prio   1 fn  1 ArtifactPower_ReactiveShield_Rank
+      prio   1 fn  1 ArtifactPower_ReactiveShield_Rank
+      prio   1 fn  1 ArtifactPower_ReactiveShield_Rank
+      prio   1 fn  1 ArtifactPower_ReactiveShield_Rank
+      prio   1 fn  1 ArtifactPower_ReactiveShield_Rank
+      prio   1 fn  1 ArtifactPower_ReactiveShield_Rank
+      prio   1 fn  1 ArtifactPower_ReactiveShield_Rank
+      prio  10 fn  3 ArtifactPower_CreateVacuum_Rank
+      prio  10 fn  3 ArtifactPower_CreateVacuum_Rank
+      prio  10 fn  3 ArtifactPower_CreateVacuum_Rank
+      prio  10 fn  3 ArtifactPower_CreateVacuum_Rank
+      prio  10 fn  3 ArtifactPower_CreateVacuum_Rank
+      prio  10 fn  3 ArtifactPower_CreateVacuum_Rank
+      prio  10 fn  3 ArtifactPower_CreateVacuum_Rank
+      prio  10 fn  3 ArtifactPower_CreateVacuum_Rank
+      prio  10 fn  3 ArtifactPower_CreateVacuum_Rank
+      prio  10 fn  3 ArtifactPower_CreateVacuum_Rank
+  ORDER-SENSITIVE ep 33: funcs {1, 3} prios {0, 3}
+      prio   0 fn  1 ArtifactPower_MoonForm_Rank
+      prio   0 fn  1 ArtifactPower_MoonForm_Rank
+      prio   0 fn  1 ArtifactPower_MoonForm_Rank
+      prio   0 fn  1 ArtifactPower_MoonForm_Rank
+      prio   0 fn  1 ArtifactPower_MoonForm_Rank
+      prio   0 fn  1 ArtifactPower_MoonForm_Rank
+      prio   0 fn  1 ArtifactPower_MoonForm_Rank
+      prio   0 fn  1 ArtifactPower_MoonForm_Rank
+      prio   0 fn  1 ArtifactPower_MoonForm_Rank
+      prio   0 fn  1 ArtifactPower_MoonForm_Rank
+      prio   0 fn  1 ArtifactPower_MoonForm_Rank
+      prio   0 fn  1 ArtifactPower_MoonForm_StaggerResist
+      prio   0 fn  3 Skill_WeightLifting
+      prio   3 fn  1 Skill_RapidReloading
+      prio   3 fn  1 Skill_RapidReloading
+  ORDER-SENSITIVE ep 35: funcs {1, 3, 13, 14} prios {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 22, 30, 40, 41, 50, 60, 70, 80, 90, 97, 100, 113, 120, 130, 140, 141, 142}
+      prio   0 fn  1 Mod_Weapon_EMShock
+      prio   0 fn  1 PlayerCommonWeaponModPerk
+      prio   0 fn  3 ArtifactPower_CreatorsPeace_Rank
+      prio   0 fn  3 ArtifactPower_CreatorsPeace_Rank
+      prio   0 fn  3 ArtifactPower_CreatorsPeace_Rank
+      prio   0 fn  3 ArtifactPower_CreatorsPeace_Rank
+      prio   0 fn  3 ArtifactPower_CreatorsPeace_Rank
+      prio   0 fn  3 ArtifactPower_CreatorsPeace_Rank
+      prio   0 fn  3 ArtifactPower_CreatorsPeace_Rank
+      prio   0 fn  3 ArtifactPower_CreatorsPeace_Rank
+      prio   0 fn  3 CCT_DamageMod_Grylloba
+      prio   0 fn  3 CCT_DamageMod_Grylloba
+      prio   0 fn  3 CCT_DamageMod_Legendary
+      prio   0 fn  3 CCT_DamageMod_Legendary
+      prio   0 fn  3 CCT_DamageMod_Legendary
+      prio   0 fn  3 CCT_DamageMod_Perk
+      prio   0 fn  3 CCT_DamageMod_RL039_Swarmling
+      prio   0 fn  3 CREW_Ship_Weapons_Missile
+      prio   0 fn  3 CREW_Ship_Weapons_Missile
+      prio   0 fn  3 CREW_Ship_Weapons_Missile
+      prio   0 fn  3 Companion_BasicPerk
+      prio   0 fn  3 Crew_Ballistics
+      prio   0 fn  3 Crew_Ballistics
+      prio   0 fn  3 Crew_Ballistics
+      prio   0 fn  3 Crew_Ballistics
+      prio   0 fn  3 Crew_Demolitions
+      prio   0 fn  3 Crew_Demolitions
+      prio   0 fn  3 Crew_Demolitions
+      prio   0 fn  3 Crew_Lasers
+      prio   0 fn  3 Crew_Lasers
+      prio   0 fn  3 Crew_Lasers
+      prio   0 fn  3 Crew_Lasers
+      prio   0 fn  3 Crew_Lasers
+      prio   0 fn  3 Crew_Lasers
+      prio   0 fn  3 Crew_Lasers
+      prio   0 fn  3 Crew_Lasers
+      prio   0 fn  3 Crew_ParticleBeams
+      prio   0 fn  3 Crew_ParticleBeams
+      prio   0 fn  3 Crew_ParticleBeams
+      prio   0 fn  3 Crew_ParticleBeams
+      prio   0 fn  3 Crew_ParticleBeams
+      prio   0 fn  3 Crew_ParticleBeams
+      prio   0 fn  3 Crew_ParticleBeams
+      prio   0 fn  3 Crew_ParticleBeams
+      prio   0 fn  3 Crew_PistolCertification
+      prio   0 fn  3 Crew_PistolCertification
+      prio   0 fn  3 Crew_PistolCertification
+      prio   0 fn  3 Crew_PistolCertification
+      prio   0 fn  3 Crew_PistolCertification
+      prio   0 fn  3 Crew_PistolCertification
+      prio   0 fn  3 Crew_RifleCertification
+      prio   0 fn  3 Crew_RifleCertification
+      prio   0 fn  3 Crew_RifleCertification
+      prio   0 fn  3 Crew_RifleCertification
+      prio   0 fn  3 Crew_Robotics
+      prio   0 fn  3 Crew_Robotics
+      prio   0 fn  3 Crew_Robotics
+      prio   0 fn  3 Crew_Robotics
+      prio   0 fn  3 Crew_Ship_Weapons_Ballistic
+      prio   0 fn  3 Crew_Ship_Weapons_Ballistic
+      prio   0 fn  3 Crew_Ship_Weapons_Ballistic
+      prio   0 fn  3 Crew_Ship_Weapons_ParticleBeam
+      prio   0 fn  3 Crew_Ship_Weapons_ParticleBeam
+      prio   0 fn  3 Crew_Ship_Weapons_ParticleBeam
+      prio   0 fn  3 Crew_Ship_Weapons_ParticleBeam
+      prio   0 fn  3 Crew_ShotgunCertification
+      prio   0 fn  3 Crew_ShotgunCertification
+      prio   0 fn  3 Crew_ShotgunCertification
+      prio   0 fn  3 Crew_ShotgunCertification
+      prio   0 fn  3 Crew_ShotgunCertification
+      prio   0 fn  3 Crew_ShotgunCertification
+      prio   0 fn  3 Crew_SniperCertification
+      prio   0 fn  3 Crew_SniperCertification
+      prio   0 fn  3 Crew_SniperCertification
+      prio   0 fn  3 Crew_SniperCertification
+      prio   0 fn  3 Crew_SniperCertification
+      prio   0 fn  3 Crew_SniperCertification
+      prio   0 fn  3 MQ106HelixReduceDamage
+      prio   0 fn  3 MQ202ScowReduceDamage
+      prio   0 fn  3 MagPerk_FreestarCollectiveCaptainsLog
+      prio   0 fn  3 MagPerk_FreestarCollectiveCaptainsLog
+      prio   0 fn  3 MagPerk_FreestarCollectiveCaptainsLog
+      prio   0 fn  3 MagPerk_MiningMonthly
+      prio   0 fn  3 MagPerk_MiningMonthly
+      prio   0 fn  3 MagPerk_MiningMonthly
+      prio   0 fn  3 MagPerk_MiningMonthly
+      prio   0 fn  3 MagPerk_MiningMonthly
+      prio   0 fn  3 MagPerk_MiningMonthly
+      prio   0 fn  3 MagPerk_MiningMonthly
+      prio   0 fn  3 MagPerk_MiningMonthly
+      prio   0 fn  3 MagPerk_MiningMonthly
+      prio   0 fn  3 MagPerk_PeakPerformance
+      prio   0 fn  3 MagPerk_PeakPerformance
+      prio   0 fn  3 MagPerk_PeakPerformance
+      prio   0 fn  3 MagPerk_TrackersAlliancePreparednessPrimer
+      prio   0 fn  3 MagPerk_TrackersAlliancePreparednessPrimer
+      prio   0 fn  3 MagPerk_UCVanguardSpaceCombatTactics
+      prio   0 fn  3 MagPerk_UCVanguardSpaceCombatTactics
+      prio   0 fn  3 MagPerk_UCVanguardSpaceCombatTactics
+      prio   0 fn  3 MagPerk_UCVanguardSpaceCombatTactics
+      prio   0 fn  3 MagPerk_UCVanguardSpaceCombatTactics
+      prio   0 fn  3 ModTerrormorphElderOutgoingCreatureDamageMod
+      prio   0 fn  3 Mod_Weapon_DepletedUranium
+      prio   0 fn  3 Perk_Chem_IncreaseDamage20
+      prio   0 fn  3 Perk_Chem_IncreaseDamage25
+      prio   0 fn  3 Perk_Chem_IncreaseDamage40
+      prio   0 fn  3 Perk_Chem_IncreaseDamage50
+      prio   0 fn  3 Perk_Chem_IncreaseMeleeDamage25
+      prio   0 fn  3 Perk_Chem_IncreaseMeleeDamage40
+      prio   0 fn  3 Perk_Chem_IncreaseMeleeDamage50
+      prio   0 fn  3 Perk_Chem_IncreaseRangedDamage25
+      prio   0 fn  3 Perk_Chem_IncreaseRangedDamage40
+      prio   0 fn  3 Perk_LegendaryWeapon_AntiPersonnel
+      prio   0 fn  3 Perk_LegendaryWeapon_Berserker
+      prio   0 fn  3 Perk_LegendaryWeapon_Crippling
+      prio   0 fn  3 Perk_LegendaryWeapon_Disassembler
+      prio   0 fn  3 Perk_LegendaryWeapon_Exterminator
+      prio   0 fn  3 Perk_LegendaryWeapon_Handloading
+      prio   0 fn  3 Perk_LegendaryWeapon_Hitman
+      prio   0 fn  3 Perk_LegendaryWeapon_Instigating
+      prio   0 fn  3 Perk_LegendaryWeapon_Lawful
+      prio   0 fn  3 Perk_LegendaryWeapon_SpaceAdept
+      prio   0 fn  3 Perk_Legendary_Armor_PeaceReward
+      prio   0 fn  3 Perk_Legendary_Helmet_Headhunter
+      prio   0 fn  3 Perk_Legendary_Helmet_ScannerDMG
+      prio   0 fn  3 Ship_DebuffedWeaponSystems
+      prio   0 fn  3 Skill_AutomatedWeaponSystems
+      prio   0 fn  3 Skill_AutomatedWeaponSystems
+      prio   0 fn  3 Skill_AutomatedWeaponSystems
+      prio   0 fn  3 Skill_AutomatedWeaponSystems
+      prio   0 fn  3 Skill_BallisticWeaponSystems
+      prio   0 fn  3 Skill_BallisticWeaponSystems
+      prio   0 fn  3 Skill_BallisticWeaponSystems
+      prio   0 fn  3 Skill_BallisticWeaponSystems
+      prio   0 fn  3 Skill_Ballistics
+      prio   0 fn  3 Skill_Ballistics
+      prio   0 fn  3 Skill_Ballistics
+      prio   0 fn  3 Skill_Ballistics
+      prio   0 fn  3 Skill_Boxing
+      prio   0 fn  3 Skill_Boxing
+      prio   0 fn  3 Skill_Boxing
+      prio   0 fn  3 Skill_Boxing
+      prio   0 fn  3 Skill_Crippling
+      prio   0 fn  3 Skill_Dueling
+      prio   0 fn  3 Skill_Dueling
+      prio   0 fn  3 Skill_Dueling
+      prio   0 fn  3 Skill_Dueling
+      prio   0 fn  3 Skill_HeavyWeaponCertification
+      prio   0 fn  3 Skill_HeavyWeaponCertification
+      prio   0 fn  3 Skill_HeavyWeaponCertification
+      prio   0 fn  3 Skill_HeavyWeaponCertification
+      prio   0 fn  3 Skill_Isolation
+      prio   0 fn  3 Skill_Isolation
+      prio   0 fn  3 Skill_Isolation
+      prio   0 fn  3 Skill_Isolation
+      prio   0 fn  3 Skill_Lasers
+      prio   0 fn  3 Skill_Lasers
+      prio   0 fn  3 Skill_Lasers
+      prio   0 fn  3 Skill_Lasers
+      prio   0 fn  3 Skill_MissileWeaponSystems
+      prio   0 fn  3 Skill_MissileWeaponSystems
+      prio   0 fn  3 Skill_MissileWeaponSystems
+      prio   0 fn  3 Skill_MissileWeaponSystems
+      prio   0 fn  3 Skill_ParticleBeamWeaponSystems
+      prio   0 fn  3 Skill_ParticleBeamWeaponSystems
+      prio   0 fn  3 Skill_ParticleBeamWeaponSystems
+      prio   0 fn  3 Skill_ParticleBeamWeaponSystems
+      prio   0 fn  3 Skill_ParticleBeams
+      prio   0 fn  3 Skill_ParticleBeams
+      prio   0 fn  3 Skill_ParticleBeams
+      prio   0 fn  3 Skill_ParticleBeams
+      prio   0 fn  3 Skill_PistolCertification
+      prio   0 fn  3 Skill_PistolCertification
+      prio   0 fn  3 Skill_PistolCertification
+      prio   0 fn  3 Skill_PistolCertification
+      prio   0 fn  3 Skill_RifleCertification
+      prio   0 fn  3 Skill_RifleCertification
+      prio   0 fn  3 Skill_RifleCertification
+      prio   0 fn  3 Skill_RifleCertification
+      prio   0 fn  3 Skill_Robotics
+      prio   0 fn  3 Skill_Robotics
+      prio   0 fn  3 Skill_Robotics
+      prio   0 fn  3 Skill_Robotics
+      prio   0 fn  3 Skill_ShotgunCertification
+      prio   0 fn  3 Skill_ShotgunCertification
+      prio   0 fn  3 Skill_ShotgunCertification
+      prio   0 fn  3 Skill_ShotgunCertification
+      prio   0 fn  3 Skill_SniperCertification
+      prio   0 fn  3 TRAIT_Wanted
+      prio   0 fn  3 UC08_HadrianDamageIncrease
+      prio   0 fn  3 UCR01_AcelesTeam_IncreaseDamageToTerrormorph
+      prio   0 fn 13 CCT_DamageMod_Perk
+      prio   0 fn 13 CCT_DamageMod_Perk_Terrormorph
+      prio   1 fn  3 ArtifactPower_GravDash_Rank
+      prio   1 fn  3 ArtifactPower_GravDash_Rank
+      prio   1 fn  3 ArtifactPower_GravDash_Rank
+      prio   1 fn  3 ArtifactPower_GravDash_Rank
+      prio   1 fn  3 ArtifactPower_GravDash_Rank
+      prio   1 fn  3 ArtifactPower_GravDash_Rank
+      prio   1 fn  3 ArtifactPower_GravDash_Rank
+      prio   1 fn  3 ArtifactPower_GravDash_Rank
+      prio   1 fn  3 ArtifactPower_GravDash_Rank
+      prio   1 fn  3 ArtifactPower_GravDash_Rank
+      prio   1 fn  3 OLD_Mod_Weapon_PainBlade
+      prio   1 fn  3 Perk_LegendaryWeapon_Furious
+      prio   1 fn  3 Perk_LegendaryWeapon_Handloading
+      prio   1 fn  3 Perk_LegendaryWeapon_Raging
+      prio   1 fn 13 PlayerCommonWeaponModPerk
+      prio   2 fn  3 OLD_Mod_Weapon_PainBlade
+      prio   2 fn  3 Perk_LegendaryWeapon_Furious
+      prio   2 fn  3 Perk_LegendaryWeapon_Handloading
+      prio   2 fn  3 Perk_LegendaryWeapon_Raging
+      prio   2 fn 13 PlayerCommonWeaponModPerk
+      prio   2 fn 13 PlayerCommonWeaponModPerk
+      prio   3 fn  3 MagPerk_TrackersAlliancePreparednessPrimer
+      prio   3 fn  3 MagPerk_TrackersAlliancePreparednessPrimer
+      prio   3 fn  3 MagPerk_TrackersAlliancePreparednessPrimer
+      prio   3 fn  3 OLD_Mod_Weapon_PainBlade
+      prio   3 fn  3 Perk_LegendaryWeapon_Furious
+      prio   3 fn  3 Perk_LegendaryWeapon_Handloading
+      prio   3 fn  3 Perk_LegendaryWeapon_Raging
+      prio   3 fn 13 PlayerCommonWeaponModPerk
+      prio   3 fn 13 PlayerCommonWeaponModPerk
+      prio   4 fn  3 Crew_RifleCertification
+      prio   4 fn  3 Crew_RifleCertification
+      prio   4 fn  3 Crew_RifleCertification
+      prio   4 fn  3 Crew_RifleCertification
+      prio   4 fn  3 MagPerk_TrackersAlliancePreparednessPrimer
+      prio   4 fn  3 MagPerk_TrackersAlliancePreparednessPrimer
+      prio   4 fn  3 MagPerk_TrackersAlliancePreparednessPrimer
+      prio   4 fn  3 MagPerk_TrackersAlliancePreparednessPrimer
+      prio   4 fn  3 Perk_LegendaryWeapon_Furious
+      prio   4 fn  3 Perk_LegendaryWeapon_Handloading
+      prio   4 fn  3 Perk_LegendaryWeapon_Raging
+      prio   4 fn  3 Skill_AutomatedWeaponSystems
+      prio   4 fn 13 PlayerCommonWeaponModPerk
+      prio   4 fn 13 PlayerCommonWeaponModPerk
+      prio   5 fn  3 Crew_Ballistics
+      prio   5 fn  3 Crew_Ballistics
+      prio   5 fn  3 Crew_Ballistics
+      prio   5 fn  3 Crew_Ballistics
+      prio   5 fn  3 Perk_LegendaryWeapon_Cornered
+      prio   5 fn  3 Perk_LegendaryWeapon_Furious
+      prio   5 fn  3 Perk_LegendaryWeapon_Raging
+      prio   5 fn  3 PlayerUnityDmgPerk
+      prio   5 fn 13 PlayerCommonWeaponModPerk
+      prio   5 fn 14 PlayerUnityDmgPerk
+      prio   6 fn  3 Perk_LegendaryWeapon_Furious
+      prio   6 fn  3 Perk_LegendaryWeapon_Raging
+      prio   6 fn 13 PlayerCommonWeaponModPerk
+      prio   7 fn  3 MagPerk_SolomonCoesAkilaAdventures
+      prio   7 fn  3 MagPerk_SolomonCoesAkilaAdventures
+      prio   7 fn  3 MagPerk_SolomonCoesAkilaAdventures
+      prio   7 fn 13 PlayerCommonWeaponModPerk
+      prio   8 fn 13 PlayerCommonWeaponModPerk
+      prio   9 fn 13 PlayerCommonWeaponModPerk
+      prio  10 fn  3 MagPerk_SolomonCoesAkilaAdventures
+      prio  10 fn  3 MagPerk_SolomonCoesAkilaAdventures
+      prio  10 fn  3 MagPerk_SolomonCoesAkilaAdventures
+      prio  10 fn  3 MagPerk_SolomonCoesAkilaAdventures
+      prio  10 fn  3 MagPerk_SolomonCoesAkilaAdventures
+      prio  10 fn  3 Perk_LegendaryWeapon_Cornered
+      prio  10 fn 13 PlayerCommonWeaponModPerk
+      prio  20 fn  3 Perk_LegendaryWeapon_Berserker
+      prio  20 fn  3 Perk_LegendaryWeapon_Cornered
+      prio  22 fn 14 PlayerCommonWeaponModPerk
+      prio  30 fn  3 Perk_LegendaryWeapon_Cornered
+      prio  30 fn 14 PlayerCommonWeaponModPerk
+      prio  40 fn  3 Perk_LegendaryWeapon_Berserker
+      prio  40 fn  3 Perk_LegendaryWeapon_Cornered
+      prio  41 fn 14 PlayerCommonWeaponModPerk
+      prio  50 fn  3 Perk_LegendaryWeapon_Cornered
+      prio  50 fn 14 PlayerCommonWeaponModPerk
+      prio  60 fn  3 Perk_LegendaryWeapon_Berserker
+      prio  60 fn  3 Perk_LegendaryWeapon_Cornered
+      prio  60 fn 14 PlayerCommonWeaponModPerk
+      prio  70 fn  3 Perk_LegendaryWeapon_Cornered
+      prio  70 fn 14 PlayerCommonWeaponModPerk
+      prio  80 fn  3 Perk_LegendaryWeapon_Berserker
+      prio  80 fn  3 Perk_LegendaryWeapon_Cornered
+      prio  90 fn  3 Perk_LegendaryWeapon_Cornered
+      prio  90 fn 14 PlayerCommonWeaponModPerk
+      prio  97 fn 13 PlayerPerk
+      prio 100 fn  3 Perk_LegendaryWeapon_Berserker
+      prio 100 fn 14 PlayerCommonWeaponModPerk
+      prio 113 fn 14 PlayerCommonWeaponModPerk
+      prio 120 fn 14 PlayerCommonWeaponModPerk
+      prio 130 fn 14 PlayerCommonWeaponModPerk
+      prio 140 fn  3 PlayerCommonWeaponModPerk
+      prio 141 fn  3 PlayerCommonWeaponModPerk
+      prio 142 fn  3 PlayerCommonWeaponModPerk
+  ORDER-SENSITIVE ep 36: funcs {1, 3, 13, 14} prios {0, 1, 2, 3, 4, 5, 6, 10, 100}
+      prio   0 fn  1 ImmuneToCryo
+      prio   0 fn  1 ImmuneToFire
+      prio   0 fn  1 ImmuneToPoison
+      prio   0 fn  1 crModIncomingDamage00
+      prio   0 fn  3 CCT_DamageMod_Grylloba
+      prio   0 fn  3 CCT_DecreaseDamageFromPreyForPredators
+      prio   0 fn  3 CCT_IncreaseDamageFromPredatorsForPrey
+      prio   0 fn  3 CIty_ER_Exorcism_ReduceIncomingDamage_75
+      prio   0 fn  3 CIty_GG_Mark_ReduceIncomingDamage_75
+      prio   0 fn  3 Crew_PainTolerance
+      prio   0 fn  3 Crew_PainTolerance
+      prio   0 fn  3 Crew_PainTolerance
+      prio   0 fn  3 Crew_Xenosociology
+      prio   0 fn  3 Debug_LC088_Vigilance_CaptainBuffPerk
+      prio   0 fn  3 LC088_Space_ModIncomingDamageFakeCombatAllyShip
+      prio   0 fn  3 LC088_Space_ModIncomingDamageFakeCombatEnemyShip
+      prio   0 fn  3 LC088_Space_VigilanceDamageImmunityPerk
+      prio   0 fn  3 LC088_Space_VigilanceDamageReductionPerk
+      prio   0 fn  3 LC088_Vigilance_RobotsMathisProtectionPerk
+      prio   0 fn  3 LC165_PlayerAndAlliesPerk
+      prio   0 fn  3 LC165_Starborn_Adversary_DamageModPerk
+      prio   0 fn  3 LC165_Starborn_Courtyard_CommandedActorLimitPerk
+      prio   0 fn  3 LC165_Starborn_Ruins_InnerDemonPerk
+      prio   0 fn  3 LDCreatureDamageMod_Easy
+      prio   0 fn  3 LDCreatureDamageMod_Hard
+      prio   0 fn  3 LDCreatureDamageMod_Medium
+      prio   0 fn  3 LDCreatureDamageMod_VHard
+      prio   0 fn  3 LDCreatureDamageMod_XEasy
+      prio   0 fn  3 LDCreatureDamageMod_XHard
+      prio   0 fn  3 MQ101ModIncomingDamageFromMiners
+      prio   0 fn  3 MQ101ModIncomingDamageFromPirates
+      prio   0 fn  3 MQ302B_Space_ModIncomingDamageFakeCombatAllyShip
+      prio   0 fn  3 MagPerk_FreestarCollectiveCaptainsLog
+      prio   0 fn  3 MagPerk_UCVanguardSpaceCombatTactics
+      prio   0 fn  3 ModIncomingDamageFakeCombat
+      prio   0 fn  3 ModIncomingDamageFakeCombatShip
+      prio   0 fn  3 Mod_Weapon_ShieldedGrip
+      prio   0 fn  3 OE_KT_ModDamageResistancePerk
+      prio   0 fn  3 OLD_perk_Legendary_Armor_LessDMGStandStill
+      prio   0 fn  3 PlayerUnityDmgPerk
+      prio   0 fn  3 RQ_OE_BountyHunter_01_crDamage050
+      prio   0 fn  3 Skill_Dueling
+      prio   0 fn  3 Skill_Dueling
+      prio   0 fn  3 Skill_Dueling
+      prio   0 fn  3 Skill_PainTolerance
+      prio   0 fn  3 Skill_PainTolerance
+      prio   0 fn  3 Skill_PainTolerance
+      prio   0 fn  3 Skill_PainTolerance
+      prio   0 fn  3 Skill_ShieldSystems
+      prio   0 fn  3 SpaceCloudPerk_Distortion
+      prio   0 fn  3 UC01_Ally_DamageReductionPerk_c80
+      prio   0 fn  3 UC02_Terrormorph_ReduceTurretDamage
+      prio   0 fn  3 UC04_NATGuard_ReduceThrallDamage
+      prio   0 fn  3 UC04_SpaceportGuard_ReduceMorphDamage
+      prio   0 fn  3 UCR01_AcelesTeam_ReduceTerrormorphDamage
+      prio   0 fn  3 UCR04_Critters_ReduceIncomingDamage_c75
+      prio   0 fn  3 UCR05_crDamage050
+      prio   0 fn 13 PlayerPerk
+      prio   0 fn 13 PlayerPerk
+      prio   1 fn  3 Crew_PainTolerance
+      prio   1 fn  3 Crew_PainTolerance
+      prio   1 fn  3 Crew_PainTolerance
+      prio   1 fn  3 LDCreatureDamageMod_Player
+      prio   1 fn 14 ModLegendaryCommonPerk
+      prio   2 fn  3 LDCreatureDamageMod_Player
+      prio   2 fn  3 Skill_AutomatedWeaponSystems
+      prio   2 fn  3 Skill_AutomatedWeaponSystems
+      prio   2 fn  3 Skill_AutomatedWeaponSystems
+      prio   2 fn 14 ModLegendaryCommonPerk
+      prio   3 fn  3 LDCreatureDamageMod_Player
+      prio   3 fn  3 Skill_MartialArts
+      prio   3 fn  3 Skill_MartialArts
+      prio   3 fn 14 ModLegendaryCommonPerk
+      prio   4 fn  3 LDCreatureDamageMod_Player
+      prio   4 fn 14 ModLegendaryCommonPerk
+      prio   5 fn  3 LDCreatureDamageMod_Player
+      prio   5 fn 14 ModLegendaryCommonPerk
+      prio   6 fn  3 LDCreatureDamageMod_Player
+      prio   6 fn 14 ModLegendaryCommonPerk
+      prio  10 fn  3 Skill_PainTolerance
+      prio 100 fn 13 PlayerPerk
+  ORDER-SENSITIVE ep 44: funcs {2, 3} prios {0, 10}
+      prio   0 fn  2 Perk_LegendaryWeapon_MagneticField
+      prio   0 fn  2 Skill_EnergyWeaponDissipation
+      prio   0 fn  3 CUT_Skill_Mindfulness
+      prio  10 fn  2 ArtifactPower_ReactiveShield_ShieldReflect
+      prio  10 fn  2 ModLegendaryMirroredPerk
+  ORDER-SENSITIVE ep 57: funcs {1, 2, 3} prios {0, 2, 4, 5, 8, 11, 14, 17, 20, 23, 26, 28}
+      prio   0 fn  1 ArtifactPower_VoidForm_Rank
+      prio   0 fn  1 ArtifactPower_VoidForm_Rank
+      prio   0 fn  1 ArtifactPower_VoidForm_Rank
+      prio   0 fn  1 ArtifactPower_VoidForm_Rank
+      prio   0 fn  1 ArtifactPower_VoidForm_Rank
+      prio   0 fn  1 ArtifactPower_VoidForm_Rank
+      prio   0 fn  1 ArtifactPower_VoidForm_Rank
+      prio   0 fn  1 ArtifactPower_VoidForm_Rank
+      prio   0 fn  1 ArtifactPower_VoidForm_Rank
+      prio   0 fn  1 ArtifactPower_VoidForm_Rank
+      prio   0 fn  1 ArtifactPower_VoidForm_Rank
+      prio   0 fn  2 Follower_Stealth
+      prio   0 fn  2 MQ105_CompanionStealth
+      prio   0 fn  2 MQ105_WalterStealth
+      prio   0 fn  2 Skill_Stealth
+      prio   0 fn  2 Skill_Stealth
+      prio   0 fn  2 Skill_Stealth
+      prio   0 fn  2 Skill_Stealth
+      prio   0 fn  3 Crew_Stealth
+      prio   0 fn  3 Crew_Stealth
+      prio   0 fn  3 Crew_Stealth
+      prio   0 fn  3 Crew_Stealth
+      prio   0 fn  3 Crew_Stealth
+      prio   0 fn  3 Crew_Stealth
+      prio   0 fn  3 PEO_WellHydratedStealth_Perk
+      prio   2 fn  3 MagPerk_ScriptureoftheGreatSerpent
+      prio   4 fn  3 MagPerk_CyberRunnersHandbook
+      prio   4 fn  3 MagPerk_CyberRunnersHandbook
+      prio   5 fn  3 MagPerk_ScriptureoftheGreatSerpent
+      prio   8 fn  3 MagPerk_ScriptureoftheGreatSerpent
+      prio  11 fn  3 MagPerk_ScriptureoftheGreatSerpent
+      prio  14 fn  3 MagPerk_ScriptureoftheGreatSerpent
+      prio  17 fn  3 MagPerk_ScriptureoftheGreatSerpent
+      prio  20 fn  3 MagPerk_ScriptureoftheGreatSerpent
+      prio  23 fn  3 MagPerk_ScriptureoftheGreatSerpent
+      prio  26 fn  3 MagPerk_ScriptureoftheGreatSerpent
+      prio  28 fn  3 MagPerk_ScriptureoftheGreatSerpent
+  ORDER-SENSITIVE ep 58: funcs {1, 3, 14} prios {0, 2}
+      prio   0 fn  1 NPC_Starborn_Perk
+      prio   0 fn  3 ArtifactPower_MoonForm_Rank
+      prio   0 fn  3 ArtifactPower_MoonForm_Rank
+      prio   0 fn  3 ArtifactPower_MoonForm_Rank
+      prio   0 fn  3 ArtifactPower_MoonForm_Rank
+      prio   0 fn  3 ArtifactPower_MoonForm_Rank
+      prio   0 fn  3 ArtifactPower_MoonForm_Rank
+      prio   0 fn  3 ArtifactPower_MoonForm_Rank
+      prio   0 fn  3 ArtifactPower_MoonForm_Rank
+      prio   0 fn  3 ArtifactPower_MoonForm_Rank
+      prio   0 fn  3 ArtifactPower_MoonForm_Rank
+      prio   0 fn  3 ArtifactPower_MoonForm_StaggerResist
+      prio   0 fn  3 ArtifactPower_ReactiveShield_ShieldReflect
+      prio   0 fn  3 MagPerk_ConstellationSpacefarersGuide
+      prio   0 fn  3 MagPerk_ConstellationSpacefarersGuide
+      prio   0 fn  3 MagPerk_ConstellationSpacefarersGuide
+      prio   0 fn  3 MagPerk_ConstellationSpacefarersGuide
+      prio   0 fn  3 Skill_Gymnastics
+      prio   0 fn  3 Skill_Gymnastics
+      prio   0 fn  3 Skill_Gymnastics
+      prio   2 fn  3 Skill_Gymnastics
+  ORDER-SENSITIVE ep 93: funcs {1, 3, 14} prios {0, 5, 10, 20, 80, 110}
+      prio   0 fn  1 Mod_Weapon_EMShock
+      prio   0 fn  1 PlayerCommonWeaponModPerk
+      prio   0 fn  3 CF08_ShipLaserDamageReduction
+      prio   0 fn  3 CREW_Ship_Weapons_EM
+      prio   0 fn  3 CREW_Ship_Weapons_EM
+      prio   0 fn  3 CREW_Ship_Weapons_EM
+      prio   0 fn  3 CREW_Ship_Weapons_Missile
+      prio   0 fn  3 CREW_Ship_Weapons_Missile
+      prio   0 fn  3 CREW_Ship_Weapons_Missile
+      prio   0 fn  3 CUT_Skill_Mindfulness
+      prio   0 fn  3 CUT_Skill_Mindfulness
+      prio   0 fn  3 CUT_Skill_Mindfulness
+      prio   0 fn  3 Companion_BasicPerk
+      prio   0 fn  3 Crew_Incapacitation
+      prio   0 fn  3 Crew_Incapacitation
+      prio   0 fn  3 Crew_Incapacitation
+      prio   0 fn  3 Crew_Incapacitation
+      prio   0 fn  3 Crew_Incapacitation
+      prio   0 fn  3 Crew_Incapacitation
+      prio   0 fn  3 Crew_Ship_Weapons_Energy
+      prio   0 fn  3 Crew_Ship_Weapons_Energy
+      prio   0 fn  3 Crew_Ship_Weapons_Energy
+      prio   0 fn  3 Crew_Ship_Weapons_Energy
+      prio   0 fn  3 Crew_Ship_Weapons_ParticleBeam
+      prio   0 fn  3 Crew_Ship_Weapons_ParticleBeam
+      prio   0 fn  3 Crew_Ship_Weapons_ParticleBeam
+      prio   0 fn  3 Crew_Ship_Weapons_ParticleBeam
+      prio   0 fn  3 MagPerk_FreestarCollectiveCaptainsLog
+      prio   0 fn  3 MagPerk_FreestarCollectiveCaptainsLog
+      prio   0 fn  3 MagPerk_FreestarCollectiveCaptainsLog
+      prio   0 fn  3 MagPerk_SolomonCoesAkilaAdventures
+      prio   0 fn  3 MagPerk_SolomonCoesAkilaAdventures
+      prio   0 fn  3 MagPerk_SolomonCoesAkilaAdventures
+      prio   0 fn  3 MagPerk_SolomonCoesAkilaAdventures
+      prio   0 fn  3 MagPerk_SolomonCoesAkilaAdventures
+      prio   0 fn  3 MagPerk_UCVanguardSpaceCombatTactics
+      prio   0 fn  3 MagPerk_UCVanguardSpaceCombatTactics
+      prio   0 fn  3 MagPerk_UCVanguardSpaceCombatTactics
+      prio   0 fn  3 MagPerk_UCVanguardSpaceCombatTactics
+      prio   0 fn  3 MagPerk_UCVanguardSpaceCombatTactics
+      prio   0 fn  3 Perk_LegendaryWeapon_Hitman
+      prio   0 fn  3 Ship_DebuffedWeaponSystems
+      prio   0 fn  3 Ship_DebuffedWeaponSystems
+      prio   0 fn  3 Skill_AutomatedWeaponSystems
+      prio   0 fn  3 Skill_AutomatedWeaponSystems
+      prio   0 fn  3 Skill_AutomatedWeaponSystems
+      prio   0 fn  3 Skill_AutomatedWeaponSystems
+      prio   0 fn  3 Skill_EMWeaponSystems
+      prio   0 fn  3 Skill_EMWeaponSystems
+      prio   0 fn  3 Skill_EMWeaponSystems
+      prio   0 fn  3 Skill_EMWeaponSystems
+      prio   0 fn  3 Skill_EnergyWeaponSystems
+      prio   0 fn  3 Skill_EnergyWeaponSystems
+      prio   0 fn  3 Skill_EnergyWeaponSystems
+      prio   0 fn  3 Skill_EnergyWeaponSystems
+      prio   0 fn  3 Skill_Incapacitation
+      prio   0 fn  3 Skill_Incapacitation
+      prio   0 fn  3 Skill_Incapacitation
+      prio   0 fn  3 Skill_Incapacitation
+      prio   0 fn  3 Skill_Incapacitation
+      prio   0 fn  3 Skill_ParticleBeamWeaponSystems
+      prio   0 fn  3 Skill_ParticleBeamWeaponSystems
+      prio   0 fn  3 Skill_ParticleBeamWeaponSystems
+      prio   0 fn  3 Skill_ParticleBeamWeaponSystems
+      prio   5 fn  3 MagPerk_TrackersAlliancePreparednessPrimer
+      prio   5 fn  3 MagPerk_TrackersAlliancePreparednessPrimer
+      prio   5 fn  3 MagPerk_TrackersAlliancePreparednessPrimer
+      prio   5 fn  3 MagPerk_TrackersAlliancePreparednessPrimer
+      prio   5 fn  3 MagPerk_TrackersAlliancePreparednessPrimer
+      prio  10 fn  3 PlayerUnityDmgPerk
+      prio  10 fn 14 PlayerUnityDmgPerk
+      prio  20 fn 14 PlayerCommonWeaponModPerk
+      prio  80 fn 14 PlayerCommonWeaponModPerk
+      prio 110 fn 14 PlayerCommonWeaponModPerk
+  ORDER-SENSITIVE ep 99: funcs {2, 3} prios {0, 1, 2, 3, 4, 5, 6, 10, 11, 12, 13, 14, 20}
+      prio   0 fn  3 Skill_Demolitions
+      prio   0 fn  3 Skill_Demolitions
+      prio   0 fn  3 Skill_Demolitions
+      prio   0 fn  3 Skill_HeavyWeaponCertification
+      prio   0 fn  3 Skill_HeavyWeaponCertification
+      prio   0 fn  3 Skill_HeavyWeaponCertification
+      prio   0 fn  3 Skill_HeavyWeaponCertification
+      prio   1 fn  3 MagPerk_FreestarCollectiveCaptainsLog
+      prio   1 fn  3 MagPerk_FreestarCollectiveCaptainsLog
+      prio   2 fn  2 Perk_Explosives_Quality_DMG
+      prio   3 fn  2 Perk_Explosives_Quality_DMG
+      prio   4 fn  2 Perk_Explosives_Quality_DMG
+      prio   5 fn  2 Perk_Explosives_Quality_DMG
+      prio   6 fn  2 Perk_Explosives_Quality_DMG
+      prio  10 fn  2 Perk_Explosives_Quality_DMG
+      prio  11 fn  2 Perk_Explosives_Quality_DMG
+      prio  12 fn  2 Perk_Explosives_Quality_DMG
+      prio  13 fn  2 Perk_Explosives_Quality_DMG
+      prio  14 fn  2 Perk_Explosives_Quality_DMG
+      prio  20 fn  3 Perk_Explosives_Quality_DMG
+  ORDER-SENSITIVE ep 185: funcs {1, 3, 14} prios {0, 3, 21, 111}
+      prio   0 fn  1 ArtifactPower_MoonForm_Rank
+      prio   0 fn  1 ArtifactPower_MoonForm_Rank
+      prio   0 fn  1 ArtifactPower_MoonForm_Rank
+      prio   0 fn  1 ArtifactPower_MoonForm_Rank
+      prio   0 fn  1 ArtifactPower_MoonForm_Rank
+      prio   0 fn  1 ArtifactPower_MoonForm_Rank
+      prio   0 fn  1 ArtifactPower_MoonForm_Rank
+      prio   0 fn  1 ArtifactPower_MoonForm_Rank
+      prio   0 fn  1 ArtifactPower_MoonForm_Rank
+      prio   0 fn  1 ArtifactPower_MoonForm_Rank
+      prio   0 fn  1 ArtifactPower_MoonForm_Rank
+      prio   0 fn  3 ArtifactPower_GravWell_Rank
+      prio   0 fn  3 ArtifactPower_GravWell_Rank
+      prio   0 fn  3 ArtifactPower_GravWell_Rank
+      prio   0 fn  3 ArtifactPower_GravWell_Rank
+      prio   0 fn  3 ArtifactPower_GravWell_Rank
+      prio   0 fn  3 ArtifactPower_GravWell_Rank
+      prio   0 fn  3 ArtifactPower_GravWell_Rank
+      prio   0 fn  3 ArtifactPower_GravWell_Rank
+      prio   0 fn  3 ArtifactPower_GravWell_Rank
+      prio   0 fn  3 ArtifactPower_GravWell_Rank
+      prio   0 fn  3 ArtifactPower_MoonForm_Rank
+      prio   0 fn  3 ArtifactPower_MoonForm_Rank
+      prio   0 fn  3 ArtifactPower_MoonForm_Rank
+      prio   0 fn  3 ArtifactPower_MoonForm_Rank
+      prio   0 fn  3 ArtifactPower_MoonForm_Rank
+      prio   0 fn  3 ArtifactPower_MoonForm_Rank
+      prio   0 fn  3 ArtifactPower_MoonForm_Rank
+      prio   0 fn  3 ArtifactPower_MoonForm_Rank
+      prio   0 fn  3 ENV_AFFL_Symptom_Nausea_Perk
+      prio   0 fn  3 Skill_Nutrition
+      prio   0 fn  3 Skill_Nutrition
+      prio   0 fn  3 Skill_Nutrition
+      prio   0 fn  3 Skill_Nutrition
+      prio   0 fn  3 TRAIT_AlienDNA
+      prio   3 fn  3 MagPerk_SolomonCoesAkilaAdventures
+      prio   3 fn  3 MagPerk_SolomonCoesAkilaAdventures
+      prio  21 fn 14 PlayerCommonWeaponModPerk
+      prio 111 fn 14 PlayerCommonWeaponModPerk
+  FN1 ep 58 NPC_Starborn_Perk rank 0 None
+  FN1 ep 189 Skill_Robotics rank 0 None
+  FN1 ep 191 Skill_Robotics rank 0 None
+  FN1 ep 189 Skill_Robotics rank 1 None
+  FN1 ep 191 Skill_Robotics rank 1 None
+  FN1 ep 189 Skill_Robotics rank 2 None
+  FN1 ep 191 Skill_Robotics rank 2 None
+  FN1 ep 189 Skill_Robotics rank 3 None
+  FN1 ep 191 Skill_Robotics rank 3 None
+  FN1 ep 242 Skill_Surveying rank 0 None
+  FN1 ep 242 Skill_Surveying rank 1 None
+  FN1 ep 242 Skill_Surveying rank 2 None
+  FN1 ep 242 Skill_Surveying rank 3 None
+  FN1 ep 202 Skill_StarshipEngineering rank 3 None
+  FN1 ep 36 ImmuneToFire rank 0 None
+  FN1 ep 232 Skill_BoostAssaultTraining rank 2 None
+  FN1 ep 70 Skill_BoostAssaultTraining rank 3 None
+  FN1 ep 232 Skill_BoostAssaultTraining rank 3 None
+  FN1 ep 233 Skill_TargetingControlSystems rank 0 None
+  FN1 ep 233 Skill_TargetingControlSystems rank 1 None
+  FN1 ep 233 Skill_TargetingControlSystems rank 2 None
+  FN1 ep 233 Skill_TargetingControlSystems rank 3 None
+  FN1 ep 30 ArtifactPower_VoidForm_Rank rank 0 None
+  FN1 ep 15 ArtifactPower_VoidForm_Rank rank 0 None
+  FN1 ep 224 ArtifactPower_VoidForm_Rank rank 0 None
+  FN1 ep 57 ArtifactPower_VoidForm_Rank rank 0 None
+  FN1 ep 30 ArtifactPower_VoidForm_Rank rank 1 None
+  FN1 ep 15 ArtifactPower_VoidForm_Rank rank 1 None
+  FN1 ep 224 ArtifactPower_VoidForm_Rank rank 1 None
+  FN1 ep 57 ArtifactPower_VoidForm_Rank rank 1 None
+  FN1 ep 30 ArtifactPower_VoidForm_Rank rank 2 None
+  FN1 ep 15 ArtifactPower_VoidForm_Rank rank 2 None
+  FN1 ep 224 ArtifactPower_VoidForm_Rank rank 2 None
+  FN1 ep 57 ArtifactPower_VoidForm_Rank rank 2 None
+  FN1 ep 30 ArtifactPower_VoidForm_Rank rank 3 None
+  FN1 ep 15 ArtifactPower_VoidForm_Rank rank 3 None
+  FN1 ep 224 ArtifactPower_VoidForm_Rank rank 3 None
+  FN1 ep 57 ArtifactPower_VoidForm_Rank rank 3 None
+  FN1 ep 30 ArtifactPower_VoidForm_Rank rank 4 None
+  FN1 ep 15 ArtifactPower_VoidForm_Rank rank 4 None
+  FN1 ep 224 ArtifactPower_VoidForm_Rank rank 4 None
+  FN1 ep 57 ArtifactPower_VoidForm_Rank rank 4 None
+  FN1 ep 30 ArtifactPower_VoidForm_Rank rank 5 None
+  FN1 ep 15 ArtifactPower_VoidForm_Rank rank 5 None
+  FN1 ep 224 ArtifactPower_VoidForm_Rank rank 5 None
+  FN1 ep 57 ArtifactPower_VoidForm_Rank rank 5 None
+  FN1 ep 30 ArtifactPower_VoidForm_Rank rank 6 None
+  FN1 ep 15 ArtifactPower_VoidForm_Rank rank 6 None
+  FN1 ep 224 ArtifactPower_VoidForm_Rank rank 6 None
+  FN1 ep 57 ArtifactPower_VoidForm_Rank rank 6 None
+  FN1 ep 30 ArtifactPower_VoidForm_Rank rank 7 None
+  FN1 ep 15 ArtifactPower_VoidForm_Rank rank 7 None
+  FN1 ep 224 ArtifactPower_VoidForm_Rank rank 7 None
+  FN1 ep 57 ArtifactPower_VoidForm_Rank rank 7 None
+  FN1 ep 30 ArtifactPower_VoidForm_Rank rank 8 None
+  FN1 ep 15 ArtifactPower_VoidForm_Rank rank 8 None
+  FN1 ep 224 ArtifactPower_VoidForm_Rank rank 8 None
+  FN1 ep 57 ArtifactPower_VoidForm_Rank rank 8 None
+  FN1 ep 30 ArtifactPower_VoidForm_Rank rank 9 None
+  FN1 ep 15 ArtifactPower_VoidForm_Rank rank 9 None
+  FN1 ep 224 ArtifactPower_VoidForm_Rank rank 9 None
+  FN1 ep 57 ArtifactPower_VoidForm_Rank rank 9 None
+  FN1 ep 30 ArtifactPower_PhasedTime_Rank rank 0 None
+  FN1 ep 30 ArtifactPower_PhasedTime_Rank rank 1 None
+  FN1 ep 30 ArtifactPower_PhasedTime_Rank rank 2 None
+  FN1 ep 30 ArtifactPower_PhasedTime_Rank rank 3 None
+  FN1 ep 30 ArtifactPower_PhasedTime_Rank rank 4 None
+  FN1 ep 30 ArtifactPower_PhasedTime_Rank rank 5 None
+  FN1 ep 30 ArtifactPower_PhasedTime_Rank rank 6 None
+  FN1 ep 30 ArtifactPower_PhasedTime_Rank rank 7 None
+  FN1 ep 30 ArtifactPower_PhasedTime_Rank rank 8 None
+  FN1 ep 30 ArtifactPower_PhasedTime_Rank rank 9 None
+  FN1 ep 30 ArtifactPower_GravDash_Rank rank 0 None
+  FN1 ep 30 ArtifactPower_GravDash_Rank rank 1 None
+  FN1 ep 30 ArtifactPower_GravDash_Rank rank 2 None
+  FN1 ep 30 ArtifactPower_GravDash_Rank rank 3 None
+  FN1 ep 30 ArtifactPower_GravDash_Rank rank 4 None
+  FN1 ep 30 ArtifactPower_GravDash_Rank rank 5 None
+  FN1 ep 30 ArtifactPower_GravDash_Rank rank 6 None
+  FN1 ep 30 ArtifactPower_GravDash_Rank rank 7 None
+  FN1 ep 30 ArtifactPower_GravDash_Rank rank 8 None
+  FN1 ep 30 ArtifactPower_GravDash_Rank rank 9 None
+  FN1 ep 243 Skill_SpacesuitDesign rank 3 None
+  FN1 ep 35 PlayerCommonWeaponModPerk rank 0 None
+  FN1 ep 93 PlayerCommonWeaponModPerk rank 0 None
+  FN1 ep 180 ArtifactPower_Precognition_Rank rank 0 None
+  FN1 ep 30 ArtifactPower_Precognition_Rank rank 0 None
+  FN1 ep 180 ArtifactPower_Precognition_Rank rank 1 None
+  FN1 ep 180 ArtifactPower_Precognition_Rank rank 2 None
+  FN1 ep 180 ArtifactPower_Precognition_Rank rank 3 None
+  FN1 ep 180 ArtifactPower_Precognition_Rank rank 4 None
+  FN1 ep 180 ArtifactPower_Precognition_Rank rank 5 None
+  FN1 ep 180 ArtifactPower_Precognition_Rank rank 6 None
+  FN1 ep 180 ArtifactPower_Precognition_Rank rank 7 None
+  FN1 ep 180 ArtifactPower_Precognition_Rank rank 8 None
+  FN1 ep 180 ArtifactPower_Precognition_Rank rank 9 None
+  FN1 ep 3 Skill_Concealment rank 0 None
+  FN1 ep 18 Skill_Concealment rank 0 None
+  FN1 ep 18 Skill_Concealment rank 0 None
+  FN1 ep 15 Skill_Concealment rank 1 None
+  FN1 ep 3 Skill_Concealment rank 1 None
+  FN1 ep 18 Skill_Concealment rank 1 None
+  FN1 ep 18 Skill_Concealment rank 1 None
+  FN1 ep 15 Skill_Concealment rank 2 None
+  FN1 ep 3 Skill_Concealment rank 2 None
+  FN1 ep 18 Skill_Concealment rank 2 None
+  FN1 ep 18 Skill_Concealment rank 2 None
+  FN1 ep 15 Skill_Concealment rank 3 None
+  FN1 ep 3 Skill_Concealment rank 3 None
+  FN1 ep 18 Skill_Concealment rank 3 None
+  FN1 ep 18 Skill_Concealment rank 3 None
+  FN1 ep 74 Env_HideWaterActivation rank 0 None
+  FN1 ep 200 Skill_Astrophysics rank 2 None
+  FN1 ep 200 Skill_Astrophysics rank 3 None
+  FN1 ep 226 Skill_Piloting rank 0 None
+  FN1 ep 226 Skill_Piloting rank 1 None
+  FN1 ep 226 Skill_Piloting rank 2 None
+  FN1 ep 229 Skill_Piloting rank 2 None
+  FN1 ep 226 Skill_Piloting rank 3 None
+  FN1 ep 229 Skill_Piloting rank 3 None
+  FN1 ep 30 ArtifactPower_ParallelSelf_Rank rank 0 None
+  FN1 ep 30 ArtifactPower_ParallelSelf_Rank rank 1 None
+  FN1 ep 30 ArtifactPower_ParallelSelf_Rank rank 2 None
+  FN1 ep 30 ArtifactPower_ParallelSelf_Rank rank 3 None
+  FN1 ep 30 ArtifactPower_ParallelSelf_Rank rank 4 None
+  FN1 ep 30 ArtifactPower_ParallelSelf_Rank rank 5 None
+  FN1 ep 30 ArtifactPower_ParallelSelf_Rank rank 6 None
+  FN1 ep 30 ArtifactPower_ParallelSelf_Rank rank 7 None
+  FN1 ep 30 ArtifactPower_ParallelSelf_Rank rank 8 None
+  FN1 ep 30 ArtifactPower_ParallelSelf_Rank rank 9 None
+  FN1 ep 30 ArtifactPower_MoonForm_Rank rank 0 None
+  FN1 ep 185 ArtifactPower_MoonForm_Rank rank 0 None
+  FN1 ep 33 ArtifactPower_MoonForm_Rank rank 0 None
+  FN1 ep 30 ArtifactPower_MoonForm_Rank rank 1 None
+  FN1 ep 185 ArtifactPower_MoonForm_Rank rank 1 None
+  FN1 ep 33 ArtifactPower_MoonForm_Rank rank 1 None
+  FN1 ep 30 ArtifactPower_MoonForm_Rank rank 2 None
+  FN1 ep 33 ArtifactPower_MoonForm_Rank rank 2 None
+  FN1 ep 185 ArtifactPower_MoonForm_Rank rank 2 None
+  FN1 ep 30 ArtifactPower_MoonForm_Rank rank 3 None
+  FN1 ep 33 ArtifactPower_MoonForm_Rank rank 3 None
+  FN1 ep 185 ArtifactPower_MoonForm_Rank rank 3 None
+  FN1 ep 30 ArtifactPower_MoonForm_Rank rank 4 None
+  FN1 ep 33 ArtifactPower_MoonForm_Rank rank 4 None
+  FN1 ep 185 ArtifactPower_MoonForm_Rank rank 4 None
+  FN1 ep 15 Crew_Concealment rank 0 None
+  FN1 ep 33 ArtifactPower_MoonForm_StaggerResist rank 0 None
+  FN1 ep 158 ENV_OxygenUseMult rank 0 None
+  FN1 ep 36 crModIncomingDamage00 rank 0 None
+  FN1 ep 22 LC165_PlayerAndAlliesPerk rank 0 None
+  FN1 ep 224 Follower_Stealth rank 0 None
+  FN1 ep 98 Skill_Security rank 0 None
+  FN1 ep 98 Skill_Security rank 1 None
+  FN1 ep 98 Skill_Security rank 2 None
+  FN1 ep 98 Skill_Security rank 3 None
+  FN1 ep 29 ArtifactPower_Supernova_Rank rank 0 None
+  FN1 ep 29 ArtifactPower_Supernova_Rank rank 1 None
+  FN1 ep 29 ArtifactPower_Supernova_Rank rank 2 None
+  FN1 ep 29 ArtifactPower_Supernova_Rank rank 3 None
+  FN1 ep 29 ArtifactPower_Supernova_Rank rank 4 None
+  FN1 ep 29 ArtifactPower_Supernova_Rank rank 5 None
+  FN1 ep 29 ArtifactPower_Supernova_Rank rank 6 None
+  FN1 ep 29 ArtifactPower_Supernova_Rank rank 7 None
+  FN1 ep 29 ArtifactPower_Supernova_Rank rank 8 None
+  FN1 ep 29 ArtifactPower_Supernova_Rank rank 9 None
+  FN1 ep 180 ArtifactPower_EternalHarvest_Rank rank 0 None
+  FN1 ep 180 ArtifactPower_EternalHarvest_Rank rank 1 None
+  FN1 ep 180 ArtifactPower_EternalHarvest_Rank rank 2 None
+  FN1 ep 180 ArtifactPower_EternalHarvest_Rank rank 3 None
+  FN1 ep 180 ArtifactPower_EternalHarvest_Rank rank 4 None
+  FN1 ep 180 ArtifactPower_EternalHarvest_Rank rank 5 None
+  FN1 ep 180 ArtifactPower_EternalHarvest_Rank rank 6 None
+  FN1 ep 180 ArtifactPower_EternalHarvest_Rank rank 7 None
+  FN1 ep 180 ArtifactPower_EternalHarvest_Rank rank 8 None
+  FN1 ep 180 ArtifactPower_EternalHarvest_Rank rank 9 None
+  FN1 ep 35 Mod_Weapon_EMShock rank 0 None
+  FN1 ep 93 Mod_Weapon_EMShock rank 0 None
+  FN1 ep 30 ArtifactPower_InnerDemon_Rank rank 0 None
+  FN1 ep 30 ArtifactPower_InnerDemon_Rank rank 1 None
+  FN1 ep 30 ArtifactPower_InnerDemon_Rank rank 2 None
+  FN1 ep 30 ArtifactPower_InnerDemon_Rank rank 3 None
+  FN1 ep 30 ArtifactPower_InnerDemon_Rank rank 4 None
+  FN1 ep 30 ArtifactPower_InnerDemon_Rank rank 5 None
+  FN1 ep 30 ArtifactPower_InnerDemon_Rank rank 6 None
+  FN1 ep 30 ArtifactPower_InnerDemon_Rank rank 7 None
+  FN1 ep 30 ArtifactPower_InnerDemon_Rank rank 8 None
+  FN1 ep 30 ArtifactPower_InnerDemon_Rank rank 9 None
+  FN1 ep 30 ArtifactPower_SunlessSpace_Rank rank 0 None
+  FN1 ep 30 ArtifactPower_SunlessSpace_Rank rank 1 None
+  FN1 ep 30 ArtifactPower_SunlessSpace_Rank rank 2 None
+  FN1 ep 30 ArtifactPower_SunlessSpace_Rank rank 3 None
+  FN1 ep 30 ArtifactPower_SunlessSpace_Rank rank 4 None
+  FN1 ep 30 ArtifactPower_SunlessSpace_Rank rank 5 None
+  FN1 ep 30 ArtifactPower_SunlessSpace_Rank rank 6 None
+  FN1 ep 30 ArtifactPower_SunlessSpace_Rank rank 7 None
+  FN1 ep 30 ArtifactPower_SunlessSpace_Rank rank 8 None
+  FN1 ep 30 ArtifactPower_SunlessSpace_Rank rank 9 None
+  FN1 ep 223 Skill_BoostPackTraining rank 0 None
+  FN1 ep 223 Skill_BoostPackTraining rank 1 None
+  FN1 ep 223 Skill_BoostPackTraining rank 2 None
+  FN1 ep 223 Skill_BoostPackTraining rank 3 None
+  FN1 ep 205 Perk_LegendaryWeapon_SkipShot rank 0 None
+  FN1 ep 215 Skill_EngineSystems rank 3 None
+  FN1 ep 189 Skill_Xenosociology rank 0 None
+  FN1 ep 191 Skill_Xenosociology rank 0 None
+  FN1 ep 189 Skill_Xenosociology rank 1 None
+  FN1 ep 191 Skill_Xenosociology rank 1 None
+  FN1 ep 189 Skill_Xenosociology rank 2 None
+  FN1 ep 191 Skill_Xenosociology rank 2 None
+  FN1 ep 189 Skill_Xenosociology rank 3 None
+  FN1 ep 191 Skill_Xenosociology rank 3 None
+  FN1 ep 224 MQ105_CompanionStealth rank 0 None
+  FN1 ep 128 MQ105_CompanionStealth rank 0 None
+  FN1 ep 33 Skill_RapidReloading rank 2 None
+  FN1 ep 33 Skill_RapidReloading rank 3 None
+  FN1 ep 30 ArtifactPower_SenseStarStuff_Rank rank 0 None
+  FN1 ep 30 ArtifactPower_SenseStarStuff_Rank rank 1 None
+  FN1 ep 30 ArtifactPower_SenseStarStuff_Rank rank 2 None
+  FN1 ep 30 ArtifactPower_SenseStarStuff_Rank rank 3 None
+  FN1 ep 30 ArtifactPower_SenseStarStuff_Rank rank 4 None
+  FN1 ep 30 ArtifactPower_SenseStarStuff_Rank rank 5 None
+  FN1 ep 30 ArtifactPower_SenseStarStuff_Rank rank 6 None
+  FN1 ep 30 ArtifactPower_SenseStarStuff_Rank rank 7 None
+  FN1 ep 30 ArtifactPower_SenseStarStuff_Rank rank 8 None
+  FN1 ep 30 ArtifactPower_SenseStarStuff_Rank rank 9 None
+  FN1 ep 30 ArtifactPower_PersonalAtmo_Rank rank 0 None
+  FN1 ep 30 ArtifactPower_PersonalAtmo_Rank rank 1 None
+  FN1 ep 30 ArtifactPower_PersonalAtmo_Rank rank 2 None
+  FN1 ep 30 ArtifactPower_PersonalAtmo_Rank rank 3 None
+  FN1 ep 30 ArtifactPower_PersonalAtmo_Rank rank 4 None
+  FN1 ep 30 ArtifactPower_PersonalAtmo_Rank rank 5 None
+  FN1 ep 30 ArtifactPower_PersonalAtmo_Rank rank 6 None
+  FN1 ep 30 ArtifactPower_PersonalAtmo_Rank rank 7 None
+  FN1 ep 30 ArtifactPower_PersonalAtmo_Rank rank 8 None
+  FN1 ep 30 ArtifactPower_PersonalAtmo_Rank rank 9 None
+  FN1 ep 68 LC165_Starborn_Courtyard_CommandedActorLimitPerk rank 0 None
+  FN1 ep 36 ImmuneToPoison rank 0 None
+  FN1 ep 30 ArtifactPower_AlienReanim_Rank rank 0 None
+  FN1 ep 30 ArtifactPower_AlienReanim_Rank rank 1 None
+  FN1 ep 30 ArtifactPower_AlienReanim_Rank rank 2 None
+  FN1 ep 30 ArtifactPower_AlienReanim_Rank rank 3 None
+  FN1 ep 30 ArtifactPower_AlienReanim_Rank rank 4 None
+  FN1 ep 30 ArtifactPower_AlienReanim_Rank rank 5 None
+  FN1 ep 30 ArtifactPower_AlienReanim_Rank rank 6 None
+  FN1 ep 30 ArtifactPower_AlienReanim_Rank rank 7 None
+  FN1 ep 30 ArtifactPower_AlienReanim_Rank rank 8 None
+  FN1 ep 30 ArtifactPower_AlienReanim_Rank rank 9 None
+  FN1 ep 244 Skill_Scanning rank 0 None
+  FN1 ep 245 Skill_Scanning rank 0 None
+  FN1 ep 247 Skill_Scanning rank 1 None
+  FN1 ep 246 Skill_Scanning rank 1 None
+  FN1 ep 244 Skill_Scanning rank 1 None
+  FN1 ep 245 Skill_Scanning rank 1 None
+  FN1 ep 248 Skill_Scanning rank 2 None
+  FN1 ep 247 Skill_Scanning rank 2 None
+  FN1 ep 246 Skill_Scanning rank 2 None
+  FN1 ep 244 Skill_Scanning rank 2 None
+  FN1 ep 245 Skill_Scanning rank 2 None
+  FN1 ep 234 Skill_Scanning rank 3 None
+  FN1 ep 249 Skill_Scanning rank 3 None
+  FN1 ep 248 Skill_Scanning rank 3 None
+  FN1 ep 247 Skill_Scanning rank 3 None
+  FN1 ep 246 Skill_Scanning rank 3 None
+  FN1 ep 244 Skill_Scanning rank 3 None
+  FN1 ep 245 Skill_Scanning rank 3 None
+  FN1 ep 220 Skill_Stealth rank 0 None
+  FN1 ep 220 Skill_Stealth rank 1 None
+  FN1 ep 220 Skill_Stealth rank 2 None
+  FN1 ep 220 Skill_Stealth rank 3 None
+  FN1 ep 224 Skill_Stealth rank 3 None
+  FN1 ep 207 Skill_Theft rank 0 None
+  FN1 ep 207 Skill_Theft rank 1 None
+  FN1 ep 207 Skill_Theft rank 2 None
+  FN1 ep 207 Skill_Theft rank 3 None
+  FN1 ep 61 Skill_Theft rank 3 None
+  FN1 ep 173 ArtifactPower_Earthbound_Rank rank 0 None
+  FN1 ep 30 ArtifactPower_Earthbound_Rank rank 0 None
+  FN1 ep 173 ArtifactPower_Earthbound_Rank rank 1 None
+  FN1 ep 30 ArtifactPower_Earthbound_Rank rank 1 None
+  FN1 ep 173 ArtifactPower_Earthbound_Rank rank 2 None
+  FN1 ep 30 ArtifactPower_Earthbound_Rank rank 2 None
+  FN1 ep 173 ArtifactPower_Earthbound_Rank rank 3 None
+  FN1 ep 30 ArtifactPower_Earthbound_Rank rank 3 None
+  FN1 ep 173 ArtifactPower_Earthbound_Rank rank 4 None
+  FN1 ep 30 ArtifactPower_Earthbound_Rank rank 4 None
+  FN1 ep 173 ArtifactPower_Earthbound_Rank rank 5 None
+  FN1 ep 30 ArtifactPower_Earthbound_Rank rank 5 None
+  FN1 ep 173 ArtifactPower_Earthbound_Rank rank 6 None
+  FN1 ep 30 ArtifactPower_Earthbound_Rank rank 6 None
+  FN1 ep 173 ArtifactPower_Earthbound_Rank rank 7 None
+  FN1 ep 30 ArtifactPower_Earthbound_Rank rank 7 None
+  FN1 ep 173 ArtifactPower_Earthbound_Rank rank 8 None
+  FN1 ep 30 ArtifactPower_Earthbound_Rank rank 8 None
+  FN1 ep 173 ArtifactPower_Earthbound_Rank rank 9 None
+  FN1 ep 30 ArtifactPower_Earthbound_Rank rank 9 None
+  FN1 ep 22 UC01_PilotingPerk rank 0 None
+  FN1 ep 229 UC01_PilotingPerk rank 0 None
+  FN1 ep 180 ArtifactPower_ElementalBlast_Rank rank 0 None
+  FN1 ep 180 ArtifactPower_ElementalBlast_Rank rank 1 None
+  FN1 ep 180 ArtifactPower_ElementalBlast_Rank rank 2 None
+  FN1 ep 180 ArtifactPower_ElementalBlast_Rank rank 3 None
+  FN1 ep 180 ArtifactPower_ElementalBlast_Rank rank 4 None
+  FN1 ep 180 ArtifactPower_ElementalBlast_Rank rank 5 None
+  FN1 ep 180 ArtifactPower_ElementalBlast_Rank rank 6 None
+  FN1 ep 180 ArtifactPower_ElementalBlast_Rank rank 7 None
+  FN1 ep 180 ArtifactPower_ElementalBlast_Rank rank 8 None
+  FN1 ep 180 ArtifactPower_ElementalBlast_Rank rank 9 None
+  FN1 ep 29 ArtifactPower_ReactiveShield_Rank rank 0 None
+  FN1 ep 29 ArtifactPower_ReactiveShield_Rank rank 1 None
+  FN1 ep 29 ArtifactPower_ReactiveShield_Rank rank 2 None
+  FN1 ep 29 ArtifactPower_ReactiveShield_Rank rank 3 None
+  FN1 ep 29 ArtifactPower_ReactiveShield_Rank rank 4 None
+  FN1 ep 29 ArtifactPower_ReactiveShield_Rank rank 5 None
+  FN1 ep 29 ArtifactPower_ReactiveShield_Rank rank 6 None
+  FN1 ep 29 ArtifactPower_ReactiveShield_Rank rank 7 None
+  FN1 ep 29 ArtifactPower_ReactiveShield_Rank rank 8 None
+  FN1 ep 29 ArtifactPower_ReactiveShield_Rank rank 9 None
+  FN1 ep 133 Skill_Demolitions rank 0 None
+  FN1 ep 133 Skill_Demolitions rank 1 None
+  FN1 ep 133 Skill_Demolitions rank 2 None
+  FN1 ep 133 Skill_Demolitions rank 3 None
+  FN1 ep 241 Skill_Scavenging rank 3 None
+  FN1 ep 243 Perk_Clothing_Common rank 0 None
+  FN1 ep 224 MQ105_WalterStealth rank 0 None
+  FN1 ep 128 MQ105_WalterStealth rank 0 None
+  FN1 ep 36 ImmuneToCryo rank 0 None
+  FN1 ep 29 ArtifactPower_ParticleBeam_Rank rank 0 None
+  FN1 ep 29 ArtifactPower_ParticleBeam_Rank rank 1 None
+  FN1 ep 29 ArtifactPower_ParticleBeam_Rank rank 2 None
+  FN1 ep 29 ArtifactPower_ParticleBeam_Rank rank 3 None
+  FN1 ep 29 ArtifactPower_ParticleBeam_Rank rank 4 None
+  FN1 ep 29 ArtifactPower_ParticleBeam_Rank rank 5 None
+  FN1 ep 29 ArtifactPower_ParticleBeam_Rank rank 6 None
+  FN1 ep 29 ArtifactPower_ParticleBeam_Rank rank 7 None
+  FN1 ep 29 ArtifactPower_ParticleBeam_Rank rank 8 None
+  FN1 ep 29 ArtifactPower_ParticleBeam_Rank rank 9 None
+  FN1 ep 29 ArtifactPower_LifeForced_Rank rank 0 None
+  FN1 ep 29 ArtifactPower_LifeForced_Rank rank 1 None
+  FN1 ep 29 ArtifactPower_LifeForced_Rank rank 2 None
+  FN1 ep 29 ArtifactPower_LifeForced_Rank rank 3 None
+  FN1 ep 29 ArtifactPower_LifeForced_Rank rank 4 None
+  FN1 ep 29 ArtifactPower_LifeForced_Rank rank 5 None
+  FN1 ep 29 ArtifactPower_LifeForced_Rank rank 6 None
+  FN1 ep 29 ArtifactPower_LifeForced_Rank rank 7 None
+  FN1 ep 29 ArtifactPower_LifeForced_Rank rank 8 None
+  FN1 ep 29 ArtifactPower_LifeForced_Rank rank 9 None
+entries: 45 quest, 111 ability, 1915 entry-point
+entry points: {1: 24, 2: 29, 3: 8, 6: 1, 8: 32, 9: 2, 10: 14, 11: 2, 14: 9, 15: 14, 18: 26, 22: 5, 27: 5, 29: 79, 30: 129, 32: 1, 33: 14, 35: 293, 36: 85, 37: 13, 38: 69, 41: 13, 42: 5, 44: 5, 46: 2, 47: 2, 48: 2, 51: 99, 56: 3, 57: 36, 58: 23, 60: 27, 61: 1, 68: 1, 69: 1, 70: 1, 74: 1, 81: 1, 85: 4, 87: 5, 93: 74, 94: 33, 96: 4, 98: 4, 99: 20, 100: 6, 102: 4, 124: 8, 128: 2, 133: 4, 134: 19, 136: 2, 141: 14, 142: 4, 154: 5, 158: 6, 161: 20, 162: 66, 163: 6, 164: 40, 165: 1, 166: 12, 167: 5, 168: 3, 169: 5, 170: 12, 171: 13, 172: 1, 173: 10, 174: 1, 176: 14, 177: 17, 179: 1, 180: 40, 182: 20, 183: 2, 184: 26, 185: 40, 188: 4, 189: 42, 191: 24, 193: 23, 195: 1, 196: 4, 197: 3, 198: 3, 199: 3, 200: 2, 201: 8, 202: 1, 203: 2, 204: 1, 205: 1, 206: 11, 207: 4, 208: 4, 209: 3, 210: 2, 211: 2, 212: 1, 213: 7, 215: 1, 217: 3, 218: 4, 219: 3, 220: 4, 221: 1, 222: 5, 223: 4, 224: 14, 225: 4, 226: 4, 227: 1, 228: 1, 229: 3, 230: 2, 231: 3, 232: 2, 233: 4, 234: 1, 235: 8, 236: 1, 237: 3, 238: 3, 239: 3, 240: 2, 241: 1, 242: 4, 243: 2, 244: 4, 245: 4, 246: 3, 247: 3, 248: 2, 249: 1, 251: 1}
+functions: {1: 361, 2: 139, 3: 1122, 5: 10, 8: 6, 9: 9, 10: 144, 13: 69, 14: 43, 15: 1, 16: 11}
+(EPFT, decoded shape): {(1, "None"): 1622, (3, "None"): 6, (4, "None"): 9, (5, "None"): 144, (7, "None"): 1, (8, "None"): 122, (9, "None"): 11}
+(rank, priority): {(0, 0): 505, (0, 1): 26, (0, 2): 19, (0, 3): 16, (0, 4): 15, (0, 5): 21, (0, 6): 12, (0, 7): 7, (0, 8): 2, (0, 9): 11, (0, 10): 15, (0, 11): 2, (0, 12): 2, (0, 13): 2, (0, 14): 1, (0, 15): 1, (0, 19): 2, (0, 20): 7, (0, 21): 1, (0, 22): 3, (0, 23): 1, (0, 28): 1, (0, 30): 6, (0, 32): 1, (0, 33): 2, (0, 40): 3, (0, 41): 1, (0, 42): 1, (0, 43): 1, (0, 44): 1, (0, 50): 2, (0, 51): 1, (0, 52): 1, (0, 53): 1, (0, 55): 1, (0, 60): 3, (0, 62): 1, (0, 63): 1, (0, 70): 3, (0, 72): 1, (0, 73): 1, (0, 77): 1, (0, 80): 4, (0, 82): 1, (0, 83): 1, (0, 85): 1, (0, 86): 1, (0, 87): 1, (0, 88): 1, (0, 90): 3, (0, 91): 1, (0, 92): 2, (0, 93): 2, (0, 95): 1, (0, 97): 1, (0, 100): 6, (0, 101): 1, (0, 102): 1, (0, 103): 1, (0, 104): 1, (0, 105): 1, (0, 110): 2, (0, 111): 3, (0, 112): 1, (0, 113): 2, (0, 120): 2, (0, 121): 1, (0, 122): 1, (0, 123): 1, (0, 130): 2, (0, 131): 1, (0, 132): 1, (0, 133): 1, (0, 140): 2, (0, 141): 2, (0, 142): 2, (0, 143): 1, (0, 152): 1, (0, 153): 1, (0, 162): 1, (0, 163): 1, (0, 172): 1, (0, 173): 1, (0, 182): 1, (0, 183): 1, (0, 190): 1, (0, 192): 1, (0, 193): 1, (0, 200): 2, (0, 202): 1, (0, 203): 1, (0, 205): 1, (0, 210): 2, (0, 212): 1, (0, 213): 1, (0, 215): 1, (0, 220): 1, (0, 222): 2, (0, 223): 1, (0, 230): 1, (0, 232): 1, (0, 233): 1, (0, 255): 1, (1, 0): 241, (1, 1): 5, (1, 2): 8, (1, 4): 2, (1, 5): 2, (1, 8): 1, (1, 9): 10, (1, 10): 5, (1, 17): 2, (1, 18): 3, (1, 24): 1, (1, 26): 1, (2, 0): 250, (2, 1): 5, (2, 2): 8, (2, 3): 7, (2, 4): 2, (2, 5): 3, (2, 6): 2, (2, 7): 1, (2, 9): 10, (2, 10): 5, (2, 15): 3, (2, 16): 3, (2, 23): 1, (2, 24): 1, (3, 0): 280, (3, 1): 5, (3, 2): 10, (3, 3): 8, (3, 4): 17, (3, 5): 4, (3, 6): 1, (3, 7): 1, (3, 9): 10, (3, 10): 7, (3, 13): 2, (3, 14): 3, (3, 20): 2, (3, 21): 1, (3, 25): 1, (4, 0): 63, (4, 1): 6, (4, 2): 1, (4, 3): 2, (4, 4): 2, (4, 5): 1, (4, 6): 1, (4, 7): 1, (4, 9): 10, (4, 10): 4, (4, 11): 2, (4, 12): 3, (4, 17): 1, (4, 18): 1, (5, 0): 41, (5, 1): 2, (5, 10): 2, (5, 14): 1, (5, 15): 1, (6, 0): 44, (6, 1): 3, (6, 8): 1, (6, 10): 1, (6, 11): 1, (6, 12): 1, (7, 0): 44, (7, 1): 3, (7, 6): 1, (7, 8): 1, (7, 9): 1, (7, 10): 1, (8, 0): 44, (8, 1): 3, (8, 4): 1, (8, 5): 1, (8, 6): 1, (8, 10): 1, (9, 0): 44, (9, 1): 3, (9, 2): 2, (9, 3): 1, (9, 10): 1}
+condition tabs per entry point:
+  entry   1 tabs [0]: 15
+  entry   1 tabs [0, 1]: 2
+  entry   1 tabs [0, 1, 2]: 2
+  entry   1 tabs [1]: 5
+  entry   2 tabs [0]: 1
+  entry   2 tabs [0, 1]: 12
+  entry   2 tabs [1]: 16
+  entry   3 tabs []: 8
+  entry   6 tabs []: 1
+  entry   8 tabs []: 9
+  entry   8 tabs [0, 1]: 18
+  entry   8 tabs [1]: 5
+  entry   9 tabs [1]: 2
+  entry  10 tabs []: 14
+  entry  11 tabs []: 2
+  entry  14 tabs [0, 1]: 2
+  entry  14 tabs [1]: 7
+  entry  15 tabs []: 3
+  entry  15 tabs [0]: 11
+  entry  18 tabs []: 2
+  entry  18 tabs [0]: 1
+  entry  18 tabs [0, 1]: 10
+  entry  18 tabs [1]: 13
+  entry  22 tabs []: 3
+  entry  22 tabs [0, 2]: 1
+  entry  22 tabs [2]: 1
+  entry  27 tabs []: 5
+  entry  29 tabs [0, 1]: 1
+  entry  29 tabs [1]: 78
+  entry  30 tabs [0, 1]: 4
+  entry  30 tabs [1]: 125
+  entry  32 tabs []: 1
+  entry  33 tabs []: 2
+  entry  33 tabs [0]: 12
+  entry  35 tabs []: 9
+  entry  35 tabs [0]: 23
+  entry  35 tabs [0, 1]: 95
+  entry  35 tabs [0, 1, 2]: 5
+  entry  35 tabs [0, 2]: 2
+  entry  35 tabs [1]: 120
+  entry  35 tabs [1, 2]: 8
+  entry  35 tabs [2]: 31
+  entry  36 tabs []: 23
+  entry  36 tabs [0]: 17
+  entry  36 tabs [0, 1]: 11
+  entry  36 tabs [0, 1, 2]: 4
+  entry  36 tabs [0, 2]: 7
+  entry  36 tabs [1]: 16
+  entry  36 tabs [2]: 7
+  entry  37 tabs []: 3
+  entry  37 tabs [1]: 9
+  entry  37 tabs [2]: 1
+  entry  38 tabs [1]: 69
+  entry  41 tabs []: 1
+  entry  41 tabs [0, 1]: 2
+  entry  41 tabs [0, 1, 2]: 4
+  entry  41 tabs [1]: 6
+  entry  42 tabs [1]: 5
+  entry  44 tabs []: 2
+  entry  44 tabs [0, 1]: 2
+  entry  44 tabs [1]: 1
+  entry  46 tabs []: 2
+  entry  47 tabs []: 2
+  entry  48 tabs []: 2
+  entry  51 tabs []: 6
+  entry  51 tabs [0, 1]: 25
+  entry  51 tabs [0, 1, 2]: 55
+  entry  51 tabs [0, 2]: 7
+  entry  51 tabs [1]: 5
+  entry  51 tabs [2]: 1
+  entry  56 tabs []: 2
+  entry  56 tabs [0]: 1
+  entry  57 tabs []: 10
+  entry  57 tabs [0]: 26
+  entry  58 tabs []: 13
+  entry  58 tabs [0]: 10
+  entry  60 tabs []: 9
+  entry  60 tabs [0, 1]: 16
+  entry  60 tabs [1]: 2
+  entry  61 tabs [1, 2]: 1
+  entry  68 tabs []: 1
+  entry  69 tabs []: 1
+  entry  70 tabs [0]: 1
+  entry  74 tabs [1]: 1
+  entry  81 tabs [1]: 1
+  entry  85 tabs [0, 1]: 4
+  entry  87 tabs []: 1
+  entry  87 tabs [1]: 4
+  entry  93 tabs [0, 1]: 6
+  entry  93 tabs [0, 1, 2]: 5
+  entry  93 tabs [0, 2]: 3
+  entry  93 tabs [0, 2, 3]: 2
+  entry  93 tabs [1, 2]: 49
+  entry  93 tabs [1, 2, 3]: 8
+  entry  93 tabs [2]: 1
+  entry  94 tabs [0]: 1
+  entry  94 tabs [0, 1, 2, 3]: 4
+  entry  94 tabs [0, 1, 3]: 2
+  entry  94 tabs [0, 2]: 1
+  entry  94 tabs [0, 2, 3]: 4
+  entry  94 tabs [0, 3]: 12
+  entry  94 tabs [3]: 9
+  entry  96 tabs []: 2
+  entry  96 tabs [0]: 2
+  entry  98 tabs []: 4
+  entry  99 tabs []: 5
+  entry  99 tabs [1]: 15
+  entry 100 tabs []: 6
+  entry 102 tabs []: 4
+  entry 124 tabs []: 6
+  entry 124 tabs [0]: 2
+  entry 128 tabs []: 1
+  entry 128 tabs [0]: 1
+  entry 133 tabs []: 4
+  entry 134 tabs []: 5
+  entry 134 tabs [0]: 5
+  entry 134 tabs [0, 1]: 9
+  entry 136 tabs []: 2
+  entry 141 tabs [0]: 3
+  entry 141 tabs [0, 1]: 9
+  entry 141 tabs [1]: 2
+  entry 142 tabs []: 3
+  entry 142 tabs [0]: 1
+  entry 154 tabs [0, 1]: 5
+  entry 158 tabs []: 5
+  entry 158 tabs [0]: 1
+  entry 161 tabs []: 2
+  entry 161 tabs [1]: 18
+  entry 162 tabs [0, 1]: 60
+  entry 162 tabs [1]: 6
+  entry 163 tabs []: 6
+  entry 164 tabs [0, 1]: 40
+  entry 165 tabs [3]: 1
+  entry 166 tabs []: 1
+  entry 166 tabs [0]: 1
+  entry 166 tabs [0, 1]: 6
+  entry 166 tabs [1]: 4
+  entry 167 tabs [0, 1]: 5
+  entry 168 tabs []: 2
+  entry 168 tabs [0]: 1
+  entry 169 tabs []: 5
+  entry 170 tabs []: 11
+  entry 170 tabs [0]: 1
+  entry 171 tabs []: 13
+  entry 172 tabs []: 1
+  entry 173 tabs [0]: 10
+  entry 174 tabs []: 1
+  entry 176 tabs []: 12
+  entry 176 tabs [0]: 2
+  entry 177 tabs [0]: 17
+  entry 179 tabs [0]: 1
+  entry 180 tabs [1]: 40
+  entry 182 tabs [0]: 1
+  entry 182 tabs [0, 1]: 15
+  entry 182 tabs [1]: 4
+  entry 183 tabs [1]: 2
+  entry 184 tabs []: 5
+  entry 184 tabs [1]: 1
+  entry 184 tabs [2]: 20
+  entry 185 tabs [0, 1, 2]: 2
+  entry 185 tabs [1]: 2
+  entry 185 tabs [1, 2]: 26
+  entry 185 tabs [2]: 10
+  entry 188 tabs []: 4
+  entry 189 tabs [0, 1]: 10
+  entry 189 tabs [1]: 28
+  entry 189 tabs [1, 2]: 4
+  entry 191 tabs [1]: 24
+  entry 193 tabs []: 1
+  entry 193 tabs [1]: 22
+  entry 195 tabs []: 1
+  entry 196 tabs []: 4
+  entry 197 tabs []: 3
+  entry 198 tabs []: 3
+  entry 199 tabs []: 3
+  entry 200 tabs []: 2
+  entry 201 tabs []: 8
+  entry 202 tabs []: 1
+  entry 203 tabs []: 2
+  entry 204 tabs [1]: 1
+  entry 205 tabs [0, 1]: 1
+  entry 206 tabs [0, 1]: 6
+  entry 206 tabs [1]: 5
+  entry 207 tabs []: 4
+  entry 208 tabs []: 1
+  entry 208 tabs [1]: 3
+  entry 209 tabs []: 1
+  entry 209 tabs [1]: 2
+  entry 210 tabs []: 1
+  entry 210 tabs [1]: 1
+  entry 211 tabs []: 2
+  entry 212 tabs []: 1
+  entry 213 tabs []: 1
+  entry 213 tabs [0]: 6
+  entry 215 tabs []: 1
+  entry 217 tabs []: 3
+  entry 218 tabs [1]: 4
+  entry 219 tabs [1]: 3
+  entry 220 tabs []: 4
+  entry 221 tabs [0]: 1
+  entry 222 tabs []: 5
+  entry 223 tabs [0]: 4
+  entry 224 tabs []: 3
+  entry 224 tabs [0]: 11
+  entry 225 tabs []: 4
+  entry 226 tabs []: 4
+  entry 227 tabs []: 1
+  entry 228 tabs [1]: 1
+  entry 229 tabs []: 3
+  entry 230 tabs []: 2
+  entry 231 tabs []: 3
+  entry 232 tabs []: 2
+  entry 233 tabs []: 4
+  entry 234 tabs []: 1
+  entry 235 tabs []: 8
+  entry 236 tabs []: 1
+  entry 237 tabs []: 3
+  entry 238 tabs []: 3
+  entry 239 tabs []: 3
+  entry 240 tabs []: 1
+  entry 240 tabs [1]: 1
+  entry 241 tabs []: 1
+  entry 242 tabs []: 4
+  entry 243 tabs [0, 1]: 1
+  entry 243 tabs [1]: 1
+  entry 244 tabs []: 4
+  entry 245 tabs []: 4
+  entry 246 tabs []: 3
+  entry 247 tabs []: 3
+  entry 248 tabs []: 2
+  entry 249 tabs []: 1
+  entry 251 tabs []: 1
+mismatches: 0
+undecoded (Starfield EPFD, not a mismatch): 1906
+fragments: 25, matching an entry's index: 25

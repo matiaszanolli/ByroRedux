@@ -332,6 +332,30 @@ no holstered state yet. On Skyrim the player is "limited to walking" (UESP
 and FO4 / Starfield's effects are not modelled. Live (FNV Goodsprings): 21
 chainsaws put the player at 420 of 200, and they moved slower afterwards.
 
+The **Ability body** (PERK-BODY-001 / PERK-BODY-002) is derived from the actor's
+held `Perks` rather than stored in `SpellList`. Whenever `Perks` changes or a
+save loads, the engine reconciles each held perk's Ability entries through
+`magic::add_spell` / `remove_spell`: while the actor holds a perk at the rank
+an Ability entry is authored for, the entry's spell is in the actor's spell
+list with its constant-spell value changes applied to `ActorValues`; when the
+perk is removed, the spell leaves too. Both `SpellList` and `ActorValues` are
+saved, so a round trip finds the spell already present and applies nothing
+twice (`magic::add_spell` is idempotent). This follows the `RaceSpells`
+precedent (re-derived at spawn, not saved). Q7 decided this over writing the
+spell into `SpellList` once at acquisition, because a path that removes a perk
+and forgets the spell would otherwise leave it on the actor, contrary to the
+CK ("Spells and Abilities added in this way will be removed when the Perk is
+removed"). While no vanilla Skyrim perk has `num_ranks` above 1 and every
+`Skyrim.esm` Ability entry is authored at rank 0 (PERK-BODY-001, verified by
+`perk_body_census`), FO3/FNV author Ability entries at ranks 0/1/2, so an
+actor holding rank `N` gets only the `rank == N - 1` entries (one entry per
+rank, per the shared rule and the CK/GECK "Rank: not used" / "not specified
+multiple times" guidance). PERK-BODY-003 (Quest body) is covered under
+entry-point composition: acquiring the entry's rank starts the quest and sets
+its stage, and the entry's tabs are honoured fail-closed even though no
+vanilla Quest entry has a condition tab (PERK-BODY-003, verified by
+`perk_body_census`).
+
 The record layout and the composition rules are pinned to xEdit's
 `wbDefinitionsFNV` / `wbDefinitionsTES5` and checked against the vanilla masters
 (`cargo run --release -p byroredux-plugin --example perk_entry_census -- <ESM>`,

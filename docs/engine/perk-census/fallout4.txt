@@ -1,0 +1,893 @@
+=== /mnt/data/SteamLibrary/steamapps/common/Fallout 4/Data/Fallout4.esm (Fallout4): 538 PERK
+  multi-rank HC_AdrenalinePerk (00000811) num_ranks 10:
+    rank 0 prio 0 EntryPoint { entry_point_index: 35, function: 3, tab_count: 3, param_type: 1, function_data: Float(1.05), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(0), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 1 prio 0 EntryPoint { entry_point_index: 35, function: 3, tab_count: 3, param_type: 1, function_data: Float(1.1), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(1), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 2 prio 0 EntryPoint { entry_point_index: 35, function: 3, tab_count: 3, param_type: 1, function_data: Float(1.15), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(2), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 3 prio 0 EntryPoint { entry_point_index: 35, function: 3, tab_count: 3, param_type: 1, function_data: Float(1.2), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(3), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 4 prio 0 EntryPoint { entry_point_index: 35, function: 3, tab_count: 3, param_type: 1, function_data: Float(1.25), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(4), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 5 prio 0 EntryPoint { entry_point_index: 35, function: 3, tab_count: 3, param_type: 1, function_data: Float(1.3), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(5), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 6 prio 0 EntryPoint { entry_point_index: 35, function: 3, tab_count: 3, param_type: 1, function_data: Float(1.35), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(6), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 7 prio 0 EntryPoint { entry_point_index: 35, function: 3, tab_count: 3, param_type: 1, function_data: Float(1.4), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(7), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 8 prio 0 EntryPoint { entry_point_index: 35, function: 3, tab_count: 3, param_type: 1, function_data: Float(1.45), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(8), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 9 prio 0 EntryPoint { entry_point_index: 35, function: 3, tab_count: 3, param_type: 1, function_data: Float(1.5), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(9), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+  multi-rank PerkMagUSCovertOperations (0008E3A4) num_ranks 10:
+    rank 0 prio 20 EntryPoint { entry_point_index: 48, function: 3, tab_count: 2, param_type: 1, function_data: Float(0.96), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(0), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 1 prio 18 EntryPoint { entry_point_index: 48, function: 3, tab_count: 2, param_type: 1, function_data: Float(0.92), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(1), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 2 prio 16 EntryPoint { entry_point_index: 48, function: 3, tab_count: 2, param_type: 1, function_data: Float(0.88), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(2), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 3 prio 14 EntryPoint { entry_point_index: 48, function: 3, tab_count: 2, param_type: 1, function_data: Float(0.84), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(3), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 4 prio 12 EntryPoint { entry_point_index: 48, function: 3, tab_count: 2, param_type: 1, function_data: Float(0.8), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(4), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 5 prio 10 EntryPoint { entry_point_index: 48, function: 3, tab_count: 2, param_type: 1, function_data: Float(0.76), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(5), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 6 prio 8 EntryPoint { entry_point_index: 48, function: 3, tab_count: 2, param_type: 1, function_data: Float(0.72), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(6), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 7 prio 6 EntryPoint { entry_point_index: 48, function: 3, tab_count: 2, param_type: 1, function_data: Float(0.68), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(7), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 8 prio 4 EntryPoint { entry_point_index: 48, function: 3, tab_count: 2, param_type: 1, function_data: Float(0.64), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(8), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 9 prio 2 EntryPoint { entry_point_index: 48, function: 3, tab_count: 2, param_type: 1, function_data: Float(0.6), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(9), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+  multi-rank PerkMagMassSurgicalJournal (0008E3A5) num_ranks 9:
+    rank 0 prio 20 EntryPoint { entry_point_index: 115, function: 3, tab_count: 3, param_type: 1, function_data: Float(1.02), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(0), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 1 prio 18 EntryPoint { entry_point_index: 115, function: 3, tab_count: 3, param_type: 1, function_data: Float(1.04), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(1), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 2 prio 16 EntryPoint { entry_point_index: 115, function: 3, tab_count: 3, param_type: 1, function_data: Float(1.06), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(2), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 3 prio 14 EntryPoint { entry_point_index: 115, function: 3, tab_count: 3, param_type: 1, function_data: Float(1.08), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(3), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 4 prio 12 EntryPoint { entry_point_index: 115, function: 3, tab_count: 3, param_type: 1, function_data: Float(1.1), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(4), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 5 prio 10 EntryPoint { entry_point_index: 115, function: 3, tab_count: 3, param_type: 1, function_data: Float(1.12), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(5), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 6 prio 8 EntryPoint { entry_point_index: 115, function: 3, tab_count: 3, param_type: 1, function_data: Float(1.14), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(6), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 7 prio 6 EntryPoint { entry_point_index: 115, function: 3, tab_count: 3, param_type: 1, function_data: Float(1.16), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(7), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 8 prio 4 EntryPoint { entry_point_index: 115, function: 3, tab_count: 3, param_type: 1, function_data: Float(1.18), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(8), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+  multi-rank PerkMagGrognakTheBarbarian (0008E3A6) num_ranks 10:
+    rank 0 prio 20 EntryPoint { entry_point_index: 2, function: 2, tab_count: 3, param_type: 1, function_data: Float(0.05), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(10), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 1 prio 18 EntryPoint { entry_point_index: 2, function: 2, tab_count: 3, param_type: 1, function_data: Float(0.1), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(11), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 2 prio 16 EntryPoint { entry_point_index: 2, function: 2, tab_count: 3, param_type: 1, function_data: Float(0.15), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(12), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 3 prio 14 EntryPoint { entry_point_index: 2, function: 2, tab_count: 3, param_type: 1, function_data: Float(0.2), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(13), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 4 prio 12 EntryPoint { entry_point_index: 2, function: 2, tab_count: 3, param_type: 1, function_data: Float(0.25), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(14), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 5 prio 10 EntryPoint { entry_point_index: 2, function: 2, tab_count: 3, param_type: 1, function_data: Float(0.3), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(15), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 6 prio 8 EntryPoint { entry_point_index: 2, function: 2, tab_count: 3, param_type: 1, function_data: Float(0.35), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(16), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 7 prio 6 EntryPoint { entry_point_index: 2, function: 2, tab_count: 3, param_type: 1, function_data: Float(0.4), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(17), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 8 prio 4 EntryPoint { entry_point_index: 2, function: 2, tab_count: 3, param_type: 1, function_data: Float(0.45), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(18), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 9 prio 2 EntryPoint { entry_point_index: 2, function: 2, tab_count: 3, param_type: 1, function_data: Float(0.5), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(19), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+  multi-rank PerkMagJunktownJerkyVendor (000913C1) num_ranks 8:
+    rank 0 prio 20 EntryPoint { entry_point_index: 8, function: 3, tab_count: 2, param_type: 1, function_data: Float(0.97), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(0), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 1 prio 18 EntryPoint { entry_point_index: 8, function: 3, tab_count: 2, param_type: 1, function_data: Float(0.94), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(2), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 2 prio 16 EntryPoint { entry_point_index: 8, function: 3, tab_count: 2, param_type: 1, function_data: Float(0.91), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(4), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 3 prio 14 EntryPoint { entry_point_index: 8, function: 3, tab_count: 2, param_type: 1, function_data: Float(0.88), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(6), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 4 prio 12 EntryPoint { entry_point_index: 8, function: 3, tab_count: 2, param_type: 1, function_data: Float(0.85), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(8), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 5 prio 10 EntryPoint { entry_point_index: 8, function: 3, tab_count: 2, param_type: 1, function_data: Float(0.82), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(10), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 6 prio 8 EntryPoint { entry_point_index: 8, function: 3, tab_count: 2, param_type: 1, function_data: Float(0.79), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(12), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 7 prio 6 EntryPoint { entry_point_index: 8, function: 3, tab_count: 2, param_type: 1, function_data: Float(0.76), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(14), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+  multi-rank PerkMagTumblersToday (000913C2) num_ranks 5:
+    rank 0 prio 20 EntryPoint { entry_point_index: 91, function: 3, tab_count: 2, param_type: 1, function_data: Float(1.02), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(0), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 0 prio 19 EntryPoint { entry_point_index: 59, function: 3, tab_count: 2, param_type: 1, function_data: Float(1.02), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(1), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 1 prio 18 EntryPoint { entry_point_index: 91, function: 3, tab_count: 2, param_type: 1, function_data: Float(1.04), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(2), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 1 prio 17 EntryPoint { entry_point_index: 59, function: 3, tab_count: 2, param_type: 1, function_data: Float(1.04), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(3), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 2 prio 16 EntryPoint { entry_point_index: 91, function: 3, tab_count: 2, param_type: 1, function_data: Float(1.06), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(4), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 2 prio 15 EntryPoint { entry_point_index: 59, function: 3, tab_count: 2, param_type: 1, function_data: Float(1.06), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(5), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 3 prio 14 EntryPoint { entry_point_index: 91, function: 3, tab_count: 2, param_type: 1, function_data: Float(1.08), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(6), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 3 prio 13 EntryPoint { entry_point_index: 59, function: 3, tab_count: 2, param_type: 1, function_data: Float(1.08), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(7), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 4 prio 12 EntryPoint { entry_point_index: 91, function: 3, tab_count: 2, param_type: 1, function_data: Float(1.1), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(8), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+    rank 4 prio 11 EntryPoint { entry_point_index: 59, function: 3, tab_count: 2, param_type: 1, function_data: Float(1.1), formatter: [], extra_flags: [], details: PerkEntryDetails { entry_id: Some(9), run_immediately: false, replace_default: false, fragment_index: None, button_label: "", script: None } }
+  prio 130 HC_DamageMultPerk ep 36 fn 13 AvifMult { avif: 2122, mult: 1.0 }
+  prio 110 HC_DamageMultPerk ep 113 fn 13 AvifMult { avif: 2122, mult: 1.0 }
+  prio  30 HC_DamageMultPerk ep 35 fn 13 AvifMult { avif: 2121, mult: 1.0 }
+  prio  10 HC_DamageMultPerk ep 112 fn 13 AvifMult { avif: 2121, mult: 1.0 }
+  prio   1 Medic03 ep 29 fn 2 Float(10.0)
+  prio   1 Medic02 ep 29 fn 2 Float(6.0)
+  prio   5 ModLegendaryWeaponsDamageNightPerk ep 35 fn 3 Float(2.0)
+  prio   4 ModLegendaryWeaponsDamageNightPerk ep 35 fn 3 Float(1.5)
+  prio   3 ModLegendaryWeaponsDamageNightPerk ep 35 fn 3 Float(0.66)
+  prio   2 ModLegendaryWeaponsDamageNightPerk ep 35 fn 3 Float(0.33)
+  prio   1 ModLegendaryWeaponsDamageNightPerk ep 35 fn 3 Float(0.66)
+  prio  20 PerkMagGunsAndBullets ep 2 fn 2 Float(0.05)
+  prio  18 PerkMagGunsAndBullets ep 2 fn 2 Float(0.1)
+  prio  16 PerkMagGunsAndBullets ep 2 fn 2 Float(0.15)
+  prio  14 PerkMagGunsAndBullets ep 2 fn 2 Float(0.2)
+  prio  12 PerkMagGunsAndBullets ep 2 fn 2 Float(0.25)
+  prio  10 PerkMagGunsAndBullets ep 2 fn 2 Float(0.3)
+  prio   8 PerkMagGunsAndBullets ep 2 fn 2 Float(0.35)
+  prio   6 PerkMagGunsAndBullets ep 2 fn 2 Float(0.4)
+  prio   4 PerkMagGunsAndBullets ep 2 fn 2 Float(0.45)
+  prio   2 PerkMagGunsAndBullets ep 2 fn 2 Float(0.5)
+  prio 100 HC_DiseaseWeaknessPerk ep 36 fn 3 Float(1.2)
+  prio  50 HC_DiseaseWeaknessPerk ep 124 fn 3 Float(1.2)
+  prio  26 AddictionManager ep 11 fn 5 AvifMult { avif: 2386933, mult: 0.01 }
+  prio  24 AddictionManager ep 11 fn 5 AvifMult { avif: 2386942, mult: 0.01 }
+  prio  22 AddictionManager ep 11 fn 5 AvifMult { avif: 2384223, mult: 0.01 }
+  prio  20 AddictionManager ep 11 fn 5 AvifMult { avif: 2384219, mult: 0.01 }
+  prio  18 AddictionManager ep 11 fn 5 AvifMult { avif: 2383621, mult: 0.01 }
+  prio  16 AddictionManager ep 11 fn 5 AvifMult { avif: 2383612, mult: 0.01 }
+  prio  14 AddictionManager ep 11 fn 5 AvifMult { avif: 2383618, mult: 0.01 }
+  prio  12 AddictionManager ep 11 fn 5 AvifMult { avif: 2383615, mult: 0.01 }
+  prio  10 AddictionManager ep 11 fn 5 AvifMult { avif: 2383625, mult: 0.01 }
+  prio   8 AddictionManager ep 11 fn 5 AvifMult { avif: 2383610, mult: 0.01 }
+  prio   6 AddictionManager ep 11 fn 5 AvifMult { avif: 2382009, mult: 0.01 }
+  prio   5 AddictionManager ep 11 fn 5 AvifMult { avif: 2383603, mult: 0.01 }
+  prio   4 AddictionManager ep 11 fn 5 AvifMult { avif: 2383608, mult: 0.01 }
+  prio   3 AddictionManager ep 11 fn 3 Float(0.0)
+  prio   2 AddictionManager ep 11 fn 3 Float(0.0)
+  prio   1 AddictionManager ep 11 fn 5 AvifMult { avif: 2383601, mult: 0.01 }
+  prio   1 GrimReaperSprint03 ep 139 fn 1 Float(1.0)
+  prio  95 ModLegendaryWeaponsDamageInverseHealthPerk ep 35 fn 3 Float(1.95)
+  prio  90 ModLegendaryWeaponsDamageInverseHealthPerk ep 35 fn 3 Float(1.9)
+  prio  85 ModLegendaryWeaponsDamageInverseHealthPerk ep 35 fn 3 Float(1.85)
+  prio  80 ModLegendaryWeaponsDamageInverseHealthPerk ep 35 fn 3 Float(1.8)
+  prio  75 ModLegendaryWeaponsDamageInverseHealthPerk ep 35 fn 3 Float(1.75)
+  prio  70 ModLegendaryWeaponsDamageInverseHealthPerk ep 35 fn 3 Float(1.7)
+  prio  65 ModLegendaryWeaponsDamageInverseHealthPerk ep 35 fn 3 Float(1.65)
+  prio  60 ModLegendaryWeaponsDamageInverseHealthPerk ep 35 fn 3 Float(1.6)
+  prio  55 ModLegendaryWeaponsDamageInverseHealthPerk ep 35 fn 3 Float(1.55)
+  prio  50 ModLegendaryWeaponsDamageInverseHealthPerk ep 35 fn 3 Float(1.5)
+  prio  45 ModLegendaryWeaponsDamageInverseHealthPerk ep 35 fn 3 Float(1.45)
+  prio  40 ModLegendaryWeaponsDamageInverseHealthPerk ep 35 fn 3 Float(1.4)
+  prio  35 ModLegendaryWeaponsDamageInverseHealthPerk ep 35 fn 3 Float(1.35)
+  prio  30 ModLegendaryWeaponsDamageInverseHealthPerk ep 35 fn 3 Float(1.3)
+  prio  25 ModLegendaryWeaponsDamageInverseHealthPerk ep 35 fn 3 Float(1.25)
+  prio  20 ModLegendaryWeaponsDamageInverseHealthPerk ep 35 fn 3 Float(1.2)
+  prio  15 ModLegendaryWeaponsDamageInverseHealthPerk ep 35 fn 3 Float(1.15)
+  prio  10 ModLegendaryWeaponsDamageInverseHealthPerk ep 35 fn 3 Float(1.1)
+  prio   5 ModLegendaryWeaponsDamageInverseHealthPerk ep 35 fn 3 Float(1.05)
+  prio  11 IdiotSavant02 ep 22 fn 3 Float(5.0)
+  prio  10 IdiotSavant02 ep 22 fn 3 Float(5.0)
+  prio   9 IdiotSavant02 ep 22 fn 3 Float(5.0)
+  prio   8 IdiotSavant02 ep 22 fn 3 Float(5.0)
+  prio   7 IdiotSavant02 ep 22 fn 3 Float(5.0)
+  prio   6 IdiotSavant02 ep 22 fn 3 Float(5.0)
+  prio   5 IdiotSavant02 ep 22 fn 3 Float(5.0)
+  prio   4 IdiotSavant02 ep 22 fn 3 Float(5.0)
+  prio   3 IdiotSavant02 ep 22 fn 3 Float(5.0)
+  prio   2 IdiotSavant02 ep 22 fn 3 Float(5.0)
+  prio   1 IdiotSavant02 ep 22 fn 3 Float(5.0)
+  prio   9 crDeathclaw_rage_perk ep 35 fn 3 Float(1.25)
+  prio   7 crDeathclaw_rage_perk ep 35 fn 3 Float(1.5)
+  prio   5 crDeathclaw_rage_perk ep 35 fn 3 Float(2.0)
+  prio   3 crDeathclaw_rage_perk ep 35 fn 3 Float(2.5)
+  prio   1 crDeathclaw_rage_perk ep 35 fn 3 Float(3.0)
+  prio   1 Ninja01 ep 18 fn 2 Float(0.5)
+  prio  50 CIS_PlayerActivateEventSender_Perk ep 14 fn 9 None
+  prio  40 CIS_PlayerActivateEventSender_Perk ep 14 fn 9 None
+  prio  10 Ricochet02 ep 44 fn 1 Float(0.0)
+  prio   8 Ricochet02 ep 44 fn 1 Float(0.02)
+  prio   5 Ricochet02 ep 44 fn 1 Float(0.07)
+  prio   3 Ricochet02 ep 44 fn 1 Float(0.02)
+  prio   1 Ricochet02 ep 44 fn 1 Float(0.0)
+  prio   3 Blitz02 ep 151 fn 3 Float(3.0)
+  prio   2 Blitz02 ep 153 fn 3 Float(0.25)
+  prio   1 Blitz02 ep 152 fn 3 Float(3.0)
+  prio  20 PerkMagTumblersToday ep 91 fn 3 Float(1.02)
+  prio  19 PerkMagTumblersToday ep 59 fn 3 Float(1.02)
+  prio  18 PerkMagTumblersToday ep 91 fn 3 Float(1.04)
+  prio  17 PerkMagTumblersToday ep 59 fn 3 Float(1.04)
+  prio  16 PerkMagTumblersToday ep 91 fn 3 Float(1.06)
+  prio  15 PerkMagTumblersToday ep 59 fn 3 Float(1.06)
+  prio  14 PerkMagTumblersToday ep 91 fn 3 Float(1.08)
+  prio  13 PerkMagTumblersToday ep 59 fn 3 Float(1.08)
+  prio  12 PerkMagTumblersToday ep 91 fn 3 Float(1.1)
+  prio  11 PerkMagTumblersToday ep 59 fn 3 Float(1.1)
+  prio   4 MS09LorenzoPerk ep 36 fn 3 Float(0.2)
+  prio   3 MS09LorenzoPerk ep 4 fn 3 Float(0.2)
+  prio   2 MS09LorenzoPerk ep 36 fn 3 Float(0.6)
+  prio   1 MS09LorenzoPerk ep 4 fn 3 Float(0.6)
+  prio   4 HeavyGunner04 ep 51 fn 10 FormId(1913814)
+  prio   3 HeavyGunner04 ep 51 fn 10 FormId(1913814)
+  prio   2 HeavyGunner04 ep 99 fn 3 Float(1.8)
+  prio   1 HeavyGunner04 ep 35 fn 3 Float(1.8)
+  prio  10 Ricochet01 ep 45 fn 3 Float(9999.0)
+  prio   9 Ricochet01 ep 44 fn 1 Float(0.0)
+  prio   8 Ricochet01 ep 44 fn 1 Float(0.01)
+  prio   6 Ricochet01 ep 44 fn 1 Float(0.05)
+  prio   4 Ricochet01 ep 44 fn 1 Float(0.01)
+  prio   2 Ricochet01 ep 44 fn 1 Float(0.0)
+  prio  20 PerkMagMassSurgicalJournal ep 115 fn 3 Float(1.02)
+  prio  18 PerkMagMassSurgicalJournal ep 115 fn 3 Float(1.04)
+  prio  16 PerkMagMassSurgicalJournal ep 115 fn 3 Float(1.06)
+  prio  14 PerkMagMassSurgicalJournal ep 115 fn 3 Float(1.08)
+  prio  12 PerkMagMassSurgicalJournal ep 115 fn 3 Float(1.1)
+  prio  10 PerkMagMassSurgicalJournal ep 115 fn 3 Float(1.12)
+  prio   8 PerkMagMassSurgicalJournal ep 115 fn 3 Float(1.14)
+  prio   6 PerkMagMassSurgicalJournal ep 115 fn 3 Float(1.16)
+  prio   4 PerkMagMassSurgicalJournal ep 115 fn 3 Float(1.18)
+  prio  10 HC_SustenanceEffectsTurnOffFood ep 42 fn 1 Float(0.0)
+  prio   4 PerkBobbleheadMedicine ep 29 fn 2 Float(0.6)
+  prio   3 PerkBobbleheadMedicine ep 29 fn 2 Float(0.8)
+  prio   2 PerkBobbleheadMedicine ep 29 fn 2 Float(1.2)
+  prio   1 PerkBobbleheadMedicine ep 29 fn 2 Float(1.6)
+  prio   3 MisterSandman01 ep 35 fn 2 Float(9999.0)
+  prio   2 MisterSandman01 ep 29 fn 2 Float(9999.0)
+  prio   1 MisterSandman01 ep 14 fn 9 None
+  prio  20 PerkMagUnstoppables ep 36 fn 1 Float(0.0)
+  prio  18 PerkMagUnstoppables ep 36 fn 1 Float(0.0)
+  prio  16 PerkMagUnstoppables ep 36 fn 1 Float(0.0)
+  prio  14 PerkMagUnstoppables ep 36 fn 1 Float(0.0)
+  prio  12 PerkMagUnstoppables ep 36 fn 1 Float(0.0)
+  prio  10 IdiotSavant03 ep 22 fn 3 Float(1.0)
+  prio   9 IdiotSavant03 ep 22 fn 3 Float(1.0)
+  prio   8 IdiotSavant03 ep 22 fn 3 Float(1.0)
+  prio   7 IdiotSavant03 ep 22 fn 3 Float(1.0)
+  prio   6 IdiotSavant03 ep 22 fn 3 Float(1.0)
+  prio   5 IdiotSavant03 ep 22 fn 3 Float(1.0)
+  prio   4 IdiotSavant03 ep 22 fn 3 Float(1.0)
+  prio   3 IdiotSavant03 ep 22 fn 3 Float(1.0)
+  prio   2 IdiotSavant03 ep 22 fn 3 Float(1.0)
+  prio   1 IdiotSavant03 ep 22 fn 3 Float(1.0)
+  prio  11 IdiotSavant01 ep 22 fn 3 Float(3.0)
+  prio  10 IdiotSavant01 ep 22 fn 3 Float(3.0)
+  prio   9 IdiotSavant01 ep 22 fn 3 Float(3.0)
+  prio   8 IdiotSavant01 ep 22 fn 3 Float(3.0)
+  prio   7 IdiotSavant01 ep 22 fn 3 Float(3.0)
+  prio   6 IdiotSavant01 ep 22 fn 3 Float(3.0)
+  prio   5 IdiotSavant01 ep 22 fn 3 Float(3.0)
+  prio   4 IdiotSavant01 ep 22 fn 3 Float(3.0)
+  prio   3 IdiotSavant01 ep 22 fn 3 Float(3.0)
+  prio   2 IdiotSavant01 ep 22 fn 3 Float(3.0)
+  prio   1 IdiotSavant01 ep 22 fn 3 Float(3.0)
+  prio  20 PerkMagJunktownJerkyVendor ep 8 fn 3 Float(0.97)
+  prio  18 PerkMagJunktownJerkyVendor ep 8 fn 3 Float(0.94)
+  prio  16 PerkMagJunktownJerkyVendor ep 8 fn 3 Float(0.91)
+  prio  14 PerkMagJunktownJerkyVendor ep 8 fn 3 Float(0.88)
+  prio  12 PerkMagJunktownJerkyVendor ep 8 fn 3 Float(0.85)
+  prio  10 PerkMagJunktownJerkyVendor ep 8 fn 3 Float(0.82)
+  prio   8 PerkMagJunktownJerkyVendor ep 8 fn 3 Float(0.79)
+  prio   6 PerkMagJunktownJerkyVendor ep 8 fn 3 Float(0.76)
+  prio  20 PerkMagGrognakTheBarbarian ep 2 fn 2 Float(0.05)
+  prio  18 PerkMagGrognakTheBarbarian ep 2 fn 2 Float(0.1)
+  prio  16 PerkMagGrognakTheBarbarian ep 2 fn 2 Float(0.15)
+  prio  14 PerkMagGrognakTheBarbarian ep 2 fn 2 Float(0.2)
+  prio  12 PerkMagGrognakTheBarbarian ep 2 fn 2 Float(0.25)
+  prio  10 PerkMagGrognakTheBarbarian ep 2 fn 2 Float(0.3)
+  prio   8 PerkMagGrognakTheBarbarian ep 2 fn 2 Float(0.35)
+  prio   6 PerkMagGrognakTheBarbarian ep 2 fn 2 Float(0.4)
+  prio   4 PerkMagGrognakTheBarbarian ep 2 fn 2 Float(0.45)
+  prio   2 PerkMagGrognakTheBarbarian ep 2 fn 2 Float(0.5)
+  prio   4 Medic04 ep 30 fn 2 Float(-2.0)
+  prio   3 Medic04 ep 29 fn 2 Float(27.34)
+  prio   2 Medic04 ep 29 fn 2 Float(273.34)
+  prio   1 Medic01 ep 29 fn 2 Float(2.0)
+  prio  80 VRWorkshopShared_ModWeaponNerfPerk ep 35 fn 2 Float(-1000.0)
+  prio  20 PerkMagUSCovertOperations ep 48 fn 3 Float(0.96)
+  prio  18 PerkMagUSCovertOperations ep 48 fn 3 Float(0.92)
+  prio  16 PerkMagUSCovertOperations ep 48 fn 3 Float(0.88)
+  prio  14 PerkMagUSCovertOperations ep 48 fn 3 Float(0.84)
+  prio  12 PerkMagUSCovertOperations ep 48 fn 3 Float(0.8)
+  prio  10 PerkMagUSCovertOperations ep 48 fn 3 Float(0.76)
+  prio   8 PerkMagUSCovertOperations ep 48 fn 3 Float(0.72)
+  prio   6 PerkMagUSCovertOperations ep 48 fn 3 Float(0.68)
+  prio   4 PerkMagUSCovertOperations ep 48 fn 3 Float(0.64)
+  prio   2 PerkMagUSCovertOperations ep 48 fn 3 Float(0.6)
+  prio 150 ModLegendaryCommonPerk ep 123 fn 3 Float(1.33)
+  prio 140 ModLegendaryCommonPerk ep 36 fn 14 AvifMult { avif: 2054117, mult: -0.01 }
+  prio 130 ModLegendaryCommonPerk ep 36 fn 14 AvifMult { avif: 2054046, mult: -0.01 }
+  prio 120 ModLegendaryCommonPerk ep 59 fn 14 AvifMult { avif: 2047147, mult: 1.0 }
+  prio 110 ModLegendaryCommonPerk ep 58 fn 14 AvifMult { avif: 2039288, mult: -0.01 }
+  prio 105 ModLegendaryCommonPerk ep 36 fn 14 AvifMult { avif: 2039286, mult: -0.01 }
+  prio 104 ModLegendaryCommonPerk ep 36 fn 14 AvifMult { avif: 2064870, mult: -0.01 }
+  prio 103 ModLegendaryCommonPerk ep 36 fn 14 AvifMult { avif: 2039282, mult: -0.01 }
+  prio 102 ModLegendaryCommonPerk ep 36 fn 14 AvifMult { avif: 2039280, mult: -0.01 }
+  prio 101 ModLegendaryCommonPerk ep 36 fn 14 AvifMult { avif: 2064869, mult: -0.01 }
+  prio 100 ModLegendaryCommonPerk ep 36 fn 14 AvifMult { avif: 2039276, mult: -0.01 }
+  prio  90 ModLegendaryCommonPerk ep 79 fn 14 AvifMult { avif: 2039139, mult: -0.01 }
+  prio  82 ModLegendaryCommonPerk ep 130 fn 3 Float(0.0)
+  prio  81 ModLegendaryCommonPerk ep 115 fn 3 Float(0.0)
+  prio  80 ModLegendaryCommonPerk ep 35 fn 3 Float(0.0)
+  prio  71 ModLegendaryCommonPerk ep 79 fn 3 Float(2.0)
+  prio  70 ModLegendaryCommonPerk ep 123 fn 3 Float(2.0)
+  prio  60 ModLegendaryCommonPerk ep 35 fn 3 Float(2.0)
+  prio  56 ModLegendaryCommonPerk ep 35 fn 3 Float(0.25)
+  prio  55 ModLegendaryCommonPerk ep 35 fn 3 Float(0.5)
+  prio  54 ModLegendaryCommonPerk ep 35 fn 3 Float(1.0)
+  prio  53 ModLegendaryCommonPerk ep 35 fn 3 Float(1.25)
+  prio  52 ModLegendaryCommonPerk ep 35 fn 3 Float(1.5)
+  prio  51 ModLegendaryCommonPerk ep 35 fn 3 Float(1.75)
+  prio  50 ModLegendaryCommonPerk ep 35 fn 3 Float(2.0)
+  prio  40 ModLegendaryCommonPerk ep 35 fn 14 AvifMult { avif: 2028675, mult: 0.15 }
+  prio  30 ModLegendaryCommonPerk ep 35 fn 14 AvifMult { avif: 2013592, mult: 0.15 }
+  prio  20 ModLegendaryCommonPerk ep 115 fn 14 AvifMult { avif: 2029017, mult: 0.01 }
+  prio  15 ModLegendaryCommonPerk ep 35 fn 14 AvifMult { avif: 2029017, mult: 0.01 }
+  prio  14 ModLegendaryCommonPerk ep 35 fn 14 AvifMult { avif: 2029017, mult: 0.01 }
+  prio  13 ModLegendaryCommonPerk ep 35 fn 14 AvifMult { avif: 2029017, mult: 0.01 }
+  prio  12 ModLegendaryCommonPerk ep 35 fn 14 AvifMult { avif: 2029017, mult: 0.01 }
+  prio  11 ModLegendaryCommonPerk ep 35 fn 14 AvifMult { avif: 2029017, mult: 0.01 }
+  prio  10 ModLegendaryCommonPerk ep 35 fn 14 AvifMult { avif: 2029017, mult: 0.01 }
+  prio  11 PlayerPerk ep 123 fn 2 Float(-0.15)
+  prio  10 PlayerPerk ep 8 fn 3 Float(0.75)
+  prio   9 PlayerPerk ep 60 fn 3 Float(1.25)
+  prio   8 PlayerPerk ep 18 fn 2 Float(0.5)
+  prio   7 PlayerPerk ep 48 fn 14 AvifMult { avif: 1585942, mult: -0.01 }
+  prio   6 PlayerPerk ep 58 fn 14 AvifMult { avif: 762941, mult: -0.01 }
+  prio   5 PlayerPerk ep 47 fn 14 AvifMult { avif: 1585938, mult: -0.01 }
+  prio   4 PlayerPerk ep 39 fn 14 AvifMult { avif: 1585934, mult: 0.01 }
+  prio   3 PlayerPerk ep 22 fn 3 Float(1.05)
+  prio   2 PlayerPerk ep 98 fn 1 Float(0.0)
+  prio   1 PlayerPerk ep 62 fn 1 Float(0.0)
+  prio  20 PerkMagTeslaAndYou ep 2 fn 2 Float(0.05)
+  prio  18 PerkMagTeslaAndYou ep 2 fn 2 Float(0.1)
+  prio  16 PerkMagTeslaAndYou ep 2 fn 2 Float(0.15)
+  prio  14 PerkMagTeslaAndYou ep 2 fn 2 Float(0.2)
+  prio  12 PerkMagTeslaAndYou ep 2 fn 2 Float(0.25)
+  prio  10 PerkMagTeslaAndYou ep 2 fn 2 Float(0.3)
+  prio   8 PerkMagTeslaAndYou ep 2 fn 2 Float(0.35)
+  prio   6 PerkMagTeslaAndYou ep 2 fn 2 Float(0.4)
+  prio   4 PerkMagTeslaAndYou ep 2 fn 2 Float(0.45)
+  prio   2 BigLeagues05 ep 115 fn 3 Float(9999.0)
+  prio   1 BigLeagues05 ep 35 fn 3 Float(2.0)
+  ORDER-SENSITIVE ep 4: funcs {1, 3, 14} prios {0, 1, 3}
+      prio   0 fn  1 VRWorkshopShared_ImmuneToDamagePerk
+      prio   0 fn  3 AdamantiumSkeleton01
+      prio   0 fn  3 AdamantiumSkeleton02
+      prio   0 fn  3 AdamantiumSkeleton03
+      prio   0 fn  3 CompanionPreventLimbDamage
+      prio   0 fn  3 GenericBrawlPreventLimbDamage
+      prio   0 fn  3 RECheckpointPreventLimbDamage
+      prio   0 fn  3 VRWorkshopShared_GenericBrawlPreventLimbDamage
+      prio   1 fn  3 MS09LorenzoPerk
+      prio   3 fn  3 MS09LorenzoPerk
+  ORDER-SENSITIVE ep 11: funcs {1, 2, 3, 5} prios {0, 1, 2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26}
+      prio   0 fn  1 AddictionManager
+      prio   0 fn  2 PA_BloodCleanser
+      prio   0 fn  3 MS10OutfitPerk
+      prio   1 fn  5 AddictionManager
+      prio   2 fn  3 AddictionManager
+      prio   3 fn  3 AddictionManager
+      prio   4 fn  5 AddictionManager
+      prio   5 fn  5 AddictionManager
+      prio   6 fn  5 AddictionManager
+      prio   8 fn  5 AddictionManager
+      prio  10 fn  5 AddictionManager
+      prio  12 fn  5 AddictionManager
+      prio  14 fn  5 AddictionManager
+      prio  16 fn  5 AddictionManager
+      prio  18 fn  5 AddictionManager
+      prio  20 fn  5 AddictionManager
+      prio  22 fn  5 AddictionManager
+      prio  24 fn  5 AddictionManager
+      prio  26 fn  5 AddictionManager
+  ORDER-SENSITIVE ep 18: funcs {2, 3} prios {0, 1, 8}
+      prio   0 fn  2 FortifySneakAttackBonus2xChemPerk
+      prio   0 fn  2 MisterSandman01
+      prio   0 fn  2 MisterSandman02
+      prio   0 fn  2 MisterSandman03
+      prio   0 fn  2 Ninja01
+      prio   0 fn  2 Ninja02
+      prio   0 fn  2 Ninja02
+      prio   0 fn  2 Ninja03
+      prio   0 fn  2 Ninja03
+      prio   0 fn  3 CompDeaconPerk
+      prio   1 fn  2 Ninja01
+      prio   8 fn  2 PlayerPerk
+  ORDER-SENSITIVE ep 29: funcs {2, 3} prios {0, 1, 2, 3, 4}
+      prio   0 fn  2 Medic01
+      prio   0 fn  2 Medic02
+      prio   0 fn  2 Medic03
+      prio   0 fn  2 PerkBobbleheadMedicine
+      prio   0 fn  3 FortifySneakAttackBonus2xChemPerk
+      prio   0 fn  3 NuclearPhysicist01
+      prio   0 fn  3 NuclearPhysicist02
+      prio   0 fn  3 PartyBoy02
+      prio   0 fn  3 PartyGirl02
+      prio   0 fn  3 PerkMagAwesomeTales14
+      prio   1 fn  2 Medic01
+      prio   1 fn  2 Medic02
+      prio   1 fn  2 Medic03
+      prio   1 fn  2 PerkBobbleheadMedicine
+      prio   2 fn  2 Medic04
+      prio   2 fn  2 MisterSandman01
+      prio   2 fn  2 PerkBobbleheadMedicine
+      prio   3 fn  2 Medic04
+      prio   3 fn  2 PerkBobbleheadMedicine
+      prio   4 fn  2 PerkBobbleheadMedicine
+  ORDER-SENSITIVE ep 30: funcs {2, 3, 14} prios {0, 4}
+      prio   0 fn  2 RRSecretAgentPerk
+      prio   0 fn  3 Chemist01
+      prio   0 fn  3 Chemist02
+      prio   0 fn  3 Chemist03
+      prio   0 fn  3 Chemist04
+      prio   0 fn  3 CompDeaconPerk
+      prio   0 fn  3 MS10OutfitPerk
+      prio   4 fn  2 Medic04
+  ORDER-SENSITIVE ep 35: funcs {1, 2, 3, 5, 12, 13, 14} prios {0, 1, 2, 3, 4, 5, 7, 9, 10, 11, 12, 13, 14, 15, 20, 25, 30, 35, 40, 45, 50, 51, 52, 53, 54, 55, 56, 60, 65, 70, 75, 80, 85, 90, 95}
+      prio   0 fn  1 CZ_ReduceDamage
+      prio   0 fn  1 MysteriousStrangerDamage
+      prio   0 fn  3 BigLeagues01
+      prio   0 fn  3 BigLeagues02
+      prio   0 fn  3 BigLeagues03
+      prio   0 fn  3 BigLeagues04
+      prio   0 fn  3 BlackWidow01
+      prio   0 fn  3 BlackWidow02
+      prio   0 fn  3 BlackWidow03
+      prio   0 fn  3 BloodyMessPerk01
+      prio   0 fn  3 BloodyMessPerk02
+      prio   0 fn  3 BloodyMessPerk03
+      prio   0 fn  3 ChemPsychoDamage
+      prio   0 fn  3 Commando01
+      prio   0 fn  3 Commando02
+      prio   0 fn  3 Commando03
+      prio   0 fn  3 Commando04
+      prio   0 fn  3 Commando05
+      prio   0 fn  3 CompDansePerk
+      prio   0 fn  3 CompPrestonPerk
+      prio   0 fn  3 CompStrongPerk
+      prio   0 fn  3 CompanionInspirational
+      prio   0 fn  3 CourserCommando01
+      prio   0 fn  3 CourserCommando02
+      prio   0 fn  3 CourserCommando03
+      prio   0 fn  3 CourserCommando04
+      prio   0 fn  3 CourserCommando05
+      prio   0 fn  3 CourserGunslinger01
+      prio   0 fn  3 CourserGunslinger02
+      prio   0 fn  3 CourserGunslinger03
+      prio   0 fn  3 CourserGunslinger04
+      prio   0 fn  3 CourserGunslinger05
+      prio   0 fn  3 DN102_FrenzyDamageImmunityPerk
+      prio   0 fn  3 DN102_FrenzyDamageReductionPerk
+      prio   0 fn  3 DN119ModDamagePerk
+      prio   0 fn  3 FortifyMeleeDamagePercChemPerk
+      prio   0 fn  3 Gunslinger01
+      prio   0 fn  3 Gunslinger02
+      prio   0 fn  3 Gunslinger03
+      prio   0 fn  3 Gunslinger04
+      prio   0 fn  3 Gunslinger05
+      prio   0 fn  3 HC_AdrenalinePerk
+      prio   0 fn  3 HC_AdrenalinePerk
+      prio   0 fn  3 HC_AdrenalinePerk
+      prio   0 fn  3 HC_AdrenalinePerk
+      prio   0 fn  3 HC_AdrenalinePerk
+      prio   0 fn  3 HC_AdrenalinePerk
+      prio   0 fn  3 HC_AdrenalinePerk
+      prio   0 fn  3 HC_AdrenalinePerk
+      prio   0 fn  3 HC_AdrenalinePerk
+      prio   0 fn  3 HeavyGunner01
+      prio   0 fn  3 HeavyGunner02
+      prio   0 fn  3 HeavyGunner03
+      prio   0 fn  3 HeavyGunner05
+      prio   0 fn  3 IronFist01
+      prio   0 fn  3 IronFist02
+      prio   0 fn  3 IronFist03
+      prio   0 fn  3 IronFist04
+      prio   0 fn  3 IronFist05
+      prio   0 fn  3 LadyKiller01
+      prio   0 fn  3 LadyKiller02
+      prio   0 fn  3 LadyKiller03
+      prio   0 fn  3 Legendary2xDmgPerk
+      prio   0 fn  3 LegendaryAccuracyPerk
+      prio   0 fn  3 LoneWanderer03
+      prio   0 fn  3 Min02ModDamagePerk
+      prio   0 fn  3 ModCloseDamage
+      prio   0 fn  3 NerdRage01
+      prio   0 fn  3 NerdRage02
+      prio   0 fn  3 NerdRage03
+      prio   0 fn  3 PerkMagAwesomeTales01
+      prio   0 fn  3 PerkMagAwesomeTales02
+      prio   0 fn  3 PerkMagAwesomeTales03
+      prio   0 fn  3 PerkMagAwesomeTales04
+      prio   0 fn  3 PerkMagAwesomeTales05
+      prio   0 fn  3 PerkMagAwesomeTales11
+      prio   0 fn  3 PerkMagAwesomeTales12
+      prio   0 fn  3 PerkMagLiveNLoveExtraDmg
+      prio   0 fn  3 RRTheHeavyPerk
+      prio   0 fn  3 Rifleman01
+      prio   0 fn  3 Rifleman02
+      prio   0 fn  3 Rifleman03
+      prio   0 fn  3 Rifleman04
+      prio   0 fn  3 Rifleman05
+      prio   0 fn  3 RoboticsExpert02
+      prio   0 fn  3 Rooted01
+      prio   0 fn  3 Rooted02
+      prio   0 fn  3 crBloodbugDamageMultiplier01
+      prio   0 fn  3 crBloodbugHeadModMeleeDamage
+      prio   0 fn  3 crDamage075
+      prio   0 fn  3 crDamage125
+      prio   0 fn  3 crDamage15
+      prio   0 fn  3 crDamage20
+      prio   0 fn  3 crDamage25
+      prio   0 fn  3 crDamage30
+      prio   0 fn  3 crDamageKellogg
+      prio   0 fn  3 crDamageKellogg
+      prio   0 fn  3 crDeathclaw_NerfPlz_perk
+      prio   0 fn  3 crMirelurkSpawnDamage50
+      prio   0 fn  5 crRangedDmgPerk
+      prio   0 fn 12 crSetRangedDmgPerk
+      prio   1 fn  3 BigLeagues05
+      prio   1 fn  3 HeavyGunner04
+      prio   1 fn  3 ModLegendaryWeaponsDamageNightPerk
+      prio   1 fn  3 crDeathclaw_rage_perk
+      prio   2 fn  3 ModLegendaryWeaponsDamageNightPerk
+      prio   3 fn  2 MisterSandman01
+      prio   3 fn  3 ModLegendaryWeaponsDamageNightPerk
+      prio   3 fn  3 crDeathclaw_rage_perk
+      prio   4 fn  3 ModLegendaryWeaponsDamageNightPerk
+      prio   5 fn  3 ModLegendaryWeaponsDamageInverseHealthPerk
+      prio   5 fn  3 ModLegendaryWeaponsDamageNightPerk
+      prio   5 fn  3 crDeathclaw_rage_perk
+      prio   7 fn  3 crDeathclaw_rage_perk
+      prio   9 fn  3 crDeathclaw_rage_perk
+      prio  10 fn  3 ModLegendaryWeaponsDamageInverseHealthPerk
+      prio  10 fn 14 ModLegendaryCommonPerk
+      prio  11 fn 14 ModLegendaryCommonPerk
+      prio  12 fn 14 ModLegendaryCommonPerk
+      prio  13 fn 14 ModLegendaryCommonPerk
+      prio  14 fn 14 ModLegendaryCommonPerk
+      prio  15 fn  3 ModLegendaryWeaponsDamageInverseHealthPerk
+      prio  15 fn 14 ModLegendaryCommonPerk
+      prio  20 fn  3 ModLegendaryWeaponsDamageInverseHealthPerk
+      prio  25 fn  3 ModLegendaryWeaponsDamageInverseHealthPerk
+      prio  30 fn  3 ModLegendaryWeaponsDamageInverseHealthPerk
+      prio  30 fn 13 HC_DamageMultPerk
+      prio  30 fn 14 ModLegendaryCommonPerk
+      prio  35 fn  3 ModLegendaryWeaponsDamageInverseHealthPerk
+      prio  40 fn  3 ModLegendaryWeaponsDamageInverseHealthPerk
+      prio  40 fn 14 ModLegendaryCommonPerk
+      prio  45 fn  3 ModLegendaryWeaponsDamageInverseHealthPerk
+      prio  50 fn  3 ModLegendaryCommonPerk
+      prio  50 fn  3 ModLegendaryWeaponsDamageInverseHealthPerk
+      prio  51 fn  3 ModLegendaryCommonPerk
+      prio  52 fn  3 ModLegendaryCommonPerk
+      prio  53 fn  3 ModLegendaryCommonPerk
+      prio  54 fn  3 ModLegendaryCommonPerk
+      prio  55 fn  3 ModLegendaryCommonPerk
+      prio  55 fn  3 ModLegendaryWeaponsDamageInverseHealthPerk
+      prio  56 fn  3 ModLegendaryCommonPerk
+      prio  60 fn  3 ModLegendaryCommonPerk
+      prio  60 fn  3 ModLegendaryWeaponsDamageInverseHealthPerk
+      prio  65 fn  3 ModLegendaryWeaponsDamageInverseHealthPerk
+      prio  70 fn  3 ModLegendaryWeaponsDamageInverseHealthPerk
+      prio  75 fn  3 ModLegendaryWeaponsDamageInverseHealthPerk
+      prio  80 fn  2 VRWorkshopShared_ModWeaponNerfPerk
+      prio  80 fn  3 ModLegendaryCommonPerk
+      prio  80 fn  3 ModLegendaryWeaponsDamageInverseHealthPerk
+      prio  85 fn  3 ModLegendaryWeaponsDamageInverseHealthPerk
+      prio  90 fn  3 ModLegendaryWeaponsDamageInverseHealthPerk
+      prio  95 fn  3 ModLegendaryWeaponsDamageInverseHealthPerk
+  ORDER-SENSITIVE ep 36: funcs {1, 3, 13, 14} prios {0, 2, 4, 12, 14, 16, 18, 20, 100, 101, 102, 103, 104, 105, 130, 140}
+      prio   0 fn  1 DN119InvulnerabilityPerk
+      prio   0 fn  1 ImmuneToAcid
+      prio   0 fn  1 ImmuneToPoison
+      prio   0 fn  1 VRWorkshopShared_ImmuneToDamagePerk
+      prio   0 fn  3 BoS100Fight_BoSGhoulInvulnerabilityPerk
+      prio   0 fn  3 BoS100Fight_BoSGhoulVulnerabilityPerk
+      prio   0 fn  3 BoS100Fight_BoSGhoulVulnerabilityPerk
+      prio   0 fn  3 BoS100Fight_GhoulBoSInvulnerabilityPerk
+      prio   0 fn  3 BoSInitiatePerk
+      prio   0 fn  3 CompanionInspirational
+      prio   0 fn  3 DN017_DanseSynthInvulnerabilityPerk
+      prio   0 fn  3 DN049DirectorImmunityPerk
+      prio   0 fn  3 DN084_DescentEnemyDamagePerk
+      prio   0 fn  3 DN131_crSwanPerk
+      prio   0 fn  3 Inspirational01
+      prio   0 fn  3 LoneWanderer01
+      prio   0 fn  3 LoneWanderer02
+      prio   0 fn  3 MQ00TheSightPerk
+      prio   0 fn  3 MS16ProtectronDefense
+      prio   0 fn  3 MinRonnieShawPerk
+      prio   0 fn  3 MinutemenHealthBonus
+      prio   0 fn  3 PA_EmergencyProtocols
+      prio   0 fn  3 PerkMagAwesomeTales08
+      prio   0 fn  3 PerkMagAwesomeTalesDogmeat
+      prio   0 fn  3 PerkMagWastelandSurvival02
+      prio   0 fn  3 PerkMagWastelandSurvival08
+      prio   0 fn  3 RECheckpointDamageResistBoost
+      prio   0 fn  3 RECheckpoint_LessDamage90
+      prio   0 fn  3 VirgilDefense
+      prio   0 fn  3 crDeathclaw_toughness_perk
+      prio   0 fn  3 crDeathclaw_toughness_perk
+      prio   0 fn  3 crDeathclaw_toughness_perk
+      prio   0 fn  3 crDeathclaw_toughness_perk
+      prio   0 fn  3 crDeathclaw_toughness_perk
+      prio   0 fn  3 crGorillaReducedDamage
+      prio   0 fn  3 turretBubbleOffStateInvulnerability
+      prio   0 fn 13 PowerArmorPerk
+      prio   2 fn  3 MS09LorenzoPerk
+      prio   4 fn  3 MS09LorenzoPerk
+      prio  12 fn  1 PerkMagUnstoppables
+      prio  14 fn  1 PerkMagUnstoppables
+      prio  16 fn  1 PerkMagUnstoppables
+      prio  18 fn  1 PerkMagUnstoppables
+      prio  20 fn  1 PerkMagUnstoppables
+      prio 100 fn  3 HC_DiseaseWeaknessPerk
+      prio 100 fn 14 ModLegendaryCommonPerk
+      prio 101 fn 14 ModLegendaryCommonPerk
+      prio 102 fn 14 ModLegendaryCommonPerk
+      prio 103 fn 14 ModLegendaryCommonPerk
+      prio 104 fn 14 ModLegendaryCommonPerk
+      prio 105 fn 14 ModLegendaryCommonPerk
+      prio 130 fn 13 HC_DamageMultPerk
+      prio 130 fn 14 ModLegendaryCommonPerk
+      prio 140 fn 14 ModLegendaryCommonPerk
+  ORDER-SENSITIVE ep 58: funcs {1, 3, 14} prios {0, 6, 110}
+      prio   0 fn  1 PowerArmorPerk
+      prio   0 fn  3 DN017_AssaultSynthFallDamageImmunityPerk
+      prio   0 fn  3 VRWorkshopShared_NoFallDamagePerk
+      prio   0 fn  3 crNoFallDamage
+      prio   6 fn 14 PlayerPerk
+      prio 110 fn 14 ModLegendaryCommonPerk
+  ORDER-SENSITIVE ep 91: funcs {2, 3} prios {0, 12, 14, 16, 18, 20}
+      prio   0 fn  2 Locksmith01
+      prio   0 fn  2 Locksmith02
+      prio   0 fn  2 Locksmith03
+      prio   0 fn  2 Locksmith04
+      prio  12 fn  3 PerkMagTumblersToday
+      prio  14 fn  3 PerkMagTumblersToday
+      prio  16 fn  3 PerkMagTumblersToday
+      prio  18 fn  3 PerkMagTumblersToday
+      prio  20 fn  3 PerkMagTumblersToday
+  ORDER-SENSITIVE ep 123: funcs {2, 3} prios {0, 11, 70, 150}
+      prio   0 fn  3 FortifyVATSAccuracyChemPerk
+      prio  11 fn  2 PlayerPerk
+      prio  70 fn  3 ModLegendaryCommonPerk
+      prio 150 fn  3 ModLegendaryCommonPerk
+  FN1 ep 61 Pickpocket03 rank 0 Float(1.0)
+  FN1 ep 36 DN119InvulnerabilityPerk rank 0 Float(0.0)
+  FN1 ep 110 CriticalBanker03 rank 0 Float(3.0)
+  FN1 ep 137 CriticalBanker03 rank 0 Float(0.05)
+  FN1 ep 11 AddictionManager rank 0 Float(0.0)
+  FN1 ep 15 MightDelete_SilentRunning rank 0 Float(1.0)
+  FN1 ep 108 FourLeafClover01 rank 0 Float(1.0)
+  FN1 ep 142 Sniper01 rank 0 Float(0.5)
+  FN1 ep 146 Pickpocket02 rank 0 Float(1.0)
+  FN1 ep 6 DogmeatSuppressRegen rank 0 Float(0.0)
+  FN1 ep 98 Hacker02 rank 0 Float(2.0)
+  FN1 ep 110 CriticalBanker01 rank 0 Float(1.0)
+  FN1 ep 101 DN131_crSwanPerk rank 0 Float(1.0)
+  FN1 ep 50 BigLeagues04 rank 0 Float(1.0)
+  FN1 ep 114 GunFu01 rank 0 Float(20.0)
+  FN1 ep 125 NuclearPhysicist02 rank 0 Float(1.5)
+  FN1 ep 139 GrimReaperSprint03 rank 0 Float(1.0)
+  FN1 ep 35 CZ_ReduceDamage rank 0 Float(0.01)
+  FN1 ep 68 crGlowingOne rank 0 Float(100000.0)
+  FN1 ep 101 Ghoulish02 rank 0 Float(1.0)
+  FN1 ep 41 HazmatSuitRadResistancePerk rank 0 Float(0.0)
+  FN1 ep 3 Sneak03 rank 0 Float(0.0)
+  FN1 ep 131 StrongBack03 rank 0 Float(1.0)
+  FN1 ep 108 FourLeafClover02 rank 0 Float(1.0)
+  FN1 ep 61 Pickpocket04 rank 0 Float(1.0)
+  FN1 ep 62 Locksmith04 rank 0 Float(3.0)
+  FN1 ep 65 Locksmith04 rank 0 Float(1.0)
+  FN1 ep 145 Scrounger04 rank 0 Float(0.05)
+  FN1 ep 62 Locksmith01 rank 0 Float(1.0)
+  FN1 ep 4 VRWorkshopShared_ImmuneToDamagePerk rank 0 Float(0.0)
+  FN1 ep 106 VRWorkshopShared_ImmuneToDamagePerk rank 0 Float(0.0)
+  FN1 ep 36 VRWorkshopShared_ImmuneToDamagePerk rank 0 Float(0.01)
+  FN1 ep 41 VRWorkshopShared_ImmuneToDamagePerk rank 0 Float(0.0)
+  FN1 ep 111 AttackDog01 rank 0 Float(15.0)
+  FN1 ep 89 Ricochet03 rank 0 Float(1.0)
+  FN1 ep 41 ImmuneToPoison rank 0 Float(0.0)
+  FN1 ep 36 ImmuneToPoison rank 0 Float(0.0)
+  FN1 ep 138 FourLeafClover04 rank 0 Float(0.05)
+  FN1 ep 108 FourLeafClover04 rank 0 Float(1.0)
+  FN1 ep 62 PlayerBaseLockpick rank 0 Float(1.0)
+  FN1 ep 128 Aquagirl02 rank 0 Float(1.0)
+  FN1 ep 44 Ricochet02 rank 0 Float(0.0)
+  FN1 ep 44 Ricochet02 rank 0 Float(0.02)
+  FN1 ep 44 Ricochet02 rank 0 Float(0.07)
+  FN1 ep 44 Ricochet02 rank 0 Float(0.02)
+  FN1 ep 44 Ricochet02 rank 0 Float(0.0)
+  FN1 ep 44 Ricochet02 rank 0 Float(0.0)
+  FN1 ep 41 ImmuneToRadiation rank 0 Float(0.0)
+  FN1 ep 106 ImmuneToRadiation rank 0 Float(0.0)
+  FN1 ep 15 Sneak04 rank 0 Float(1.0)
+  FN1 ep 128 Aquaboy02 rank 0 Float(1.0)
+  FN1 ep 62 Locksmith02 rank 0 Float(2.0)
+  FN1 ep 134 CourserPerk rank 0 Float(0.0)
+  FN1 ep 109 ConcentratedFire03 rank 0 Float(20.0)
+  FN1 ep 101 Ghoulish01 rank 0 Float(0.5)
+  FN1 ep 98 Hacker03 rank 0 Float(3.0)
+  FN1 ep 44 Ricochet01 rank 0 Float(0.0)
+  FN1 ep 44 Ricochet01 rank 0 Float(0.01)
+  FN1 ep 44 Ricochet01 rank 0 Float(0.05)
+  FN1 ep 44 Ricochet01 rank 0 Float(0.01)
+  FN1 ep 44 Ricochet01 rank 0 Float(0.0)
+  FN1 ep 44 Ricochet01 rank 0 Float(0.0)
+  FN1 ep 98 Hacker01 rank 0 Float(1.0)
+  FN1 ep 120 VRWorkshopShared_BlockXP rank 0 Float(1.0)
+  FN1 ep 82 VRWorkshopShared_BlockXP rank 0 Float(0.0)
+  FN1 ep 35 MysteriousStrangerDamage rank 0 Float(1000.0)
+  FN1 ep 101 Ghoulish03 rank 0 Float(1.5)
+  FN1 ep 42 HC_SustenanceEffectsTurnOffFood rank 0 Float(0.0)
+  FN1 ep 41 HC_SustenanceEffectsTurnOffFood rank 0 Float(0.0)
+  FN1 ep 110 CriticalBanker02 rank 0 Float(2.0)
+  FN1 ep 109 ConcentratedFire01 rank 0 Float(10.0)
+  FN1 ep 36 PerkMagUnstoppables rank 0 Float(0.0)
+  FN1 ep 36 PerkMagUnstoppables rank 1 Float(0.0)
+  FN1 ep 36 PerkMagUnstoppables rank 2 Float(0.0)
+  FN1 ep 36 PerkMagUnstoppables rank 3 Float(0.0)
+  FN1 ep 36 PerkMagUnstoppables rank 4 Float(0.0)
+  FN1 ep 127 Hacker04 rank 0 Float(0.0)
+  FN1 ep 62 Locksmith03 rank 0 Float(3.0)
+  FN1 ep 105 Penetrator02 rank 0 Float(1.0)
+  FN1 ep 140 MysteriousStranger03 rank 0 Float(1.0)
+  FN1 ep 41 ImmuneToAcid rank 0 Float(0.0)
+  FN1 ep 36 ImmuneToAcid rank 0 Float(0.0)
+  FN1 ep 134 LegendaryAccuracyPerk rank 0 Float(0.0)
+  FN1 ep 97 PowerArmorPerk rank 0 Float(0.0)
+  FN1 ep 32 PowerArmorPerk rank 0 Float(0.0)
+  FN1 ep 58 PowerArmorPerk rank 0 Float(0.0)
+  FN1 ep 114 GunFu03 rank 0 Float(4.0)
+  FN1 ep 117 QuickHands02 rank 0 Float(0.0)
+  FN1 ep 108 FourLeafClover03 rank 0 Float(1.0)
+  FN1 ep 125 NuclearPhysicist01 rank 0 Float(1.25)
+  FN1 ep 132 Scrapper02 rank 0 Float(250.0)
+  FN1 ep 98 PlayerPerk rank 0 Float(0.0)
+  FN1 ep 62 PlayerPerk rank 0 Float(0.0)
+  FN1 ep 133 DemolitionExpert02 rank 0 Float(1.0)
+  FN1 ep 125 NuclearPhysicist03 rank 0 Float(2.0)
+  FN1 ep 143 BigLeagues05 rank 0 Float(1.0)
+entries: 94 quest, 45 ability, 701 entry-point
+entry points: {0: 1, 1: 1, 2: 37, 3: 1, 4: 12, 6: 1, 8: 19, 11: 19, 14: 24, 15: 2, 18: 12, 22: 40, 26: 4, 27: 2, 29: 20, 30: 9, 32: 1, 33: 1, 35: 154, 36: 54, 37: 8, 39: 1, 41: 8, 42: 1, 44: 12, 45: 1, 47: 2, 48: 18, 50: 1, 51: 23, 56: 4, 57: 5, 58: 7, 59: 7, 60: 7, 61: 2, 62: 6, 65: 1, 68: 1, 69: 1, 79: 2, 82: 2, 89: 1, 91: 9, 92: 3, 93: 4, 94: 2, 95: 6, 96: 6, 97: 1, 98: 4, 99: 11, 100: 1, 101: 4, 102: 1, 105: 2, 106: 2, 107: 3, 108: 4, 109: 2, 110: 3, 111: 1, 112: 1, 113: 3, 114: 2, 115: 21, 116: 1, 117: 1, 118: 1, 119: 1, 120: 2, 121: 3, 122: 2, 123: 4, 124: 5, 125: 5, 126: 2, 127: 2, 128: 2, 129: 1, 130: 3, 131: 1, 132: 1, 133: 1, 134: 8, 135: 2, 136: 1, 137: 1, 138: 1, 139: 1, 140: 1, 141: 4, 142: 1, 143: 1, 144: 1, 145: 1, 146: 1, 148: 1, 149: 1, 151: 2, 152: 1, 153: 1, 154: 1, 155: 1}
+functions: {1: 97, 2: 103, 3: 389, 5: 16, 9: 24, 10: 26, 12: 1, 13: 6, 14: 39}
+(EPFT, decoded shape): {(1, "Float"): 589, (4, "None"): 24, (5, "FormId"): 26, (8, "AvifMult"): 62}
+(rank, priority): {(0, 0): 588, (0, 1): 19, (0, 2): 14, (0, 3): 14, (0, 4): 12, (0, 5): 9, (0, 6): 6, (0, 7): 5, (0, 8): 7, (0, 9): 6, (0, 10): 11, (0, 11): 4, (0, 12): 2, (0, 13): 1, (0, 14): 2, (0, 15): 2, (0, 16): 1, (0, 18): 1, (0, 19): 1, (0, 20): 11, (0, 22): 1, (0, 24): 1, (0, 25): 1, (0, 26): 1, (0, 30): 3, (0, 35): 1, (0, 40): 3, (0, 45): 1, (0, 50): 4, (0, 51): 1, (0, 52): 1, (0, 53): 1, (0, 54): 1, (0, 55): 2, (0, 56): 1, (0, 60): 2, (0, 65): 1, (0, 70): 2, (0, 71): 1, (0, 75): 1, (0, 80): 3, (0, 81): 1, (0, 82): 1, (0, 85): 1, (0, 90): 2, (0, 95): 1, (0, 100): 2, (0, 101): 1, (0, 102): 1, (0, 103): 1, (0, 104): 1, (0, 105): 1, (0, 110): 2, (0, 120): 1, (0, 130): 2, (0, 140): 1, (0, 150): 1, (1, 0): 1, (1, 17): 1, (1, 18): 8, (2, 0): 1, (2, 15): 1, (2, 16): 8, (3, 0): 1, (3, 13): 1, (3, 14): 8, (4, 0): 1, (4, 11): 1, (4, 12): 8, (5, 0): 1, (5, 10): 6, (6, 0): 1, (6, 8): 6, (7, 0): 1, (7, 6): 6, (8, 0): 1, (8, 4): 5, (9, 0): 1, (9, 2): 3}
+condition tabs per entry point:
+  entry   0 tabs []: 1
+  entry   1 tabs []: 1
+  entry   2 tabs []: 1
+  entry   2 tabs [0]: 2
+  entry   2 tabs [1]: 34
+  entry   3 tabs []: 1
+  entry   4 tabs []: 7
+  entry   4 tabs [0]: 5
+  entry   6 tabs [0]: 1
+  entry   8 tabs []: 14
+  entry   8 tabs [1]: 5
+  entry  11 tabs [0]: 3
+  entry  11 tabs [0, 1]: 2
+  entry  11 tabs [1]: 14
+  entry  14 tabs [0, 1]: 9
+  entry  14 tabs [1]: 15
+  entry  15 tabs []: 2
+  entry  18 tabs []: 2
+  entry  18 tabs [0, 1]: 6
+  entry  18 tabs [1]: 4
+  entry  22 tabs []: 6
+  entry  22 tabs [0]: 33
+  entry  22 tabs [0, 1]: 1
+  entry  26 tabs []: 1
+  entry  26 tabs [0]: 3
+  entry  27 tabs []: 2
+  entry  29 tabs [0, 1]: 13
+  entry  29 tabs [1]: 6
+  entry  29 tabs [1, 2]: 1
+  entry  30 tabs [0, 1]: 3
+  entry  30 tabs [1]: 6
+  entry  32 tabs [1]: 1
+  entry  33 tabs []: 1
+  entry  35 tabs []: 25
+  entry  35 tabs [0]: 49
+  entry  35 tabs [0, 1]: 44
+  entry  35 tabs [0, 2]: 15
+  entry  35 tabs [1]: 12
+  entry  35 tabs [2]: 9
+  entry  36 tabs []: 7
+  entry  36 tabs [0]: 24
+  entry  36 tabs [0, 1]: 9
+  entry  36 tabs [1]: 11
+  entry  36 tabs [2]: 3
+  entry  37 tabs []: 2
+  entry  37 tabs [0, 1]: 3
+  entry  37 tabs [1]: 3
+  entry  39 tabs []: 1
+  entry  41 tabs [0, 1]: 2
+  entry  41 tabs [1]: 6
+  entry  42 tabs [0, 1]: 1
+  entry  44 tabs []: 1
+  entry  44 tabs [0]: 1
+  entry  44 tabs [0, 1]: 1
+  entry  44 tabs [0, 1, 2]: 4
+  entry  44 tabs [0, 2]: 1
+  entry  44 tabs [1]: 1
+  entry  44 tabs [1, 2]: 2
+  entry  44 tabs [2]: 1
+  entry  45 tabs [1, 2]: 1
+  entry  47 tabs []: 1
+  entry  47 tabs [0]: 1
+  entry  48 tabs []: 14
+  entry  48 tabs [0]: 4
+  entry  50 tabs [1]: 1
+  entry  51 tabs []: 1
+  entry  51 tabs [0]: 2
+  entry  51 tabs [0, 1]: 16
+  entry  51 tabs [0, 2]: 1
+  entry  51 tabs [1]: 3
+  entry  56 tabs []: 1
+  entry  56 tabs [0]: 3
+  entry  57 tabs []: 2
+  entry  57 tabs [0]: 3
+  entry  58 tabs []: 5
+  entry  58 tabs [0]: 2
+  entry  59 tabs []: 6
+  entry  59 tabs [0]: 1
+  entry  60 tabs []: 5
+  entry  60 tabs [1]: 2
+  entry  61 tabs []: 1
+  entry  61 tabs [2]: 1
+  entry  62 tabs []: 3
+  entry  62 tabs [0]: 3
+  entry  65 tabs []: 1
+  entry  68 tabs []: 1
+  entry  69 tabs []: 1
+  entry  79 tabs [0]: 2
+  entry  82 tabs []: 2
+  entry  89 tabs [0, 1]: 1
+  entry  91 tabs []: 7
+  entry  91 tabs [0]: 2
+  entry  92 tabs []: 1
+  entry  92 tabs [0]: 2
+  entry  93 tabs [0, 2]: 1
+  entry  93 tabs [2]: 3
+  entry  94 tabs [1, 3]: 2
+  entry  95 tabs [0, 1]: 4
+  entry  95 tabs [1]: 2
+  entry  96 tabs []: 6
+  entry  97 tabs []: 1
+  entry  98 tabs []: 1
+  entry  98 tabs [0]: 3
+  entry  99 tabs []: 2
+  entry  99 tabs [0]: 4
+  entry  99 tabs [0, 1]: 4
+  entry  99 tabs [1]: 1
+  entry 100 tabs []: 1
+  entry 101 tabs []: 2
+  entry 101 tabs [0]: 2
+  entry 102 tabs []: 1
+  entry 105 tabs []: 1
+  entry 105 tabs [0]: 1
+  entry 106 tabs []: 1
+  entry 106 tabs [0]: 1
+  entry 107 tabs [0]: 3
+  entry 108 tabs [0]: 4
+  entry 109 tabs []: 1
+  entry 109 tabs [0]: 1
+  entry 110 tabs []: 1
+  entry 110 tabs [0]: 2
+  entry 111 tabs [2]: 1
+  entry 112 tabs [0, 1, 3]: 1
+  entry 113 tabs [0, 3]: 1
+  entry 113 tabs [3]: 2
+  entry 114 tabs []: 1
+  entry 114 tabs [0]: 1
+  entry 115 tabs []: 9
+  entry 115 tabs [0]: 3
+  entry 115 tabs [0, 1]: 1
+  entry 115 tabs [0, 2]: 7
+  entry 115 tabs [2]: 1
+  entry 116 tabs []: 1
+  entry 117 tabs []: 1
+  entry 118 tabs []: 1
+  entry 119 tabs [0]: 1
+  entry 120 tabs []: 2
+  entry 121 tabs []: 1
+  entry 121 tabs [1]: 2
+  entry 122 tabs []: 1
+  entry 122 tabs [1]: 1
+  entry 123 tabs []: 1
+  entry 123 tabs [0]: 3
+  entry 124 tabs []: 5
+  entry 125 tabs [0]: 5
+  entry 126 tabs []: 2
+  entry 127 tabs []: 2
+  entry 128 tabs [0]: 2
+  entry 129 tabs []: 1
+  entry 130 tabs [0]: 2
+  entry 130 tabs [0, 1]: 1
+  entry 131 tabs []: 1
+  entry 132 tabs []: 1
+  entry 133 tabs []: 1
+  entry 134 tabs []: 2
+  entry 134 tabs [0, 1]: 4
+  entry 134 tabs [1]: 2
+  entry 135 tabs []: 1
+  entry 135 tabs [0]: 1
+  entry 136 tabs []: 1
+  entry 137 tabs []: 1
+  entry 138 tabs []: 1
+  entry 139 tabs []: 1
+  entry 140 tabs [0]: 1
+  entry 141 tabs [0, 1]: 3
+  entry 141 tabs [1]: 1
+  entry 142 tabs []: 1
+  entry 143 tabs [1, 2]: 1
+  entry 144 tabs []: 1
+  entry 145 tabs []: 1
+  entry 146 tabs []: 1
+  entry 148 tabs []: 1
+  entry 149 tabs []: 1
+  entry 151 tabs []: 1
+  entry 151 tabs [0]: 1
+  entry 152 tabs []: 1
+  entry 153 tabs []: 1
+  entry 154 tabs []: 1
+  entry 155 tabs [0]: 1
+mismatches: 0
+fragments: 34, matching an entry's index: 34

@@ -1,0 +1,347 @@
+=== /mnt/data/SteamLibrary/steamapps/common/Skyrim Special Edition/Data/Skyrim.esm (Skyrim): 375 PERK
+  prio  10 CWGuardExtraDamageToPlayer ep 35 fn 3 Float(1.25)
+  prio  15 EagleEye30 ep 27 fn 1 Float(10.0)
+  prio  10 HackAndSlash60 ep 51 fn 10 FormId(809973)
+  prio   9 HackAndSlash60 ep 51 fn 10 FormId(809977)
+  prio   8 HackAndSlash60 ep 51 fn 10 FormId(809975)
+  prio   7 HackAndSlash60 ep 51 fn 10 FormId(809965)
+  prio   6 HackAndSlash60 ep 51 fn 10 FormId(809969)
+  prio   5 HackAndSlash60 ep 51 fn 10 FormId(809971)
+  prio   4 HackAndSlash60 ep 51 fn 10 FormId(809967)
+  prio   3 HackAndSlash60 ep 51 fn 10 FormId(809963)
+  prio  10 HackAndSlash90 ep 51 fn 10 FormId(809974)
+  prio   9 HackAndSlash90 ep 51 fn 10 FormId(809978)
+  prio   8 HackAndSlash90 ep 51 fn 10 FormId(809976)
+  prio   7 HackAndSlash90 ep 51 fn 10 FormId(809966)
+  prio   6 HackAndSlash90 ep 51 fn 10 FormId(809970)
+  prio   5 HackAndSlash90 ep 51 fn 10 FormId(809972)
+  prio   4 HackAndSlash90 ep 51 fn 10 FormId(809968)
+  prio   3 HackAndSlash90 ep 51 fn 10 FormId(809964)
+  prio 100 crDragonResistNPCs ep 36 fn 3 Float(0.5)
+  prio  10 Limbsplitter90 ep 51 fn 10 FormId(809974)
+  prio   9 Limbsplitter90 ep 51 fn 10 FormId(809978)
+  prio   8 Limbsplitter90 ep 51 fn 10 FormId(809976)
+  prio   7 Limbsplitter90 ep 51 fn 10 FormId(809966)
+  prio   6 Limbsplitter90 ep 51 fn 10 FormId(809970)
+  prio   5 Limbsplitter90 ep 51 fn 10 FormId(809972)
+  prio   4 Limbsplitter90 ep 51 fn 10 FormId(809968)
+  prio   3 Limbsplitter90 ep 51 fn 10 FormId(809964)
+  prio  10 HackAndSlash30 ep 51 fn 10 FormId(800379)
+  prio   9 HackAndSlash30 ep 51 fn 10 FormId(809956)
+  prio   8 HackAndSlash30 ep 51 fn 10 FormId(809957)
+  prio   7 HackAndSlash30 ep 51 fn 10 FormId(809958)
+  prio   6 HackAndSlash30 ep 51 fn 10 FormId(809959)
+  prio   5 HackAndSlash30 ep 51 fn 10 FormId(809960)
+  prio   4 HackAndSlash30 ep 51 fn 10 FormId(809961)
+  prio   3 HackAndSlash30 ep 51 fn 10 FormId(809962)
+  prio  10 Limbsplitter60 ep 51 fn 10 FormId(809973)
+  prio   9 Limbsplitter60 ep 51 fn 10 FormId(809977)
+  prio   8 Limbsplitter60 ep 51 fn 10 FormId(809975)
+  prio   7 Limbsplitter60 ep 51 fn 10 FormId(809965)
+  prio   6 Limbsplitter60 ep 51 fn 10 FormId(809969)
+  prio   5 Limbsplitter60 ep 51 fn 10 FormId(809971)
+  prio   4 Limbsplitter60 ep 51 fn 10 FormId(809967)
+  prio   3 Limbsplitter60 ep 51 fn 10 FormId(809963)
+  prio  50 CWSoldierExtraDamageToPlayer ep 35 fn 3 Float(2.0)
+  prio  50 CWSoldierExtraDamageToPlayer ep 35 fn 3 Float(3.0)
+  prio  50 CWSoldierExtraDamageToPlayer ep 35 fn 3 Float(2.5)
+  prio  50 CWSoldierExtraDamageToPlayer ep 35 fn 3 Float(1.5)
+  prio  10 Limbsplitter30 ep 51 fn 10 FormId(800379)
+  prio   9 Limbsplitter30 ep 51 fn 10 FormId(809956)
+  prio   8 Limbsplitter30 ep 51 fn 10 FormId(809957)
+  prio   7 Limbsplitter30 ep 51 fn 10 FormId(809958)
+  prio   6 Limbsplitter30 ep 51 fn 10 FormId(809959)
+  prio   5 Limbsplitter30 ep 51 fn 10 FormId(809960)
+  prio   4 Limbsplitter30 ep 51 fn 10 FormId(809961)
+  prio   3 Limbsplitter30 ep 51 fn 10 FormId(809962)
+  prio  20 AlchemySkillBoosts ep 66 fn 14 ActorValueMult { actor_value: 145, mult: 0.01 }
+  prio  19 AlchemySkillBoosts ep 30 fn 14 ActorValueMult { actor_value: 147, mult: 0.01 }
+  prio  17 AlchemySkillBoosts ep 35 fn 14 ActorValueMult { actor_value: 137, mult: 0.01 }
+  prio  16 AlchemySkillBoosts ep 39 fn 14 ActorValueMult { actor_value: 138, mult: 0.01 }
+  prio  15 AlchemySkillBoosts ep 30 fn 14 ActorValueMult { actor_value: 148, mult: 0.01 }
+  prio  14 AlchemySkillBoosts ep 29 fn 14 ActorValueMult { actor_value: 149, mult: 0.01 }
+  prio  13 AlchemySkillBoosts ep 36 fn 14 ActorValueMult { actor_value: 140, mult: -0.01 }
+  prio  12 AlchemySkillBoosts ep 29 fn 14 ActorValueMult { actor_value: 150, mult: 0.01 }
+  prio  11 AlchemySkillBoosts ep 36 fn 14 ActorValueMult { actor_value: 141, mult: -0.01 }
+  prio  10 AlchemySkillBoosts ep 59 fn 14 ActorValueMult { actor_value: 143, mult: 0.01 }
+  prio   9 AlchemySkillBoosts ep 35 fn 14 ActorValueMult { actor_value: 135, mult: 0.01 }
+  prio   8 AlchemySkillBoosts ep 56 fn 14 ActorValueMult { actor_value: 142, mult: 0.01 }
+  prio   7 AlchemySkillBoosts ep 29 fn 14 ActorValueMult { actor_value: 151, mult: 0.01 }
+  prio   6 AlchemySkillBoosts ep 57 fn 14 ActorValueMult { actor_value: 144, mult: 0.01 }
+  prio   5 AlchemySkillBoosts ep 8 fn 14 ActorValueMult { actor_value: 146, mult: -0.01 }
+  prio   4 AlchemySkillBoosts ep 60 fn 14 ActorValueMult { actor_value: 146, mult: 0.01 }
+  prio   3 AlchemySkillBoosts ep 35 fn 14 ActorValueMult { actor_value: 136, mult: 0.01 }
+  prio  22 PerkSkillBoosts ep 66 fn 14 ActorValueMult { actor_value: 106, mult: 0.01 }
+  prio  21 PerkSkillBoosts ep 38 fn 14 ActorValueMult { actor_value: 108, mult: -0.01 }
+  prio  20 PerkSkillBoosts ep 35 fn 14 ActorValueMult { actor_value: 98, mult: 0.01 }
+  prio  18 PerkSkillBoosts ep 39 fn 14 ActorValueMult { actor_value: 99, mult: 0.01 }
+  prio  17 PerkSkillBoosts ep 38 fn 14 ActorValueMult { actor_value: 109, mult: -0.01 }
+  prio  16 PerkSkillBoosts ep 38 fn 14 ActorValueMult { actor_value: 110, mult: -0.01 }
+  prio  14 PerkSkillBoosts ep 36 fn 14 ActorValueMult { actor_value: 101, mult: -0.01 }
+  prio  13 PerkSkillBoosts ep 38 fn 14 ActorValueMult { actor_value: 111, mult: -0.01 }
+  prio  12 PerkSkillBoosts ep 36 fn 14 ActorValueMult { actor_value: 102, mult: -0.01 }
+  prio  11 PerkSkillBoosts ep 59 fn 14 ActorValueMult { actor_value: 104, mult: -0.01 }
+  prio  10 PerkSkillBoosts ep 35 fn 14 ActorValueMult { actor_value: 96, mult: 0.01 }
+  prio   9 PerkSkillBoosts ep 56 fn 14 ActorValueMult { actor_value: 103, mult: 0.01 }
+  prio   8 PerkSkillBoosts ep 38 fn 14 ActorValueMult { actor_value: 112, mult: -0.01 }
+  prio   7 PerkSkillBoosts ep 76 fn 14 ActorValueMult { actor_value: 100, mult: 0.01 }
+  prio   6 PerkSkillBoosts ep 57 fn 14 ActorValueMult { actor_value: 105, mult: -0.01 }
+  prio   5 PerkSkillBoosts ep 60 fn 14 ActorValueMult { actor_value: 107, mult: 0.01 }
+  prio   4 PerkSkillBoosts ep 8 fn 14 ActorValueMult { actor_value: 107, mult: -0.01 }
+  prio   3 PerkSkillBoosts ep 35 fn 14 ActorValueMult { actor_value: 97, mult: 0.01 }
+  ORDER-SENSITIVE ep 27: funcs {1, 3} prios {0, 15}
+      prio   0 fn  3 ChampionsStance
+      prio   0 fn  3 FightingStance
+      prio  15 fn  1 EagleEye30
+  ORDER-SENSITIVE ep 29: funcs {2, 3, 14} prios {0, 7, 12, 14}
+      prio   0 fn  2 Animage
+      prio   0 fn  2 AspectOfTerror
+      prio   0 fn  2 HypnoticGaze
+      prio   0 fn  2 KindredMage
+      prio   0 fn  2 Rage
+      prio   0 fn  3 AugmentedFlames
+      prio   0 fn  3 AugmentedFlames60
+      prio   0 fn  3 AugmentedFrost
+      prio   0 fn  3 AugmentedFrost60
+      prio   0 fn  3 AugmentedShock
+      prio   0 fn  3 AugmentedShock60
+      prio   0 fn  3 Catalyst
+      prio   0 fn  3 IrilethVsDragons
+      prio   0 fn  3 MGR21DestructionMag
+      prio   0 fn  3 MGR21RestorationMag
+      prio   0 fn  3 MQGreybeardsYol
+      prio   0 fn  3 Necromage
+      prio   0 fn  3 Regeneration
+      prio   0 fn  3 TestFireMage
+      prio   0 fn  3 TestFrostMage
+      prio   0 fn  3 TestLightningMage
+      prio   0 fn  3 VampireSkillsPerk
+      prio   0 fn  3 dunFrostflowAbyssPerk
+      prio   7 fn 14 AlchemySkillBoosts
+      prio  12 fn 14 AlchemySkillBoosts
+      prio  14 fn 14 AlchemySkillBoosts
+  ORDER-SENSITIVE ep 36: funcs {1, 3, 14} prios {0, 11, 12, 13, 14, 100}
+      prio   0 fn  1 InvulnerableActorZeroIncomingDamage
+      prio   0 fn  3 DeftMovement
+      prio   0 fn  3 DragonhideSpellPerk
+      prio   0 fn  3 MQ101ReduceDamage
+      prio   0 fn  3 MQ105PhantomFormPerk
+      prio   0 fn  3 MQ304IncreaseAlduinDamage
+      prio   0 fn  3 MQBladesDragonInfusion
+      prio   0 fn  3 MS02ReduceDamage
+      prio   0 fn  3 PowerOrcBerserk
+      prio   0 fn  3 crSprigganResistDamageWhileRegenerating
+      prio   0 fn  3 dunHunterQstPerk
+      prio   0 fn  3 ghostHalfDamagePerk
+      prio  11 fn 14 AlchemySkillBoosts
+      prio  12 fn 14 PerkSkillBoosts
+      prio  13 fn 14 AlchemySkillBoosts
+      prio  14 fn 14 PerkSkillBoosts
+      prio 100 fn  3 crDragonResistNPCs
+  ORDER-SENSITIVE ep 39: funcs {1, 3, 14} prios {0, 16, 18}
+      prio   0 fn  1 DeflectArrows
+      prio   0 fn  3 ShieldWall00
+      prio   0 fn  3 ShieldWall20
+      prio   0 fn  3 ShieldWall40
+      prio   0 fn  3 ShieldWall60
+      prio   0 fn  3 ShieldWall80
+      prio  16 fn 14 AlchemySkillBoosts
+      prio  18 fn 14 PerkSkillBoosts
+  ORDER-SENSITIVE ep 56: funcs {1, 2, 3, 14} prios {0, 8, 9}
+      prio   0 fn  1 KeyMaster
+      prio   0 fn  2 Cutpurse
+      prio   0 fn  2 LightFingers00
+      prio   0 fn  2 LightFingers20
+      prio   0 fn  2 LightFingers40
+      prio   0 fn  2 LightFingers60
+      prio   0 fn  2 NightThief
+      prio   0 fn  2 TG00Pickpockethelper
+      prio   0 fn  3 LightFingers80
+      prio   8 fn 14 AlchemySkillBoosts
+      prio   9 fn 14 PerkSkillBoosts
+  FN1 ep 87 GreenThumb rank 0 Float(2.0)
+  FN1 ep 75 RestorationDualCasting rank 0 Float(1.0)
+  FN1 ep 1 Bladesman30 rank 0 Float(10.0)
+  FN1 ep 63 Locksmith rank 0 Float(45.0)
+  FN1 ep 1 CriticalCharge rank 0 Float(100.0)
+  FN1 ep 72 Experimenter70 rank 0 Float(3.0)
+  FN1 ep 1 DeepWounds60 rank 0 Float(15.0)
+  FN1 ep 84 Poisoned rank 0 Float(1.0)
+  FN1 ep 74 MS11InvestigationBlockActivationPerk rank 0 Float(1.0)
+  FN1 ep 1 CriticalShot30 rank 0 Float(10.0)
+  FN1 ep 72 Experimenter90 rank 0 Float(4.0)
+  FN1 ep 85 DragonhideSpellPerk rank 0 Float(0.0)
+  FN1 ep 1 dunMossMotherPerk rank 0 Float(25.0)
+  FN1 ep 27 EagleEye30 rank 0 Float(10.0)
+  FN1 ep 20 EagleEye30 rank 0 Float(0.6)
+  FN1 ep 90 WaxKey rank 0 Float(100.0)
+  FN1 ep 75 AlterationDualCasting rank 0 Float(1.0)
+  FN1 ep 86 QuickHands rank 0 Float(0.0)
+  FN1 ep 1 DeepWounds90 rank 0 Float(20.0)
+  FN1 ep 55 QuietCasting rank 0 Float(0.0)
+  FN1 ep 32 Unhindered rank 0 Float(0.0)
+  FN1 ep 32 Unhindered rank 0 Float(0.0)
+  FN1 ep 32 Unhindered rank 0 Float(0.0)
+  FN1 ep 32 Unhindered rank 0 Float(0.0)
+  FN1 ep 1 CriticalShot90 rank 0 Float(20.0)
+  FN1 ep 75 IllusionDualCasting rank 0 Float(1.0)
+  FN1 ep 32 Conditioning rank 0 Float(0.0)
+  FN1 ep 32 Conditioning rank 0 Float(0.0)
+  FN1 ep 32 Conditioning rank 0 Float(0.0)
+  FN1 ep 32 Conditioning rank 0 Float(0.0)
+  FN1 ep 74 PlayerUnderforgeAccessPerk rank 0 Float(1.0)
+  FN1 ep 70 QuickReflexes rank 0 Float(1.0)
+  FN1 ep 71 wardAbsorb rank 0 Float(0.25)
+  FN1 ep 56 KeyMaster rank 0 Float(100.0)
+  FN1 ep 72 Experimenter50 rank 0 Float(2.0)
+  FN1 ep 21 HuntersDiscipline rank 0 Float(66.0)
+  FN1 ep 65 TGSkeletonKeyPerk rank 0 Float(1.0)
+  FN1 ep 61 PerfectTouch rank 0 Float(1.0)
+  FN1 ep 39 DeflectArrows rank 0 Float(1.0)
+  FN1 ep 40 DeflectArrows rank 0 Float(100.0)
+  FN1 ep 80 ExtraEffect rank 0 Float(2.0)
+  FN1 ep 75 ConjurationDualCasting rank 0 Float(1.0)
+  FN1 ep 73 Purity rank 0 Float(1.0)
+  FN1 ep 1 GreatCriticalCharge rank 0 Float(100.0)
+  FN1 ep 1 Bladesman90 rank 0 Float(20.0)
+  FN1 ep 65 Unbreakable rank 0 Float(1.0)
+  FN1 ep 1 Bladesman60 rank 0 Float(15.0)
+  FN1 ep 61 Misdirection rank 0 Float(1.0)
+  FN1 ep 75 DestructionDualCasting rank 0 Float(1.0)
+  FN1 ep 78 SoulSiphon rank 0 Float(0.05)
+  FN1 ep 50 Sweep rank 0 Float(1.0)
+  FN1 ep 1 CriticalShot60 rank 0 Float(15.0)
+  FN1 ep 83 ConcentratedPoison rank 0 Float(2.0)
+  FN1 ep 1 DeepWounds30 rank 0 Float(10.0)
+  FN1 ep 36 InvulnerableActorZeroIncomingDamage rank 0 Float(0.0)
+  FN1 ep 41 InvulnerableActorZeroIncomingDamage rank 0 Float(0.0)
+  FN1 ep 68 TwinSouls rank 0 Float(2.0)
+entries: 6 quest, 29 ability, 449 entry-point
+entry points: {0: 9, 1: 13, 2: 8, 8: 11, 14: 9, 18: 4, 20: 1, 21: 1, 22: 7, 26: 1, 27: 3, 28: 2, 29: 26, 30: 10, 32: 10, 33: 2, 34: 1, 35: 58, 36: 17, 37: 6, 38: 38, 39: 8, 40: 1, 41: 3, 43: 1, 47: 1, 48: 1, 49: 1, 50: 1, 51: 57, 52: 4, 53: 1, 54: 3, 55: 1, 56: 11, 57: 8, 58: 1, 59: 12, 60: 11, 61: 2, 63: 1, 65: 2, 66: 10, 67: 1, 68: 2, 69: 2, 70: 1, 71: 1, 72: 3, 73: 1, 74: 5, 75: 5, 76: 11, 77: 10, 78: 1, 80: 1, 81: 1, 82: 2, 83: 1, 84: 1, 85: 15, 86: 1, 87: 1, 88: 3, 89: 1, 90: 1}
+functions: {1: 57, 2: 32, 3: 246, 9: 9, 10: 65, 11: 3, 14: 36, 15: 1}
+(EPFT, decoded shape): {(1, "Float"): 335, (2, "ActorValueMult"): 36, (4, "FormId"): 1, (4, "None"): 8, (5, "FormId"): 65, (6, "None"): 3, (7, "LString"): 1}
+(rank, priority): {(0, 0): 394, (0, 3): 8, (0, 4): 8, (0, 5): 8, (0, 6): 8, (0, 7): 8, (0, 8): 8, (0, 9): 8, (0, 10): 9, (0, 11): 2, (0, 12): 2, (0, 13): 2, (0, 14): 2, (0, 15): 2, (0, 16): 2, (0, 17): 2, (0, 18): 1, (0, 19): 1, (0, 20): 2, (0, 21): 1, (0, 22): 1, (0, 50): 4, (0, 100): 1}
+condition tabs per entry point:
+  entry   0 tabs [0, 1]: 5
+  entry   0 tabs [0, 2]: 2
+  entry   0 tabs [1, 2]: 2
+  entry   1 tabs [0, 1]: 8
+  entry   1 tabs [1]: 4
+  entry   1 tabs [2]: 1
+  entry   2 tabs []: 1
+  entry   2 tabs [0, 1]: 4
+  entry   2 tabs [1]: 3
+  entry   8 tabs []: 3
+  entry   8 tabs [0]: 4
+  entry   8 tabs [0, 1]: 2
+  entry   8 tabs [1]: 2
+  entry  14 tabs [0, 1]: 4
+  entry  14 tabs [1]: 5
+  entry  18 tabs [1]: 4
+  entry  20 tabs []: 1
+  entry  21 tabs []: 1
+  entry  22 tabs []: 4
+  entry  22 tabs [0]: 3
+  entry  26 tabs []: 1
+  entry  27 tabs [1]: 3
+  entry  28 tabs [0, 1]: 2
+  entry  29 tabs [0, 1]: 3
+  entry  29 tabs [1]: 19
+  entry  29 tabs [1, 2]: 2
+  entry  29 tabs [2]: 2
+  entry  30 tabs [1]: 9
+  entry  30 tabs [2]: 1
+  entry  32 tabs []: 1
+  entry  32 tabs [0]: 1
+  entry  32 tabs [1]: 8
+  entry  33 tabs []: 1
+  entry  33 tabs [0]: 1
+  entry  34 tabs []: 1
+  entry  35 tabs []: 12
+  entry  35 tabs [0]: 4
+  entry  35 tabs [0, 1]: 12
+  entry  35 tabs [0, 2]: 2
+  entry  35 tabs [1]: 26
+  entry  35 tabs [2]: 2
+  entry  36 tabs []: 7
+  entry  36 tabs [0]: 5
+  entry  36 tabs [1]: 5
+  entry  37 tabs [0, 1]: 4
+  entry  37 tabs [1]: 2
+  entry  38 tabs [1]: 38
+  entry  39 tabs []: 2
+  entry  39 tabs [0]: 6
+  entry  40 tabs [0]: 1
+  entry  41 tabs []: 2
+  entry  41 tabs [0, 1]: 1
+  entry  43 tabs []: 1
+  entry  47 tabs []: 1
+  entry  48 tabs []: 1
+  entry  49 tabs []: 1
+  entry  50 tabs [0, 1]: 1
+  entry  51 tabs [0, 1]: 3
+  entry  51 tabs [0, 1, 2]: 32
+  entry  51 tabs [1]: 6
+  entry  51 tabs [1, 2]: 16
+  entry  52 tabs [0]: 4
+  entry  53 tabs []: 1
+  entry  54 tabs []: 2
+  entry  54 tabs [0]: 1
+  entry  55 tabs []: 1
+  entry  56 tabs []: 3
+  entry  56 tabs [0]: 4
+  entry  56 tabs [0, 1]: 1
+  entry  56 tabs [1]: 1
+  entry  56 tabs [2]: 2
+  entry  57 tabs []: 3
+  entry  57 tabs [0]: 5
+  entry  58 tabs [0]: 1
+  entry  59 tabs []: 3
+  entry  59 tabs [0]: 4
+  entry  59 tabs [1]: 5
+  entry  60 tabs []: 3
+  entry  60 tabs [0]: 4
+  entry  60 tabs [0, 1]: 2
+  entry  60 tabs [1]: 2
+  entry  61 tabs [1]: 1
+  entry  61 tabs [2]: 1
+  entry  63 tabs []: 1
+  entry  65 tabs []: 2
+  entry  66 tabs []: 3
+  entry  66 tabs [0]: 7
+  entry  67 tabs [0, 1]: 1
+  entry  68 tabs [1]: 2
+  entry  69 tabs [0]: 2
+  entry  70 tabs [1]: 1
+  entry  71 tabs []: 1
+  entry  72 tabs []: 1
+  entry  72 tabs [0]: 2
+  entry  73 tabs []: 1
+  entry  74 tabs [0]: 1
+  entry  74 tabs [0, 1]: 2
+  entry  74 tabs [1]: 2
+  entry  75 tabs [1]: 5
+  entry  76 tabs []: 2
+  entry  76 tabs [1]: 9
+  entry  77 tabs []: 1
+  entry  77 tabs [0]: 4
+  entry  77 tabs [1]: 5
+  entry  78 tabs [1]: 1
+  entry  80 tabs []: 1
+  entry  81 tabs [0, 1]: 1
+  entry  82 tabs []: 1
+  entry  82 tabs [0]: 1
+  entry  83 tabs []: 1
+  entry  84 tabs [2]: 1
+  entry  85 tabs []: 1
+  entry  85 tabs [0]: 4
+  entry  85 tabs [0, 1]: 8
+  entry  85 tabs [1]: 2
+  entry  86 tabs []: 1
+  entry  87 tabs []: 1
+  entry  88 tabs [0, 1]: 1
+  entry  88 tabs [1]: 2
+  entry  89 tabs [0]: 1
+  entry  90 tabs []: 1
+mismatches: 0
+fragments: 9, matching an entry's index: 9
