@@ -14,7 +14,7 @@ use byroredux_core::character::{PerkEntryPointDialect, Perks};
 use byroredux_core::ecs::components::{ActorValues, EquippedWeapon, InventoryIndex};
 use byroredux_core::ecs::storage::EntityId;
 use byroredux_core::ecs::world::World;
-use byroredux_plugin::esm::records::{EsmIndex, PerkEntryBody};
+use byroredux_plugin::esm::records::{EsmIndex, PerkEntryBody, PerkFunctionData};
 use byroredux_plugin::esm::test_paths;
 use byroredux_scripting::condition::is_modeled;
 use byroredux_scripting::perk_entry_points::{
@@ -1150,4 +1150,71 @@ fn vanilla_fnv_pending_hooks_are_the_known_ones() {
         })
         .collect();
     assert_eq!(pending.into_iter().collect::<Vec<_>>(), [0u8; 0]);
+}
+
+/// PERK-DIA-004 verify (in-game): FO4 composes descending priority — lower priority number
+/// takes precedence. On `Fallout4.esm`, hook 35 (*Mod Weapon Attack Damage*) authors a Set Value
+/// entry at priority 0 beside Multiply entries at higher priorities. Composing them with no
+/// weapon subject: on FO4 the Set at priority 0 applies last and overwrites, so the result is
+/// the Set value (not base × multiply). If FO4 used ascending priority, the Multiply at the
+/// higher priority would apply last and win instead.
+#[test]
+#[ignore = "needs Fallout4.esm on disk"]
+fn fo4_descending_priority_set_wins_over_multiply() {
+    let Some(index) = fo4_index() else {
+        common::require_or_skip("Fallout4.esm", &"fo4_index()");
+        return;
+    };
+
+    // Find hook 35 entries with no condition tabs: a Set Value at priority 0 and a Multiply at
+    // a higher priority. Entries with no tabs always fire (tab 0, the owner, is always supplied).
+    let mut set_form = None;
+    let mut set_val = None;
+    let mut mult_form = None;
+    let mut mult_val = None;
+
+    for perk in index.perks.values() {
+        for entry in &perk.entries {
+            let PerkEntryBody::EntryPoint {
+                entry_point_index,
+                function,
+                function_data,
+                ..
+            } = &entry.body
+            else {
+                continue;
+            };
+            if *entry_point_index != 35 || !entry.condition_tabs.is_empty() {
+                continue;
+            }
+            match (function, entry.priority, function_data) {
+                (1, 0, PerkFunctionData::Float(v)) => {
+                    set_form = Some(perk.form_id);
+                    set_val = Some(*v);
+                }
+                (3, p, PerkFunctionData::Float(v)) if p > 0 => {
+                    mult_form = Some(perk.form_id);
+                    mult_val = Some(*v);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let (Some(set_form), Some(set_val), Some(mult_form), Some(mult_val)) =
+        (set_form, set_val, mult_form, mult_val)
+    else {
+        eprintln!("SKIP: no matching hook 35 entries in Fallout4.esm");
+        return;
+    };
+
+    let (world, actor) = actor_with(&index, &[(set_form, 1), (mult_form, 1)]);
+    let base = 100.0;
+    let result = compose_entry_point(&world, actor, 35, base, &[]);
+
+    // FO4 descending priority: priority 0 Set applies last → result = set_val
+    assert!(
+        (result - set_val).abs() < 1e-3,
+        "FO4 descending priority: set {set_val} at priority 0 should overwrite multiply {mult_val} at higher priority, got {result}"
+    );
 }
