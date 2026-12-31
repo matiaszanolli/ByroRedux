@@ -70,6 +70,7 @@ pub(crate) fn voice_container(bytes: &[u8]) -> std::io::Result<Option<FuzContain
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
     #[test]
     fn container_preserves_lip_and_inner_stream() {
@@ -99,26 +100,62 @@ mod tests {
         );
     }
 
+    fn voice_data_dir<'a>(
+        configured: Option<&'a Path>,
+        fallback: &'a Path,
+        strict: bool,
+    ) -> Option<&'a Path> {
+        // Select before validating so a broken override cannot test another install (#8174).
+        let dir = configured
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(fallback);
+        if dir.is_dir() {
+            return Some(dir);
+        }
+        assert!(
+            !strict,
+            "BYROREDUX_REQUIRE_GAME_DATA set but {dir:?} is not a directory"
+        );
+        eprintln!("[fuz] skipping: no Skyrim SE data at {dir:?}");
+        None
+    }
+
+    #[test]
+    fn strict_voice_data_uses_fallback_only_for_absent_or_empty_override() {
+        let fallback = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let configured = fallback.join("src");
+        assert_eq!(voice_data_dir(None, fallback, true), Some(fallback));
+        assert_eq!(
+            voice_data_dir(Some(Path::new("")), fallback, true),
+            Some(fallback)
+        );
+        assert_eq!(
+            voice_data_dir(Some(&configured), fallback, true),
+            Some(configured.as_path())
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "missing-skyrim-data")]
+    fn strict_voice_data_rejects_invalid_override_even_with_fallback() {
+        let fallback = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let missing = fallback.join("Cargo.toml").join("missing-skyrim-data");
+        voice_data_dir(Some(&missing), fallback, true);
+    }
+
     /// A vanilla SE line parses and the shared static loader decodes it.
     #[test]
     fn real_voice_line_parses_and_decodes() {
         // The strict lane fails both skips, not only the missing directory (#7890).
         let strict = std::env::var("BYROREDUX_REQUIRE_GAME_DATA").is_ok_and(|v| v != "0");
-        let Some(data_dir) = std::env::var("BYROREDUX_SKYRIMSE_DATA")
-            .ok()
-            .filter(|v| std::path::Path::new(v).is_dir())
-            .or_else(|| {
-                let fallback = std::path::Path::new(
-                    "/mnt/data/SteamLibrary/steamapps/common/Skyrim Special Edition/Data",
-                );
-                fallback.is_dir().then(|| fallback.to_string_lossy().into_owned())
-            })
+        let configured = std::env::var_os("BYROREDUX_SKYRIMSE_DATA");
+        let fallback =
+            Path::new("/mnt/data/SteamLibrary/steamapps/common/Skyrim Special Edition/Data");
+        let Some(data_dir) = voice_data_dir(configured.as_deref().map(Path::new), fallback, strict)
         else {
-            assert!(!strict, "BYROREDUX_REQUIRE_GAME_DATA set but no Skyrim SE data found");
-            eprintln!("[fuz] skipping: no Skyrim SE data");
             return;
         };
-        let bsa_path = std::path::Path::new(&data_dir).join("Skyrim - Voices_en0.bsa");
+        let bsa_path = data_dir.join("Skyrim - Voices_en0.bsa");
         if !bsa_path.is_file() {
             assert!(!strict, "BYROREDUX_REQUIRE_GAME_DATA set but {bsa_path:?} is not a file");
             eprintln!("[fuz] skipping: no Voices archive");
