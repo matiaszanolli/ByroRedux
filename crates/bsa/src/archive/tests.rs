@@ -1553,19 +1553,55 @@ fn texture_floor_returns_overflowing_headers_whole() {
     }
 }
 
+// #8175: spread the budget across the sorted archive so large early folders
+// cannot crowd out later ones. Archive paths are unique and normalized.
+const FLOOR_SAMPLE_SIZE: usize = 2_000;
+
+fn texture_floor_sample(mut paths: Vec<&str>) -> Vec<&str> {
+    paths.retain(|path| path.ends_with(".dds"));
+    paths.sort_unstable();
+    if paths.len() <= FLOOR_SAMPLE_SIZE {
+        return paths;
+    }
+    (0..FLOOR_SAMPLE_SIZE)
+        .map(|i| paths[i * (paths.len() - 1) / (FLOOR_SAMPLE_SIZE - 1)])
+        .collect()
+}
+
+#[test]
+fn texture_floor_sample_is_independent_of_listing_order() {
+    let names: Vec<_> = (0..4_000).map(|i| format!("{i:04}.dds")).collect();
+    let mut paths: Vec<_> = names.iter().map(String::as_str).collect();
+    paths.push("0000.nif");
+    let sample = texture_floor_sample(paths.clone());
+    paths.reverse();
+    assert_eq!(sample, texture_floor_sample(paths));
+    assert_eq!(sample.len(), FLOOR_SAMPLE_SIZE);
+    assert_eq!(sample[0], "0000.dds");
+    assert_eq!(sample.last(), Some(&"3999.dds"));
+    assert!(sample.windows(2).all(|pair| pair[0] < pair[1]));
+    assert_eq!(texture_floor_sample(vec!["b.dds", "a.nif"]), ["b.dds"]);
+}
+
 /// TXS-SRC-002 on shipped archives: every texture's floor is its whole
-/// file's header followed by the tail of its payload, for New Vegas's raw
-/// bodies and Skyrim SE's LZ4 ones. Counts how many were sliced.
+/// file's header followed by the tail of its payload. Pin sliced counts by
+/// format so a regression returning whole files cannot silently lose coverage.
 #[test]
 #[ignore = "requires installed New Vegas and Skyrim SE texture archives"]
 fn shipped_texture_floors_are_the_tail_of_the_whole_file() {
-    for archive_path in [fnv_textures_bsa(), skyrim_textures0_bsa()] {
+    // DXT1 (8-byte blocks), DXT3 and DXT5 (16-byte blocks), other.
+    for (archive_path, expected) in [
+        (fnv_textures_bsa(), [260, 48, 242, 0]),
+        (skyrim_textures0_bsa(), [44, 0, 1138, 6]),
+    ] {
         if archive_missing(&archive_path) {
             continue;
         }
         let archive = BsaArchive::open(&archive_path).expect("open archive");
-        let mut sliced = 0;
-        for path in archive.list_files().into_iter().filter(|p| p.ends_with(".dds")).take(2_000) {
+        let sample = texture_floor_sample(archive.list_files());
+        assert_eq!(sample.len(), FLOOR_SAMPLE_SIZE, "{}", archive_path.display());
+        let mut sliced = [0usize; 4];
+        for &path in &sample {
             let whole = archive.extract(path).expect("whole read");
             let floor = archive.extract_texture_floor(path).expect("floor read");
             if floor.len() == whole.len() {
@@ -1575,9 +1611,26 @@ fn shipped_texture_floors_are_the_tail_of_the_whole_file() {
             let header_len = if &whole[84..88] == b"DX10" { 148 } else { 128 };
             assert_eq!(floor[..header_len], whole[..header_len], "{path}");
             assert_eq!(floor[header_len..], whole[whole.len() - (floor.len() - header_len)..], "{path}");
-            sliced += 1;
+            let format = match &whole[84..88] {
+                b"DXT1" => 0,
+                b"DXT3" => 1,
+                b"DXT5" => 2,
+                _ => 3,
+            };
+            // Both shipped samples use compressed bodies. Replay the first
+            // slice in each group with the opposite storage mode (#8175).
+            if sliced[format] == 0 {
+                let compressed = archive.compressed_by_default ^ archive.files[path].compression_toggle;
+                assert_eq!(floor_of("floor_replay", &whole, !compressed, false), floor, "{path}");
+            }
+            sliced[format] += 1;
         }
-        eprintln!("{}: {sliced} floors sliced", archive_path.display());
-        assert!(sliced > 0, "no texture in {} was sliced", archive_path.display());
+        eprintln!(
+            "{}: {} selected, {} sliced (DXT1/DXT3/DXT5/other: {sliced:?})",
+            archive_path.display(),
+            sample.len(),
+            sliced.iter().sum::<usize>()
+        );
+        assert_eq!(sliced, expected, "{}", archive_path.display());
     }
 }
