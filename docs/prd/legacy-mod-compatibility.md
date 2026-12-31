@@ -1129,10 +1129,38 @@ Games: Obl = oblivion, FO3 = fo3, FNV = fnv, Sky = skyrim, FO4 = fo4, SF = starf
 ### 5.7 Settings (`LMC-SET`)
 
 - **LMC-SET-001.** Engine behaviour is configured by the settings registry
-  (`crates/core/src/settings`), not by game INIs. A documented table maps
-  the INI keys the engine honours on import (gameplay-visible values such
-  as field of view, difficulty, streaming radius) to registry entries; every
-  other key is D2 (removed limit) or D3 (graphics) with a note.
+  (`crates/core/src/settings/mod.rs`), not by game INIs. A documented table maps
+  the INI keys the engine honours on import (`crates/settings-io/src/lib.rs`)
+  to registry entries; every other key is D2 (removed limit) or D3 (graphics)
+  with a note.
+
+  **Honoured-INI table** (INI key → settings-registry entry, per game). Each
+  row is cited from a primary source (CK wiki / GECK wiki / UESP wiki dump at
+  `/mnt/data/src/reference/`). Keys not listed here are D2 (removed limit) or
+  D3 (not applicable) with a note in §3.1 (rows T5, T6, T7.other).
+
+  | INI key | Section | Game(s) | Settings registry entry | Disposition | Source |
+  |---------|---------|---------|------------------------|-------------|--------|
+  | `fFOV` / `iFOV` | `[Display]` | Skyrim SE | `gameplay.field_of_view` | D1 | CK wiki, *Skyrim.ini*; UESP: *Skyrim Mod:Mod File Format/INI* |
+  | `fFOV` / `iFOV` | `[Display]` | Fallout 4 | `gameplay.field_of_view` | D1 | FO4 CK wiki, *Fallout4.ini*; UESP: *Fallout 4 Mod:Mod File Format/INI* |
+  | `fFOV` / `iFOV` | `[Display]` | Fallout 3 / New Vegas | `gameplay.field_of_view` | D1 | GECK wiki, *Fallout.ini*; UESP: *Fallout Mod:Mod File Format/INI* |
+  | `fMusicVolume` / `iMusicVolume` | `[Audio]` | Skyrim SE | `audio.music_volume` | D1 | CK wiki, *Skyrim.ini*; UESP: *Skyrim Mod:Mod File Format/INI* |
+  | `fMusicVolume` / `iMusicVolume` | `[Audio]` | Fallout 3 / New Vegas | `audio.music_volume` | D1 | GECK wiki, *Fallout.ini*; UESP: *Fallout Mod:Mod File Format/INI* |
+  | `fMusicVolume` / `iMusicVolume` | `[Audio]` | Fallout 4 | `audio.music_volume` | D1 | FO4 CK wiki, *Fallout4.ini*; UESP: *Fallout 4 Mod:Mod File Format/INI* |
+
+  **Removed limits (D2)** — INI keys the engine no longer reads:
+
+  | INI key | Section | Game(s) | Disposition | Note | Source |
+  |---------|---------|---------|-------------|------|--------|
+  | `uGridsToLoad` | `[General]` | Oblivion | D2 — removed limit | Engine uses `DEFAULT_EXTERIOR_RADIUS` (12 cells), not the INI value | CK wiki, *Oblivion.ini*; UESP: *Oblivion Mod:Oblivion.ini* |
+  | `bInvalidateOlderFiles` | `[General]` | Oblivion / FO3 / FNV | D2 — ignored | Loose files always win over archives (LMC-AST-001); the flag and redirection archives are skipped with a note | CK wiki, *BSA Files*; GECK wiki |
+
+  **Not applicable (D3)** — INI keys the engine does not read at all:
+
+  | INI key | Section | Game(s) | Disposition | Note | Source |
+  |---------|---------|---------|-------------|------|--------|
+  | `sTestFile` | `[General]` | Oblivion / FO3 / FNV / Skyrim SE | D3 — not read | Plugin load-order import uses `plugins.txt` / `loadorder.txt` / MO2 profiles instead (LMC-ID-006) | Phase 0 status, #6669 |
+  | `sResourceArchiveList` / `sArchiveList` | `[General]` | Oblivion / FO3 / FNV / Skyrim SE | D3 — not read | Archive pairing is by plugin name and profile order (LMC-AST-002), not by INI archive lists | Phase 0 status, #6669 |
 - **LMC-SET-002.** GMST overrides from plugins are the authoritative source
   for every rule the games expose as a GMST; consumers read the merged
   index (the `VatsModel` / `PoolRegenConfig` pattern, re-derived from the
