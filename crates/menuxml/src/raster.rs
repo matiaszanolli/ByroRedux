@@ -6,7 +6,7 @@
 //! scaled element — the 2048-px compass face — reads fine nearest at
 //! these sizes, matching the period hardware's unfiltered menu path).
 
-use crate::font::Font;
+use crate::font::{Font, line_pitch};
 use crate::layout::{tint_u8, DrawItem, Rect};
 use crate::tex::Rgba8;
 
@@ -478,6 +478,7 @@ impl Framebuffer {
     pub fn draw_text_item(
         &mut self,
         item: &DrawItem,
+        font_number: u8,
         font: &Font,
     ) {
         let DrawItem::Text {
@@ -497,10 +498,10 @@ impl Framebuffer {
         };
         let lines = wrap(string, font, *wrap_width, *wrap_lines);
         let mut ly = *y;
-        for line in lines {
+        for (i, line) in lines.iter().enumerate() {
             self.text_line(
                 font,
-                &line,
+                line,
                 *x,
                 ly,
                 *justify,
@@ -510,7 +511,11 @@ impl Framebuffer {
                     clip: *clip,
                 },
             );
-            ly += font.line_height();
+            // First line sits at the tile's top; subsequent lines are one
+            // pitch apart (fonts.md §3.1), not one point size apart.
+            if i + 1 < lines.len() {
+                ly += line_pitch(font_number, font);
+            }
         }
     }
 }

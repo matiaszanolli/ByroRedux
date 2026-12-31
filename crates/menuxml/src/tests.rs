@@ -2131,13 +2131,14 @@ fn text_tiles_report_their_displayed_size() {
     assert_eq!((font.glyph(b'a').advance, font.glyph(b'a').y_offset), (10.0, 4.0));
     assert_eq!(font.glyph(b' ').advance, 10.0);
     let r = MenuRenderer::load(&assets, "menus\\main\\hud_main_menu.xml", ScreenTraits::new(1280.0, 720.0)).unwrap();
-    // `abcde` is 50 wide; `ab cd` wraps at 30 into two 20-high lines.
+    // `abcde` is 50 wide; `ab cd` wraps at 30 into two lines: font 1's tallest
+    // glyph is 20 high and its pitch is 31, so the wrapped text is 20 + 31 = 51.
     let name = |x: f32, y: f32| r.hit_test(x, y).and_then(|hit| hit.name);
     assert_eq!(name(45.0, 35.0).as_deref(), Some("Panel"));
     assert_eq!(name(55.0, 35.0), None, "the panel is as wide as the name");
-    assert_eq!(name(45.0, 45.0), None, "and as high as the wrapped line");
+    assert_eq!(name(45.0, 55.0), None, "and as high as the wrapped line");
     // A driver reads the measured sizes back.
-    assert_eq!(r.value("Line", "height").map(|v| v.as_num()), Some(40.0));
+    assert_eq!(r.value("Line", "height").map(|v| v.as_num()), Some(51.0));
     assert_eq!(r.value("Name", "width").map(|v| v.as_num()), Some(50.0));
     assert_eq!(r.value("Missing", "width"), None);
 }

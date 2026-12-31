@@ -20,6 +20,7 @@ use crate::menuxml_loading::Spinner;
 use crate::menuxml_oblivion_items::ItemsInput;
 use crate::menuxml_quantity::QuantityInput;
 use crate::menuxml_recipe::RecipeInput;
+use crate::menuxml_dialogue::FalloutDialogueInput;
 use crate::menuxml_vats::VatsMenu;
 use crate::oblivion_dialogue_ui::DialogueInput;
 
@@ -119,6 +120,7 @@ macro_rules! state_accessors {
 
 state_accessors! {
     oblivion_dialogue_mut => OblivionDialogue(DialogueInput),
+    fallout_dialogue_mut => FalloutDialogue(FalloutDialogueInput),
     oblivion_items_mut => OblivionItems(ItemsInput),
     fallout_inventory_mut => FalloutInventory(InventoryInput),
     fallout_container_mut => FalloutContainer(ContainerInput),
@@ -159,25 +161,58 @@ impl MenuDocument {
         name: String,
         document: String,
     ) -> Result<Self, String> {
-        let (w, h) = match code {
+        let (ww, wh) = ctx.swapchain_extent();
+        let (w, h, screen) = match code {
             crate::menuxml_pause::DOCUMENT_CODE if name == crate::menuxml_pause::MENU =>
-                crate::menuxml_pause::CANVAS,
+                (crate::menuxml_pause::CANVAS.0, crate::menuxml_pause::CANVAS.1, ScreenTraits::new(crate::menuxml_pause::CANVAS.0 as f32, crate::menuxml_pause::CANVAS.1 as f32)),
             crate::menuxml_level_up::CODE if assets.profile.menu.family == MenuFamily::Fallout =>
-                crate::menuxml_level_up::CANVAS,
+                (crate::menuxml_level_up::CANVAS.0, crate::menuxml_level_up::CANVAS.1, ScreenTraits::new(crate::menuxml_level_up::CANVAS.0 as f32, crate::menuxml_level_up::CANVAS.1 as f32)),
             crate::menuxml_rest::SLEEP_WAIT_CODE if assets.profile.menu.family == MenuFamily::Fallout => {
-                crate::menuxml_rest::FALLOUT_CANVAS
+                (crate::menuxml_rest::FALLOUT_CANVAS.0, crate::menuxml_rest::FALLOUT_CANVAS.1, ScreenTraits::new(crate::menuxml_rest::FALLOUT_CANVAS.0 as f32, crate::menuxml_rest::FALLOUT_CANVAS.1 as f32))
             }
             crate::menuxml_inventory::INVENTORY_CODE | crate::menuxml_container::CONTAINER_CODE
             | crate::menuxml_quantity::QUANTITY_CODE
-                if assets.profile.menu.family == MenuFamily::Oblivion => crate::menuxml_oblivion_items::CANVAS,
-            crate::menuxml_inventory::INVENTORY_CODE => crate::menuxml_inventory::CANVAS,
-            crate::menuxml_container::CONTAINER_CODE => crate::menuxml_container::CANVAS,
-            crate::menuxml_quantity::QUANTITY_CODE => crate::menuxml_container::CANVAS,
-            crate::menuxml_barter::BARTER_CODE | crate::menuxml_recipe::RECIPE_CODE => crate::menuxml_container::CANVAS,
-            crate::menuxml_vats::CODE => crate::menuxml_vats::CANVAS,
-            _ => ctx.swapchain_extent(),
+                if assets.profile.menu.family == MenuFamily::Oblivion => (
+                crate::menuxml_oblivion_items::CANVAS.0,
+                crate::menuxml_oblivion_items::CANVAS.1,
+                ScreenTraits::new(crate::menuxml_oblivion_items::CANVAS.0 as f32, crate::menuxml_oblivion_items::CANVAS.1 as f32),
+            ),
+            crate::menuxml_inventory::INVENTORY_CODE => (
+                crate::menuxml_inventory::CANVAS.0,
+                crate::menuxml_inventory::CANVAS.1,
+                ScreenTraits::new(crate::menuxml_inventory::CANVAS.0 as f32, crate::menuxml_inventory::CANVAS.1 as f32),
+            ),
+            crate::menuxml_container::CONTAINER_CODE => (
+                crate::menuxml_container::CANVAS.0,
+                crate::menuxml_container::CANVAS.1,
+                ScreenTraits::new(crate::menuxml_container::CANVAS.0 as f32, crate::menuxml_container::CANVAS.1 as f32),
+            ),
+            crate::menuxml_quantity::QUANTITY_CODE => (
+                crate::menuxml_container::CANVAS.0,
+                crate::menuxml_container::CANVAS.1,
+                ScreenTraits::new(crate::menuxml_container::CANVAS.0 as f32, crate::menuxml_container::CANVAS.1 as f32),
+            ),
+            crate::menuxml_barter::BARTER_CODE | crate::menuxml_recipe::RECIPE_CODE => (
+                crate::menuxml_container::CANVAS.0,
+                crate::menuxml_container::CANVAS.1,
+                ScreenTraits::new(crate::menuxml_container::CANVAS.0 as f32, crate::menuxml_container::CANVAS.1 as f32),
+            ),
+            crate::menuxml_vats::CODE => (
+                crate::menuxml_vats::CANVAS.0,
+                crate::menuxml_vats::CANVAS.1,
+                ScreenTraits::new(crate::menuxml_vats::CANVAS.0 as f32, crate::menuxml_vats::CANVAS.1 as f32),
+            ),
+            // FNV dialogue: native interface units — height 960, width = aspect × 960,
+            // cropx/cropy = safe-zone 15 (not the 4:3 inset). The fullscreen overlay
+            // quad stretches the texture to the swapchain, so canvas aspect = window
+            // aspect keeps the document undistorted.
+            crate::menuxml_dialogue::DIALOGUE_MENU_CODE if assets.profile.menu.family == MenuFamily::Fallout => {
+                let w = (960.0 * ww as f32 / wh as f32).round() as u32;
+                (w, 960, ScreenTraits::interface_units(ww as f32, wh as f32, 15.0, 15.0))
+            }
+            _ => (ww, wh, ScreenTraits::new(ww as f32, wh as f32)),
         };
-        let renderer = MenuRenderer::load_with_profile(&assets, &document, ScreenTraits::new(w as f32, h as f32), assets.profile.menu)
+        let renderer = MenuRenderer::load_with_profile(&assets, &document, screen, assets.profile.menu)
             .map_err(|error| format!("{document}: {error}"))?;
         let texture = {
             let upload_ctx = byroredux_renderer::upload_ctx!(ctx);

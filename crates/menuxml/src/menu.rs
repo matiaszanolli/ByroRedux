@@ -15,7 +15,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use crate::eval::{EvalState, GameSettingsResolver, Overrides, ScreenTraits};
-use crate::font::Font;
+use crate::font::{Font, line_pitch};
 use crate::layout::{build_draw_list, DrawItem};
 use crate::parse::{parse_document, Document, MenuFileSource, Scalar};
 use crate::profile::MenuProfile;
@@ -477,12 +477,19 @@ impl MenuRenderer {
                 Scalar::Num(_) => continue,
             };
             let font_index = eval.trait_value(tile, "font").as_num().clamp(0.0, 255.0) as u8;
-            let Some(font) = self.fonts.get(self.effective_font(font_index)).and_then(|f| f.as_deref()) else { continue };
+            let font_slot = self.effective_font(font_index);
+            let Some(font) = self.fonts.get(font_slot).and_then(|f| f.as_deref()) else { continue };
             let wrap_width = eval.trait_value(tile, "wrapwidth").as_num().max(0.0);
             let wrap_lines = eval.trait_value(tile, "wraplines").as_num().max(0.0) as u32;
             let lines = crate::raster::wrap(&string, font, wrap_width, wrap_lines);
             let width = lines.iter().map(|line| font.measure_width(line)).fold(0.0, f32::max);
-            sizes.insert(tile, (width, lines.len() as f32 * font.line_height()));
+            // Native height: the font's tallest glyph for the first line,
+            // plus one line pitch per additional line (fonts.md §3.1).
+            // Not `lines.len() * point_size`: font 6 is 34 pt but its
+            // tallest glyph is 38 units high and its pitch is 38.
+            let height = font.tallest_glyph_height()
+                + (lines.len() as f32 - 1.0) * line_pitch(font_slot as u8, font);
+            sizes.insert(tile, (width, height));
         }
         sizes
     }
@@ -611,6 +618,19 @@ impl MenuRenderer {
         self.doc.name_index.get(&name.to_lowercase()).copied()
     }
 
+    /// Measure `text` in font slot `font_number` at `wrap_width`, returning
+    /// (width, height) using the native font metrics (fonts.md §3.1):
+    /// tallest glyph for the first line, one line pitch per additional line.
+    pub fn measure_text(&self, font_number: u8, text: &str, wrap_width: f32) -> Option<(f32, f32)> {
+        let slot = self.effective_font(font_number);
+        let font = self.fonts.get(slot).and_then(|f| f.as_deref())?;
+        let lines = crate::raster::wrap(text, font, wrap_width, 0);
+        let width = lines.iter().map(|line| font.measure_width(line)).fold(0.0, f32::max);
+        let height = font.tallest_glyph_height()
+            + (lines.len() as f32 - 1.0) * line_pitch(font_number, font);
+        Some((width, height))
+    }
+
     /// The parent of a hit tile, including a child in an instantiated row.
     pub fn parent_tile(&self, tile: usize) -> Option<usize> {
         self.doc.tiles.get(tile)?.parent
@@ -714,7 +734,7 @@ impl MenuRenderer {
                     let slot = self.effective_font(*font);
                     let font_ref = self.fonts.get(slot).and_then(|f| f.clone());
                     if let Some(font) = font_ref {
-                        self.frame.draw_text_item(item, &font);
+                        self.frame.draw_text_item(item, slot as u8, &font);
                     } else if self.missing.insert(format!("font{slot}")) {
                         log::warn!("menuxml: font {slot} not loaded — text skipped");
                     }

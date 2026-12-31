@@ -475,6 +475,14 @@ pub(crate) struct MenuXmlHud {
     started: std::time::Instant,
 }
 
+/// Native Fallout interface-unit canvas: height 960, width = aspect × 960.
+/// Matches the vanilla HUD's `screen()` units (menu-xml.md §4.2), so the
+/// rastered texture is stretched uniformly to the swapchain without distortion.
+fn fallout_canvas_extent(window_w: u32, window_h: u32) -> (u32, u32) {
+    let width = (960.0 * window_w as f32 / window_h as f32).round() as u32;
+    (width, 960)
+}
+
 /// Maximum HUD refresh cadence.
 pub(crate) const HUD_REFRESH_INTERVAL: std::time::Duration =
     std::time::Duration::from_millis(33);
@@ -653,8 +661,20 @@ pub(crate) fn launch_hud(
     };
     let profile = assets.profile;
 
-    let (w, h) = ctx.swapchain_extent();
-    let screen = ScreenTraits::new(w as f32, h as f32);
+    // Fallout HUDs render in native interface units (960 tall, width = aspect × 960);
+    // Oblivion keeps physical pixels (its UI maths was authored for 4:3).
+    let is_fallout = matches!(profile.style, HudStyle::Assembled { .. });
+    let (ww, wh) = ctx.swapchain_extent();
+    let (w, h) = if is_fallout {
+        fallout_canvas_extent(ww, wh)
+    } else {
+        (ww, wh)
+    };
+    let screen = if is_fallout {
+        ScreenTraits::interface_units(ww as f32, wh as f32, 15.0, 15.0)
+    } else {
+        ScreenTraits::new(w as f32, h as f32)
+    };
     match MenuRenderer::load_with_profile(&assets, profile.menu_path, screen, profile.menu) {
         Ok(mut renderer) => {
             let ini = read_default_ini(args, GameKind::Fallout3NV);
@@ -835,23 +855,36 @@ impl MenuXmlHud {
         width: u32,
         height: u32,
     ) -> bool {
-        if (width, height) == (self.width, self.height) || width == 0 || height == 0 {
+        // Fallout HUDs render in native interface units (960 tall, width = aspect × 960);
+        // Oblivion keeps physical pixels.
+        let is_fallout = matches!(self.profile.style, HudStyle::Assembled { .. });
+        let (cw, ch) = if is_fallout {
+            fallout_canvas_extent(width, height)
+        } else {
+            (width, height)
+        };
+        if (cw, ch) == (self.width, self.height) || cw == 0 || ch == 0 {
             return false;
         }
-        self.renderer.set_screen(ScreenTraits::new(width as f32, height as f32));
-        place_engine_anchored(&mut self.renderer, &self.profile, width as f32, height as f32);
+        let screen = if is_fallout {
+            ScreenTraits::interface_units(width as f32, height as f32, 15.0, 15.0)
+        } else {
+            ScreenTraits::new(cw as f32, ch as f32)
+        };
+        self.renderer.set_screen(screen);
+        place_engine_anchored(&mut self.renderer, &self.profile, cw as f32, ch as f32);
         let upload_ctx = byroredux_renderer::upload_ctx!(ctx);
         if let Err(error) = ctx.texture_registry.update_rgba(
             upload_ctx,
             self.texture_handle,
-            width,
-            height,
-            &vec![0u8; (width * height * 4) as usize],
+            cw,
+            ch,
+            &vec![0u8; (cw * ch * 4) as usize],
         ) {
             log::error!("hud: texture resize failed: {error:#}");
         }
-        self.width = width;
-        self.height = height;
+        self.width = cw;
+        self.height = ch;
         self.last_signature = 0;
         true
     }
@@ -1014,18 +1047,26 @@ fn visible_trait(shown: bool) -> f32 {
 /// the assembled meters at the bottom corners, the sneak text top centre (the XML authors only the
 /// meter's 356 × 34 size, and a child's x / y are screen positions unless it copies its parent's).
 /// Run at launch and again after a resize (M48 GUI-REG-008).
+///
+/// `width`/`height` are canvas units: for Fallout they are interface units
+/// (960 tall, width = aspect × 960); for Oblivion they are physical pixels.
+/// This is a no-op for Oblivion (Authored style, Eye sneak) so its callers
+/// can pass any values.
 fn place_engine_anchored(renderer: &mut MenuRenderer, profile: &HudGameProfile, width: f32, height: f32) {
     if matches!(profile.style, HudStyle::Assembled { .. }) {
-        for (name, x) in ASSEMBLED_METERS.iter().zip([30.0, width - 330.0]) {
+        // Fallout interface units: converted from physical pixels at 1280×720
+        // (scale 0.75 px/unit): 30px→40u, 330px→440u, 100px→133u.
+        for (name, x) in ASSEMBLED_METERS.iter().zip([40.0, width - 440.0]) {
             renderer.set_override(name, "x", x);
-            renderer.set_override(name, "y", height - 100.0);
+            renderer.set_override(name, "y", height - 133.0);
         }
     }
     if let HudSneak::Text { meter, text } = profile.sneak {
-        renderer.set_override(meter, "x", width / 2.0 - 178.0);
-        renderer.set_override(meter, "y", 40.0);
+        // 178px→237u, 40px→53u.
+        renderer.set_override(meter, "x", width / 2.0 - 237.0);
+        renderer.set_override(meter, "y", 53.0);
         renderer.set_override(text, "x", width / 2.0);
-        renderer.set_override(text, "y", 40.0);
+        renderer.set_override(text, "y", 53.0);
     }
 }
 
@@ -1298,6 +1339,19 @@ mod tests {
         Some(HudAssets::open_in(profile, data).expect("the installed HUD menu archive opens"))
     }
 
+    /// Canvas size and screen traits for a HUD test at `window_w × window_h`.
+    /// Fallout profiles use native interface units (960 tall, width = aspect × 960);
+    /// Oblivion keeps physical pixels (its UI maths was authored for 4:3).
+    fn hud_test_canvas(profile: HudGameProfile, window_w: f32, window_h: f32) -> (u32, u32, ScreenTraits) {
+        let is_fallout = matches!(profile.style, HudStyle::Assembled { .. });
+        if is_fallout {
+            let w = (960.0 * window_w / window_h).round() as u32;
+            (w, 960, ScreenTraits::interface_units(window_w, window_h, 15.0, 15.0))
+        } else {
+            (window_w as u32, window_h as u32, ScreenTraits::new(window_w, window_h))
+        }
+    }
+
     /// M65 (SNK-HUD-003) — the vanilla sneak element, rendered from the
     /// installed corpus with no indicator and then with `view`; `None` when
     /// the archives are missing.
@@ -1307,15 +1361,16 @@ mod tests {
         view: byroredux_native_ui::StealthIndicatorView,
     ) -> Option<SneakFrames> {
         let assets = installed_hud_assets(profile, &data)?;
+        let (w, h, screen) = hud_test_canvas(profile, 1280.0, 720.0);
         let mut renderer =
-            MenuRenderer::load_with_profile(&assets, profile.menu_path, ScreenTraits::new(1280.0, 720.0), profile.menu)
+            MenuRenderer::load_with_profile(&assets, profile.menu_path, screen, profile.menu)
                 .expect("the vanilla HUD loads");
         if let HudStyle::Authored { mode, .. } = profile.style {
             renderer.set_override(mode.0, mode.1, 1.0);
         }
         let baseline = renderer.render_frame(&assets).to_vec();
         install_sneak_element(&mut renderer, &assets, profile.sneak);
-        place_engine_anchored(&mut renderer, &profile, 1280.0, 720.0);
+        place_engine_anchored(&mut renderer, &profile, w as f32, h as f32);
         drive_sneak_element(&mut renderer, profile.sneak, None, 0);
         let hidden = renderer.render_frame(&assets).to_vec();
         drive_sneak_element(&mut renderer, profile.sneak, Some(&view), 255);
@@ -1340,14 +1395,15 @@ mod tests {
     /// and showing it again must restore the frame exactly. `None` when the archives are missing.
     fn hidden_bar_frames(profile: HudGameProfile, data: std::path::PathBuf) -> Option<[Vec<u8>; 3]> {
         let assets = installed_hud_assets(profile, &data)?;
+        let (w, h, screen) = hud_test_canvas(profile, 1280.0, 720.0);
         let mut renderer =
-            MenuRenderer::load_with_profile(&assets, profile.menu_path, ScreenTraits::new(1280.0, 720.0), profile.menu)
+            MenuRenderer::load_with_profile(&assets, profile.menu_path, screen, profile.menu)
                 .expect("the vanilla HUD loads");
         if let HudStyle::Authored { mode, .. } = profile.style {
             renderer.set_override(mode.0, mode.1, 1.0);
         }
         assemble_hud(&mut renderer, &assets, profile.style, None).expect("the HUD assembles");
-        place_engine_anchored(&mut renderer, &profile, 1280.0, 720.0);
+        place_engine_anchored(&mut renderer, &profile, w as f32, h as f32);
         let shown = BarReading { fraction: 0.5, shown: true };
         let hidden = BarReading { fraction: 0.5, shown: false };
         let mut frame = |first: BarReading| {
@@ -1402,8 +1458,9 @@ mod tests {
             ("meter.xml", r#"<image name="MeterBackground"/><image name="MeterImage"/>"#),
         ]);
         let profile = HudGameProfile::fallout_nv();
+        let (_, _, screen) = hud_test_canvas(profile, 1280.0, 720.0);
         let mut renderer =
-            MenuRenderer::load_with_profile(&assets, "hud.xml", ScreenTraits::new(1280.0, 720.0), profile.menu)
+            MenuRenderer::load_with_profile(&assets, "hud.xml", screen, profile.menu)
                 .expect("the inline HUD loads");
         let style = HudStyle::Assembled {
             containers: ["HitPoints", "ActionPoints"],
@@ -1460,24 +1517,33 @@ mod tests {
         expected: HudColor,
     ) -> Option<()> {
         let assets = installed_hud_assets(profile, &data)?;
+        let (w, h, screen) = hud_test_canvas(profile, 1280.0, 720.0);
         let mut renderer =
-            MenuRenderer::load_with_profile(&assets, profile.menu_path, ScreenTraits::new(1280.0, 720.0), profile.menu)
+            MenuRenderer::load_with_profile(&assets, profile.menu_path, screen, profile.menu)
                 .expect("the vanilla HUD loads");
         // Only the folder of `--esm` matters to the default-INI lookup, so the base plugin need not be named.
         let args = ["--esm".to_owned(), data.join("Fallout.esm").display().to_string()];
         let ini = read_default_ini(&args, GameKind::Fallout3NV).expect("the install ships Fallout_default.ini");
         assemble_hud(&mut renderer, &assets, profile.style, Some(&ini)).expect("the HUD assembles");
-        place_engine_anchored(&mut renderer, &profile, 1280.0, 720.0);
+        place_engine_anchored(&mut renderer, &profile, w as f32, h as f32);
         drive_bars(&mut renderer, profile.style, &[BarReading { fraction: 1.0, shown: true }; 3]);
         let frame = renderer.render_frame(&assets).to_vec();
+        let (fw, fh) = renderer.frame_size();
         let tint = [expected.red, expected.green, expected.blue].map(|c| c as u16);
         let strongest = (0..3).max_by_key(|&c| tint[c]).expect("three channels");
-        // The HP ticks (x, y as the m48-5 smoke gates read them) and the compass window.
-        for (name, x, y) in [("HP meter", 30..330, 620..646), ("compass", 20..365, 65..129)] {
+        // The HP meter (placed at canvas x=40, y=827 by place_engine_anchored,
+        // 300 wide × 24 tall) and the compass window (authored at x=20, y=65).
+        // Coordinates are canvas pixels (≈ interface units), not window pixels.
+        let meter_x = 40..340;
+        let meter_y = (h as f32 - 133.0) as i64..(h as f32 - 133.0 + 24.0) as i64;
+        for (name, x, y) in [
+            ("HP meter", meter_x, meter_y),
+            ("compass", 20..365, 65..129),
+        ] {
             let (mut bright, mut wrong) = (0usize, 0usize);
             for row in y {
                 for column in x.clone() {
-                    let pixel = frame.as_chunks::<4>().0[row * 1280 + column];
+                    let pixel = frame.as_chunks::<4>().0[row as usize * fw as usize + column as usize];
                     if pixel[3] < 128 {
                         continue;
                     }

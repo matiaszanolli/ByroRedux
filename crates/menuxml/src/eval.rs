@@ -38,9 +38,30 @@ pub struct ScreenTraits {
 }
 
 impl ScreenTraits {
+    /// Window-pixel screen: height = window height, width = window width,
+    /// with the 4:3 safe-zone inset (`cropx`/`cropy`). Used by Oblivion
+    /// documents and the HUD, whose UI was authored for 4:3.
     pub fn new(width: f32, height: f32) -> Self {
         let cropx = ((width - height * 4.0 / 3.0) / 2.0).max(0.0);
         let cropy = ((height - width * 3.0 / 4.0) / 2.0).max(0.0);
+        Self {
+            width,
+            height,
+            cropx,
+            cropy,
+        }
+    }
+
+    /// Native Fallout interface-unit screen: height is 960 units,
+    /// width is `960 × window_width / window_height`, and `cropx`/`cropy`
+    /// are the explicit safe-zone values (`15`/`15` for FNV dialogue per
+    /// `Fallout_default.ini` `iSafeZoneX`/`iSafeZoneY`). Native FNV writes
+    /// `screen()` in these units while `DialogMenu` draws a conversation
+    /// (dialogue-menu.md §6.2); at 1280×720 the screen is 1706.67×960
+    /// units, the same at every window size.
+    pub fn interface_units(window_width: f32, window_height: f32, cropx: f32, cropy: f32) -> Self {
+        let height = 960.0;
+        let width = 960.0 * window_width / window_height;
         Self {
             width,
             height,

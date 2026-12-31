@@ -162,6 +162,33 @@ impl Font {
     pub fn line_height(&self) -> f32 {
         self.point_size
     }
+
+    /// The tallest glyph picture in the font — what a one-line text tile
+    /// measures high in the original (fonts.md §3.1). Not the point size:
+    /// font 6 is 34 pt but its tallest glyph is 38 units high.
+    pub fn tallest_glyph_height(&self) -> f32 {
+        self.glyphs.iter().map(|g| g.height).fold(0.0, f32::max)
+    }
+}
+
+/// Per-font line pitch in interface units (fonts.md §3.1, NVForever
+/// `tiles/draw.rs::line_pitch`). One number per vanilla slot 1–8; any
+/// other slot (including 9) falls back to the font's point size.
+///
+/// Observed values: 31, 35, 32, 36, 25, 38, 38, 52 for fonts 1–8.
+/// For fonts 2, 3, 6 and 7 this is not the file's point size, which is
+/// why the engine must not use `point_size` as the row pitch.
+pub fn line_pitch(font_number: u8, font: &Font) -> f32 {
+    match font_number {
+        1 => 31.0,
+        2 => 35.0,
+        3 => 32.0,
+        4 => 36.0,
+        5 => 25.0,
+        6 | 7 => 38.0,
+        8 => 52.0,
+        _ => font.point_size,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]

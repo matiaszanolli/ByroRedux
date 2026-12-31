@@ -28,8 +28,8 @@ pub(crate) const MESSAGE_MENU_CODE: u32 = 1001;
 pub(crate) const BUTTON_POOL: usize = 10;
 /// A button row's height: one line of the row's font 2 (`Monofonto_Large`, 31 pt) plus
 /// `list_box_template.xml`'s `_VerticalSpacing` (20), the height native code gives a row whose
-/// `height` is 0.
-pub(crate) const BUTTON_HEIGHT: f32 = 51.0;
+/// `height` is 0. Font 2's tallest glyph is 32 (not its 31 pt size), so 32 + 20 = 52.
+pub(crate) const BUTTON_HEIGHT: f32 = 52.0;
 
 fn button_name(index: usize) -> String {
     format!("MM_Button{index}")
