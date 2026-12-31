@@ -278,7 +278,7 @@ pub(super) const SKYRIM_HOOKS: &[Hook] = &[
 /// (`Fallout4.esm`, `perk_entry_census`) 39 put every condition on tab 0 (`GetValue` on Intelligence,
 /// `GetRandomPercent`, `HasMagicEffect`, `HasPerk`, and `GetGlobalValue` for the companion bonus), and the other, an
 /// Idiot Savant rank 3 entry, puts an Intelligence and a roll test on tab 1; it multiplies by 1.0 and stays
-/// Subject-gated. *Activate* (14) is pending PERK-HOOK-007 and *Mod Typed Weapon
+/// Subject-gated. *Activate* (14) is consumed on the message-box page (PERK-HOOK-007) and *Mod Typed Weapon
 /// Attack Damage* (93, damage-type scoped: `EPIsDamageType` on tab 2) waits on a damage-type model.
 pub(super) const FALLOUT4_HOOKS: &[Hook] = &[
     Hook { index: 0, name: "Mod Breath Timer", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
@@ -295,7 +295,7 @@ pub(super) const FALLOUT4_HOOKS: &[Hook] = &[
     Hook { index: 11, name: "Mod Addiction Chance", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 12, name: "Mod Addiction Duration", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 13, name: "Mod Positive Chem Duration", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
-    Hook { index: 14, name: "Activate", state: HookState::Pending { id: "PERK-HOOK-007" }, subjects: None },
+    Hook { index: 14, name: "Activate", state: HookState::Consumed { site: "byroredux/src/perk_activate.rs::compose_player_activation" }, subjects: Some(&["Target"]) },
     Hook { index: 15, name: "Ignore Running During Detection", state: HookState::Consumed { site: "byroredux/src/detection/tick.rs::player_inputs" }, subjects: None },
     Hook { index: 16, name: "Ignore Broken Lock", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },
     Hook { index: 17, name: "Mod Enemy Critical Hit Chance", state: HookState::Pending { id: UNCLASSIFIED }, subjects: None },

@@ -297,9 +297,10 @@ pub enum PerkCalculation {
     VatsHitChance,
     VatsActionPointCost,
     ActionPointRegen,
-    /// The player's activation of a reference (FO3 / FNV 27, Skyrim 14): its *Add Activate Choice* entries
-    /// (PERK-HOOK-007). Fallout 4's *Activate* (14) has no row yet: its *Run Immediately* timing is a Phase 0
-    /// verify item (the FO4 CK's two pages disagree), so its entries stay Pending until that settles.
+    /// The player's activation of a reference (FO3 / FNV 27, Skyrim and Fallout 4 14): its *Add Activate
+    /// Choice* entries (PERK-HOOK-007). *Run Immediately* runs beside the default activation, or in its place
+    /// with *Replace Default* (CK *Perk Entry Point*); a passing choice holds the activation on the
+    /// engine-native message-box page until the player answers (PERK-HOOK-012).
     Activate,
     /// *Ignore Running During Detection* (FO3 / FNV 31, Skyrim 15; M65 SNK-PERK-003): a flag composed from 0, a
     /// non-zero result removes the running term from the owner's detection value.
@@ -418,6 +419,7 @@ impl PerkCalculation {
             (Self::ActionPointRegen, Fallout3NV) => Some(fnv::ACTION_POINT_REGEN),
             (Self::Activate, Fallout3NV) => Some(fnv::ACTIVATE),
             (Self::Activate, Skyrim) => Some(skyrim::ACTIVATE),
+            (Self::Activate, Fallout4) => Some(fo4::ACTIVATE),
             (Self::IgnoreRunningDuringDetection, Fallout3NV) => Some(fnv::IGNORE_RUNNING_DURING_DETECTION),
             (Self::IgnoreRunningDuringDetection, Skyrim) => Some(skyrim::IGNORE_RUNNING_DURING_DETECTION),
             (Self::IgnoreRunningDuringDetection, Fallout4) => Some(fo4::IGNORE_RUNNING_DURING_DETECTION),

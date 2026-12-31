@@ -1544,8 +1544,7 @@ mod catalog {
     }
 
     /// The Q6 hook, the VATS hooks and the hooks not yet built carry the requirement that builds them. Fallout 4's
-    /// *Activate* waits on its Run Immediately timing; FO3 / FNV's and Skyrim's are consumed (PERK-HOOK-007), on
-    /// the activated reference as their Target tab.
+    /// *Activate* is consumed on FO3 / FNV, Skyrim and Fallout 4 (PERK-HOOK-007), each with Target as tab 1.
     #[test]
     fn hooks_the_prd_builds_are_pending_under_their_ids() {
         let pending = |dialect, index| match hook(dialect, index).unwrap().state {
@@ -1553,9 +1552,8 @@ mod catalog {
             other => panic!("{index}: {other:?}"),
         };
         assert_eq!(pending(PerkEntryPointDialect::Fallout3NV, 3), "PERK-HOOK-005");
-        assert_eq!(pending(PerkEntryPointDialect::Fallout4, fo4::ACTIVATE), "PERK-HOOK-007");
         assert_eq!(pending(PerkEntryPointDialect::Skyrim, 51), "PERK-HOOK-009");
-        for (dialect, index) in [(PerkEntryPointDialect::Fallout3NV, fnv::ACTIVATE), (PerkEntryPointDialect::Skyrim, skyrim::ACTIVATE)] {
+        for (dialect, index) in [(PerkEntryPointDialect::Fallout3NV, fnv::ACTIVATE), (PerkEntryPointDialect::Skyrim, skyrim::ACTIVATE), (PerkEntryPointDialect::Fallout4, fo4::ACTIVATE)] {
             let row = hook(dialect, index).unwrap();
             assert_eq!(row.name, "Activate");
             assert!(matches!(row.state, HookState::Consumed { .. }), "{dialect:?}: {:?}", row.state);
@@ -2117,7 +2115,8 @@ mod fallout4 {
         assert_eq!(row(35).subjects, Some(&["Weapon", "Target"][..]));
         assert_eq!(row(93).name, "Mod Typed Weapon Attack Damage");
         assert!(matches!(row(10).state, HookState::Consumed { .. }) && matches!(row(9).state, HookState::Consumed { .. }));
-        assert!(matches!(row(14).state, HookState::Pending { id: "PERK-HOOK-007" }));
+        assert!(matches!(row(14).state, HookState::Consumed { .. }), "Activate should be consumed on FO4 (message-box page)");
+        assert_eq!(row(14).subjects, Some(&["Target"][..]));
         assert!(matches!(row(52).state, HookState::Inert { .. }), "Apply Bashing Spell: the FO4 CK says it does not work");
         assert_eq!(row(52).name, "Apply Bashing Spell");
         assert_eq!(row(157).name, "Set Fatigue to AP Mult");
@@ -2263,14 +2262,33 @@ mod activate_choices {
         assert_eq!(labels(&compose_activate_choices(&world, player, target)), vec!["First", "Second"]);
     }
 
-    /// Fallout 4's *Activate* (14) composes nothing until its *Run Immediately* timing is verified (the FO4 CK's
-    /// two pages disagree); its entries stay Pending in the summary.
+    /// Fallout 4's *Activate* (14) composes on the message-box page (PERK-HOOK-007): a passing *Add Activate
+    /// Choice* entry is offered; picking it runs the entry (PERK-HOOK-012).
     #[test]
-    fn fallout_4_activate_entries_wait_on_their_timing() {
-        let idx = index(GameKind::Fallout4, vec![perk(PERK, vec![activate_entry(0, 0, fo4::ACTIVATE, label("Hack"), vec![])])]);
-        assert_eq!(PerkEntryTable::from_index(&idx).summary().pending, 1);
-        let (world, player, target) = activation_world(&idx);
-        assert!(compose_activate_choices(&world, player, target).is_empty());
+    fn fallout_4_activate_entries_compose_on_the_message_box() {
+        let mut details = label("Hack");
+        details.fragment_index = Some(0);
+        let idx = index(GameKind::Fallout4, vec![perk(PERK, vec![activate_entry(0, 0, fo4::ACTIVATE, details, vec![])])]);
+        let (mut world, player, target) = activation_world(&idx);
+        world.insert_resource(PendingPerkEntries::default());
+        let mut fragments = PerkFragments::default();
+        fragments.insert(
+            PERK,
+            FragmentSet {
+                vmad: None,
+                fragments: vec![(PerkEntryId(0), "PRKF_Test".to_string(), "Fragment_0".to_string())],
+            },
+        );
+        world.insert_resource(fragments);
+        let offers = compose_activate_choices(&world, player, target);
+        assert_eq!(offers.len(), 1);
+        assert_eq!(offers[0].choice.label, "Hack");
+        let run = run_activate_choice(&world, &offers[0], player, target);
+        assert!(run.fragment && !run.script && !run.spell, "{run:?}");
+        assert_eq!(
+            world.resource::<PendingPerkEntries>().0,
+            vec![PerkEntryRun { perk: PERK, entry: 0, owner: crate::PLAYER_REFERENCE, target: Some(ROBOT) }]
+        );
     }
 
     /// PERK-HOOK-012 (A8) — picking an FO3 / FNV choice runs its embedded script as a reference script on the
