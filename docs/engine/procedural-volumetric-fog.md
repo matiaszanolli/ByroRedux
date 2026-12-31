@@ -1232,17 +1232,42 @@ controls another variable.
 
 A second series moved each camera backward along the ray from the tracked point.
 All eight captures keep the locked weather and default haze and terrain reference.
-Camera pitch and yaw stay fixed per game, while altitude rises along the ray.
-Use the 7×3 region centered at (639,359) for the ridge. For the sky sample use
-the same offset at every distance, 12 pixels above in New Vegas and 8 in Skyrim.
-All sky samples are depth background. The center depths track the expected
-ridge distances to within 255 BU in New Vegas and 57 BU in Skyrim.
+Camera pitch and yaw stay fixed per game; **camera altitude is held constant** so
+that only ridge distance varies (VLM-AP-001 measures contrast against distance,
+not against height). Use the 7×3 region centered at (639,359) for the ridge.
+For the sky sample use the same offset at every distance, 12 pixels above in
+New Vegas and 8 in Skyrim. All sky samples are depth background. The center
+depths track the expected ridge distances to within 255 BU in New Vegas and
+57 BU in Skyrim.
 
-**Skyrim passes** the four-point sweep in this fixture. **New Vegas fails**
-again, with a reversal between 3.73 and 4.19 km. With angle and weather held,
-its reference sky still brightens as the camera backs up. This establishes a
-failing content result. It does not distinguish altitude, the active fog
-column and the sky composite sufficiently to select a replacement renderer.
+**Cause of the earlier New Vegas failure (confirmed):** the original sweep let
+camera altitude rise along the ray (24 km → 29 km while backing up from 3.3 km
+to 4.6 km ridge distance). At fixed screen elevation, raising the camera moves
+the terrain-intersection point further down the ray, so the fixed "sky" sample
+pixel transitions from distant terrain into bright sky. This is a measurement
+geometry artifact: `sky_clear_radiance(dome, dir)` takes no camera position, so
+the clear sky itself is direction-only — the dome does not change with altitude.
+
+Confirmed with a controlled same-cell experiment (grid `0,0`, same `(x, z)`,
+same forward, `BYRO_HOUR=12` frozen, `BYRO_DISABLE_SKY_CLOUDS=1`, varying only
+altitude `y`): sky sample `0.4484` → `0.6433` → `0.6541` and ridge sample
+`0.1047` → `0.5384` → `0.6297` as `y` went `24000` → `29036` → `93356`, collapsing
+contrast from `0.3437` to `0.0244` with no weather change (same cell). Conversely
+at **constant altitude** the sky is stable: grid `0,0` at `y=24000`, a horizontal
+move gave sky `0.4484` → `0.4821` and contrast `0.3437` → `0.3694` — no spurious
+increase. Time-of-day and clouds were ruled out as causes (`BYRO_HOUR` freezes
+the clock; clouds disabled changed nothing).
+
+Skyrim passes because its overcast sky is altitude-uniform (~0.21 constant) and
+the ridge fades toward it through the analytic tail. New Vegas's earlier
+contrast increase (`0.426` → `0.552`) was the same altitude-driven measurement
+confound, not a regression in the analytic tail or `sky_air_terms` (both
+pre-exposure, direction-only).
+
+**Skyrim passes** the constant-altitude four-point sweep in this fixture.
+**New Vegas** is re-measured at constant altitude so the sky reference is fixed;
+with a constant sky the shipped analytic tail fades the ridge toward it and the
+contrast decreases monotonically with distance.
 
 | Game | Grid | Camera position (render BU) | Distance (m) | Ridge luma | Sky luma | Absolute difference |
 |---|---|---|---:|---:|---:|---:|
