@@ -960,6 +960,37 @@ fn nested_children_group() {
     assert_eq!(memo[&(r, "x".into())].as_num(), 1280.0 - 320.0 - 24.0);
 }
 
+#[test]
+fn gmst_entities_resolve_in_authored_traits_and_operator_arguments() {
+    let doc = parse_document(
+        r#"<menu name="M">
+            <text name="label">
+                <string>&-sCancel;</string>
+                <user0><copy>Press &-sCancel;</copy></user0>
+                <class>&InventoryMenu;</class>
+                <user1><copy>&InventoryMenu;</copy></user1>
+                <user2>&-sCancel; / &-smissing;</user2>
+            </text>
+        </menu>"#,
+        &mut src(&[]),
+    );
+    let strings = HashMap::new();
+    let overrides = Overrides::new();
+    let settings = |id: &str| (id == "sCancel").then(|| "Annuler".to_string());
+    let mut eval = EvalState::new(&doc, ScreenTraits::new(1280.0, 720.0), &strings, &overrides)
+        .with_game_settings(&settings);
+    let label = doc.name_index["label"];
+    for (key, expected) in [
+        ("string", "Annuler"),
+        ("user0", "Press Annuler"),
+        ("class", "InventoryMenu"),
+        ("user1", "InventoryMenu"),
+        ("user2", "Annuler / 0"),
+    ] {
+        assert_eq!(eval.trait_value(label, key), Scalar::Str(expected.into()), "{key}");
+    }
+}
+
 /// Engine overrides beat authored traits — the health-fraction channel.
 #[test]
 fn overrides_win_over_authored() {

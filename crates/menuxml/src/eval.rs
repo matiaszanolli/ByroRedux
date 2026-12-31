@@ -217,10 +217,7 @@ impl<'a> EvalState<'a> {
         let value = match raw {
             None => default_trait_value(&key),
             Some(RawTrait::Num(n)) => Scalar::Num(n),
-            Some(RawTrait::Str(s)) => {
-                let expanded = expand_class_entity(&s);
-                Scalar::Str(resolve_gmst_entities(self, &expanded))
-            }
+            Some(RawTrait::Str(s)) => self.eval_text(&s),
             Some(RawTrait::Ops(ops)) => {
                 self.depth += 1;
                 let v = self.eval_ops(tile, &ops);
@@ -230,6 +227,15 @@ impl<'a> EvalState<'a> {
         };
         self.memo.insert((tile, key), value.clone());
         value
+    }
+
+    /// Resolve authored text once, before an operator consumes it.
+    fn eval_text(&self, text: &str) -> Scalar {
+        if text.contains("&-s") {
+            Scalar::Str(resolve_gmst_entities(self, text))
+        } else {
+            Scalar::Str(expand_class_entity(text))
+        }
     }
 
     /// Fold an operator chain, per the wiki's working-value semantics.
@@ -248,7 +254,8 @@ impl<'a> EvalState<'a> {
     fn eval_arg(&mut self, tile: usize, op: &Op, working: Option<&Scalar>) -> Scalar {
         match &op.arg {
             OpArg::None => Scalar::Num(0.0),
-            OpArg::Lit(s) => s.clone(),
+            OpArg::Lit(Scalar::Str(s)) => self.eval_text(s),
+            OpArg::Lit(Scalar::Num(n)) => Scalar::Num(*n),
             OpArg::Children(ops) => self.eval_ops(tile, ops),
             OpArg::Src { src, trait_name } => {
                 let trait_name = trait_name.as_deref().unwrap_or("");
@@ -491,13 +498,14 @@ pub fn resolve_gmst_entities(state: &EvalState<'_>, s: &str) -> String {
             && semi <= 64
         {
             let name = &rest[1..semi];
-            if let Some(gmst_name) = name.strip_prefix("-s") {
+            // The 's' is part of the setting's EditorID.
+            if let Some(gmst_name) = name.strip_prefix('-').filter(|id| id.starts_with('s')) {
                 let resolved = state
                     .game_settings
                     .as_ref()
                     .and_then(|resolver| resolver(gmst_name))
                     .unwrap_or_else(|| {
-                        log::debug!("menuxml: unknown GMST &-s{gmst_name}; treated as 0");
+                        log::debug!("menuxml: unknown GMST &-{gmst_name}; treated as 0");
                         "0".to_string()
                     });
                 out.push_str(&resolved);

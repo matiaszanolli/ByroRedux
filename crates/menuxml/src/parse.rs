@@ -236,6 +236,9 @@ fn expand_entity(name: &str) -> Option<String> {
         "xbuttonb" | "xbutton_b" => "1".to_string(),
         "xbuttonx" | "xbutton_x" => "2".to_string(),
         "xbuttony" | "xbutton_y" => "3".to_string(),
+        // Only the evaluator has the game settings resolver. Preserve the
+        // delimiters before the uppercase menu-class rule can consume them.
+        other if other.starts_with("-s") => format!("&{other};"),
         // Menu-class entities: `<class>` compares against the string, so
         // keep the bare identifier.
         other if other.contains(|c: char| c.is_ascii_uppercase()) => other.to_string(),
@@ -245,7 +248,7 @@ fn expand_entity(name: &str) -> Option<String> {
 }
 
 /// Replace `&name;` entities in `text`. Unknown entities expand to 0 with
-/// a debug log — vanilla only uses the table above plus class names.
+/// a debug log. GMST references stay intact until evaluation.
 fn expand_entities(text: &str) -> String {
     if !text.contains('&') {
         return text.to_string();
