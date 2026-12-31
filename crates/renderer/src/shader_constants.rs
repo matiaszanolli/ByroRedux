@@ -361,6 +361,8 @@ mod tests {
         ("composite.frag", "LOCAL_FIRE_MAX_BRICK_JUMPS"),
         ("composite.frag", "LOCAL_FIRE_MAX_STEP_CELLS"),
         ("composite.frag", "LOCAL_FIRE_BUSY_THRESHOLD"),
+        // Close-range flame brightness scale, fine-grid vs coarse-field tuning.
+        ("composite.frag", "LOCAL_FIRE_EMISSION_SCALE"),
         // Specialization constants set per pipeline by `CompositePipeline`.
         ("composite.frag", "LOCAL_FIRE_SUNLIT"),
         ("composite.frag", "LOCAL_FIRE_ENABLED"),

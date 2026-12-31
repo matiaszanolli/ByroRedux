@@ -346,6 +346,12 @@ const float LOCAL_FIRE_BUSY_THRESHOLD = 0.005;
 const float LOCAL_FIRE_ISOTROPIC_PHASE = 1.0 / (4.0 * 3.14159265358979323846);
 // Below this the remaining ray can no longer change the pixel.
 const float LOCAL_FIRE_OPAQUE_TRANSMITTANCE = 0.004;
+// Thermal-emission scale for the local grid: the fine cells (2.5–20 cm)
+// capture peak temperatures the coarse froxel field (0.6 m+ slabs) averages
+// down, and emission scales T^4-like through the blackbody approximation, so
+// the un-scaled field clips to white at close range (#6533 known problem).
+// 0.5 brings close-range brightness in line with the coarse-field baseline.
+const float LOCAL_FIRE_EMISSION_SCALE = 0.5;
 
 // Interleaved gradient noise (Jimenez 2014), golden-ratio animated: the start
 // offset of each pixel's ray inside its first cell, decorrelated across the
@@ -569,7 +575,7 @@ vec4 localFireMarch(
                     * irradiance.a;
             }
             vec3 source = medium.scattering * (sunScatter + lightScatter)
-                + medium.emission;
+                + LOCAL_FIRE_EMISSION_SCALE * medium.emission;
 
             vec2 slab = medium_slab(medium.extinction, segment);
             radiance += transmittance * slab.y * source;

@@ -2475,7 +2475,7 @@ const _: () = {
 /// Width, in cells of the box, of the cross-fade at a box face: the local march
 /// fades its density out and the froxels fade theirs in over this distance, so
 /// gas crossing a face is not cut flat.
-pub const LOCAL_GRID_FADE_CELLS: f32 = 8.0;
+pub const LOCAL_GRID_FADE_CELLS: f32 = 16.0;
 /// `BYRO_LOCAL_GRID_DEBUG` bits carried in the local-grid table's `info.w`:
 /// composite skips the close-range march / the froxel pass skips the hand-off.
 /// A diagnostic for telling a fault in the local grid from one in the froxels.
