@@ -17,9 +17,10 @@
 //! resolve the package's authored PLDT target to a real live entity's
 //! position:
 //!
-//! - If [`TravelBehavior::target_form_id`] is `Some` (only ever populated
-//!   for a `NearReference`-type PLDT — see `crates/core`'s `travel.rs`
-//!   module docs for why other location types aren't attempted),
+//! - A Near Reference installs [`TravelBehavior::target_form_id`] directly.
+//!   Near Linked Reference binds that same field when the route is chosen,
+//!   so the destination and its furniture identity stay frozen together (#8200).
+//!   In both cases,
 //!   `byroredux_scripting::condition::resolve_entity_by_global_form_id`
 //!   resolves it to a live [`EntityId`], and that entity's
 //!   [`GlobalTransform`] gives the destination.
@@ -296,6 +297,8 @@ struct TravelScratch {
     pending: Vec<TravelPending>,
     decisions: Vec<TravelDecision>,
     anchor_retry: HashMap<EntityId, f32>,
+    /// Resolved links for this frame's new destinations, written after the behavior read drops.
+    linked_targets: Vec<(EntityId, u32)>,
     /// XCT-ROUTE-001 — routes chosen this frame, stamped in Pass 2.
     hops: Vec<(EntityId, crate::cell_loader::relocated::CrossSpaceHop)>,
     /// **Unroutable** actors (XCT-DEST-003/004), asked again after
@@ -387,6 +390,7 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
     scratch.routed.retain(|entity| behavior_q.contains(*entity));
     scratch.waypoint_recovery.retain(|entity, _| behavior_q.contains(*entity));
     scratch.hops.clear();
+    scratch.linked_targets.clear();
 
     // ── Pass 1a: resolve destinations (reads only; `resolve_destination`
     // may itself read `GlobalTransform`, so `PhysicsWorld` is NOT acquired
@@ -442,7 +446,7 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
                     }
                     scratch.unroutable.remove(&entity);
                 }
-            let target_form_id = if linked && needs_route {
+            let target_form_id = if linked && needs_route && behavior.target_form_id.is_none() {
                 let Some(target) = super::eat_sleep::linked_package_reference(world, entity, anchor_keyword.unwrap_or(0)) else {
                     scratch.unroutable.insert(entity, ANCHOR_RETRY_SECS);
                     continue;
@@ -559,6 +563,11 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
             let speed = speed * crate::limbs::locomotion_mult(world, entity);
             let door_hop = hop_q.as_ref().is_some_and(|q| q.contains(entity))
                 || scratch.hops.iter().any(|(routed, _)| *routed == entity);
+            // #8200 — bind only once the route succeeds. A door approach is not the
+            // destination furniture, and an unresolved link must remain retryable.
+            if linked && !door_hop && behavior.target_form_id.is_none() && let Some(target) = target_form_id {
+                scratch.linked_targets.push((entity, target));
+            }
             scratch.pending.push(TravelPending {
                 entity,
                 current,
@@ -571,6 +580,7 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
             });
         }
     }
+    drop(behavior_q);
     if scratch.pending.is_empty() {
         scratch.decisions.clear();
         return;
@@ -694,6 +704,16 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
             scratch.waypoint_recovery.remove(&d.entity);
         }
     }
+    // Bind on the installed behavior so a handover drops the target and a
+    // delayed seat retry still uses the reference chosen at the start of the walk.
+    if !scratch.linked_targets.is_empty()
+        && let Some(mut behaviors) = world.query_mut::<TravelBehavior>() {
+            for (entity, target) in scratch.linked_targets.drain(..) {
+                if let Some(behavior) = behaviors.get_mut(entity) {
+                    behavior.target_form_id = Some(target);
+                }
+            }
+        }
     if !scratch.hops.is_empty()
         && let Some(mut hq) = world.query_mut::<crate::cell_loader::relocated::CrossSpaceHop>() {
             for (entity, hop) in scratch.hops.drain(..) {
@@ -1624,6 +1644,20 @@ mod tests {
     /// (the Travel package's completion is sitting down, not merely stopping).
     #[test]
     fn a_traveler_reaching_a_furniture_sit_marker_sits_down() {
+        check_furniture_arrival(false, false);
+    }
+
+    #[test]
+    fn linked_travel_seats_on_immediate_arrival() {
+        check_furniture_arrival(true, false);
+    }
+
+    #[test]
+    fn linked_travel_keeps_the_original_chair_through_relink_and_seat_retry() {
+        check_furniture_arrival(true, true);
+    }
+
+    fn check_furniture_arrival(linked: bool, delayed: bool) {
         use byroredux_core::ecs::components::{
             Furniture, FurnitureMarker, FurnitureMarkerKind, Seated,
         };
@@ -1666,20 +1700,51 @@ mod tests {
 
         let marker = Vec3::new(210.0, 0.0, 0.0);
         let actor = world.spawn();
-        world.insert(actor, Transform::from_translation(marker));
-        world.insert(actor, GlobalTransform::new(marker, Quat::IDENTITY, 1.0));
+        let start = if delayed { Vec3::ZERO } else { marker };
+        world.insert(actor, Transform::from_translation(start));
+        world.insert(actor, GlobalTransform::new(start, Quat::IDENTITY, 1.0));
+        if linked {
+            let fid = world.resource_mut::<FormIdPool>().intern(FormIdPair {
+                plugin: PluginId::from_filename("FalloutNV.esm"),
+                local: LocalFormId(0x42),
+            });
+            world.insert(actor, FormIdComponent(fid));
+            world.insert(actor, PackageAnchorOverride(EatSleepLocation::NearLinkedReference(7)));
+            world.insert(actor, byroredux_scripting::SceneAliasCandidate {
+                reference_form_id: 0x42,
+                linked_refs: vec![(0, 0xBEEF), (7, 0x0010_55B8)],
+                ..Default::default()
+            });
+        }
         world.insert(
             actor,
             TravelBehavior {
                 radius: None,
-                target_form_id: Some(0x0010_55B8),
+                target_form_id: (!linked).then_some(0x0010_55B8),
                 form_id: 0x0100_0042,
                 near_editor_location: false,
             },
         );
 
-        make_travel_system()(&world, 0.1);
+        let mut tick = make_travel_system();
+        if delayed {
+            tick(&world, 0.1);
+            assert_eq!(world.get::<TravelState>(actor).unwrap().destination, marker);
+            world.get_mut::<byroredux_scripting::SceneAliasCandidate>(actor).unwrap().linked_refs[1].1 = 0xBEEF;
+            assert_eq!(super::super::eat_sleep::linked_package_reference(&world, actor, 7), Some(0xBEEF));
+            let occupant = world.spawn();
+            world.resource_mut::<crate::components::SeatReservations>().0.insert((furniture, 0), occupant);
+            world.insert(actor, Transform::from_translation(marker));
+            world.insert(actor, GlobalTransform::new(marker, Quat::IDENTITY, 1.0));
+            tick(&world, 0.1);
+            assert!(world.has::<Traveled>(actor));
+            assert!(!world.has::<Seated>(actor));
+            world.resource_mut::<crate::components::SeatReservations>().0.remove(&(furniture, 0));
+        }
+        tick(&world, 0.1);
         assert!(world.has::<Traveled>(actor), "the traveler reached the marker");
+        assert!(world.has::<Seated>(actor), "the first eligible arrival tick takes the seat");
+        tick(&world, 0.1);
         let seated = world
             .get::<Seated>(actor)
             .expect("the arrived traveler sits at the furniture marker");
@@ -1687,7 +1752,7 @@ mod tests {
         assert!(
             world
                 .try_resource::<crate::components::SeatReservations>()
-                .is_some_and(|reservations| reservations.0.contains_key(&(furniture, 0))),
+                .is_some_and(|reservations| reservations.0.get(&(furniture, 0)) == Some(&actor)),
             "the seat is reserved"
         );
     }
