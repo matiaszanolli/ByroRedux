@@ -856,17 +856,7 @@ fn build_adapter_abc(
 
     let forwarders = add_forwarding_helpers(&mut pools, &names, object.property, &installed, &mut out)?;
     let mut next_disp_id = installed.len() as u32 + 1;
-    // M48 GUI-GFX-002 — forwarders for the `scaleform.gfx.Extensions` members,
-    // installed on `root.Extensions.<member>` (the movie defines `Extensions`
-    // as an SDK stub; the forwarders replace its stub members with real ones).
-    let extension_forwarders = add_extension_forwarders(
-        &mut pools,
-        &names,
-        extension_members,
-        next_disp_id,
-        installed.len(),
-        &mut out,
-    )?;
+    let extension_ops = add_extension_forwarders(&mut pools, &names, extension_members, &mut out)?;
     next_disp_id += extension_members.len() as u32;
     let ready_method = add_ready_method(&names, &mut out)?;
     out.traits.push(method_trait(names.ready_helper, ready_method, next_disp_id));
@@ -888,7 +878,7 @@ fn build_adapter_abc(
     let installer_method = add_installer_method(
         &names,
         &forwarders,
-        &extension_forwarders,
+        &extension_ops,
         &paths.registrations,
         has_create_trait,
         &mut out,
@@ -949,14 +939,6 @@ struct AdapterNames {
     add_callback: Index<Multiname>,
     ready_helper: Index<Multiname>,
     root_slot: Index<Multiname>,
-    /// The `Extensions` class object multiname (M48 GUI-GFX-002), used by the
-    // installer to set `Extensions.<member> = forwarder` for each extension
-    // forwarder.
-    extensions_class: Index<Multiname>,
-    /// The `_global` object multiname, used by the installer to store
-    // the movie root on the global object so path helpers can find it
-    // regardless of `this` binding.
-    _global: Index<Multiname>,
     install_helper_string: Index<String>,
     ready_helper_string: Index<String>,
     ready_callback_string: Index<String>,
@@ -1000,27 +982,7 @@ fn build_adapter_pools(
     let ready_helper_string = add_string(&mut strings, READY_HELPER.as_bytes().to_vec());
     let ready_callback_string = add_string(&mut strings, READY_CALLBACK.as_bytes().to_vec());
     let loaded_callback_string = add_string(&mut strings, LOADED_CALLBACK.as_bytes().to_vec());
-    // Two namespaces: the public (empty-name) package every helper lives in,
-    // and `flash.external` for `ExternalInterface` (#2725).
-    let mut namespaces = Vec::new();
-    let public_namespace = add_namespace(&mut namespaces, Namespace::Package(empty_string));
-    let flash_external_namespace =
-        add_namespace(&mut namespaces, Namespace::Package(flash_external_string));
-
-    let mut multinames = Vec::new();
-    let external_interface = add_multiname(
-        &mut multinames,
-        qname(flash_external_namespace, external_interface_string),
-    );
-    let call = add_multiname(&mut multinames, qname(public_namespace, call_string));
-    let apply = add_multiname(&mut multinames, qname(public_namespace, apply_string));
-    let unshift = add_multiname(&mut multinames, qname(public_namespace, unshift_string));
-    let code_object = add_multiname(&mut multinames, qname(public_namespace, code_object_string));
-    let on_create = add_multiname(&mut multinames, qname(public_namespace, on_create_string));
-    let install_helper = add_multiname(&mut multinames, qname(public_namespace, install_helper_string));
-    let add_callback = add_multiname(&mut multinames, qname(public_namespace, add_callback_string));
-    let ready_helper = add_multiname(&mut multinames, qname(public_namespace, ready_helper_string));
-    // lifecycle class never declared `onCodeObjDestruction` gets no destroy
+    // A movie whose lifecycle class never declared `onCodeObjDestruction` gets no destroy
     // machinery at all: emitting a `CallPropVoid` against a property the
     // class doesn't have would just move the "menu fails to load" failure into
     // a runtime AVM2 error on close instead of fixing it.
@@ -1054,21 +1016,6 @@ fn build_adapter_pools(
     let install_helper = add_multiname(&mut multinames, qname(public_namespace, install_helper_string));
     let add_callback = add_multiname(&mut multinames, qname(public_namespace, add_callback_string));
     let ready_helper = add_multiname(&mut multinames, qname(public_namespace, ready_helper_string));
-    // M48 GUI-GFX-002 — the `Extensions` class multiname, used by the
-    // installer to resolve `Extensions.<member>`.
-    let extensions_class_string = add_string(&mut strings, b"Extensions".to_vec());
-    let extensions_class = add_multiname(
-        &mut multinames,
-        qname(public_namespace, extensions_class_string),
-    );
-    // M48 GUI-GFX-002 — the `_global` object multiname, used by the installer
-    // to store the movie root on the global object so path helpers can find it
-    // regardless of `this` binding.
-    let _global_string = add_string(&mut strings, b"_global".to_vec());
-    let _global = add_multiname(
-        &mut multinames,
-        qname(public_namespace, _global_string),
-    );
     let destroy = destroy_strings.map(
         |(on_destroy_string, helper_string, callback_string, destroyed_event_string)| DestroyNames {
             on_destroy: add_multiname(&mut multinames, qname(public_namespace, on_destroy_string)),
@@ -1098,8 +1045,6 @@ fn build_adapter_pools(
             add_callback,
             ready_helper,
             root_slot,
-            extensions_class,
-            _global,
             install_helper_string,
             ready_helper_string,
             ready_callback_string,
@@ -1168,10 +1113,11 @@ fn add_forwarding_helpers(
     out: &mut AdapterMethods,
 ) -> std::io::Result<Vec<(Index<Multiname>, Index<Multiname>)>> {
     let mut forwarders = Vec::with_capacity(installed.len());
-    for (index, method) in installed.iter().enumerate() {
+    for method in installed.iter().copied() {
+        let index = out.methods.len();
         let helper_string = add_string(&mut pools.strings, helper_name(index));
         let transport_string = add_string(&mut pools.strings, format!("{object_property}.{method}"));
-        let method_property_string = add_string(&mut pools.strings, *method);
+        let method_property_string = add_string(&mut pools.strings, method);
         let helper_multiname =
             add_multiname(&mut pools.multinames, qname(pools.public_namespace, helper_string));
         let method_property = add_multiname(
@@ -1208,70 +1154,52 @@ fn add_forwarding_helpers(
     Ok(forwarders)
 }
 
-/// One forwarding helper per `scaleform.gfx.Extensions` member (M48 GUI-GFX-002):
-/// it prepends `"Extensions.<member>"` to its arguments and hands them to
-/// `ExternalInterface.call`. Returns each helper's multiname with the property
-/// the installer sets it on (just `<member>`, since `Extensions` is resolved
-/// by `getLex` in the installer).
-///
-/// `first_disp_id` is the first sequential `disp_id` to assign (one past the
-/// last BGSCodeObj forwarder's disp_id). `helper_name_offset` is added to each
-/// helper's index so extension helper names don't collide with BGSCodeObj helper
-/// names.
+/// Some movies expose only a subset of the GFx objects on their root. Reading
+/// a missing property on a sealed root or writing through null would abort the
+/// installer before the lifecycle and path callbacks are registered.
 fn add_extension_forwarders(
     pools: &mut AdapterPools,
     names: &AdapterNames,
     members: &[&str],
-    first_disp_id: u32,
-    helper_name_offset: usize,
     out: &mut AdapterMethods,
-) -> std::io::Result<Vec<(Index<Multiname>, Index<Multiname>)>> {
-    let mut forwarders = Vec::with_capacity(members.len());
-    for (index, member) in members.iter().enumerate() {
-        let helper_string = add_string(
-            &mut pools.strings,
-            helper_name(helper_name_offset + index),
-        );
-        let transport_string = add_string(
-            &mut pools.strings,
-            format!("Extensions.{member}").as_bytes().to_vec(),
-        );
-        let method_property_string = add_string(&mut pools.strings, member.as_bytes().to_vec());
-        let helper_multiname =
-            add_multiname(&mut pools.multinames, qname(pools.public_namespace, helper_string));
-        let method_property = add_multiname(
-            &mut pools.multinames,
-            qname(pools.public_namespace, method_property_string),
-        );
-        forwarders.push((helper_multiname, method_property));
-        let code = write_ops(&[
-            Op::GetLocal { index: 0 },
-            Op::PushScope,
+) -> std::io::Result<Vec<Op>> {
+    let mut ops = Vec::new();
+    let qualified: Vec<_> = members.iter().map(|name| name.split_once('.').expect("GFx class.member")).collect();
+    for group in qualified.chunk_by(|a, b| a.0 == b.0) {
+        let class = group[0].0;
+        let key = add_string(&mut pools.strings, class);
+        let property = add_multiname(&mut pools.multinames, qname(pools.public_namespace, key));
+        let methods: Vec<_> = group.iter().map(|pair| pair.1).collect();
+        let forwarders = add_forwarding_helpers(pools, names, class, &methods, out)?;
+        let mut writes = Vec::new();
+        for (helper, member) in forwarders {
+            writes.extend([
+                Op::GetLocal { index: 3 },
+                Op::GetLex { index: helper },
+                Op::SetProperty { index: member },
+            ]);
+        }
+        // ABC branches count bytes after the branch. Pool indices have variable
+        // width, so measure the encoded blocks rather than counting opcodes.
+        let mut block = vec![
             Op::GetLocal { index: 1 },
-            Op::PushString {
-                value: transport_string,
-            },
-            Op::CallPropVoid {
-                index: names.unshift,
-                num_args: 1,
-            },
-            Op::GetLex {
-                index: names.external_interface,
-            },
-            Op::GetProperty { index: names.call },
-            Op::PushNull,
+            Op::GetProperty { index: property },
+            Op::SetLocal { index: 3 },
+            Op::GetLocal { index: 3 },
+            Op::IfFalse { offset: write_ops(&writes)?.len() as i32 },
+        ];
+        block.extend(writes);
+        ops.extend([
+            Op::PushString { value: key },
             Op::GetLocal { index: 1 },
-            Op::CallProperty {
-                index: names.apply,
-                num_args: 2,
-            },
-            Op::ReturnValue,
-        ])?;
-        let method_index = out.add(helper_string, Vec::new(), MethodFlags::NEED_REST, (3, 2), code);
-        out.traits.push(method_trait(helper_multiname, method_index, first_disp_id + index as u32));
+            Op::In,
+            Op::IfFalse { offset: write_ops(&block)?.len() as i32 },
+        ]);
+        ops.extend(block);
     }
-    Ok(forwarders)
+    Ok(ops)
 }
+
 fn add_ready_method(names: &AdapterNames, out: &mut AdapterMethods) -> std::io::Result<Index<Method>> {
     let code = write_ops(&[
         Op::GetLocal { index: 0 },
@@ -1320,7 +1248,7 @@ fn add_destroy_method(
 fn add_installer_method(
     names: &AdapterNames,
     forwarders: &[(Index<Multiname>, Index<Multiname>)],
-    extension_forwarders: &[(Index<Multiname>, Index<Multiname>)],
+    extension_ops: &[Op],
     paths: &path_helpers::PathHelpers,
     has_create_trait: bool,
     out: &mut AdapterMethods,
@@ -1346,20 +1274,7 @@ fn add_installer_method(
             Op::SetProperty { index: *property },
         ]);
     }
-    // M48 GUI-GFX-002 — install each extension forwarder on the `Extensions`
-    // class object: `Extensions.<member> = helper`. `getLocal(1)` is the movie
-    // root (the installer's argument), and `getProperty(Extensions)` resolves
-    // the movie's stub class from it.
-    for (helper, property) in extension_forwarders {
-        install_ops.extend([
-            Op::GetLocal { index: 1 },
-            Op::GetProperty {
-                index: names.extensions_class,
-            },
-            Op::GetLex { index: *helper },
-            Op::SetProperty { index: *property },
-        ]);
-    }
+    install_ops.extend_from_slice(extension_ops);
     if has_create_trait {
         install_ops.extend([
             Op::GetLocal { index: 1 },
@@ -1423,7 +1338,7 @@ fn add_installer_method(
         kind: Index::new(0),
         default_value: None,
     }];
-    Ok(out.add(names.install_helper_string, params, MethodFlags::empty(), (3, 3), write_ops(&install_ops)?))
+    Ok(out.add(names.install_helper_string, params, MethodFlags::empty(), (3, 4), write_ops(&install_ops)?))
 }
 
 /// The script initialiser: registers the ready helper under `LOADED_CALLBACK`.
@@ -1946,14 +1861,12 @@ mod tests {
         // (helper, installed property); public + `flash.external` namespaces.
         // + the M48 path service's entries, its two namespaces (#7036 attach) and its one
         // namespace set (`o[k]`).
-        // + M48 GUI-GFX-002: `Extensions` class name (1 string, 1 multiname) +
-        //   `_global` (1 string, 1 multiname) + per extension member:
-        //   transport string, property string (2 strings) and helper + property
-        //   multinames (2 multinames).
+        // The three optional GFx receivers (Extensions, FocusManager, TextFieldEx)
+        // each add a string and multiname. Their methods use the same pools as BGSCodeObj.
         use super::path_helpers::{PATH_ADAPTER_MULTINAMES, PATH_ADAPTER_NAMESPACES, PATH_ADAPTER_STRINGS};
         let ext = super::EXTENSION_MEMBERS.len();
-        assert_eq!(abc.constant_pool.strings.len(), 20 + catalog.len() * 3 + ext * 3 + PATH_ADAPTER_STRINGS);
-        assert_eq!(abc.constant_pool.multinames.len(), 14 + catalog.len() * 2 + ext * 2 + PATH_ADAPTER_MULTINAMES);
+        assert_eq!(abc.constant_pool.strings.len(), 21 + catalog.len() * 3 + ext * 3 + PATH_ADAPTER_STRINGS);
+        assert_eq!(abc.constant_pool.multinames.len(), 15 + catalog.len() * 2 + ext * 2 + PATH_ADAPTER_MULTINAMES);
         assert_eq!(abc.constant_pool.namespaces.len(), 2 + PATH_ADAPTER_NAMESPACES);
         assert_eq!(abc.constant_pool.namespace_sets.len(), 1);
     }

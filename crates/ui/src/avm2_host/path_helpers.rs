@@ -617,8 +617,8 @@ mod tests {
     struct Provider;
 
     impl ExternalInterfaceProvider for Provider {
-        fn call_method(&self, _: &mut ruffle_core::context::UpdateContext<'_>, _: &str, _: &[ExternalValue]) -> ExternalValue {
-            ExternalValue::Undefined
+        fn call_method(&self, _: &mut ruffle_core::context::UpdateContext<'_>, name: &str, _: &[ExternalValue]) -> ExternalValue {
+            ExternalValue::String(name.into())
         }
         fn on_callback_available(&self, _: &str) {}
         fn get_id(&self) -> Option<String> {
@@ -653,10 +653,10 @@ mod tests {
     /// constructor does — `{BGSCodeObj: {}, onCodeObjCreate: function () {},
     /// LeftMeters_mc: {HPMeter_mc: {MeterBar_mc: {Percent: 1}}}, value: 0,
     /// bump: function (n) { this.value = n; return n + 1; }, Holder: new flash.display.Sprite()}`.
-    fn driver_abc() -> Vec<u8> {
+    fn driver_abc(with_gfx: bool) -> Vec<u8> {
         let strings: Vec<Vec<u8>> = [
             "", "BGSCodeObj", "onCodeObjCreate", INSTALL_HELPER, "LeftMeters_mc", "HPMeter_mc", "MeterBar_mc", "Percent", "value",
-            "bump", "Holder", "flash.display", "Sprite",
+            "bump", "Holder", "flash.display", "Sprite", "Extensions", "FocusManager",
         ]
         .iter()
         .map(|s| s.as_bytes().to_vec())
@@ -666,6 +666,43 @@ mod tests {
         let install = Index::new(1);
         let value = Index::new(2);
         let sprite = Index::new(3);
+        let mut ops = vec![
+            Op::GetLocal { index: 0 },
+            Op::PushScope,
+            Op::FindPropStrict { index: install },
+            Op::PushString { value: s(1) },
+            Op::NewObject { num_args: 0 },
+            Op::PushString { value: s(2) },
+            Op::NewFunction { index: Index::new(1) },
+            Op::PushString { value: s(4) },
+            Op::PushString { value: s(5) },
+            Op::PushString { value: s(6) },
+            Op::PushString { value: s(7) },
+            Op::PushByte { value: 1 },
+            Op::NewObject { num_args: 1 },
+            Op::NewObject { num_args: 1 },
+            Op::NewObject { num_args: 1 },
+            Op::PushString { value: s(8) },
+            Op::PushByte { value: 0 },
+            Op::PushString { value: s(9) },
+            Op::NewFunction { index: Index::new(2) },
+            Op::PushString { value: s(10) },
+            Op::FindPropStrict { index: sprite },
+            Op::ConstructProp { index: sprite, num_args: 0 },
+        ];
+        if with_gfx {
+            ops.extend([
+                Op::PushString { value: s(13) },
+                Op::PushNull,
+                Op::PushString { value: s(14) },
+                Op::NewObject { num_args: 0 },
+            ]);
+        }
+        ops.extend([
+            Op::NewObject { num_args: if with_gfx { 8 } else { 6 } },
+            Op::CallPropVoid { index: install, num_args: 1 },
+            Op::ReturnVoid,
+        ]);
         let abc = AbcFile {
             major_version: 46,
             minor_version: 16,
@@ -688,33 +725,7 @@ mod tests {
             classes: Vec::new(),
             scripts: vec![Script { init_method: Index::new(0), traits: Vec::new() }],
             method_bodies: vec![
-                body(0, 20, 1, &[
-                    Op::GetLocal { index: 0 },
-                    Op::PushScope,
-                    Op::FindPropStrict { index: install },
-                    Op::PushString { value: s(1) },
-                    Op::NewObject { num_args: 0 },
-                    Op::PushString { value: s(2) },
-                    Op::NewFunction { index: Index::new(1) },
-                    Op::PushString { value: s(4) },
-                    Op::PushString { value: s(5) },
-                    Op::PushString { value: s(6) },
-                    Op::PushString { value: s(7) },
-                    Op::PushByte { value: 1 },
-                    Op::NewObject { num_args: 1 },
-                    Op::NewObject { num_args: 1 },
-                    Op::NewObject { num_args: 1 },
-                    Op::PushString { value: s(8) },
-                    Op::PushByte { value: 0 },
-                    Op::PushString { value: s(9) },
-                    Op::NewFunction { index: Index::new(2) },
-                    Op::PushString { value: s(10) },
-                    Op::FindPropStrict { index: sprite },
-                    Op::ConstructProp { index: sprite, num_args: 0 },
-                    Op::NewObject { num_args: 6 },
-                    Op::CallPropVoid { index: install, num_args: 1 },
-                    Op::ReturnVoid,
-                ]),
+                body(0, 20, 1, &ops),
                 body(1, 1, 1, &[Op::ReturnVoid]),
                 body(2, 3, 2, &[
                     Op::GetLocal { index: 0 },
@@ -731,7 +742,7 @@ mod tests {
         bytes
     }
 
-    fn start() -> Arc<Mutex<Player>> {
+    fn start(with_gfx: bool) -> Arc<Mutex<Player>> {
         let adapter = build_adapter_abc(
             ScaleformHostCatalog::for_profile(ScaleformProfile::Fallout4Avm2),
             &[],
@@ -740,7 +751,7 @@ mod tests {
             false,
         )
         .unwrap();
-        let driver = driver_abc();
+        let driver = driver_abc(with_gfx);
         let mut header = swf::Header::default_with_swf_version(15);
         header.frame_rate = swf::Fixed8::from_f32(30.0);
         header.num_frames = 1;
@@ -784,11 +795,22 @@ mod tests {
         decode_reply(Some(ScaleformValue::from(&reply)))
     }
 
+    #[test]
+    fn null_and_missing_gfx_objects_do_not_block_other_forwarders_or_path_callbacks() {
+        // Extensions is null, FocusManager is present and TextFieldEx is missing.
+        let player = start(true);
+        let method = "FocusManager.findFocus";
+        assert_eq!(
+            run(&player, PathOp::Call(method.into(), Vec::new())),
+            PathOutcome::Found(ScaleformValue::String(method.into())),
+        );
+    }
+
     /// M48 A6 (GUI-PATH-001/002) — the AVM2 adapter walks a dotted path from the movie root it was
     /// installed with: it reads, writes and invokes members, and an absent path is a typed result.
     #[test]
     fn avm2_adapter_reports_an_absent_path() {
-        let player = start();
+        let player = start(false);
         const PERCENT: &str = "LeftMeters_mc.HPMeter_mc.MeterBar_mc.Percent";
         let number = |value: f64| PathOutcome::Found(ScaleformValue::Number(value));
         assert_eq!(run(&player, PathOp::Get(PERCENT.into())), number(1.0));
@@ -812,7 +834,7 @@ mod tests {
     /// container are absent.
     #[test]
     fn avm2_adapter_attaches_a_named_display_instance_once() {
-        let player = start();
+        let player = start(false);
         let attach = |path: &str, class: &str| run(&player, PathOp::Attach(path.into(), class.into()));
         let found = PathOutcome::Found(ScaleformValue::Undefined);
         assert_eq!(run(&player, PathOp::Get("Holder.Marker.x".into())), PathOutcome::Absent);
