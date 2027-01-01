@@ -1,19 +1,19 @@
 # Neural Denoiser (M54) — Design
 
-**Status**: DRAFT (Phase 0, 2026-12-23). Written under #8021; the PRD is
+**Status**: DRAFT (Phase 0, updated 2026-12-31). Written under #8021; the PRD is
 [neural-denoiser.md](../prd/neural-denoiser.md) (prefix `NDN-`), tracking #8023.
 
 This is the design the PRD names as owner of the neural pass, the weights
-format, the capture format, the timer bracket and the fallback. It is not
-finished: [§11](#11-open-items) lists what is still open, and #8021 stays open
-until those are closed.
+format, the capture format, the timer bracket and the fallback. The Phase 0
+checks assigned to #8021 are recorded here. Phase 1 remains gated on the
+owner's Q4 resolution, as listed in [§11](#11-open-items).
 
 ## 1. What was checked, and what was not
 
 | Item | State | Where |
 |---|---|---|
 | Bako 2017: normalised kernel weights, single-frame operation (NDN-NET-010) | Checked from the full text, both claims hold | [§3](#3-the-papers-ndn-net-010) |
-| Işık 2021: samples per pixel, Figure 1 timings, temporal parts (NDN-NET-010) | **Not read.** The publisher page refuses automated access and no open copy was obtained | [§3](#3-the-papers-ndn-net-010) |
+| Işık 2021: samples per pixel, Figure 1 timings, temporal parts (NDN-NET-010) | Checked from the author-hosted full text; the PRD's timing resolution and the distinction between the figure and optimized implementation are corrected | [§3](#3-the-papers-ndn-net-010) |
 | Fit of a candidate to NDN-G-002 (NDN-MEAS-007) | **KP-16 fits four of the five scenes and misses Dugout Inn.** As five dispatches it takes 0.19–0.23 ms against a 0.120–0.173 ms budget and fits no scene; fused into three, 0.13 ms warm and 0.18 ms cold; as one dispatch, 0.128 warm and 0.140 cold, which fits four scenes in both regimes and is 7 % short warm and 17 % short cold on Dugout Inn. Smaller networks of the same family fit Dugout Inn (two layers with a 3 × 3 output by at least 27 %), with no quality evidence. The choice of candidate, or Q4, is the owner's | [§5](#5-fit-check-ndn-meas-007) |
 | Budget in ms and MACs per pixel (NDN-MEAS-011) | Stated | [§6](#6-the-budget-ndn-meas-011) |
 | History-age buckets (NDN-DATA-015) | Stated | [§9](#9-history-age-buckets-ndn-data-015) |
@@ -71,13 +71,32 @@ fetch, extracted with `pdftotext`).
 PRD §1 and §3.4 say nothing about Bako that the text contradicts, so neither
 section changes.
 
-### Işık et al. 2021 — not checked
+### Işık et al. 2021 — checked
 
-The three claims (2–8 samples per pixel at interactive rates at 1080p; the
-97 ms against 435 ms reading of its Figure 1; a learned running average and a
-temporal kernel) stay marked **Phase 0: verify** in the PRD. They need the
-paper's text from someone who can open it. Nothing in this design rests on
-them: Işık's family (affinity of features) is not chosen ([§4](#4-topology-ndn-net-007)).
+Checked against the authors' full text, including the author-hosted PDF and
+supplemental material. The abstract says the method matches or outperforms
+offline denoisers in the 2–8 samples-per-pixel regime and runs at interactive
+frame rates at 1080p. The paper's tested low-sample settings are 2, 4 and 8
+spp. Figure 1 itself compares an 8-spp input with the proposed result at
+1024 × 1024: 97 ms and 27.2 dB PSNR for the proposed method versus 435 ms and
+26.6 dB for Munkberg and Hasselgren. Its caption says those timings are
+PyTorch on an RTX 2080 Ti. The optimized implementation's Table 1 is a
+separate measurement: 4-spp input at 1920 × 1024, 13 × 13 spatial and temporal
+kernels, with a 52.74 ms total. That is about 19 fps at that tested extent.
+The paper does not report that 52.74 ms as a 1920 × 1080 measurement.
+
+The temporal design has two parts. It uses learned per-pixel recursive
+weights to accumulate noisy radiance and intermediate embeddings, then uses
+a feature-affinity temporal kernel to blend the current spatial result with
+the warped prior denoised output. The learned weight may suppress history
+around disocclusions and moving reflections. Those are meaningful temporal
+parts dropped by this project's stateless spatial-stage contract. The family
+also computes three iteratively applied dilated spatial kernels from learned
+feature affinities. It does not directly predict a full per-pixel kernel.
+
+These findings correct PRD §1 and §3.4. Işık's family remains unselected
+because its architecture and temporal state do not fit the current budget and
+stateless-stage constraints.
 
 ## 4. Topology (NDN-NET-007)
 
@@ -92,7 +111,7 @@ variants of §5 are measured against.
 |---|---|---|
 | Kernel prediction (Bako 2017, Fan 2021) | **Chosen** | Weights are non-negative and sum to one, so an output cannot leave its neighbourhood's range (NDN-NET-009). Single-frame in Bako; Fan accumulates before the network, which SVGF temporal does here |
 | Direct prediction (Chaitanya 2017) | Rejected | Its own Fig. 1 lists about 5 times the à-trous filter's time (PRD §3.4); NDN-G-002 allows 0.7 times. Its recurrent state is also dropped here (NDN-TMP-002) |
-| Affinity of features (Işık 2021) | Not chosen, not rejected on evidence | The paper is unread ([§3](#3-the-papers-ndn-net-010)) |
+| Affinity of features (Işık 2021) | Not chosen | The full paper uses learned features to form three dilated spatial kernels and adds learned recursive radiance / embedding accumulation plus a temporal output kernel. Those temporal parts are outside this stateless stage. The paper's optimized implementation reports 52.74 ms at 1920 × 1024 for 4 spp on an RTX 2080 Ti, far above this stage's budget. |
 | σ-prediction feeding the existing à-trous dispatch | Cannot meet NDN-G-002 as stated | The à-trous dispatch would still run three iterations, which is 100 % of the time the budget is 70 % of; it fits only if the network also removes iterations |
 
 **KP-16 layer list** (3 × 3 convolutions, ReLU between, FP16 activations,
@@ -790,11 +809,12 @@ converging, not camera motion; the moving-camera claim rests on `pan`,
 two runs ending on consecutive frames, because a capture of frame N + 1 is
 skipped while frame N's is in flight.
 
-## 11. Open items
+## 11. Open items for Phase 1
 
-Closing these closes #8021:
+These owner and implementation questions remain after the Phase 0 checks
+recorded under #8021. They gate Phase 1 work.
 
-1. **Q4, or the choice of candidate, is the owner's** ([§5](#5-fit-check-ndn-meas-007)):
+1. **Q4, or the choice of candidate, is reopened for the owner** ([§5](#5-fit-check-ndn-meas-007)):
    in one dispatch KP-16 fits four of five scenes in both regimes and misses
    Dugout Inn (7 % warm, 17 % cold). Smaller variants fit it (two layers with a
    3 × 3 output by at least 27 %), with no evidence yet that a network that
@@ -802,13 +822,11 @@ Closing these closes #8021:
    answer, as NDN-MEAS-007 says. Which regime the engine's pass runs in is
    not known until Phase 1's in-engine bracket exists; it decides Dugout Inn
    only for the smaller variants.
-2. **Işık 2021** is unread ([§3](#3-the-papers-ndn-net-010)). The PRD's
-   statements about it stay marked verify until someone supplies the text.
-3. **[§4](#4-topology-ndn-net-007) uses 16 × 16 × 16 FP16**, which the RTX
+2. **[§4](#4-topology-ndn-net-007) uses 16 × 16 × 16 FP16**, which the RTX
    4070 Ti reports ([§14](#14-cooperative-matrix-shape-table-ndn-inf-005)); the
    RADV Raphael lists no `VK_KHR_cooperative_matrix` extension and llvmpipe
    reports only 8 × 8 × 8 shapes.
-4. **The ROADMAP row** says "~1–2 MB" of weights while the budget allows
+3. **The ROADMAP row** says "~1–2 MB" of weights while the budget allows
    about 20 KB ([§4](#4-topology-ndn-net-007)); the row is not edited here.
 
 ## 12. Shader toolchain fixture (NDN-INF-006)

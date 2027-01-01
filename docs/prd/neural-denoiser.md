@@ -63,10 +63,12 @@ wide kernel spread correlated GI error into wall-sized stains (the
 reconstruction from the same per-pixel features is the published
 alternative: Chaitanya et al. 2017 reconstruct low-sample global
 illumination from the noisy image plus auxiliary channels such as depth and
-normals, and Işık et al. 2021 report matching offline denoisers at 2–8
-samples per pixel at interactive rates at 1080p (**Phase 0: verify**,
-NDN-NET-010: the publisher page refused automated access on 2026-12-12, so
-this revision did not read the paper). Kernel-prediction networks (Bako et al.
+normals, and Işık et al. 2021 report matching or outperforming offline
+denoisers in the 2–8 samples-per-pixel range and interactive rates at 1080p.
+Their author-hosted full text was checked for NDN-NET-010. Figure 1 reports
+97 ms at 1024 × 1024 for their method and 435 ms for the Munkberg and
+Hasselgren comparison, while the optimized implementation reports 52.74 ms
+for 4 spp at 1920 × 1024 on an RTX 2080 Ti. Kernel-prediction networks (Bako et al.
 2017, Fan et al. 2021) predict the weights of a filter instead of the pixel,
 which suits a stage that must stay a drop-in replacement (§3.4). §11 has the
 sources.
@@ -169,8 +171,8 @@ parts of its source that the design drops.
 | Family | Source | What the network outputs | Temporal parts of the source (dropped here) | Cost the source reports |
 |---|---|---|---|---|
 | Direct prediction | Chaitanya 2017, recurrent denoising autoencoder | The filtered pixel | Recurrent connections carry state between frames | 54.9 ms for a 720p frame on an NVIDIA Pascal Titan X (CUDA, cuDNN). Its Fig. 1 lists 10.3 ms at 720p for an à-trous wavelet filter, about 5 times less; the figure names no hardware for that number. |
-| Affinity of features | Işık 2021 | A learned kernel from feature affinities (**Phase 0: verify**, NDN-NET-010) | Reported to keep a learned per-pixel running average of radiance and features and a temporal kernel (**Phase 0: verify**, NDN-NET-010) | Not read at the source. A Figure 1 reading of 97 ms, against 435 ms for Munkberg and Hasselgren 2020, came from a review round (**Phase 0: verify**, NDN-NET-010). |
-| Kernel prediction | Bako 2017; Fan 2021 | The weights of a filter applied to the noisy image. Fan's network predicts one single-channel importance map per kernel; a fixed unfolding turns each pixel's k × k neighbourhood into a softmax-normalised kernel. | Fan's pipeline accumulates temporally before the network, outside it; SVGF temporal does that here. Bako: **Phase 0: verify**, NDN-NET-010. | Fan, Table 3, 1280 × 720 on an NVIDIA RTX 2080 Ti: 6.58 ms (3-layer), 12.89 ms (6-layer), 27.86 ms for the full kernel-prediction baseline it compares against. |
+| Affinity of features | Işık 2021 | Learned feature vectors define pairwise affinities used to form three iteratively applied dilated spatial kernels; the network does not directly output a full kernel | Learned recursive per-pixel accumulation of noisy radiance and intermediate embeddings, then a feature-affinity temporal kernel over the warped prior denoised output. Both temporal parts are outside this stateless stage | Figure 1: 8 spp, 1024 × 1024, 97 ms / 27.2 dB for their method versus 435 ms / 26.6 dB for Munkberg and Hasselgren 2020, PyTorch on RTX 2080 Ti. Optimized Table 1: 4 spp, 1920 × 1024, 13 × 13 spatial and temporal kernels, 52.74 ms total on RTX 2080 Ti. The abstract reports 2–8 spp and interactive rates at 1080p, but Table 1 is not a 1920 × 1080 timing. |
+| Kernel prediction | Bako 2017; Fan 2021 | The weights of a filter applied to the noisy image. Bako normalizes predicted neighborhood weights with softmax, making them non-negative and summing to one. Fan predicts one single-channel importance map per kernel; a fixed unfolding turns each pixel's k × k neighbourhood into a softmax-normalised kernel. | Bako demonstrates single-image denoising and describes animation handling as non-trivial future work. Fan's pipeline accumulates temporally before the network, outside it; SVGF temporal does that here. | Fan, Table 3, 1280 × 720 on an NVIDIA RTX 2080 Ti: 6.58 ms (3-layer), 12.89 ms (6-layer), 27.86 ms for the full kernel-prediction baseline it compares against. |
 
 Kernel prediction is the first family to try, for these reasons:
 
@@ -410,13 +412,7 @@ Kernel prediction is the first family to try, for these reasons:
   non-negative and sum to one per output pixel (for example with a softmax, as
   Fan 2021 does), so each output is a weighted average of input pixels. The
   owning design MUST name the test that checks it.
-- **NDN-NET-010.** **Phase 0: verify.** The owning design MUST check, from
-  the papers' full text, what §1 and §3.4 say about Işık 2021 (2–8 samples
-  per pixel at interactive rates at 1080p; its Figure 1 timings; its temporal
-  parts) and about Bako 2017 (normalised kernel weights; single-frame
-  operation), and MUST correct those sections where the text differs. The
-  publisher pages refused automated access on 2026-12-12 (HTTP 403), so this
-  revision read neither paper.
+- **NDN-NET-010.** **Settled** ([design §3](../engine/neural-denoiser.md#3-the-papers-ndn-net-010)). The design MUST check the full text of Işık 2021 and Bako 2017 and correct §1 and §3.4 to match it. This is complete. Işık's Figure 1 is 1024 × 1024 with 8 spp and reports 97 ms / 27.2 dB versus 435 ms / 26.6 dB for Munkberg and Hasselgren; its optimized Table 1 separately reports 52.74 ms at 1920 × 1024 and 4 spp on an RTX 2080 Ti. Its temporal mechanisms are learned recursive accumulation of radiance and feature embeddings plus a feature-affinity temporal output kernel. Bako's kernel-prediction weights are softmax-normalized, non-negative and sum to one; the paper demonstrates single-image denoising and calls animated sequences non-trivial future work.
 
 ### 5.4 Training data and ground truth (`NDN-DATA`)
 
@@ -578,13 +574,7 @@ Kernel prediction is the first family to try, for these reasons:
   both are published there (2026-12-12, `b58e9f687`), and the conservative
   70 %-of-lower-bound budgets are 0.162 / 0.173 / 0.168 / 0.158 / 0.120 ms for
   Cornell / Prospector / Whiterun / MedTek / Dugout Inn.
-- **NDN-MEAS-007.** **Phase 0: verify** that a candidate topology fits
-  NDN-G-002's budget: NDN-MEAS-010's measured time per layer at the layer's
-  width, times the layer count, plus any work that is not a matrix multiply,
-  at the default render extent. Published timings (Chaitanya 2017, Fan 2021;
-  §3.4) are background only, because they were measured with CUDA or on other
-  GPUs. If no candidate fits, Q4 MUST be reopened by the owner before Phase
-  1's capture infrastructure starts.
+- **NDN-MEAS-007.** **Settled** ([design §5](../engine/neural-denoiser.md#5-fit-check-ndn-meas-007)): the timed KP-16 candidate misses Dugout Inn by 7 % warm and 17 % cold, while fitting the other four scenes. Smaller variants fit but have no quality evidence. Q4 was reopened on 2026-12-31 before Phase 1's capture infrastructure starts. A candidate topology MUST fit NDN-G-002's budget: NDN-MEAS-010's measured time per layer at the layer's width, times the layer count, plus any work that is not a matrix multiply, at the default render extent. Published timings (Chaitanya 2017, Fan 2021; §3.4) are background only, because they were measured with CUDA or on other GPUs. The 70 %-of-upper-bound measurement also misses Dugout Inn by 4 % in its best timed form.
 - **NDN-MEAS-008.** `denoiser_quality` MUST also report, per stage, the
   relMSE (sibling PRD §2, with its ε recorded) of the floating-point
   spatial-stage output capture (NDN-DATA-001) against the target image, so
@@ -840,17 +830,19 @@ the record of what was considered.
    subgroup arithmetic; neural output on more devices (the RADV iGPU in
    NDN-INF-005), but a second shader to keep in parity, and likely slower
    than the à-trous stage there, which fails NDN-G-002 on those devices.
-4. **Q4 — What the "30 % runtime" target binds.** **Decided** (2026-12-12), as
-   recommended: it binds in
-   raster mode as NDN-G-002 (spatial-stage time ≤ 70 % of à-trous, same
-   machine and extent); in M51's interactive PT mode only quality binds
-   (NDN-G-006). Alternative A: read "30 % runtime" as the neural stage
-   costing at most 30 % of à-trous time; a stricter budget that rules out
-   most published topologies before NDN-MEAS-007 has measured them, and
-   NDN-G-002 changes to 30 %. Alternative B: quality-first everywhere,
-   shipping a neural stage that is better but slower; a change to the
-   ROADMAP M54 promise (trigger T1), and the default in raster mode stays
-   à-trous.
+4. **Q4 — What the "30 % runtime" target binds.** **Decided** (2026-12-31):
+   reopen the target question after the NDN-MEAS-007 full-pass timing showed
+   KP-16 misses Dugout Inn under the current every-scene target. Keep the
+   existing 70 % raster bound as a temporary gate and hold Phase 1 until the
+   owner records the final choice. The recommendation is to retain that bound
+   and evaluate a smaller candidate against the quality criteria before
+   changing the ROADMAP promise. The 2026-12-12 decision was that the bound
+   applies in raster mode as NDN-G-002 (spatial-stage time ≤ 70 % of à-trous,
+   same machine and extent); in M51's interactive PT mode only quality binds
+   (NDN-G-006). Alternative A reads "30 % runtime" as the neural stage costing
+   at most 30 % of à-trous time, changing NDN-G-002 to 30 %. Alternative B is
+   quality-first everywhere, with a change to the ROADMAP M54 promise and
+   à-trous remaining the raster default.
 5. **Q5 — Ground truth before M51.** **Decided** (2026-12-12), as recommended:
    train and score on R0 (the
    float average of §3.2) for Phases 1–3 and require R1 for the Phase 4 exit;
@@ -912,8 +904,8 @@ the record of what was considered.
 | Ray quality tier | `crates/renderer/src/vulkan/scene_buffer/ray_budget.rs`, `--rt-test-ray-quality-tier` in `byroredux/src/cli_args.rs` |
 | SVGF (the filter being replaced) | Schied et al., "Spatiotemporal Variance-Guided Filtering: Real-Time Reconstruction for Path-Traced Global Illumination", HPG 2017, <https://doi.org/10.1145/3105762.3105770> |
 | Recurrent learned reconstruction | Chaitanya, Kaplanyan, Schied, Salvi, Lefohn, Nowrouzezahrai, Aila, "Interactive Reconstruction of Monte Carlo Image Sequences using a Recurrent Denoising Autoencoder", ACM TOG 36(4):98, 2017, <https://doi.org/10.1145/3072959.3073601>, <https://research.nvidia.com/publication/2017-07_interactive-reconstruction-monte-carlo-image-sequences-using-recurrent>; full text <https://research.nvidia.com/sites/default/files/publications/dnn_denoise_author.pdf> (Fig. 1 caption: 10.3 ms at 720p for the à-trous wavelet filter and 54.9 ms for the network; the implementation paragraph gives 54.9 ms on an NVIDIA Pascal Titan X; read 2026-12-12) |
-| Affinity-based learned kernels | Işık, Mullia, Fisher, Eisenmann, Gharbi, "Interactive Monte Carlo Denoising using Affinity of Neural Features", ACM TOG 40(4):37, 2021, <https://doi.org/10.1145/3450626.3459793>; the publisher page returned HTTP 403 on 2026-12-12 and the paper was not read (NDN-NET-010) |
-| Kernel prediction | Bako, Vogels, McWilliams, Meyer, Novák, Harvill, Sen, DeRose, Rousselle, "Kernel-Predicting Convolutional Networks for Denoising Monte Carlo Renderings", ACM TOG 36(4), July 2017, <https://doi.org/10.1145/3072959.3073708> (title, authors, venue and DOI as cited by two other papers' reference lists; the publisher page returned HTTP 403 on 2026-12-12 and the paper was not read, NDN-NET-010) |
+| Affinity-based learned kernels | Işık, Mullia, Fisher, Eisenmann, Gharbi, "Interactive Monte Carlo Denoising using Affinity of Neural Features", ACM TOG 40(4):37, 2021, <https://doi.org/10.1145/3450626.3459793>; author-hosted full text <https://www.mustafaisik.net/pdfs/isik2021-anf.pdf> and supplemental <https://www.mustafaisik.net/pdfs/isik2021-anf-supplemental.pdf> checked 2026-12-31 (NDN-NET-010) |
+| Kernel prediction | Bako, Vogels, McWilliams, Meyer, Novák, Harvill, Sen, DeRose, Rousselle, "Kernel-Predicting Convolutional Networks for Denoising Monte Carlo Renderings", ACM TOG 36(4), July 2017, <https://doi.org/10.1145/3072959.3073708>; author-hosted full text <https://web.ece.ucsb.edu/~psen/Papers/SIGGRAPH17_KPCN_LoRes.pdf> checked 2026-12-31 (NDN-NET-010) |
 | Real-time kernel prediction | Fan, Wang, Huo, Bao, "Real-time Monte Carlo Denoising with Weight Sharing Kernel Prediction Network", Computer Graphics Forum 40(4), 2021, pp. 15–27, <https://arxiv.org/abs/2202.05977>, <https://doi.org/10.1111/cgf.14338> (journal line and DOI from the arXiv abstract page; the publisher page returned HTTP 403, and the EGSR attribution was not confirmed. Softmax-normalised kernels: Eq. 3. Temporal accumulation before the network: §3. Timings: Table 3 of the arXiv PDF, read 2026-12-12) |
 | Cooperative matrices | Khronos, `VK_KHR_cooperative_matrix` (extension 507, ratified, revision 2), <https://docs.vulkan.org/refpages/latest/refpages/source/VK_KHR_cooperative_matrix.html>; GLSL extension `GLSL_KHR_cooperative_matrix` (GLSL 4.50+, mapped against SPIR-V 1.5), <https://github.com/KhronosGroup/GLSL/blob/main/extensions/khr/GLSL_KHR_cooperative_matrix.txt>; feature struct `VkPhysicalDeviceCooperativeMatrixFeaturesKHR` (member `cooperativeMatrix`), <https://docs.vulkan.org/refpages/latest/refpages/source/VkPhysicalDeviceCooperativeMatrixFeaturesKHR.html> |
 | Vulkan memory model requirement | Khronos, `SPV_KHR_cooperative_matrix` (declaring `CooperativeMatrixKHR` requires `VulkanMemoryModel`), <https://github.khronos.org/SPIRV-Registry/extensions/KHR/SPV_KHR_cooperative_matrix.html>; `vulkanMemoryModel` feature, <https://docs.vulkan.org/refpages/latest/refpages/source/VkPhysicalDeviceVulkanMemoryModelFeatures.html> |
