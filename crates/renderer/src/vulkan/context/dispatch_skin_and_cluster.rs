@@ -533,6 +533,24 @@ impl VulkanContext {
                     vk::AccessFlags::SHADER_READ | vk::AccessFlags::UNIFORM_READ,
                 );
 
+                if let Some(volumes) = self.post.volumetrics.as_mut()
+                    && volumes.take_fire_grid(frame)
+                {
+                    if let Some(timers) = self.gpu_timers.as_mut() {
+                        timers.cmd_start(TimerPass::FireCandidates, &self.device, cmd, frame);
+                    }
+                    // SAFETY: The slot fence has retired the descriptor
+                    // set. The upload above populated the authored prefix,
+                    // and cluster construction has yet to read the suffix.
+                    volumes.publish_fire_lights(
+                        &self.device, cmd, frame,
+                        self.scene_buffers.light_buffers()[frame].buffer, inputs.fog_volumes,
+                    );
+                    if let Some(timers) = self.gpu_timers.as_mut() {
+                        timers.cmd_end(TimerPass::FireCandidates, &self.device, cmd, frame);
+                    }
+                    self.scene_buffers.invalidate_light_upload(frame);
+                }
                 if let Some(ref mut timers) = self.gpu_timers {
                     timers.cmd_start(TimerPass::ClusterCull, &self.device, cmd, frame);
                 }

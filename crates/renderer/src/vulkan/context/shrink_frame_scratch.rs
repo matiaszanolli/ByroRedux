@@ -159,7 +159,7 @@ mod tests {
     /// #5952 — `VolumetricsPipeline` owns CPU scratches outside
     /// `ScratchBuffers`, so the scan above cannot see them. Pin that the
     /// end-of-frame shrink still reaches the pipeline and that the pipeline
-    /// shrinks both.
+    /// shrinks the fog cluster scratch.
     #[test]
     fn the_volumetrics_scratches_are_shrunk_through_the_pipeline() {
         let shrink = crate::source_scan::production_text(include_str!("shrink_frame_scratch.rs"));
@@ -170,7 +170,6 @@ mod tests {
         let volumetrics = crate::source_scan::production_text(include_str!("../volumetrics.rs"));
         for field in [
             "fog_cluster_refs_scratch",
-            "combustion_light_candidates_scratch",
         ] {
             assert!(
                 volumetrics.contains(&format!("&mut self.{field},")),

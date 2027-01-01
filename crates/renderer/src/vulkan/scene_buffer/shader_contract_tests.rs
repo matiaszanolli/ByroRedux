@@ -2886,6 +2886,7 @@ fn every_shader_struct_is_classified() {
         // #7152 — `terrain_patch.comp`'s interpolated base-vertex bundle and
         // the displaced vertex it builds from it; neither is stored as such.
         ("BaseSample", ShaderLocal),
+        ("CandidateParams", Guarded("candidate_shader_uses_the_moment_and_light_contracts")),
         ("PatchVertex", ShaderLocal),
         (
             "TerrainPatchPush",

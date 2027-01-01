@@ -196,7 +196,7 @@ layout(std430, set = 0, binding = 25) readonly buffer CombustionOccupancyIn {
     uint combustionOccupancyIn[];
 };
 
-// Coarse radiant moments of the *transported* field, consumed by the host on
+// Coarse radiant moments of the *transported* field, consumed by GPU candidate generation on
 // the next safe reuse of this frame-in-flight slot. This is the canonical
 // bridge from participating-medium emission to surface lighting: no source
 // primitive or source-game identity is visible here. Each 32-byte bin stores

@@ -2289,10 +2289,6 @@ mod scratch_telemetry_coverage_tests {
             // `VolumetricsPipeline`, not `ctx.scratch`; they must stay visible
             // to the scan (and so to the row requirement below).
             ("fog_cluster_refs_scratch", "vulkan/volumetrics.rs"),
-            (
-                "combustion_light_candidates_scratch",
-                "vulkan/volumetrics.rs",
-            ),
         ] {
             assert!(
                 fields.iter().any(|(f, p)| f == sentinel && p == file),

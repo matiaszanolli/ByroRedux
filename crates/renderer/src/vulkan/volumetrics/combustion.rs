@@ -1,45 +1,34 @@
-//! #5094 — combustion light moments, split out of the volumetrics driver
-//! (regression of #2256): the constants, the moment decode and the
-//! authored-source containment tests behind
-//! `VolumetricsPipeline::append_combustion_surface_lights`.
+//! Fixed-point emission ABI and host reference for the GPU block decoder.
 
-use anyhow::Result;
-use super::super::scene_buffer::GpuLight;
+use super::super::{descriptors, pipeline};
+use super::*;
+use crate::shader_constants::COMBUSTION_AEROSOL_LINGER_SECONDS;
+use crate::vulkan::descriptors::compute_binding;
+
+#[cfg(test)]
 use crate::shader_constants::{
-    ATTENUATION_MODEL_INVERSE_SQUARE, COMBUSTION_AEROSOL_LINGER_SECONDS, COMBUSTION_LIGHT_FIXED_SCALE,
-    COMBUSTION_LIGHT_GRID_COUNT as GLSL_COMBUSTION_LIGHT_GRID_COUNT, COMBUSTION_LIGHT_GRID_X,
-    COMBUSTION_LIGHT_GRID_Y, COMBUSTION_LIGHT_GRID_Z,
-    COMBUSTION_LIGHT_HALF_EXTENT_XZ_METERS, COMBUSTION_LIGHT_HALF_EXTENT_Y_METERS,
-    COMBUSTION_LIGHT_VOLUME_FIXED_SCALE,
+    ATTENUATION_MODEL_INVERSE_SQUARE, COMBUSTION_LIGHT_FIXED_SCALE, COMBUSTION_LIGHT_GRID_X,
+    COMBUSTION_LIGHT_GRID_Y, COMBUSTION_LIGHT_GRID_Z, COMBUSTION_LIGHT_HALF_EXTENT_XZ_METERS,
+    COMBUSTION_LIGHT_HALF_EXTENT_Y_METERS, COMBUSTION_LIGHT_VOLUME_FIXED_SCALE,
     VISIBILITY_MASK_FULL,
 };
+#[cfg(test)]
 pub(crate) use crate::shader_constants::{
     COMBUSTION_LIGHT_CUTOFF_IRRADIANCE, COMBUSTION_LIGHT_MAX_RANGE_METERS,
     COMBUSTION_LIGHT_MIN_RANGE_METERS, COMBUSTION_LIGHT_RANGE_EXTENSION,
     COMBUSTION_SURFACE_LIGHT_BOOST,
 };
-use super::WORLD_UNITS_PER_METER;
-use super::fog_clusters::GpuFogVolume;
 
 /// Continue advancing transported smoke after the source entity disappears.
 /// Core owns the matching aerosol decay/cutoff contract, avoiding a visible
 /// tail cut when the renderer stops the otherwise-idle transport dispatch.
 pub(crate) const COMBUSTION_HISTORY_LINGER_SECONDS: f32 = COMBUSTION_AEROSOL_LINGER_SECONDS;
 
-pub(crate) const COMBUSTION_LIGHT_GRID_COUNT: usize = GLSL_COMBUSTION_LIGHT_GRID_COUNT as usize;
+pub(crate) const COMBUSTION_LIGHT_GRID_COUNT: usize =
+    crate::shader_constants::COMBUSTION_LIGHT_GRID_COUNT as usize;
 
-pub(crate) const MAX_COMBUSTION_SURFACE_LIGHTS: usize = 64;
-
-/// W2.13 (light & shadow campaign) — the restored oversized-reach canary.
-/// The deleted `fire_lights.rs` canary gated a CPU-derived light; this one
-/// guards the transported-field reduction. Vanilla torch LIGHs author a
-/// ~512 BU radius; the derived reach is physics-computed
-/// (`sqrt(luma / cutoff)` clamped to [`COMBUSTION_LIGHT_MAX_RANGE_METERS`],
-/// times [`COMBUSTION_LIGHT_RANGE_EXTENSION`]), so an appended surface
-/// light whose CULL radius exceeds 2× a vanilla torch is exactly the
-/// "fires without a companion LIGH blowing out the room" failure the
-/// ROADMAP's owed visual A/B exists to catch. Max possible:
-/// 64 m × 2 × 70 BU/m = 8 960 BU, so the threshold is reachable.
+/// Twice the vanilla torch reach, including the soft culling window.
+#[cfg(test)]
 pub(crate) const COMBUSTION_REACH_CANARY_CULL_RADIUS_BU: f32 = 1024.0;
 
 /// A nuclear cloud deliberately creates more luminous bins than an oil
@@ -64,44 +53,7 @@ pub(crate) struct GpuCombustionLightMoment {
     pub(crate) luminous_volume: u32,
 }
 
-pub(crate) fn decode_combustion_light_moment(bytes: &[u8]) -> GpuCombustionLightMoment {
-    debug_assert!(bytes.len() >= std::mem::size_of::<GpuCombustionLightMoment>());
-    let word = |index: usize| {
-        let offset = index * std::mem::size_of::<u32>();
-        u32::from_ne_bytes(
-            bytes[offset..offset + 4]
-                .try_into()
-                .expect("four-byte word"),
-        )
-    };
-    GpuCombustionLightMoment {
-        weight: word(0),
-        weighted_x: word(1),
-        weighted_y: word(2),
-        weighted_z: word(3),
-        radiant_r: word(4),
-        radiant_g: word(5),
-        radiant_b: word(6),
-        luminous_volume: word(7),
-    }
-}
-
-/// #4535 — run a latched drain step: the fallible body only executes while
-/// the latch is set, and the latch is consumed only once the body returned
-/// `Ok`. A failed drain must leave the slot latched (`combustion_moment_dirty`'s
-/// documented invariant: "cleared only by a drain that actually zeroes") so
-/// the next drain retries the zero instead of skipping it while the buffer
-/// still holds un-drained moments — which the next inject pass would
-/// `atomicAdd` on top of, surfacing one cycle of stale combustion light.
-pub(crate) fn latched_drain<T>(latch: &mut bool, drain: impl FnOnce() -> Result<T>) -> Result<Option<T>> {
-    if !*latch {
-        return Ok(None);
-    }
-    let value = drain()?;
-    *latch = false;
-    Ok(Some(value))
-}
-
+#[cfg(test)]
 pub(crate) fn combustion_light_from_moment(
     bin_index: usize,
     moment: GpuCombustionLightMoment,
@@ -167,9 +119,6 @@ pub(crate) fn combustion_light_from_moment(
     );
 
     Some(GpuLight {
-        // Transported field samples have no persistent emitter identity, so
-        // `append_combustion_surface_lights` pairs each appended light with
-        // a [0; 4] entry in the collector's CPU-side identity vec (#5055).
         position_radius: [
             position[0],
             position[1],
@@ -187,6 +136,7 @@ pub(crate) fn combustion_light_from_moment(
     })
 }
 
+#[cfg(test)]
 pub(crate) fn volume_contains_position(volume: &GpuFogVolume, position: [f32; 3]) -> bool {
     let dx = position[0] - volume.center_shape[0];
     let dy = position[1] - volume.center_shape[1];
@@ -197,6 +147,7 @@ pub(crate) fn volume_contains_position(volume: &GpuFogVolume, position: [f32; 3]
     dx * dx + dy * dy + dz * dz <= radius_squared
 }
 
+#[cfg(test)]
 pub(crate) fn combustion_light_is_inside_authored_source(
     light: &GpuLight,
     source_volumes: &[GpuFogVolume],
@@ -226,6 +177,172 @@ pub(crate) fn combustion_light_is_inside_authored_source(
     })
 }
 
+/// One descriptor set per fenced frame slot. The parent cleans up
+/// partially created handles on every construction failure.
+#[derive(Default)]
+pub(super) struct CandidatePass {
+    pipeline: vk::Pipeline,
+    layout: vk::PipelineLayout,
+    pool: vk::DescriptorPool,
+    set_layout: vk::DescriptorSetLayout,
+    sets: Vec<vk::DescriptorSet>,
+}
+
+impl CandidatePass {
+    pub(super) fn build(&mut self, device: &ash::Device, cache: vk::PipelineCache) -> Result<()> {
+        const SPV: &[u8] = include_bytes!("../../../shaders/combustion_light_candidates.comp.spv");
+        let bindings =
+            [3, 7, 18].map(|slot| compute_binding(slot, vk::DescriptorType::STORAGE_BUFFER));
+        validate_set_layout(
+            0,
+            &bindings,
+            &[ReflectedShader {
+                name: "combustion_light_candidates.comp",
+                spirv: SPV,
+            }],
+            "combustion candidates",
+            &[],
+        )
+        .context("combustion candidate ABI")?;
+        let range = vk::PushConstantRange::default()
+            .stage_flags(vk::ShaderStageFlags::COMPUTE)
+            .size(16);
+        // SAFETY: Live device, layout inputs outlive both calls.
+        unsafe {
+            self.set_layout = device.create_descriptor_set_layout(
+                &vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings),
+                None,
+            )?;
+            self.layout = device.create_pipeline_layout(
+                &vk::PipelineLayoutCreateInfo::default()
+                    .set_layouts(&[self.set_layout])
+                    .push_constant_ranges(&[range]),
+                None,
+            )?;
+        }
+        self.pipeline = pipeline::create_compute_pipeline(
+            device,
+            cache,
+            SPV,
+            self.layout,
+            "Combustion light candidates",
+        )?;
+        self.pool =
+            DescriptorPoolBuilder::from_layout_bindings(&bindings, MAX_FRAMES_IN_FLIGHT as u32)
+                .max_sets(MAX_FRAMES_IN_FLIGHT as u32)
+                .build(device, "Combustion candidates")?;
+        // SAFETY: The pool was sized for one compatible set per slot.
+        self.sets = unsafe {
+            device.allocate_descriptor_sets(
+                &vk::DescriptorSetAllocateInfo::default()
+                    .descriptor_pool(self.pool)
+                    .set_layouts(&[self.set_layout; MAX_FRAMES_IN_FLIGHT]),
+            )?
+        };
+        Ok(())
+    }
+
+    /// # Safety
+    /// All submissions referencing this pass have retired.
+    pub(super) unsafe fn destroy(&mut self, device: &ash::Device) {
+        // SAFETY: The parent owns all four handles, including during rollback.
+        unsafe {
+            descriptors::destroy_pass_objects(
+                device,
+                descriptors::PassHandles {
+                    pipeline: &mut self.pipeline,
+                    layout: &mut self.layout,
+                    pool: &mut self.pool,
+                    set_layout: &mut self.set_layout,
+                },
+            );
+        }
+        self.sets.clear();
+    }
+}
+
+impl VolumetricsPipeline {
+    /// Consume the prior slot once, even when the debug bypass is active.
+    pub(crate) fn take_fire_grid(&mut self, frame: usize) -> bool {
+        self.fire_lights_published = std::mem::take(&mut self.combustion_light_grid_valid[frame])
+            && !derived_lights_disabled();
+        self.fire_lights_published
+    }
+
+    /// # Safety
+    /// The frame slot is retired, cmd is recording outside a render pass,
+    /// and the authored light prefix has been uploaded for this slot.
+    pub(crate) unsafe fn publish_fire_lights(
+        &self,
+        device: &ash::Device,
+        cmd: vk::CommandBuffer,
+        frame: usize,
+        light_buffer: vk::Buffer,
+        sources: &[GpuFogVolume],
+    ) {
+        let camera = self.combustion_light_grid_centers[frame];
+        let scale = if nuclear_source_reaches_grid(sources, camera, self.far_distance_world()) {
+            NUCLEAR_COMBUSTION_SURFACE_LIGHT_SCALE
+        } else {
+            1.0
+        };
+        let push = [camera[0], camera[1], camera[2], scale].map(f32::to_ne_bytes);
+        let pass = &self.candidates;
+        let set = pass.sets[frame];
+        let info = |buffer| {
+            [vk::DescriptorBufferInfo::default()
+                .buffer(buffer)
+                .range(vk::WHOLE_SIZE)]
+        };
+        let scene = info(light_buffer);
+        let fog = info(self.fog_volume_buffers[frame].buffer);
+        let moments = info(self.combustion_light_moment_buffers[frame].buffer);
+        let writes = [
+            write_storage_buffer(set, 3, &scene),
+            write_storage_buffer(set, 7, &fog),
+            write_storage_buffer(set, 18, &moments),
+        ];
+        // SAFETY: Only this idle slot's dedicated set is updated. One
+        // workgroup owns the full grid and the scene light suffix.
+        unsafe {
+            device.update_descriptor_sets(&writes, &[]);
+            memory_barrier(
+                device,
+                cmd,
+                vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::AccessFlags::SHADER_WRITE,
+                vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::AccessFlags::SHADER_READ,
+            );
+            device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, pass.pipeline);
+            device.cmd_bind_descriptor_sets(
+                cmd,
+                vk::PipelineBindPoint::COMPUTE,
+                pass.layout,
+                0,
+                &[set],
+                &[],
+            );
+            device.cmd_push_constants(
+                cmd,
+                pass.layout,
+                vk::ShaderStageFlags::COMPUTE,
+                0,
+                push.as_flattened(),
+            );
+            device.cmd_dispatch(cmd, 1, 1, 1);
+            memory_barrier(
+                device,
+                cmd,
+                vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::AccessFlags::SHADER_WRITE,
+                vk::PipelineStageFlags::COMPUTE_SHADER | vk::PipelineStageFlags::FRAGMENT_SHADER,
+                vk::AccessFlags::SHADER_READ,
+            );
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -247,8 +364,8 @@ mod tests {
         };
         let light = combustion_light_from_moment(141, moment, [7000.0, -1400.0, 350.0]).unwrap();
         assert_eq!(&light.position_radius[..3], &[7700.0, -1680.0, 770.0]);
-        assert!((light.position_radius[3] - 1000.0_f32.sqrt() * 140.0).abs() < 0.001);
-        assert_eq!(light.color_type, [1.0, 1.0, 1.0, 0.0]);
+        assert_eq!(light.position_radius[3], 1022.0);
+        assert_eq!(light.color_type, [0.25, 0.25, 0.25, 0.0]);
         assert_eq!(light.direction_angle, [0.0; 4]);
         assert_eq!(light.params[0], 1.0);
         assert!((light.params[1] - 43.4245).abs() < 0.001);
@@ -258,21 +375,25 @@ mod tests {
     #[test]
     fn candidate_shader_uses_the_moment_and_light_contracts() {
         let shader = include_str!("../../../shaders/combustion_light_candidates.comp");
-        let camera = std::mem::offset_of!(super::super::VolumetricsParams, camera_pos);
-        assert!(shader.contains(&format!("layout(offset = {camera}) vec4 camera_pos;")));
         let bindings = include_str!("../../../shaders/include/volumetrics_bindings.glsl");
         let start = bindings.find("struct CombustionLightMoment {").unwrap();
         let end = start + bindings[start..].find("};").unwrap() + 2;
         assert!(shader.contains(&bindings[start..end]));
         for contract in [
-            "GpuLight combustionLightCandidates[];",
-            "layout(std140, set = 0, binding = 1) uniform CombustionCamera {",
-            "params.camera_pos.xyz + offsetMetres * WORLD_UNITS_PER_METER;",
-            "float(moment.luminous_volume) / COMBUSTION_LIGHT_VOLUME_FIXED_SCALE;",
+            "vec4 cameraScale;",
+            "fireLightCount = lightCount - base;",
+            "lights[base + rank] = light;",
+            "hasAuthoredCompanion(position, authoredCount)",
+            "lightCount = min(base + occupied, MAX_LIGHTS);",
+            "weightedPosition += clamp(withinCandidate, 0.0, 1.0)",
+            "float(luminousVolumeWord) / COMBUSTION_LIGHT_VOLUME_FIXED_SCALE;",
             "light.params = vec4(1.0, radiusMetres * WORLD_UNITS_PER_METER,",
             "float(VISIBILITY_MASK_FULL), float(ATTENUATION_MODEL_INVERSE_SQUARE)",
         ] {
-            assert!(shader.contains(contract), "missing candidate contract {contract}");
+            assert!(
+                shader.contains(contract),
+                "missing candidate contract {contract}"
+            );
         }
     }
 }

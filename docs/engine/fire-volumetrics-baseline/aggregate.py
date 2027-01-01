@@ -1,6 +1,6 @@
 import re, glob, statistics, sys, os
 base = sys.argv[1]
-keys = ["main_render","svgf","shadow_filter","sky_cube","cluster_cull","composite","bloom","taa","presentation","volumetrics","volumetrics_inject","volumetrics_integrate","volumetrics_local_sim"]
+keys = ["main_render","svgf","shadow_filter","sky_cube","cluster_cull","composite","bloom","taa","presentation","volumetrics","volumetrics_inject","volumetrics_integrate","volumetrics_local_sim","fire_candidates"]
 scenes = {}
 for f in sorted(glob.glob(os.path.join(base, "*_r[0-9].log"))):
     name = re.sub(r"_r\d+\.log$", "", os.path.basename(f))

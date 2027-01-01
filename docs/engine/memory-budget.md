@@ -1243,12 +1243,12 @@ resolution:
 | `fog_cluster_buffers` — 4096 × `GpuFogClusterEntry` (4 × u32) | 65,536 B | 131,072 B | CpuToGpu |
 | `fog_volume_buffers` — `GpuFogVolumeUpload` (16 B header + 512 × 96 B) | 49,168 B | 98,336 B | CpuToGpu |
 | `combustion_occupancy_buffers` (#4784) — 4096 × u32 | 16,384 B | 32,768 B | CpuToGpu |
-| `combustion_light_moment_buffers` — 256 × `GpuCombustionLightMoment` (8 × u32) | 8,192 B | 16,384 B | GpuToCpu readback |
 | `param_buffers` — `VolumetricsParams` UBO (2 × mat4 + 13 × vec4) | 336 B | 672 B | CpuToGpu |
 | `integration_param_buffers` (#5953) — `IntegrationParams` UBO (1 × vec4) | 16 B | 32 B | CpuToGpu |
-| **Total** (`volumetrics_host_buffer_bytes`) | **3,285,360 B** | **6,570,720 B** (~6.27 MiB) | |
+| **Total** (`volumetrics_host_buffer_bytes`) | **3,277,168 B** | **6,554,336 B** (~6.25 MiB) | |
 
-All but the moment readback are BAR-eligible CpuToGpu, and the index lists
+The GPU also owns 8,192 B per slot for combustion moments (#6537).
+All six host buffers are BAR-eligible CpuToGpu, and the index lists
 alone are the bulk — the exact pressure class #4889 had to degrade around.
 
 One device-limit wrinkle (#4781): the grid's X/Y are 3D-image dimensions,

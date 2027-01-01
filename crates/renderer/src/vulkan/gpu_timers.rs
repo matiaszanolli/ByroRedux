@@ -3,7 +3,7 @@
 //! Bracketing GPU hot spots with `vkCmdWriteTimestamp` so per-pass
 //! cost can be measured rather than guessed. Owns one `VkQueryPool`
 //! per frame-in-flight slot, `QUERIES_PER_FRAME` TIMESTAMP queries
-//! each — 37 start/end brackets, bumped from 32/16 by #4052's
+//! each — 38 start/end brackets, bumped from 32/16 by #4052's
 //! ground-cover-bench bracket (#4210), again from 34/17 by the SKYAL
 //! sky-cubemap bake, again from 36/18 by the production ground-cover
 //! scatter (#4315), again from 38/19 by the exposure meter (#4618), again
@@ -18,7 +18,7 @@
 //! which also widened the active-bit mask from `u32` to `u64`), from 68/34
 //! by the TSD-4 terrain patch pass (#7152), from 70/35 by the patch BLAS
 //! builds and refits (#7221), and from 72/36 by the isolated SVGF spatial
-//! stage bracket (NDN-MEAS-001):
+//! stage bracket (NDN-MEAS-001), and from 74/37 by combustion candidates (#6537):
 //!
 //! | Slot | Bracket                                |
 //! |------|----------------------------------------|
@@ -96,6 +96,8 @@
 //! | 71   | TSD-4.2 terrain patch BLAS build/refit — end         |
 //! | 72   | SVGF spatial stage — start                          |
 //! | 73   | SVGF spatial stage — end                            |
+//! | 74   | combustion candidate generation — start             |
+//! | 75   | combustion candidate generation — end               |
 //!
 //! The original three brackets (skin dispatch / BLAS refit / TAA) shipped
 //! with the #1194 perf-bisect work; the skin-palette bracket (slots 28/29)
@@ -155,7 +157,7 @@ use super::sync::MAX_FRAMES_IN_FLIGHT;
 
 /// Two TIMESTAMP queries per bracket (start, end); the module doc's table is
 /// the one place that counts them.
-const QUERIES_PER_FRAME: u32 = 74;
+const QUERIES_PER_FRAME: u32 = 76;
 
 const Q_SKIN_DISPATCH_START: u32 = 0;
 const Q_SKIN_DISPATCH_END: u32 = 1;
@@ -259,6 +261,8 @@ const Q_TERRAIN_PATCH_BLAS_START: u32 = 70;
 const Q_TERRAIN_PATCH_BLAS_END: u32 = 71;
 const Q_SPATIAL_STAGE_START: u32 = 72;
 const Q_SPATIAL_STAGE_END: u32 = 73;
+const Q_FIRE_CANDIDATES_START: u32 = 74;
+const Q_FIRE_CANDIDATES_END: u32 = 75;
 
 /// Per-pass elapsed GPU time, milliseconds. Reads `0.0` for any
 /// bracket that didn't run on the snapshot frame OR before the
@@ -312,6 +316,8 @@ pub struct GpuTimerSnapshot {
     pub svgf_ms: f32,
     /// SVGF spatial stage alone, nested inside `svgf_ms`.
     pub spatial_stage_ms: f32,
+    /// Transported fire grid to compact scene light suffix, before culling.
+    pub fire_candidates_ms: f32,
     /// Composite pass — fullscreen fragment shader combining direct HDR,
     /// SVGF indirect × albedo, both caustic accumulators (glass splat and
     /// water) and the froxel volumetrics into the scene image as linear HDR.
@@ -458,6 +464,7 @@ pub struct GpuTimerSnapshot {
     pub cluster_cull_active: bool,
     pub svgf_active: bool,
     pub spatial_stage_active: bool,
+    pub fire_candidates_active: bool,
     pub composite_active: bool,
     pub ssao_active: bool,
     pub bloom_active: bool,
@@ -559,6 +566,7 @@ const BIT_CACHE_RESOLVE: u64 = 1 << 33;
 const BIT_TERRAIN_PATCH: u64 = 1 << 34;
 const BIT_TERRAIN_PATCH_BLAS: u64 = 1 << 35;
 const BIT_SPATIAL_STAGE: u64 = 1 << 36;
+const BIT_FIRE_CANDIDATES: u64 = 1 << 37;
 
 /// A named START/END timestamp bracket. One row of [`TimerPass::row`] holds everything the two timestamp
 /// writes vary on, so adding a pass is a variant, a row and its `Q_*` / `BIT_*` constants — not two methods.
@@ -596,6 +604,7 @@ pub enum TimerPass {
     TerrainPatch,
     TerrainPatchBlas,
     SpatialStage,
+    FireCandidates,
 }
 
 /// The query slots, active bit and pipeline stages of one [`TimerPass`].
@@ -680,6 +689,7 @@ impl TimerPass {
             Self::TerrainPatch => PassRow { start: Q_TERRAIN_PATCH_START, end: Q_TERRAIN_PATCH_END, bit: BIT_TERRAIN_PATCH, start_stage: S::COMPUTE_SHADER, end_stage: S::COMPUTE_SHADER },
             Self::TerrainPatchBlas => PassRow { start: Q_TERRAIN_PATCH_BLAS_START, end: Q_TERRAIN_PATCH_BLAS_END, bit: BIT_TERRAIN_PATCH_BLAS, start_stage: S::ACCELERATION_STRUCTURE_BUILD_KHR, end_stage: S::ACCELERATION_STRUCTURE_BUILD_KHR },
             Self::SpatialStage => PassRow { start: Q_SPATIAL_STAGE_START, end: Q_SPATIAL_STAGE_END, bit: BIT_SPATIAL_STAGE, start_stage: S::COMPUTE_SHADER, end_stage: S::COMPUTE_SHADER },
+            Self::FireCandidates => PassRow { start: Q_FIRE_CANDIDATES_START, end: Q_FIRE_CANDIDATES_END, bit: BIT_FIRE_CANDIDATES, start_stage: S::COMPUTE_SHADER, end_stage: S::COMPUTE_SHADER },
         }
     }
 }
@@ -711,7 +721,7 @@ const _: () = assert!(
     Q_GEOMETRY_PHASE_BASE + 2 * GEOMETRY_TIMER_PHASE_COUNT == Q_FAR_SUN_START,
     "geometry phases must end before the far-sun bracket"
 );
-const _: () = assert!(Q_SPATIAL_STAGE_END + 1 == QUERIES_PER_FRAME);
+const _: () = assert!(Q_FIRE_CANDIDATES_END + 1 == QUERIES_PER_FRAME);
 const _: () = assert!(
     GEOMETRY_PHASE_BIT_BASE + GEOMETRY_TIMER_PHASE_COUNT <= u64::BITS,
     "geometry phase active bits must fit active_bits' u64"
@@ -797,6 +807,10 @@ fn snapshot_from_bits_with_valid_bits(
     snap.spatial_stage_active = bits & BIT_SPATIAL_STAGE != 0;
     if snap.spatial_stage_active {
         snap.spatial_stage_ms = bracket_ms(Q_SPATIAL_STAGE_START);
+    }
+    snap.fire_candidates_active = bits & BIT_FIRE_CANDIDATES != 0;
+    if snap.fire_candidates_active {
+        snap.fire_candidates_ms = bracket_ms(Q_FIRE_CANDIDATES_START);
     }
     snap.composite_active = bits & BIT_COMPOSITE != 0;
     if snap.composite_active {

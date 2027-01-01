@@ -29,13 +29,11 @@ use super::descriptors::{
     DescriptorPoolBuilder,
 };
 use super::reflect::{validate_set_layout, ReflectedShader};
+#[cfg(test)]
 use super::scene_buffer::GpuLight;
 use super::sync::MAX_FRAMES_IN_FLIGHT;
 use super::upscaling::VolumetricsConfig;
-use crate::shader_constants::{
-    COMBUSTION_LIGHT_GRID_COUNT as GLSL_COMBUSTION_LIGHT_GRID_COUNT, MAX_LIGHTS,
-    WORKGROUP_X, WORKGROUP_Y, WORKGROUP_Z,
-};
+use crate::shader_constants::{WORKGROUP_X, WORKGROUP_Y, WORKGROUP_Z};
 pub use crate::shader_constants::{
     FOG_VOLUME_PROFILE_EXPLOSION, FOG_VOLUME_PROFILE_EXPLOSION_NUCLEAR,
     FOG_VOLUME_PROFILE_EXPLOSION_OIL, FOG_VOLUME_PROFILE_FLAME, FOG_VOLUME_PROFILE_HOMOGENEOUS,
@@ -250,13 +248,13 @@ unsafe impl crate::vulkan::buffer::NoUninit for VolumetricsParams {}
 /// few thousand refs, so a smaller floor would reallocate on ordinary scenes.
 const FOG_CLUSTER_REFS_SCRATCH_FLOOR: usize = 4096;
 
-/// #5208 — exact resident bytes of the seven per-slot host-visible buffers
+/// #5208 — exact resident bytes of the six per-slot host-visible buffers
 /// `VolumetricsPipeline::new` creates (the sub-table in `memory-budget.md`
 /// §Volumetrics). These are **fixed-size**, unlike the section's main
 /// froxel-volume table: they key on the 16³ fog-cluster grid, the
-/// `MAX_GPU_FOG_VOLUMES`/`COMBUSTION_LIGHT_GRID_COUNT` caps and
+/// `MAX_GPU_FOG_VOLUMES` caps and
 /// `VolumetricsParams`' layout, never on render resolution (#5953: the 16 B
-/// `IntegrationParams` UBO is the seventh). Mostly
+/// `IntegrationParams` UBO is the sixth). Mostly
 /// CpuToGpu (BAR-eligible) memory — the index lists alone are 3 MiB per
 /// slot — which is the pressure class #4889 had to degrade around, so the
 /// ledger states it. `MAX_FRAMES_IN_FLIGHT` multiplied in.
@@ -265,8 +263,6 @@ pub fn volumetrics_host_buffer_bytes() -> u64 {
         + std::mem::size_of::<GpuFogVolumeUpload>()
         + std::mem::size_of::<[GpuFogClusterEntry; FOG_VOLUME_CLUSTER_COUNT]>()
         + FOG_VOLUME_INDEX_COUNT * std::mem::size_of::<u32>()
-        + GLSL_COMBUSTION_LIGHT_GRID_COUNT as usize
-            * std::mem::size_of::<GpuCombustionLightMoment>()
         + std::mem::size_of::<[u32; FOG_VOLUME_CLUSTER_COUNT]>()
         + std::mem::size_of::<IntegrationParams>()) as u64
         * MAX_FRAMES_IN_FLIGHT as u64
@@ -709,37 +705,13 @@ pub struct VolumetricsPipeline {
     fog_volume_buffers: Vec<GpuBuffer>,
     fog_cluster_buffers: Vec<GpuBuffer>,
     fog_cluster_index_buffers: Vec<GpuBuffer>,
-    /// GPU-written fixed-point radiant moments, one camera-centred coarse
-    /// grid per frame-in-flight slot. The host drains and zeroes a slot only
-    /// after its fence, so extraction never stalls the active submission.
+    /// Injection accumulates into a device-local grid. Before cluster culling
+    /// the next use of this fenced slot consumes it with its original camera.
     combustion_light_moment_buffers: Vec<GpuBuffer>,
     combustion_light_grid_centers: [[f32; 3]; MAX_FRAMES_IN_FLIGHT],
     combustion_light_grid_valid: [bool; MAX_FRAMES_IN_FLIGHT],
-    /// #3835 — "this frame slot's moment buffer may hold non-zero data".
-    ///
-    /// `volumetrics_inject.comp` ACCUMULATES into the moment buffer with
-    /// `atomicAdd`, so it must be zero before every dispatch, and the drain's
-    /// `fill(0)` is what re-zeroes it. That fill was unconditional, which made
-    /// it quietly load-bearing twice over: it also zeroed the buffer before the
-    /// FIRST dispatch (`create_host_readback` does not zero its allocation),
-    /// and it self-healed after a reset path cleared `combustion_light_grid_valid`
-    /// while accumulated data was still in the buffer.
-    ///
-    /// Hoisting the `had_grid` early-out above the fill — the obvious reading of
-    /// the finding — would have regressed both. This flag carries the real
-    /// invariant instead: set when a dispatch accumulates, cleared only by a
-    /// drain that actually zeroes, and seeded `true` so the first drain zeroes
-    /// the never-initialised allocation exactly as before. The reset paths
-    /// deliberately do NOT clear it: after a reset the buffer is still dirty.
-    combustion_moment_dirty: [bool; MAX_FRAMES_IN_FLIGHT],
-    combustion_light_candidates_scratch: Vec<(f32, GpuLight)>,
-    /// Last reduction counters emitted at debug level. Logging only changes
-    /// keeps the GPU-readback diagnostic useful without producing one line
-    /// per frame during a steady flame.
-    /// Counts plus strongest-centroid quarter-metre cell. Including position
-    /// makes debug telemetry report real plume motion even when the number of
-    /// occupied reduction bins stays constant.
-    last_combustion_light_topology: Option<[i32; 8]>,
+    candidates: combustion::CandidatePass,
+    pub(crate) fire_lights_published: bool,
     /// Reused CPU staging state for cluster construction.
     fog_volume_upload: Box<GpuFogVolumeUpload>,
     fog_cluster_entries: Box<[GpuFogClusterEntry; FOG_VOLUME_CLUSTER_COUNT]>,
@@ -922,12 +894,6 @@ impl VolumetricsPipeline {
                 frame_params.camera_pos[2],
             ];
             self.combustion_light_grid_centers[frame] = camera_position;
-            self.combustion_light_grid_valid[frame] = true;
-            // #3835 / #4786 — only a live transport source can contribute a
-            // luminous moment. With no emitter and no linger, transport receives
-            // the expiry sentinel and writes an empty field, so this slot's moment
-            // buffer remains zero and does not need a host drain.
-            self.combustion_moment_dirty[frame] |= combustion_active;
             let fog_far = self.far_distance_world().max(1.0);
             if let Some(grid) = self.local_grid.as_mut() {
                 grid.begin_frame(
@@ -1148,6 +1114,17 @@ impl VolumetricsPipeline {
                 );
             }
 
+            // Clear even on the first injection and after a reset or debug
+            // bypass. The candidate reader ran earlier on this same queue.
+            memory_barrier(device, cmd, vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::AccessFlags::SHADER_READ | vk::AccessFlags::SHADER_WRITE,
+                vk::PipelineStageFlags::TRANSFER, vk::AccessFlags::TRANSFER_WRITE);
+            device.cmd_fill_buffer(cmd, self.combustion_light_moment_buffers[frame].buffer,
+                0, vk::WHOLE_SIZE, 0);
+            memory_barrier(device, cmd, vk::PipelineStageFlags::TRANSFER,
+                vk::AccessFlags::TRANSFER_WRITE, vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::AccessFlags::SHADER_READ | vk::AccessFlags::SHADER_WRITE);
+
             if let Some(timers) = timers.as_deref_mut() {
                 timers.cmd_start(TimerPass::VolumetricsInject, device, cmd, frame);
             }
@@ -1254,19 +1231,7 @@ impl VolumetricsPipeline {
                 &[],
                 &published[..published_len],
             );
-            // Publish binding 18's atomic writes to the host. The actual read is
-            // deferred until this slot's fence is waited on at its next reuse;
-            // the barrier supplies the device->host memory dependency that the
-            // fence's device-only access scope does not create by itself.
-            memory_barrier(
-                device,
-                cmd,
-                vk::PipelineStageFlags::COMPUTE_SHADER,
-                vk::AccessFlags::SHADER_WRITE,
-                vk::PipelineStageFlags::HOST,
-                vk::AccessFlags::HOST_READ,
-            );
-
+            self.combustion_light_grid_valid[frame] = combustion_active;
             self.dispatched_this_frame = true;
             Ok(())
         }
@@ -1311,201 +1276,10 @@ impl VolumetricsPipeline {
         self.config.grid_far_meters as f32 * WORLD_UNITS_PER_METER
     }
 
-    /// Drain the prior use of `frame`'s transported-field radiant moments,
-    /// reset the buffer for this frame's injector, and append a bounded set of
-    /// inverse-square surface lights. The caller must have waited the frame
-    /// slot's fence. One frame-slot of latency is deliberate: it removes a
-    /// GPU->CPU stall while still following the advected/cooled field rather
-    /// than the current source primitive.
-    pub fn append_combustion_surface_lights(
-        &mut self,
-        device: &ash::Device,
-        frame: usize,
-        source_volumes: &[GpuFogVolume],
-        lights: &mut Vec<GpuLight>,
-    ) -> Result<usize> {
-        let camera_world = self.combustion_light_grid_centers[frame];
-        let had_grid = std::mem::take(&mut self.combustion_light_grid_valid[frame]);
-        // #3835 — skip the invalidate + 256-bin decode + 8 KB fill + flush when
-        // the buffer is already known to be all zeros: no dispatch has
-        // accumulated into this slot since the last drain zeroed it. That is
-        // every frame of every fog-free scene, which is most frames in most
-        // cells.
-        //
-        // Gated on `combustion_moment_dirty`, NOT on `had_grid`: a reset path
-        // can clear `had_grid` after a dispatch already accumulated, and the
-        // buffer would still need zeroing. See the field's doc. `latched_drain`
-        // consumes the flag only after the read/zero/flush succeeded (#4535).
-        let moments = {
-            let latch = &mut self.combustion_moment_dirty[frame];
-            let buffer = &mut self.combustion_light_moment_buffers[frame];
-            latched_drain(latch, || {
-                buffer.invalidate_if_needed(device)?;
-                let mut moments =
-                    [GpuCombustionLightMoment::default(); COMBUSTION_LIGHT_GRID_COUNT];
-                {
-                    let bytes = buffer.mapped_slice_mut()?;
-                    let stride = std::mem::size_of::<GpuCombustionLightMoment>();
-                    anyhow::ensure!(
-                        bytes.len() >= stride * COMBUSTION_LIGHT_GRID_COUNT,
-                        "combustion light moment buffer is truncated"
-                    );
-                    for (index, moment) in moments.iter_mut().enumerate() {
-                        let start = index * stride;
-                        *moment = decode_combustion_light_moment(&bytes[start..start + stride]);
-                    }
-                    bytes[..stride * COMBUSTION_LIGHT_GRID_COUNT].fill(0);
-                }
-                buffer.flush_if_needed(device)?;
-                Ok(moments)
-            })?
-        };
-        let Some(moments) = moments else {
-            return Ok(0);
-        };
-        if !had_grid {
-            return Ok(0);
-        }
-
-        let occupied_bins = moments.iter().filter(|moment| moment.weight > 0).count();
-        let weight_quanta: u64 = moments.iter().map(|moment| u64::from(moment.weight)).sum();
-        let radiance_quanta: u64 = moments
-            .iter()
-            .map(|moment| {
-                u64::from(moment.radiant_r)
-                    + u64::from(moment.radiant_g)
-                    + u64::from(moment.radiant_b)
-            })
-            .sum();
-        let authored_count = lights.len();
-        // #4968 — against the grid these moments were accumulated on, not
-        // the whole submitted list: a distant cloud the grid culled must not
-        // dim every nearby fire's surface light.
-        let nuclear_source_active =
-            nuclear_source_reaches_grid(source_volumes, camera_world, self.far_distance_world());
-        let mut decoded_candidates = 0;
-        let mut suppressed_candidates = 0;
-        self.combustion_light_candidates_scratch.clear();
-        for (bin_index, moment) in moments.into_iter().enumerate() {
-            let Some(mut light) = combustion_light_from_moment(bin_index, moment, camera_world)
-            else {
-                continue;
-            };
-            if nuclear_source_active {
-                light.color_type[..3]
-                    .iter_mut()
-                    .for_each(|channel| *channel *= NUCLEAR_COMBUSTION_SURFACE_LIGHT_SCALE);
-                light.position_radius[3] *= NUCLEAR_COMBUSTION_SURFACE_LIGHT_SCALE.sqrt();
-            }
-            decoded_candidates += 1;
-            // An authored LIGH inside a steady source volume is already the
-            // content's surface-light surrogate. Suppress only while this
-            // centroid is also inside that same canonical volume; once the
-            // transported field leaves it (plume or blast), it contributes.
-            if combustion_light_is_inside_authored_source(
-                &light,
-                source_volumes,
-                &lights[..authored_count],
-            ) {
-                suppressed_candidates += 1;
-                continue;
-            }
-            self.combustion_light_candidates_scratch
-                .push((light.gi_priority_score(), light));
-        }
-        self.combustion_light_candidates_scratch
-            .sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
-        let available = MAX_LIGHTS.saturating_sub(lights.len());
-        let append_count = available
-            .min(MAX_COMBUSTION_SURFACE_LIGHTS)
-            .min(self.combustion_light_candidates_scratch.len());
-        lights.extend(
-            self.combustion_light_candidates_scratch[..append_count]
-                .iter()
-                .map(|(_, light)| *light),
-        );
-        let strongest_centroid_metres = self
-            .combustion_light_candidates_scratch
-            .first()
-            .map(|(_, light)| {
-                [
-                    light.position_radius[0] / WORLD_UNITS_PER_METER,
-                    light.position_radius[1] / WORLD_UNITS_PER_METER,
-                    light.position_radius[2] / WORLD_UNITS_PER_METER,
-                ]
-            })
-            .unwrap_or([0.0; 3]);
-        // Radiant intensity (luma) of the strongest appended light, for the
-        // device A/B: the reach alone cannot say how much light a fire adds.
-        let strongest_radiant_luma = self
-            .combustion_light_candidates_scratch
-            .first()
-            .map(|(_, light)| {
-                byroredux_core::radiometry::linear_srgb_luminance([
-                    light.color_type[0],
-                    light.color_type[1],
-                    light.color_type[2],
-                ])
-            })
-            .unwrap_or(0.0);
-        // W2.13 canary — max cull radius among the APPENDED lights (the
-        // suppressed/appended split matters: a suppressed centroid never
-        // reaches the scene). Folded into the topology tuple so a
-        // transition to/from oversized re-logs, and surfaced at WARN while
-        // oversized: this line is what the device A/B greps.
-        let max_appended_cull_radius_bu = self.combustion_light_candidates_scratch
-            [..append_count]
-            .iter()
-            .map(|(_, light)| light.position_radius[3])
-            .fold(0.0f32, f32::max);
-        let reach_oversized =
-            max_appended_cull_radius_bu > COMBUSTION_REACH_CANARY_CULL_RADIUS_BU;
-        let topology = [
-            occupied_bins as i32,
-            decoded_candidates,
-            suppressed_candidates,
-            append_count as i32,
-            (strongest_centroid_metres[0] * 4.0).round() as i32,
-            (strongest_centroid_metres[1] * 4.0).round() as i32,
-            (strongest_centroid_metres[2] * 4.0).round() as i32,
-            reach_oversized as i32,
-        ];
-        if self.last_combustion_light_topology != Some(topology) {
-            if reach_oversized {
-                log::warn!(
-                    "combustion light reduction (OVERSIZED REACH — \
-                     verify against vanilla torch scale on device): \
-                     occupied_bins={occupied_bins} \
-                     decoded_candidates={decoded_candidates} \
-                     suppressed_candidates={suppressed_candidates} \
-                     appended_lights={append_count} \
-                     max_cull_radius_bu={max_appended_cull_radius_bu:.0} \
-                     strongest_radiant_luma={strongest_radiant_luma:.1} \
-                     (canary threshold {} BU, vanilla torch ~512 BU)",
-                    COMBUSTION_REACH_CANARY_CULL_RADIUS_BU,
-                );
-            } else {
-                log::debug!(
-                    "combustion light reduction: occupied_bins={occupied_bins} \
-                     decoded_candidates={decoded_candidates} \
-                     suppressed_candidates={suppressed_candidates} appended_lights={append_count} \
-                     weight_quanta={weight_quanta} radiance_quanta={radiance_quanta} \
-                     strongest_radiant_luma={strongest_radiant_luma:.1} \
-                     strongest_centroid_m={:.2},{:.2},{:.2}",
-                    strongest_centroid_metres[0],
-                    strongest_centroid_metres[1],
-                    strongest_centroid_metres[2],
-                );
-            }
-            self.last_combustion_light_topology = Some(topology);
-        }
-        Ok(append_count)
-    }
-
     /// `(len, capacity)` of the persistent CPU scratches this pipeline owns,
     /// in `fill_scratch_telemetry` row order (#5952). The names must end with
     /// the field names so `scratch_telemetry_coverage_tests` finds them.
-    pub(crate) fn scratch_telemetry(&self) -> [(&'static str, usize, usize, usize); 2] {
+    pub(crate) fn scratch_telemetry(&self) -> [(&'static str, usize, usize, usize); 1] {
         [
             (
                 "fog_cluster_refs_scratch",
@@ -1513,34 +1287,16 @@ impl VolumetricsPipeline {
                 self.fog_cluster_refs_scratch.capacity(),
                 std::mem::size_of::<FogClusterRef>(),
             ),
-            (
-                "combustion_light_candidates_scratch",
-                self.combustion_light_candidates_scratch.len(),
-                self.combustion_light_candidates_scratch.capacity(),
-                std::mem::size_of::<(f32, GpuLight)>(),
-            ),
         ]
     }
 
-    /// Shrink the persistent CPU scratches back toward the last frame's
-    /// working set once a pathological scene has grown them (#5952). Same
-    /// "grow fast, shrink on pressure" policy as the context's per-frame
-    /// scratches (`shrink_frame_scratch`). `fog_cluster_refs_scratch` is
-    /// cleared and refilled by every cluster build, so its `len()` is the
-    /// working set; the candidate list is refilled only on frames that drain
-    /// the moment buffer, and is bounded by the 256 light-grid bins.
+    /// Trim the cluster staging allocation after a large scene.
     pub(crate) fn shrink_scratch(&mut self) {
         let working_refs = self.fog_cluster_refs_scratch.len();
-        let working_candidates = self.combustion_light_candidates_scratch.len();
         super::acceleration::shrink_scratch_if_oversized(
             &mut self.fog_cluster_refs_scratch,
             working_refs,
             FOG_CLUSTER_REFS_SCRATCH_FLOOR,
-        );
-        super::acceleration::shrink_scratch_if_oversized(
-            &mut self.combustion_light_candidates_scratch,
-            working_candidates,
-            GLSL_COMBUSTION_LIGHT_GRID_COUNT as usize,
         );
     }
 
@@ -1822,6 +1578,7 @@ impl VolumetricsPipeline {
                 buf.destroy(device, allocator);
             }
             self.fog_cluster_index_buffers.clear();
+            self.candidates.destroy(device);
             for buf in &mut self.combustion_light_moment_buffers {
                 buf.destroy(device, allocator);
             }
@@ -1881,22 +1638,17 @@ mod unit_tests {
         COMBUSTION_LIGHT_VOLUME_FIXED_SCALE, FOG_VOLUME_SHAPE_BOX, VISIBILITY_MASK_FULL,
     };
 
-    /// W2.13 — the restored oversized-reach canary must be REACHABLE: the
-    /// maximum physics-derived cull radius (MAX_RANGE clamp × extension ×
-    /// BU/m) has to sit strictly above the canary threshold, or the warn
-    /// is dead code that can never fire. And the threshold itself must
-    /// sit above the vanilla torch scale it references (~512 BU), so a
-    /// normal derived flame cannot trip it.
+    /// W2.13 — pin the complete cull window against the vanilla torch limit.
     #[allow(clippy::assertions_on_constants)] // the canary threshold relationships are compile-time-true const pins
     #[test]
-    fn reach_canary_threshold_sits_between_vanilla_torch_scale_and_max_derived_reach() {
+    fn derived_reach_stays_below_the_canary_threshold() {
         let max_derived_cull_radius_bu = COMBUSTION_LIGHT_MAX_RANGE_METERS
             * COMBUSTION_LIGHT_RANGE_EXTENSION
             * WORLD_UNITS_PER_METER;
         assert!(
-            max_derived_cull_radius_bu > COMBUSTION_REACH_CANARY_CULL_RADIUS_BU,
+            max_derived_cull_radius_bu <= COMBUSTION_REACH_CANARY_CULL_RADIUS_BU,
             "max derived cull radius {max_derived_cull_radius_bu} BU must \
-             exceed the canary threshold {} BU or the canary is dead code",
+             stay below the canary threshold {} BU",
             COMBUSTION_REACH_CANARY_CULL_RADIUS_BU
         );
         assert!(
@@ -2353,7 +2105,7 @@ mod unit_tests {
             "chemistry = clamp(",
             "texelFetch(previousCombustionState, coord, 0)",
             "applyBfeccErrorCorrection(\n                worldPos,",
-            "float localCosTheta = dot(-toLightDir, view_dir);",
+            "float localCosTheta = dot(-toLightDir, fieldSample ? field_view_dir : view_dir);",
             "inscatter += (global_scattering_coef * localPhase",
             "COMBUSTION_SOOT_OXIDATION_START_TEMPERATURE_K",
             "COMBUSTION_SOOT_OXIDATION_FULL_TEMPERATURE_K",
@@ -2549,50 +2301,13 @@ mod unit_tests {
         );
     }
 
-    /// #4535 — a failed combustion-moment drain must NOT consume the
-    /// `combustion_moment_dirty` latch. The drain's read/zero/flush is
-    /// fallible (mapped-buffer invalidation, truncation check, flush) and
-    /// the slot is only all-zero once it succeeds; consuming the latch up
-    /// front made a failed drain skip the zero while stale moments remained
-    /// — which the next inject pass `atomicAdd`s onto, surfacing one cycle
-    /// of stale combustion light. `append_combustion_surface_lights` is
-    /// device-bound, so the latch ordering itself is pinned here through
-    /// `latched_drain`, the seam it delegates the decision to.
     #[test]
-    fn failed_combustion_moment_drain_leaves_the_slot_latched() {
-        let mut latched = true;
-        let mut drain_calls = 0;
-
-        // A failed drain propagates the error and keeps the latch set...
-        let outcome = latched_drain(&mut latched, || {
-            drain_calls += 1;
-            Err::<(), _>(anyhow::anyhow!("mapped read failed"))
-        });
-        assert!(outcome.is_err());
-        assert!(
-            latched,
-            "a failed drain must leave the slot latched so the next drain \
-             re-runs the zero"
-        );
-
-        // ...the retry on the next pass is what consumes it.
-        let drained = latched_drain(&mut latched, || {
-            drain_calls += 1;
-            Ok(7u32)
-        })
-        .expect("successful drain");
-        assert_eq!(drained, Some(7));
-        assert!(!latched);
-
-        // A clear latch skips the fallible body entirely — the #3835
-        // fog-free-scene early-out.
-        let skipped = latched_drain(&mut latched, || {
-            drain_calls += 1;
-            Ok(9u32)
-        })
-        .expect("a clear latch is not an error");
-        assert_eq!(skipped, None);
-        assert_eq!(drain_calls, 2, "a clear latch must not run the drain body");
+    fn candidate_pass_consumes_only_a_live_slot_and_injection_always_resets_it() {
+        let source = crate::source_scan::production_text(include_str!("volumetrics.rs"));
+        assert!(source.contains("self.combustion_light_grid_valid[frame] = combustion_active;"));
+        let clear = source.find("device.cmd_fill_buffer(").unwrap();
+        assert!(clear < source.find("timers.cmd_start(TimerPass::VolumetricsInject").unwrap());
+        assert!(!source.contains("invalidate_if_needed(device)"));
     }
 
     #[test]
@@ -2916,10 +2631,13 @@ mod unit_tests {
     fn every_contributing_local_fog_light_obeys_structural_visibility() {
         let shader = crate::source_scan::volumetrics_inject_glsl();
         for contract in [
+            "float sampleEquiangularDistance(",
+            "reciprocalPdf = thetaSpan * (dPerp * dPerp + delta * delta) / (dPerp * slabLength);",
+            "* localVisibility * reciprocalPdf;",
             "visibilityMaskNeedsTrace(lights[li].params.z)",
             "visibilityOpaqueMask(lights[li].params.z)",
             "visibilityMaskUsesGlass(lights[li].params.z)",
-            "world_pos, toLightDir, 0.05, shadowDist, opaqueMask",
+            "lightSamplePos, toLightDir, 0.05, shadowDist, opaqueMask",
         ] {
             assert!(
                 shader.contains(contract),
@@ -4741,7 +4459,6 @@ mod memory_budget_ledger_tests {
             "fog_cluster_buffers",
             "fog_volume_buffers",
             "combustion_occupancy_buffers",
-            "combustion_light_moment_buffers",
             "param_buffers",
             "integration_param_buffers",
         ] {

@@ -1,21 +1,19 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 
-// Standalone #6537 decoder. The live collector still reads back moments
-// and runs combustion_light_from_moment. One candidate per bin, zeroed
-// when inactive. No compaction, emitter filtering or ranking here.
+// #6537 — aggregate the 8x4x8 fixed-point emission moments into a 4x4x4
+// candidate grid. Each output is one spatial block, with its centroid and
+// radiance aggregated from the four source bins that cover that block.
 #include "include/shader_constants.glsl"
 #include "include/gpu_light.glsl"
 
 layout(local_size_x = 64) in;
 
-// Use the world-space camera recorded with the moments. The grid in
-// accumulateCombustionLightMoment moves with the camera, even between
-// render-origin changes. Read only the camera lane of the existing
-// VolumetricsParams UBO, after its two mat4 transforms.
-layout(std140, set = 0, binding = 1) uniform CombustionCamera {
-    layout(offset = 128) vec4 camera_pos;
-} params;
+// Camera and nuclear profile scale belong to the completed moment slot.
+// Its injection UBO will be overwritten before submission.
+layout(push_constant) uniform CandidateParams {
+    vec4 cameraScale;
+} candidateParams;
 
 // Mirrors binding 18 of volumetrics_bindings.glsl.
 struct CombustionLightMoment {
@@ -33,44 +31,120 @@ layout(std430, set = 0, binding = 18) readonly buffer CombustionLightMomentBuffe
     CombustionLightMoment combustionLightMoments[];
 };
 
-layout(std430, set = 0, binding = 24) writeonly buffer CombustionLightCandidateBuffer {
-    GpuLight combustionLightCandidates[];
+struct GpuFogVolume {
+    vec4 center_shape;             // xyz center, w 0 sphere / 1 ellipsoid / 2 box / 3 cone
+    vec4 half_extents_extinction;  // xyz half extents, cone x/z bottom/top radius; w sigma_t / world unit
+    vec4 inverse_rotation;         // world-to-local quaternion
+    vec4 albedo_edge;              // rgb single-scatter albedo, w edge softness
+    vec4 emission_temperature;     // rgb emitted radiance L_e, w blackbody K
+    vec4 profile_params;           // x profile; y explosion age; z lifetime; w explicit sky aperture
 };
 
-void main() {
-    uint binIndex = gl_GlobalInvocationID.x;
-    if (binIndex >= COMBUSTION_LIGHT_GRID_COUNT) {
-        return;
-    }
+layout(std430, set = 0, binding = 7) readonly buffer FogVolumeBuffer {
+    uint fogVolumeCount;
+    uint fogRayQualityTier;
+    uint _fogPad1, _fogPad2;
+    GpuFogVolume fogVolumes[];
+};
 
-    CombustionLightMoment moment = combustionLightMoments[binIndex];
-    vec3 radiant = vec3(moment.radiant_r, moment.radiant_g, moment.radiant_b)
-        / COMBUSTION_LIGHT_FIXED_SCALE * COMBUSTION_SURFACE_LIGHT_BOOST;
-    float luma = dot(radiant, LUMA_REC709);
-    if (moment.weight == 0u || luma < COMBUSTION_LIGHT_CUTOFF_IRRADIANCE) {
-        combustionLightCandidates[binIndex] = GpuLight(vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
-        return;
-    }
+// Same scene SSBO used by cluster_cull and the surface reservoirs. The host
+// owns the authored prefix and remap. Field lights have no persistent ID.
+layout(std430, set = 0, binding = 3) buffer LightBuffer {
+    uint lightCount;
+    uint fireLightCount, _pad1, _pad2;
+    uint previousLightToCurrent[MAX_LIGHTS + 1u];
+    GpuLight lights[];
+};
 
-    const uvec3 gridSize = uvec3(COMBUSTION_LIGHT_GRID_X, COMBUSTION_LIGHT_GRID_Y, COMBUSTION_LIGHT_GRID_Z);
-    uvec3 bin = uvec3(
-        binIndex % gridSize.x,
-        (binIndex / gridSize.x) % gridSize.y,
-        binIndex / (gridSize.x * gridSize.y)
+bool hasAuthoredCompanion(vec3 position, uint authoredCount) {
+    for (uint i = 0u; i < fogVolumeCount; ++i) {
+        GpuFogVolume volume = fogVolumes[i];
+        float profile = volume.profile_params.x;
+        if (!(abs(profile - FOG_VOLUME_PROFILE_HOMOGENEOUS) >= 0.5
+            && abs(profile - FOG_VOLUME_PROFILE_LIGHT_SHAFT) >= 0.5)) continue;
+        vec3 center = volume.center_shape.xyz;
+        vec3 extent = volume.half_extents_extinction.xyz;
+        float r2 = dot(extent, extent);
+        vec3 offset = position - center;
+        if (dot(offset, offset) > r2) continue;
+        for (uint j = 0u; j < authoredCount; ++j) {
+            vec3 delta = lights[j].position_radius.xyz - center;
+            if (lights[j].color_type.w <= 1.5 && dot(delta, delta) <= r2) return true;
+        }
+    }
+    return false;
+}
+
+GpuLight zeroLight() {
+    return GpuLight(vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
+}
+
+GpuLight aggregateBlock(uint candidateIndex, uint authoredCount) {
+    const uvec3 sourceGrid = uvec3(
+        COMBUSTION_LIGHT_GRID_X, COMBUSTION_LIGHT_GRID_Y, COMBUSTION_LIGHT_GRID_Z
     );
-    vec3 withinBin = vec3(moment.weighted_x, moment.weighted_y, moment.weighted_z)
-        * (1.0 / float(moment.weight));
+    const uvec3 candidateGrid = uvec3(4u, 4u, 4u);
+    uvec3 candidateBin = uvec3(
+        candidateIndex % candidateGrid.x,
+        (candidateIndex / candidateGrid.x) % candidateGrid.y,
+        candidateIndex / (candidateGrid.x * candidateGrid.y)
+    );
+
+    uint totalWeight = 0u;
+    vec3 weightedPosition = vec3(0.0);
+    uvec3 radiantWords = uvec3(0u);
+    uint luminousVolumeWord = 0u;
+    for (uint subZ = 0u; subZ < 2u; ++subZ) {
+        for (uint subX = 0u; subX < 2u; ++subX) {
+            uvec3 sourceBin = uvec3(
+                candidateBin.x * 2u + subX,
+                candidateBin.y,
+                candidateBin.z * 2u + subZ
+            );
+            uint sourceIndex = sourceBin.x
+                + sourceBin.y * sourceGrid.x
+                + sourceBin.z * sourceGrid.x * sourceGrid.y;
+            CombustionLightMoment moment = combustionLightMoments[sourceIndex];
+            if (moment.weight == 0u) {
+                continue;
+            }
+            vec3 withinSource = vec3(
+                moment.weighted_x, moment.weighted_y, moment.weighted_z
+            ) / float(moment.weight);
+            vec3 withinCandidate = vec3(
+                (float(subX) + withinSource.x) * 0.5,
+                withinSource.y,
+                (float(subZ) + withinSource.z) * 0.5
+            );
+            totalWeight += moment.weight;
+            weightedPosition += clamp(withinCandidate, 0.0, 1.0) * float(moment.weight);
+            radiantWords += uvec3(moment.radiant_r, moment.radiant_g, moment.radiant_b);
+            luminousVolumeWord += moment.luminous_volume;
+        }
+    }
+    if (totalWeight == 0u) {
+        return zeroLight();
+    }
+
+    vec3 radiant = vec3(radiantWords)
+        / COMBUSTION_LIGHT_FIXED_SCALE * candidateParams.cameraScale.w;
+    float luma = dot(radiant, LUMA_REC709);
+    if (luma < COMBUSTION_LIGHT_CUTOFF_IRRADIANCE) {
+        return zeroLight();
+    }
+
+    vec3 withinBin = weightedPosition * (1.0 / float(totalWeight));
     const vec3 halfExtent = vec3(
         COMBUSTION_LIGHT_HALF_EXTENT_XZ_METERS,
         COMBUSTION_LIGHT_HALF_EXTENT_Y_METERS,
         COMBUSTION_LIGHT_HALF_EXTENT_XZ_METERS
     );
-    vec3 offsetMetres = -halfExtent + (vec3(bin) + clamp(withinBin, 0.0, 1.0))
-        * 2.0 * halfExtent / vec3(gridSize);
-    vec3 position = params.camera_pos.xyz + offsetMetres * WORLD_UNITS_PER_METER;
+    vec3 offsetMetres = -halfExtent + (vec3(candidateBin) + clamp(withinBin, 0.0, 1.0))
+        * 2.0 * halfExtent / vec3(candidateGrid);
+    vec3 position = candidateParams.cameraScale.xyz + offsetMetres * WORLD_UNITS_PER_METER;
 
     // The producer converts to cubic metres before quantizing the volume.
-    float luminousVolume = float(moment.luminous_volume) / COMBUSTION_LIGHT_VOLUME_FIXED_SCALE;
+    float luminousVolume = float(luminousVolumeWord) / COMBUSTION_LIGHT_VOLUME_FIXED_SCALE;
     float radiusMetres = clamp(pow(3.0 * luminousVolume / (4.0 * 3.141592653589793), 1.0 / 3.0), 0.02, 8.0);
     float rangeMetres = clamp(sqrt(luma / COMBUSTION_LIGHT_CUTOFF_IRRADIANCE),
         COMBUSTION_LIGHT_MIN_RANGE_METERS, COMBUSTION_LIGHT_MAX_RANGE_METERS);
@@ -81,5 +155,30 @@ void main() {
     light.direction_angle = vec4(0.0);
     light.params = vec4(1.0, radiusMetres * WORLD_UNITS_PER_METER,
         float(VISIBILITY_MASK_FULL), float(ATTENUATION_MODEL_INVERSE_SQUARE));
-    combustionLightCandidates[binIndex] = light;
+    return hasAuthoredCompanion(position, authoredCount) ? zeroLight() : light;
+}
+
+// One workgroup compacts nonempty blocks in descending emitted power.
+// Break ties by grid index so scheduling cannot shuffle the proposal order.
+shared float power[64];
+shared uint base;
+void main() {
+    uint index = gl_LocalInvocationIndex;
+    if (index == 0u) base = lightCount;
+    barrier();
+    GpuLight light = aggregateBlock(index, base);
+    float strength = dot(light.color_type.rgb, LUMA_REC709);
+    power[index] = strength;
+    barrier();
+    uint rank = 0u;
+    uint occupied = 0u;
+    for (uint j = 0u; j < 64u; ++j) {
+        if (power[j] > strength || (power[j] == strength && j < index)) ++rank;
+        if (power[j] > 0.0) ++occupied;
+    }
+    if (strength > 0.0 && base + rank < MAX_LIGHTS) lights[base + rank] = light;
+    if (index == 0u) {
+        lightCount = min(base + occupied, MAX_LIGHTS);
+        fireLightCount = lightCount - base;
+    }
 }

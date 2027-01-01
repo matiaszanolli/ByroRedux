@@ -5022,7 +5022,12 @@ void shade_fragment() {
             // in a row, capping effective SPP at ~64 of the 255-frame histAge
             // budget — the dominant cause of residual floor speckle (TARGET 1).
             float frameCount = cameraPos.w;
-            float giSeed = dofParams.w > HISTORY_MODE_PARKED - 0.5 ? frameCount : floor(frameCount * 0.25);
+            // #6537 — the transported medium changes each frame. Reusing
+            // one bounce direction for four changing fire fields imprints
+            // its sampling pattern on smooth walls during camera motion.
+            uint fireLightCount = _pad0;
+            bool refreshBounce = fireLightCount > 0u || dofParams.w > HISTORY_MODE_PARKED - 0.5;
+            float giSeed = refreshBounce ? frameCount : floor(frameCount * 0.25);
             // DECORRELATED per-(pixel, frame) 2D sample for the hemisphere
             // direction. Was two interleaved-gradient-noise values — a SCALAR
             // dither used for both axes, which produced CORRELATED/structured

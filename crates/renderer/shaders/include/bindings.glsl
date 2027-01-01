@@ -249,6 +249,8 @@ layout(std430, set = 1, binding = 13) readonly buffer MaterialBuffer {
 
 layout(std430, set = 1, binding = 0) readonly buffer LightBuffer {
     uint lightCount;
+    // The candidate compute pass publishes its suffix size in _pad0.
+    // Other passes share this ABI and ignore the extension.
     uint _pad0, _pad1, _pad2;
     uint previousLightToCurrent[MAX_LIGHTS + 1u];
     GpuLight lights[];

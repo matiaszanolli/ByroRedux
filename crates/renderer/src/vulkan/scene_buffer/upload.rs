@@ -1535,6 +1535,12 @@ impl super::buffers::SceneBuffers {
         (self.terrain_tile_buffer.buffer, self.terrain_tile_buffer.size)
     }
 
+    /// The GPU extends the light count in this slot. Restore the authored
+    /// header on the next upload even if the authored rig stays static.
+    pub(crate) fn invalidate_light_upload(&mut self, frame: usize) {
+        self.last_uploaded_light_hash[frame] = None;
+    }
+
     /// Get the light buffers (for compute pipeline descriptor writes).
     pub fn light_buffers(&self) -> &[GpuBuffer] {
         &self.light_buffers

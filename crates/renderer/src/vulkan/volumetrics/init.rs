@@ -73,8 +73,7 @@ pub(in crate::vulkan) fn volumetrics_inject_layout_bindings(
         // `(world-space velocity xyz, specific overpressure)`.
         compute_binding(16, vk::DescriptorType::STORAGE_IMAGE),
         compute_binding(17, vk::DescriptorType::COMBINED_IMAGE_SAMPLER),
-        // 18: fixed-point transported-field radiant moments. GPU writes
-        // this slot; the host drains it only after the slot fence.
+        // 18: fixed-point transported-field radiant moments. Consumed by the candidate pass on slot reuse.
         compute_binding(18, vk::DescriptorType::STORAGE_BUFFER),
         // 19/20/21: current GpuInstance table plus canonical global
         // vertex/index SSBOs. A TLAS committed hit's custom index lands
@@ -198,11 +197,8 @@ impl VolumetricsPipeline {
             combustion_light_moment_buffers: Vec::new(),
             combustion_light_grid_centers: [[0.0; 3]; MAX_FRAMES_IN_FLIGHT],
             combustion_light_grid_valid: [false; MAX_FRAMES_IN_FLIGHT],
-            // `true`: the allocation is not zeroed, so the first drain must
-            // still run its `fill(0)` to prime it for the first `atomicAdd`.
-            combustion_moment_dirty: [true; MAX_FRAMES_IN_FLIGHT],
-            combustion_light_candidates_scratch: Vec::new(),
-            last_combustion_light_topology: None,
+            candidates: CandidatePass::default(),
+            fire_lights_published: false,
             fog_volume_upload: Box::new(GpuFogVolumeUpload::default()),
             fog_cluster_entries: fog_cluster_entries(),
             fog_cluster_indices: vec![0; FOG_VOLUME_INDEX_COUNT].into_boxed_slice(),
@@ -234,6 +230,7 @@ impl VolumetricsPipeline {
         Self::create_froxel_volumes(&mut partial, device, allocator, extent)?;
         Self::create_inject_params(&mut partial, device, allocator)?;
         Self::build_inject_pass(&mut partial, device, allocator, pipeline_cache, bindless_layout)?;
+        try_or_cleanup!(partial, device, allocator, partial.candidates.build(device, pipeline_cache));
         Self::build_integration_pass(&mut partial, device, allocator, pipeline_cache, config, extent)?;
         Self::create_local_grid(&mut partial, device, allocator, pipeline_cache, render_extent, config, extent)?;
 
@@ -492,29 +489,15 @@ impl VolumetricsPipeline {
                 partial,
                 device,
                 allocator,
-                GpuBuffer::create_host_readback(
+                GpuBuffer::create_device_local_uninit(
                     device,
                     allocator,
                     std::mem::size_of::<[GpuCombustionLightMoment; COMBUSTION_LIGHT_GRID_COUNT]>()
                         as vk::DeviceSize,
-                    vk::BufferUsageFlags::STORAGE_BUFFER,
+                    vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_DST,
                 )
             );
             partial.combustion_light_moment_buffers.push(moment_buffer);
-            let moment_init = (|| -> Result<()> {
-                let moment_buffer = partial
-                    .combustion_light_moment_buffers
-                    .last_mut()
-                    .expect("moment buffer was just pushed");
-                moment_buffer.mapped_slice_mut()?.fill(0);
-                moment_buffer.flush_if_needed(device)
-            })();
-            try_or_cleanup!(
-                partial,
-                device,
-                allocator,
-                moment_init
-            );
             // #4784 — per-slot coarse transport-occupancy mask on the 16³
             // fog-cluster grid. Host-visible because `dispatch` zeroes it and
             // seed-marks transported-source clusters before every submit (the

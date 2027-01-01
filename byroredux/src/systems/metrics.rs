@@ -286,6 +286,10 @@ pub fn metrics_sample_system(world: &World, _dt: f32) {
             gpu_bracket_ms(cov.gpu_spatial_stage_ms, cov.gpu_spatial_stage_active),
         );
         gpu_pass_ms.insert(
+            "fire_candidates".to_string(),
+            gpu_bracket_ms(cov.gpu_fire_candidates_ms, cov.gpu_fire_candidates_active),
+        );
+        gpu_pass_ms.insert(
             "taa".to_string(),
             gpu_bracket_ms(cov.gpu_taa_ms, cov.gpu_taa_active),
         );

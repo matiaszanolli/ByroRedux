@@ -202,13 +202,16 @@ impl VulkanContext {
             &mut t,
         );
 
-        // #5212 — the MERGED app + combustion-surface list, not a shadow of the
-        // outer `lights` (see `merged_lights_feeds_the_scene_static_signals`).
+        // CPU history decisions include the dynamic field even though its
+        // compacted size and contents live exclusively on the GPU.
         let merged_lights = frame_lights.as_slice();
         // Capture this before returning the scratch Vec below: post passes
         // run after geometry recording, when `frame_lights` has deliberately
         // been handed back to its persistent allocation.
-        let local_emitters_present = has_radiating_local_emitter(merged_lights);
+        let field_active = self.post.volumetrics.as_ref().is_some_and(|volumes| {
+            volumes.fire_lights_published
+        });
+        let local_emitters_present = field_active || has_radiating_local_emitter(merged_lights);
         let BuildInstancesOutput {
             gpu_instances,
             previous_models,

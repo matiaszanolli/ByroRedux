@@ -1265,8 +1265,11 @@ impl VulkanContext {
                 self.history.previous_rigid_models.len(),
                 current_rigid_models.len(),
             );
+        // The GPU-only suffix is animated even when every authored light
+        // stays put (#5212). Avoid freezing parked history across fire motion.
+        let field_active = self.post.volumetrics.as_ref().is_some_and(|v| v.fire_lights_published);
         let caustic_key_static =
-            caustic_scene_key == self.prev_caustic_scene_key && !continuous_jumped;
+            caustic_scene_key == self.prev_caustic_scene_key && !continuous_jumped && !field_active;
         let caustic_scene_static = !(rigid_instance_moved || rigid_set_changed)
             && pose_dirty.is_empty()
             && caustic_key_static;
@@ -1290,7 +1293,7 @@ impl VulkanContext {
         // pixels whose shadow ray hits them (`INSTANCE_FLAG_MOVED_THIS_FRAME`,
         // read in triangle.frag). A set change stays scene-wide: an instance
         // that vanished can no longer be hit.
-        let restir_rig_static = !rigid_set_changed && restir_rig_key == self.prev_restir_rig_key;
+        let restir_rig_static = !rigid_set_changed && restir_rig_key == self.prev_restir_rig_key && !field_active;
         self.prev_restir_rig_key = restir_rig_key;
         self.restir_rig_static_last_build = restir_rig_static;
         let caustic_history_valid = camera_static && caustic_scene_static;

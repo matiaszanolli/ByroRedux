@@ -578,6 +578,7 @@ pub struct SkinCoverageStats {
     pub gpu_svgf_ms: f32,
     /// SVGF's spatial filter alone, nested inside `gpu_svgf_ms`.
     pub gpu_spatial_stage_ms: f32,
+    pub gpu_fire_candidates_ms: f32,
     /// Phase-7 brackets — added to close the "438 ms unaccounted"
     /// gap that Phase 6's instrumentation exposed (main_render
     /// itself reads only ~35 ms on a Skyrim interior, so the
@@ -656,6 +657,7 @@ pub struct SkinCoverageStats {
     pub gpu_cluster_cull_active: bool,
     pub gpu_svgf_active: bool,
     pub gpu_spatial_stage_active: bool,
+    pub gpu_fire_candidates_active: bool,
     pub gpu_composite_active: bool,
     pub gpu_ssao_active: bool,
     pub gpu_bloom_active: bool,

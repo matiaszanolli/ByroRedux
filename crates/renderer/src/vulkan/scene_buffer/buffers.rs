@@ -27,6 +27,7 @@ pub(super) struct LightHeader {
     /// scene-buffer header. Annotate to silence dead-code (TD2-203).
     #[allow(dead_code)]
     pub(super) count: u32,
+    // First word is the GPU-published field-light count, zero on upload.
     pub(super) _pad: [u32; 3],
     // Include the invalid-light sentinel, and preserve the 16-byte alignment
     // of the following GpuLight array (MAX_LIGHTS == 1023).

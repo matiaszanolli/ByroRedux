@@ -1,6 +1,6 @@
 //! Per-frame camera + light assembly — extracted from `draw.rs` (#3282 /
-//! TD1-2026-08-24-01) to shrink `draw_frame`. Covers draining the
-//! transported-combustion light field, uploading lights, TAA/FSR jitter,
+//! TD1-2026-08-24-01) to shrink `draw_frame`. Covers uploading
+//! the authored light prefix, TAA/FSR jitter,
 //! DOF, camera-cut detection, the `GpuCamera`/DALC UBO uploads, and the
 //! frame-over-frame camera-state bookkeeping; the recording order is
 //! unchanged from the pre-split `draw_frame`.
@@ -53,12 +53,8 @@ fn taa_jitter_gate(taa_present: bool, taa_failed: bool, raw_output_view: bool) -
 /// primitive types (several `[f32; N]` / `[f32; 16]`) would be easy to
 /// transpose positionally at the call site.
 pub(super) struct CameraAssemblyOutput {
-    /// Lights for this frame, including any transported-combustion
-    /// contribution — owned so it can survive back to `draw_frame`'s tail
-    /// (`self.scratch.frame_lights_scratch` amortization), which reads it well
-    /// after `record_geometry_pass`. `draw_frame` re-derives the `lights`
-    /// slice via `.as_slice()` wherever a later phase needs it, exactly as
-    /// the pre-split code re-bound the same local.
+    /// Sorted authored lights for the CPU history checks. The GPU owns
+    /// the suffix of field candidates and publishes it before cluster culling.
     pub(super) frame_lights: Vec<scene_buffer::GpuLight>,
     pub(super) camera_cut: bool,
     pub(super) camera_static: bool,
@@ -187,7 +183,7 @@ pub(super) fn restir_history_mode(
 }
 
 impl VulkanContext {
-    /// Drain combustion-field lights, upload lights + camera + DALC UBOs,
+    /// Sort authored lights, upload lights + camera + DALC UBOs,
     /// resolve TAA/FSR jitter and DOF, detect camera cuts, and update the
     /// frame-over-frame camera bookkeeping. Extracted verbatim from
     /// `draw_frame` — the recording order is unchanged.
@@ -199,7 +195,6 @@ impl VulkanContext {
         let FrameInputs {
             lights,
             light_ids,
-            fog_volumes,
             view_proj,
             camera_pos,
             render_origin: input_render_origin,
@@ -213,10 +208,8 @@ impl VulkanContext {
             frame_time_delta_ms,
             ..
         } = *inputs;
-        // Drain the completed transported combustion field before uploading
-        // scene lights. This is intentionally a renderer boundary: the app
-        // submits canonical medium primitives, while only the renderer owns
-        // the advected/cooled field that actually emits this delayed light.
+        // Upload the authored prefix. The GPU appends field candidates
+        // after this sort and before cluster construction.
         let mut frame_lights = std::mem::take(&mut self.scratch.frame_lights_scratch);
         // #5055 — the ReSTIR remap identities ride a parallel CPU-side vec;
         // they must survive this merge and the re-sort below in lockstep.
@@ -225,34 +218,10 @@ impl VulkanContext {
         frame_lights.extend_from_slice(lights);
         frame_light_ids.clear();
         frame_light_ids.extend_from_slice(light_ids);
-        if let Some(ref mut volumetrics) = self.post.volumetrics {
-            if crate::vulkan::volumetrics::derived_lights_disabled() {
-                // Debug A/B (`BYRO_LOCAL_GRID_DEBUG=no_derived_lights`).
-            } else if let Err(error) = volumetrics.append_combustion_surface_lights(
-                &self.device,
-                frame,
-                fog_volumes,
-                &mut frame_lights,
-            ) {
-                log::warn!("combustion surface-light readback failed: {error}");
-            }
-        }
-        // #5204 — the resize is OUTSIDE the `if let`: appended field lights
-        // have no persistent emitter identity, but the lengths must be equal
-        // by construction on every path into `upload_lights` below — with it
-        // inside, a volumetrics-absent frame only matched if the caller kept
-        // the vecs matched, and a mismatch panicked at `identities[..count]`
-        // in release.
         frame_light_ids.resize(frame_lights.len(), [0; 4]);
         // The app already sorts authored local lights by `gi_priority_score`
         // so `upload_lights`' MAX_LIGHTS clamp drops the lowest-scoring tail
         // (#4017 retired the fixed-prefix GI scan that ordering first served).
-        // Re-sort after adding field-derived lights using the canonical score
-        // carried by GpuLight itself; directional lights remain pinned.
-        // #5055/#5204 — the shared decorate-sort carries the identity beside
-        // each light so the parallel vec takes the same permutation; it is
-        // the same helper `collect_lights` uses, so the invariant has one
-        // tested implementation.
         let mut resort = std::mem::take(&mut self.scratch.light_resort_scratch);
         scene_buffer::sort_lights_by_priority_with_ids(
             &mut frame_lights,
@@ -264,8 +233,7 @@ impl VulkanContext {
 
         // Upload scene data (lights + camera) BEFORE the render pass begins.
         self.scene_buffers
-            .upload_lights(&self.device, frame, lights, &frame_light_ids)
-            .unwrap_or_else(|e| log::warn!("Failed to upload lights: {e}"));
+            .upload_lights(&self.device, frame, lights, &frame_light_ids)?;
         // #5055 — the identities' last consumer this frame is the upload's
         // remap above; hand the scratch back before any error path below so
         // it cannot be dropped (mirrors the #3837 rule for `frame_lights`).
