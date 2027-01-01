@@ -1716,7 +1716,10 @@ mod begin_frame_recording;
 mod build_and_upload_instances;
 mod depth_capture;
 mod linear_capture;
-pub use linear_capture::{write_linear_exr, LinearCaptureReport, LinearCaptureTap};
+pub use linear_capture::{
+    read_linear_exr_layers, write_linear_exr, write_linear_exr_layers, LinearCaptureReport,
+    LinearCaptureTap, LinearCaptureTarget,
+};
 mod dispatch_skin_and_cluster;
 mod geometry_pass;
 mod helpers;

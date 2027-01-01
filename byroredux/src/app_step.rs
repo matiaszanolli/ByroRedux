@@ -683,6 +683,29 @@ impl App {
         }
     }
 
+    /// Camera pose associated with the frame a linear capture will read.
+    pub(crate) fn linear_capture_camera_pose(&self) -> Option<([f32; 3], [f32; 3])> {
+        let pose = self.bench.camera_applied_pose.or_else(|| {
+            let active = self
+                .world
+                .try_resource::<byroredux_core::ecs::ActiveCamera>()?
+                .0;
+            let transform = self
+                .world
+                .query::<byroredux_core::ecs::Transform>()?
+                .get(active)
+                .copied()?;
+            Some(crate::bench_camera::CameraPose {
+                position: transform.translation,
+                forward: transform.rotation * -byroredux_core::math::Vec3::Z,
+            })
+        })?;
+        Some((
+            [pose.position.x, pose.position.y, pose.position.z],
+            [pose.forward.x, pose.forward.y, pose.forward.z],
+        ))
+    }
+
     /// `--linear-capture-at` (`crate::linear_capture`): request a listed
     /// frame's capture before its draw, on the frame index the bench paths
     /// read, so the capture shows the pose they chose for it.
@@ -691,15 +714,15 @@ impl App {
             return;
         }
         let frame = self.bench.frames_count;
-        let pose = self.bench.camera_applied_pose;
+        let pose = self.linear_capture_camera_pose();
         if let (Some(capture), Some(ctx)) = (self.capture.linear_capture.as_mut(), self.renderer.as_mut())
-            && capture.advance_sequence(ctx, frame)
-                && let Some(pose) = pose {
+            && capture.advance_sequence(ctx, frame, pose)
+                && let Some((position, forward)) = pose {
                     // Full precision: the gates rebuild this frame's view from it.
                     println!(
                         "linear-capture: frame {frame} camera pos={:?},{:?},{:?} forward={:?},{:?},{:?}",
-                        pose.position.x, pose.position.y, pose.position.z,
-                        pose.forward.x, pose.forward.y, pose.forward.z
+                        position[0], position[1], position[2],
+                        forward[0], forward[1], forward[2]
                     );
                 }
     }

@@ -124,7 +124,9 @@ impl Attachment {
                     width,
                     height,
                     format,
-                    vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::SAMPLED,
+                    vk::ImageUsageFlags::COLOR_ATTACHMENT
+                        | vk::ImageUsageFlags::SAMPLED
+                        | vk::ImageUsageFlags::TRANSFER_SRC,
                 ),
             )?);
         }
@@ -260,6 +262,9 @@ impl GBuffer {
     pub fn normal_view(&self, frame: usize) -> vk::ImageView {
         self.normal.slots[frame].view
     }
+    pub(crate) fn normal_image(&self, frame: usize) -> vk::Image {
+        self.normal.slots[frame].image
+    }
     /// Image view for the motion vector attachment in the given frame slot.
     pub fn motion_view(&self, frame: usize) -> vk::ImageView {
         self.motion.slots[frame].view
@@ -272,13 +277,22 @@ impl GBuffer {
     pub fn mesh_id_view(&self, frame: usize) -> vk::ImageView {
         self.mesh_id.slots[frame].view
     }
+    pub(crate) fn mesh_id_image(&self, frame: usize) -> vk::Image {
+        self.mesh_id.slots[frame].image
+    }
     /// Image view for the raw (pre-denoise) indirect light, per frame.
     pub fn raw_indirect_view(&self, frame: usize) -> vk::ImageView {
         self.raw_indirect.slots[frame].view
     }
+    pub(crate) fn raw_indirect_image(&self, frame: usize) -> vk::Image {
+        self.raw_indirect.slots[frame].image
+    }
     /// Image view for the albedo attachment in the given frame slot.
     pub fn albedo_view(&self, frame: usize) -> vk::ImageView {
         self.albedo.slots[frame].view
+    }
+    pub(crate) fn albedo_image(&self, frame: usize) -> vk::Image {
+        self.albedo.slots[frame].image
     }
     /// Image view for the FSR reactive mask in the given frame slot.
     pub fn reactive_view(&self, frame: usize) -> vk::ImageView {

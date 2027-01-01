@@ -156,6 +156,7 @@ impl App {
              cmd={:.2} submit={:.2} pipeline_compile_ms={:.2} \
              parameter_upload_ms={:.2} fog_cluster_ms={:.2} post_present_ms={:.2}] \
              [{}] \
+             spatial_stage=atrous \
              gpu_inactive={} \
              systems_ms={:.2} ticks_per_frame={:.1} unaccounted_ms={:.2} \
              camera_pos={:.3},{:.3},{:.3} camera_forward={:.6},{:.6},{:.6} \
@@ -525,6 +526,7 @@ impl App {
     /// Drive `--linear-capture` (see `linear_capture`). Returns `true` while
     /// the capture still owes frames, like `advance_screenshot_request`.
     pub(super) fn advance_linear_capture(&mut self) -> bool {
+        let pose = self.linear_capture_camera_pose();
         let (Some(capture), Some(ctx)) = (self.capture.linear_capture.as_mut(), self.renderer.as_mut())
         else {
             return false;
@@ -533,7 +535,7 @@ impl App {
         if !capture.started() && crate::worker_pool::pending_jobs(&self.world) > 0 {
             return true;
         }
-        capture.advance(ctx) == crate::linear_capture::LinearCaptureStep::Pending
+        capture.advance(ctx, pose) == crate::linear_capture::LinearCaptureStep::Pending
     }
 
     /// Drive `--bench-capture-every`: collect the PNG of the capture in flight,

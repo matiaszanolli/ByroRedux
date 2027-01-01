@@ -509,6 +509,7 @@ impl VulkanContext {
         // SAFETY: `cmd` is recording outside a render pass, and every optional
         // pipeline/resource used here is owned by this live context for `frame`.
         unsafe {
+            self.linear_capture_record_copy_r0_target(cmd, frame);
             if let Some(ref wca) = self.post.water_caustic_accum {
                 wca.barrier_post_render_pass(&self.device, cmd, frame);
             }
@@ -525,6 +526,7 @@ impl VulkanContext {
                     // both ran BEFORE the bulk pre-render barrier
                     // above (#961 / REN-D10-NEW-04 fold). This call
                     // only records the SVGF compute dispatch.
+                    // Temporal pass (motion-vector reprojection + accumulation).
                     if let Some(ref mut timers) = self.gpu_timers {
                         timers.cmd_start(TimerPass::Svgf, &self.device, cmd, frame);
                     }
@@ -533,7 +535,19 @@ impl VulkanContext {
                     // runs before this and which now latches `svgf_failed` on
                     // error. This used to be wrapped in an `if let Err(…)` arm
                     // that no producer could ever populate.
-                    svgf.dispatch(&self.device, cmd, frame, svgf_dbg_flags);
+                    svgf.dispatch_temporal(&self.device, cmd, frame);
+
+                    // À-trous spatial filter pass (NDN-MEAS-001 / NDN-MEAS-002).
+                    // Nested in the existing SVGF bracket to preserve its total.
+                    if let Some(ref mut timers) = self.gpu_timers {
+                        timers.cmd_start(TimerPass::SpatialStage, &self.device, cmd, frame);
+                    }
+                    svgf.dispatch_atrous(&self.device, cmd, frame, svgf_dbg_flags);
+                    if let Some(ref mut timers) = self.gpu_timers {
+                        timers.cmd_end(TimerPass::SpatialStage, &self.device, cmd, frame);
+                    }
+                    self.linear_capture_record_copy_denoiser(cmd, frame);
+
                     // The direct-shadow spatial filter rides the SVGF bracket,
                     // so its cost reads as part of `gpu_svgf`, and in its own
                     // nested `gpu_shadow_filter` bracket (#5959).

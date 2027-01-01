@@ -494,6 +494,7 @@ impl VulkanContext {
             stats.gpu_tlas_build_ms = snap.tlas_build_ms;
             stats.gpu_cluster_cull_ms = snap.cluster_cull_ms;
             stats.gpu_svgf_ms = snap.svgf_ms;
+            stats.gpu_spatial_stage_ms = snap.spatial_stage_ms;
             stats.gpu_composite_ms = snap.composite_ms;
             stats.gpu_ssao_ms = snap.ssao_ms;
             stats.gpu_bloom_ms = snap.bloom_ms;
@@ -528,6 +529,7 @@ impl VulkanContext {
             stats.gpu_tlas_build_active = snap.tlas_build_active;
             stats.gpu_cluster_cull_active = snap.cluster_cull_active;
             stats.gpu_svgf_active = snap.svgf_active;
+            stats.gpu_spatial_stage_active = snap.spatial_stage_active;
             stats.gpu_composite_active = snap.composite_active;
             stats.gpu_ssao_active = snap.ssao_active;
             stats.gpu_bloom_active = snap.bloom_active;
@@ -559,6 +561,7 @@ impl VulkanContext {
             stats.gpu_tlas_build_ms = 0.0;
             stats.gpu_cluster_cull_ms = 0.0;
             stats.gpu_svgf_ms = 0.0;
+            stats.gpu_spatial_stage_ms = 0.0;
             stats.gpu_composite_ms = 0.0;
             stats.gpu_ssao_ms = 0.0;
             stats.gpu_bloom_ms = 0.0;
@@ -592,6 +595,7 @@ impl VulkanContext {
             stats.gpu_tlas_build_active = false;
             stats.gpu_cluster_cull_active = false;
             stats.gpu_svgf_active = false;
+            stats.gpu_spatial_stage_active = false;
             stats.gpu_composite_active = false;
             stats.gpu_ssao_active = false;
             stats.gpu_bloom_active = false;

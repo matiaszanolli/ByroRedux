@@ -877,6 +877,7 @@ dependencies = [
  "byroredux-fsr3-sys",
  "egui",
  "egui-ash-renderer",
+ "exr",
  "gpu-allocator",
  "half",
  "image",
@@ -2350,6 +2351,7 @@ dependencies = [
  "lebe",
  "miniz_oxide 0.8.9",
  "multiversion",
+ "rayon-core",
  "smallvec",
  "zune-inflate",
 ]

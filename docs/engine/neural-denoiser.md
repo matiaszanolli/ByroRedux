@@ -1,12 +1,19 @@
 # Neural Denoiser (M54) — Design
 
-**Status**: DRAFT (Phase 0, updated 2026-12-31). Written under #8021; the PRD is
+**Status**: DRAFT (Phase 1 baseline, updated 2026-12-31). Written under #8021; the PRD is
 [neural-denoiser.md](../prd/neural-denoiser.md) (prefix `NDN-`), tracking #8023.
 
 This is the design the PRD names as owner of the neural pass, the weights
 format, the capture format, the timer bracket and the fallback. The Phase 0
-checks assigned to #8021 are recorded here. Phase 1 remains gated on the
-owner's Q4 resolution, as listed in [§11](#11-open-items).
+checks assigned to #8021 are recorded here. The Phase 1 timer and R0/feature
+capture baseline is implemented. A neural stage remains pending the owner's
+Q4 resolution and later work, as listed in [§11](#11-open-items). The
+repository's procedural redistributable scene family already lives beside
+the Cornell showcase in `byroredux/src/cornell/reference.rs`, exposed through
+`--cornell-reference` with rungs including `lambert-box`, `materials`,
+`penumbra`, `contact`, `contact-flat`, and `normal-plane`. The current
+`denoiser_quality` harness uses the base Cornell showcase on its four camera
+paths. It does not yet sweep the full reference-rung family.
 
 ## 1. What was checked, and what was not
 
@@ -725,8 +732,9 @@ the kernel loads them as FP16.
 
 `write_linear_exr(path, width, height, rgb)` in
 `crates/renderer/src/vulkan/context/linear_capture.rs` writes one
-three-channel 32-bit float image. The capture mode extends that writer to
-several named layers in one OpenEXR file per frame, not a second writer:
+three-channel 32-bit float image. The same writer accepts named layers for a
+denoiser capture, so all features, the spatial output and the paired target
+are in one OpenEXR file per frame:
 
 | Layer | Content |
 |---|---|
@@ -745,28 +753,35 @@ tier, upscaler, jitter setting, target tier, target frame count, scene
 identity. Local-scene captures are written only under a directory the user
 names (NDN-DATA-005).
 
+For a same-pose Cornell pair, first write an R0 average and then capture the
+one-frame stage input and output against it:
+
+```bash
+cargo run --release -- --cornell --bench-frames 260 --bench-mode renderer-static \
+  --bench-camera pan --bench-camera-hold-at 30 --rt-test-ray-quality-tier 3 \
+  --upscaler taa --rt-test-no-jitter --linear-capture /tmp/denoiser/pan_r0.exr \
+  --linear-capture-tap r0-target --linear-capture-frames 16
+cargo run --release -- --cornell --bench-frames 260 --bench-mode renderer-static \
+  --bench-camera pan --bench-camera-hold-at 30 --rt-test-ray-quality-tier 3 \
+  --upscaler taa --rt-test-no-jitter --linear-capture /tmp/denoiser/pan_atrous.exr \
+  --linear-capture-tap denoiser --linear-capture-target /tmp/denoiser/pan_r0.exr
+```
+
+The capture command also writes `run-metadata.txt` and `manifest.tsv` beside
+the EXR. `--linear-capture-discontinuity-at F
+--linear-capture-after-discontinuity N` forces a temporal discontinuity at
+frame F and captures frame F + N. That pair of options must fit inside the
+bench's frame range.
+
 ## 8. Timer bracket (NDN-MEAS-001, NDN-MEAS-002)
 
-Today `svgf.dispatch` records temporal and the three à-trous iterations in one
-call inside the `Svgf` bracket (`context/post_passes.rs`). To isolate the
-spatial stage:
-
-1. Split `SvgfPipeline::dispatch` into a temporal part and a spatial part, and
-   open a new `TimerPass::SpatialStage` bracket around the spatial part only,
-   nested inside `Svgf` as `ShadowFilter` already is. It reads
-   `gpu_spatial=` on the bench line.
-2. Append the key in `BENCH_GPU_KEYS` and `bench_gpu_samples`
-   (`byroredux/src/main.rs`), the one list the bench line is built from, and
-   add the telemetry fields beside `gpu_shadow_filter_ms` / `_active`
-   (`crates/core/src/ecs/resources/telemetry.rs`,
-   `crates/renderer/src/vulkan/context/telemetry.rs`,
-   `byroredux/src/systems/metrics.rs`, `byroredux/src/systems/debug.rs`, the
-   bracket rows in `crates/debug-ui/src/panels/studio.rs`).
-3. NDN-MEAS-002: the active stage is printed as `spatial_stage=atrous|neural`
-   on the same line, and logged once at startup with the NDN-INF-003 condition
-   that selected it (NDN-PASS-006).
-
-That touches about nine files; it is Phase 1 work (#8024).
+`SvgfPipeline::dispatch_temporal` and `dispatch_atrous` are separate calls in
+`context/post_passes.rs`. `TimerPass::SpatialStage` brackets only the à-trous
+dispatch and is nested in `Svgf` beside `ShadowFilter`. Its
+`gpu_spatial_stage=` token is included in the bench line's `BENCH_GPU_KEYS`
+list. The line identifies the active baseline as `spatial_stage=atrous`.
+Neural-stage selection and its condition log are pending the topology and
+fallback work in later phases.
 
 ## 9. History-age buckets (NDN-DATA-015)
 
@@ -812,16 +827,18 @@ skipped while frame N's is in flight.
 ## 11. Open items for Phase 1
 
 These owner and implementation questions remain after the Phase 0 checks
-recorded under #8021. They gate Phase 1 work.
+recorded under #8021. Q4 is reopened for the owner. Phase 1 measurement and
+capture work proceeds while the topology decision is pending because its
+baseline captures and spatial-stage timer also serve the existing à-trous path.
 
 1. **Q4, or the choice of candidate, is reopened for the owner** ([§5](#5-fit-check-ndn-meas-007)):
    in one dispatch KP-16 fits four of five scenes in both regimes and misses
    Dugout Inn (7 % warm, 17 % cold). Smaller variants fit it (two layers with a
    3 × 3 output by at least 27 %), with no evidence yet that a network that
-   small denoises well enough. Phase 1's capture work (#8024) waits on the
-   answer, as NDN-MEAS-007 says. Which regime the engine's pass runs in is
-   not known until Phase 1's in-engine bracket exists; it decides Dugout Inn
-   only for the smaller variants.
+   small denoises well enough. The à-trous timer and capture baseline can
+   proceed while the owner resolves Q4. Which regime the eventual neural pass
+   runs in is not known until a candidate is implemented; it decides Dugout
+   Inn only for the smaller variants.
 2. **[§4](#4-topology-ndn-net-007) uses 16 × 16 × 16 FP16**, which the RTX
    4070 Ti reports ([§14](#14-cooperative-matrix-shape-table-ndn-inf-005)); the
    RADV Raphael lists no `VK_KHR_cooperative_matrix` extension and llvmpipe

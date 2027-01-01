@@ -764,7 +764,9 @@ impl SvgfPipeline {
                 width,
                 height,
                 format,
-                vk::ImageUsageFlags::STORAGE | vk::ImageUsageFlags::SAMPLED,
+                vk::ImageUsageFlags::STORAGE
+                    | vk::ImageUsageFlags::SAMPLED
+                    | vk::ImageUsageFlags::TRANSFER_SRC,
             ),
         )
     }
@@ -971,6 +973,16 @@ impl SvgfPipeline {
         self.atrous_color[frame * 2 + atrous_final_pp()].view
     }
 
+    /// GPU images consumed and produced by the stateless denoiser stage,
+    /// exposed to the opt-in quality capture path after this frame's dispatches.
+    pub(crate) fn linear_capture_images(&self, frame: usize) -> [vk::Image; 3] {
+        [
+            self.indirect_history[frame].image,
+            self.moments_history[frame].image,
+            self.atrous_color[frame * 2 + atrous_final_pp()].image,
+        ]
+    }
+
     /// One-time layout transition UNDEFINED → GENERAL for every history
     /// image, so the first dispatch and first descriptor sampling see a
     /// valid layout. Call once after `new()`.
@@ -1102,12 +1114,13 @@ impl SvgfPipeline {
     /// `record_svgf_pass`'s error arm was unreachable and the latch could
     /// never be set. If a fallible step is ever added here, restore the
     /// `Result` and latch on it.
-    pub unsafe fn dispatch(
+    /// Dispatch the SVGF temporal accumulation pass only.
+    /// The à-trous spatial filter is dispatched separately via [`Self::dispatch_atrous`].
+    pub unsafe fn dispatch_temporal(
         &mut self,
         device: &ash::Device,
         cmd: vk::CommandBuffer,
         frame: usize,
-        dbg_flags: u32,
     ) {
         // SAFETY: this is the whole body of the `unsafe fn`; each operation in it is
         // covered by the caller contract documented on the function.
@@ -1196,6 +1209,33 @@ impl SvgfPipeline {
                 &out_barriers,
             );
 
+            // #917 / REN-D10-NEW-03 — dispatch was successfully recorded
+            // into `cmd`. `mark_frame_completed` will bump
+            // `frames_since_creation` after `queue_submit` returns success;
+            // a record-time error before this point leaves the flag false
+            // and the counter doesn't advance.
+            self.dispatched_this_frame[frame] = true;
+        }
+    }
+
+    /// Dispatch the SVGF à-trous spatial filter pass only.
+    /// The temporal accumulation pass must be dispatched first via [`Self::dispatch_temporal`].
+    pub unsafe fn dispatch_atrous(
+        &mut self,
+        device: &ash::Device,
+        cmd: vk::CommandBuffer,
+        frame: usize,
+        dbg_flags: u32,
+    ) {
+        // SAFETY: this is the whole body of the `unsafe fn`; each operation in it is
+        // covered by the caller contract documented on the function.
+        unsafe {
+            // The temporal pass has already written `indirect_history[frame]` and
+            // `moments_history[frame]`; we now read them as input to the à-trous pass.
+            // No additional barrier is needed here because the temporal pass's
+            // trailing barrier already ordered COMPUTE_WRITE → COMPUTE_READ for
+            // these images.
+
             // ── SVGF spatial à-trous wavelet pass (Schied 2017 §4.3) ──────
             // Iterations run serially in this command buffer; each is gated on
             // the previous by a COMPUTE→COMPUTE barrier (execution dependency
@@ -1251,13 +1291,6 @@ impl SvgfPipeline {
                     &[bar],
                 );
             }
-
-            // #917 / REN-D10-NEW-03 — dispatch was successfully recorded
-            // into `cmd`. `mark_frame_completed` will bump
-            // `frames_since_creation` after `queue_submit` returns success;
-            // a record-time error before this point leaves the flag false
-            // and the counter doesn't advance.
-            self.dispatched_this_frame[frame] = true;
         }
     }
 

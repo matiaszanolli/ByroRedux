@@ -193,6 +193,64 @@ pub fn compare_linear_low_pass(
     ))
 }
 
+/// Relative mean squared error for scene-linear RGB samples, matching the
+/// renderer reference PRD definition. Optional `valid_pixels` is one flag per
+/// pixel and lets R0 captures exclude pixels outside their documented mask.
+pub fn relative_mse_f32(
+    reference: &[f32],
+    candidate: &[f32],
+    valid_pixels: Option<&[bool]>,
+    epsilon: f64,
+) -> Result<f64, String> {
+    if reference.len() != candidate.len() || reference.len() % 3 != 0 {
+        return Err(format!(
+            "RGB sample count mismatch or incomplete pixels: reference {}, candidate {}",
+            reference.len(),
+            candidate.len()
+        ));
+    }
+    if reference.is_empty() {
+        return Err("cannot compare empty float images".to_owned());
+    }
+    if !epsilon.is_finite() || epsilon <= 0.0 {
+        return Err(format!(
+            "relMSE epsilon must be finite and positive, got {epsilon}"
+        ));
+    }
+    let pixels = reference.len() / 3;
+    if valid_pixels.is_some_and(|mask| mask.len() != pixels) {
+        return Err(format!(
+            "valid mask has {} pixels, expected {pixels}",
+            valid_pixels.map_or(0, <[bool]>::len)
+        ));
+    }
+
+    let mut sum = 0.0f64;
+    let mut samples = 0usize;
+    for pixel in 0..pixels {
+        if valid_pixels.is_some_and(|mask| !mask[pixel]) {
+            continue;
+        }
+        for channel in 0..3 {
+            let index = pixel * 3 + channel;
+            let r = f64::from(reference[index]);
+            let x = f64::from(candidate[index]);
+            if !r.is_finite() || !x.is_finite() {
+                return Err(format!(
+                    "non-finite float image sample at pixel {pixel}, channel {channel}"
+                ));
+            }
+            let delta = x - r;
+            sum += delta * delta / (r * r + epsilon);
+            samples += 1;
+        }
+    }
+    if samples == 0 {
+        return Err("valid mask excludes every pixel".to_owned());
+    }
+    Ok(sum / samples as f64)
+}
+
 fn validate_linear_inputs(
     reference: &RgbImage,
     candidate: &RgbImage,
@@ -717,5 +775,16 @@ mod tests {
         let over = solid(16, 16, [100 + OUTLIER_CHANNEL_DELTA + 1, 100, 100]);
         assert_eq!(compare(&base, &at).unwrap().outlier_pct, 0.0);
         assert_eq!(compare(&base, &over).unwrap().outlier_pct, 100.0);
+    }
+
+    #[test]
+    fn relative_mse_uses_float_samples_epsilon_and_valid_mask() {
+        let reference = [1.0, 2.0, 3.0, 1.0, 2.0, 3.0];
+        let candidate = [1.0, 4.0, 3.0, 100.0, 100.0, 100.0];
+        let score = relative_mse_f32(&reference, &candidate, Some(&[true, false]), 1.0).unwrap();
+        assert!((score - (4.0 / 5.0 / 3.0)).abs() < 1e-12);
+        assert!(relative_mse_f32(&reference, &candidate, Some(&[true]), 1.0).is_err());
+        assert!(relative_mse_f32(&reference, &candidate, Some(&[false, false]), 1.0).is_err());
+        assert!(relative_mse_f32(&reference, &candidate, None, 0.0).is_err());
     }
 }
