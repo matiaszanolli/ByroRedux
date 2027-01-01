@@ -29,7 +29,7 @@
 //! reach resources, and the renderer itself is owned by the frame loop
 //! (same split as `LightTuning`).
 
-use byroredux_core::character::VatsModel;
+use byroredux_core::character::{CharacterLevel, CharacterRuleset, VatsModel};
 use byroredux_core::ecs::components::{ActorValues, ActorVitals};
 use byroredux_core::ecs::World;
 use byroredux_menuxml::menu::MenuAssets;
@@ -54,9 +54,15 @@ pub(crate) fn target_health(world: &World) -> Option<(f32, f32)> {
     let (origin, direction) = crate::interaction::camera_ray(world)?;
     let (actor, _) = crate::combat::actor_in_reach(world, player, origin, direction, reach, 0.0).ok()?;
     let health = world.get::<ActorVitals>(actor)?.health;
+    let level = world.get::<CharacterLevel>(actor).map_or(0, |level| level.level);
+    // Keep the ruleset outside the ActorValues guard (#3441), as in melee damage.
+    let ruleset = world.try_resource::<CharacterRuleset>();
     let values = world.get::<ActorValues>(actor)?;
     let entry = values.get(health)?;
-    let (current, undamaged) = (entry.current(), entry.undamaged());
+    let current = ruleset.as_ref().map_or_else(|| entry.current(), |rules| rules.actor_value(health, &values, level));
+    // A modifier-only entry can have a derived base. Undo damage on the same
+    // composed reading so the bar's maximum includes that base too (#8167).
+    let undamaged = current + entry.damage;
     (current > 0.0 && undamaged > 0.0 && current.is_finite() && undamaged.is_finite())
         .then_some((current, undamaged))
 }
@@ -1294,6 +1300,30 @@ mod enemy_health_hud {
         assert_eq!(target_health(&world), Some((100.0, 130.0)));
         world.insert(player, Perks::default());
         assert_eq!(target_health(&world), None);
+    }
+
+    #[test]
+    fn ehh_uses_the_targets_derived_health_for_both_ends_of_the_bar() {
+        use byroredux_core::character::{DerivedInput, DerivedStatFormula, LevelingModel};
+
+        let (mut world, _, camera, near) = aimed_world();
+        let formula = DerivedStatFormula::affine(DerivedInput::LEVEL, 10.0, 50.0);
+        world.insert_resource(CharacterRuleset::new(LevelingModel::FNV).with_derived(HEALTH, formula));
+        world.insert(near, CharacterLevel { level: 5, xp: 0 });
+        world.insert(near, ActorValues::default());
+        assert_eq!(target_health(&world), None, "no Health pool");
+
+        // A modifier creates an entry without authoring its base. The ruleset supplies 100.
+        {
+            let values = world.get_mut::<ActorValues>(near).unwrap();
+            values.mod_temporary(HEALTH, 20.0);
+            values.apply_damage(HEALTH, 30.0);
+        }
+        assert_eq!(target_health(&world), Some((90.0, 120.0)));
+        world.get_mut::<CharacterLevel>(near).unwrap().level = 6;
+        assert_eq!(target_health(&world), Some((100.0, 130.0)));
+        world.get_mut::<Transform>(camera).unwrap().translation.x = 20.0;
+        assert_eq!(target_health(&world), Some((80.0, 80.0)), "the next target has an authored base");
     }
 
     #[test]
