@@ -412,9 +412,32 @@ mod tests {
     #[test]
     fn the_radiance_cache_view_reports_the_lookups_level_and_hit() {
         let frag = include_str!("../../shaders/triangle.frag");
-        let lookup = frag.find("radianceCacheQuery(path.surfacePos").expect("the lookup site");
-        let site = &frag[lookup..lookup + frag[lookup..].find("float boundedPathLum").expect("end of the site")];
-        assert!(site.contains("if (viewRadianceCache && path.hasSurface) {"));
+        // #8194 — include the gate in the check. Starting at the query
+        // hides short-circuits that turn a skipped lookup into a miss.
+        assert!(frag.contains("uint cacheViewState = 0u;"));
+        let (_, lookup) = frag
+            .split_once("if (rtLodTelemetryEnabled && path.hasSurface) {")
+            .expect("disabled telemetry and paths without a surface skip the lookup");
+        let mut depth = 1;
+        let end = lookup
+            .find(|c| {
+                match c {
+                    '{' => depth += 1,
+                    '}' => depth -= 1,
+                    _ => {}
+                }
+                depth == 0
+            })
+            .expect("end of the lookup block");
+        let site = &lookup[..end];
+        assert!(site.contains("bool cacheResolved = radianceCacheQuery(path.surfacePos"));
+        assert!(site.contains("if (cacheResolved) {"));
+        for counter in ["rtCacheResolved", "rtCacheMisses"] {
+            let update = format!("atomicAdd(rayBudget.{counter}, 1u);");
+            assert_eq!(frag.matches(&update).count(), 1);
+            assert!(site.contains(&update), "{counter} requires a lookup");
+        }
+        assert!(site.contains("if (viewRadianceCache) {"));
         assert!(site.contains("cacheViewState = cacheResolved ? 2u : 1u;"));
         assert!(site.contains("cacheViewLevel = radianceCacheLevel(path.surfacePos, cameraPos.xyz);"));
         let view = frag.find("} else if (viewRadianceCache) {").expect("the view branch");

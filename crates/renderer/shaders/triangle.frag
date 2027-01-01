@@ -4951,7 +4951,7 @@ void shade_fragment() {
     vec3 indirect = vec3(0.0);
     float tracedDiffuseWeight = 0.0;
     // RCG-DBG-001 — what the cache lookup did on this pixel, for `render.debug radiance_cache`:
-    // 0 = no lookup (the pixel was not GI-traced, or its path found no surface), 1 = miss, 2 = hit;
+    // 0 = no lookup, 1 = miss, 2 = hit.
     // the level is the one the lookup keyed on, and is only filled while the view is selected.
     uint cacheViewState = 0u;
     uint cacheViewLevel = 0u;
@@ -5074,19 +5074,22 @@ void shade_fragment() {
             // entry is the light leaving that surface, so on a hit it takes
             // the place of everything the walk gathered from there on, under
             // the throughput the path arrived with. On a miss the bounded-path
-            // result stands (RCG-COV-003).
-            vec4 cachedRadiance;
-            bool cacheResolved = path.hasSurface
-                && radianceCacheQuery(path.surfacePos, cameraPos.xyz, cachedRadiance);
-            if (cacheResolved) {
-                boundedPathSample = path.surfaceThroughput * cachedRadiance.rgb;
-                atomicAdd(rayBudget.rtCacheResolved, 1u);
-            } else {
-                atomicAdd(rayBudget.rtCacheMisses, 1u);
-            }
-            if (viewRadianceCache && path.hasSurface) {
-                cacheViewState = cacheResolved ? 2u : 1u;
-                cacheViewLevel = radianceCacheLevel(path.surfacePos, cameraPos.xyz);
+            // result stands (RCG-COV-003). Match the update pass gate
+            // (#7849). Without a lookup, leave both counters untouched
+            // and keep the debug view in its no-lookup state (#8194).
+            if (rtLodTelemetryEnabled && path.hasSurface) {
+                vec4 cachedRadiance;
+                bool cacheResolved = radianceCacheQuery(path.surfacePos, cameraPos.xyz, cachedRadiance);
+                if (cacheResolved) {
+                    boundedPathSample = path.surfaceThroughput * cachedRadiance.rgb;
+                    atomicAdd(rayBudget.rtCacheResolved, 1u);
+                } else {
+                    atomicAdd(rayBudget.rtCacheMisses, 1u);
+                }
+                if (viewRadianceCache) {
+                    cacheViewState = cacheResolved ? 2u : 1u;
+                    cacheViewLevel = radianceCacheLevel(path.surfacePos, cameraPos.xyz);
+                }
             }
             float boundedPathLum = pathLuminance(boundedPathSample);
             if (boundedPathLum > GI_SAMPLE_LUMINANCE_CLAMP && (renderDebug.z & 2u) == 0u) {
@@ -5372,8 +5375,8 @@ void shade_fragment() {
         outRawIndirect = vec4(0.0);
         outAlbedo = vec4(1.0);
     } else if (viewRadianceCache) {
-        // RCG-DBG-001 — the radiance cache's level and hit per pixel, one lookup per pixel per frame.
-        // Magenta is "no sample": the pixel was not GI-traced, or its path found no surface to look up.
+        // RCG-DBG-001 — the radiance cache's level and hit per pixel, at most one lookup per pixel per frame.
+        // Magenta means telemetry was off, the pixel was untraced, or its path found no surface.
         // A miss is grey, black at level 0 to white at the top level. A hit is the same level as a hue,
         // blue at level 0 to red at the top level, so a hit and a miss at one level differ in colour,
         // not in brightness alone.
