@@ -37,8 +37,6 @@ use super::*;
 use byroredux_plugin::esm::records::misc::pack::ForceGreetLine;
 use byroredux_plugin::esm::records::{PackDataTargetKind, PackProcedure};
 use byroredux_scripting::package::procedure_inputs;
-use byroredux_core::ecs::components::CAST_FACING_DIRECTION;
-
 
 /// Why a leaf installs nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -413,58 +411,8 @@ fn leaf_behavior(
             };
             Ok(AmbientBehavior::Eat { radius: target_distance(target), location, actor_form_id })
         }
-        // AIP-CAST-003 (SHOULD): a Skyrim+ UseMagic leaf installs the cast runtime,
-        // CastTimeMin/Max and CoolDownTimeMin/Max bounding the cadence and HoldWhenBlocked
-        // withholding the cast while an actor other than the target is in the way.
-        "UseMagic" => {
-            // The spell is the PTDA target (SpecificReference or ObjectId).
-            // Data inputs: CastTimeMin, CastTimeMax, CoolDownTimeMin, CoolDownTimeMax (Float), HoldWhenBlocked (Bool).
-            let target = target_input(&inputs).ok_or(LeafDecline::UnresolvedInput)?;
-            let spell_form_id = target_reference(target).ok_or(LeafDecline::UnresolvedInput)?;
-            let target_form_id = match target.target {
-                PackDataTargetKind::SpecificReference(form_id) => Some(form_id),
-                _ => None,
-            };
-            // Parse data inputs for timing and blocking parameters.
-            let mut cast_time_min = 1.0;
-            let mut cast_time_max = 3.0;
-            let mut cooldown_min = 5.0;
-            let mut cooldown_max = 10.0;
-            let mut hold_when_blocked = false;
-            for input in &inputs {
-                match &input.value {
-                    PackDataValue::Float(val) => {
-                        // Heuristic: CastTimeMin/Max are typically 1-3s, CoolDownTimeMin/Max are 5-10s.
-                        // We distinguish by value range since the input index mapping is per-template.
-                        if *val <= 5.0 {
-                            if cast_time_min > *val { cast_time_min = *val; }
-                            if cast_time_max < *val { cast_time_max = *val; }
-                        } else {
-                            if cooldown_min > *val { cooldown_min = *val; }
-                            if cooldown_max < *val { cooldown_max = *val; }
-                        }
-                    }
-                    PackDataValue::Bool(val) => {
-                        hold_when_blocked = *val;
-                    }
-                    _ => {}
-                }
-            }
-            // Ensure sensible bounds.
-            if cast_time_min > cast_time_max { cast_time_max = cast_time_min; }
-            if cooldown_min > cooldown_max { cooldown_max = cooldown_min; }
-            let target_form_id = target_form_id.unwrap_or(CAST_FACING_DIRECTION);
-            Ok(AmbientBehavior::Cast(CastPackageBehavior {
-                spell_form_id,
-                target_form_id,
-                cast_time_min,
-                cast_time_max,
-                cooldown_min,
-                cooldown_max,
-                hold_when_blocked,
-                place: None, // TODO: resolve from location input if present
-            }))
-        }
+        // #8197 — UseMagic also falls through here until a runtime can resolve the
+        // spell independently of the recipient and execute the cast (AIP-CAST-003).
         _ => Err(LeafDecline::NoRuntime),
     }
 }
@@ -886,20 +834,57 @@ mod tests {
         package.conditions = vec![uncatalogued];
         assert!(decide(&package, &template, None, &world).is_err(), "a fail-open pass must not arm a takeover");
 
-        // UseIdleMarker and UseMagic now install behaviors (AIP-TREE-004, AIP-CAST-003).
-        // Wait is still declined as no-runtime.
-        let (package, template) = tree(vec![leaf("UseIdleMarker", &[0], vec![]), leaf("UseMagic", &[1], vec![]), leaf("Wait", &[], vec![])], vec![
-            target(0, PackDataTargetKind::SpecificReference(0x1234), 0),
-            target(1, PackDataTargetKind::SpecificReference(0x5678), 0),
-        ]);
-        let result = decide(&package, &template, None, &world);
-        assert!(result.is_ok(), "UseIdleMarker and UseMagic should install, not decline");
-        // The first leaf (UseIdleMarker) should win and install Eat behavior.
-        assert!(matches!(result, Ok(AmbientBehavior::Eat { .. })));
-        
-        // Test Wait alone is still declined.
         let (package, template) = tree(vec![leaf("Wait", &[], vec![])], vec![]);
         let declined = decide(&package, &template, None, &world).unwrap_err();
         assert_eq!(decline_text(&declined), "Wait no-runtime");
+    }
+
+    #[test]
+    fn use_idle_marker_installs_an_eat_behavior_at_the_named_reference() {
+        let (package, template) = tree(
+            vec![leaf("UseIdleMarker", &[0], vec![])],
+            vec![target(0, PackDataTargetKind::SpecificReference(0x1234), 0)],
+        );
+        assert!(matches!(
+            decide(&package, &template, None, &world()),
+            Ok(AmbientBehavior::Eat { location: EatSleepLocation::NearReference(0x1234), .. })
+        ));
+    }
+
+    /// #8197 — even a resolvable recipient gives UseMagic neither a spell nor a runtime.
+    #[test]
+    fn use_magic_alone_reports_no_runtime() {
+        let mut world = world();
+        let (package, template) = tree(
+            vec![leaf("UseMagic", &[0], vec![])],
+            vec![target(0, PackDataTargetKind::SpecificReference(0x4321), 0)],
+        );
+        byroredux_scripting::install_package_records(&mut world, [template, package.clone()]);
+        assert_eq!(
+            install_result(&world, &package, &world.resource::<PackageRegistry>(), 0xAA, None),
+            "declines: tree leaves: UseMagic no-runtime"
+        );
+    }
+
+    #[test]
+    fn use_magic_leaves_the_next_travel_leaf_runnable_in_both_tree_forms() {
+        let world = world();
+        let (mut package, template) = tree(
+            vec![leaf("UseMagic", &[0], vec![]), leaf("Travel", &[1], vec![])],
+            vec![
+                target(0, PackDataTargetKind::SpecificReference(0x4321), 0),
+                location(1, 0, near_ref(0x1234), 0),
+            ],
+        );
+        let expected = Ok(AmbientBehavior::Travel {
+            radius: None,
+            target_form_id: Some(0x1234),
+            actor_form_id: 0xAA,
+            location: EatSleepLocation::NearReference(0x1234),
+        });
+        assert_eq!(decide(&package, &template, None, &world), expected);
+        package.package_template_form_id = None;
+        package.procedures = template.procedures;
+        assert_eq!(decide(&package, &package, None, &world), expected);
     }
 }
