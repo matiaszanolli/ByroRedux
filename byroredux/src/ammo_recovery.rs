@@ -98,7 +98,7 @@ mod tests {
         }
     }
 
-    fn fixture(round: u32, skill: u32, owned: Option<u32>, seed: u64) -> (World, EntityId) {
+    fn fixture(round: u32, skill: u32, owned: &[u32], seed: u64) -> (World, EntityId) {
         let mut index = EsmIndex {
             game: GameKind::Fallout3NV,
             character_rules: CharacterRulesProfile::FALLOUT_NEW_VEGAS,
@@ -151,7 +151,7 @@ mod tests {
         world.insert(player, inventory);
         world.insert(player, ActorValues::default());
         let mut perks = Perks::default();
-        if let Some(perk) = owned {
+        for &perk in owned {
             perks.set_rank(perk, 1);
         }
         world.insert(player, perks);
@@ -207,7 +207,7 @@ mod tests {
 
     #[test]
     fn amr_recovery_rolls_the_authored_chance_with_the_session_rng() {
-        let (world, player) = fixture(CASE_100, GUNS, None, 0x5EED);
+        let (world, player) = fixture(CASE_100, GUNS, &[], 0x5EED);
         for _ in 0..1000 {
             recover_spent_casing(&world, player, CASE_100);
         }
@@ -219,7 +219,7 @@ mod tests {
 
         // The same seed reproduces the same sequence of recoveries.
         let run = |seed| {
-            let (world, player) = fixture(CASE_100, GUNS, None, seed);
+            let (world, player) = fixture(CASE_100, GUNS, &[], seed);
             for _ in 0..400 {
                 recover_spent_casing(&world, player, CASE_50);
             }
@@ -232,7 +232,7 @@ mod tests {
 
     #[test]
     fn amr_firing_a_weapon_recovers_its_casing() {
-        let (world, player) = fixture(CASE_100, GUNS, None, 0x5EED);
+        let (world, player) = fixture(CASE_100, GUNS, &[], 0x5EED);
         {
             let mut inventory = world.query_mut::<Inventory>().unwrap();
             inventory.get_mut(player).unwrap().push(ItemStack::new(CASE_100, 1));
@@ -249,11 +249,21 @@ mod tests {
     }
 
     #[test]
+    fn amr_catalog_consumes_hook_57_at_casing_recovery() {
+        use byroredux_core::character::PerkEntryPointDialect::Fallout3NV;
+        use byroredux_scripting::perk_entry_points::{hook, HookState};
+
+        let row = hook(Fallout3NV, 57).unwrap();
+        assert_eq!(row.subjects, Some(["Weapon"].as_slice()));
+        assert_eq!(row.state, HookState::Consumed { site: "byroredux/src/ammo_recovery.rs::recover_spent_casing" });
+    }
+
+    #[test]
     fn amr_fired_shots_recover_only_on_winning_rolls_with_matching_weapon_perks() {
         const SEED: u64 = 0x5EED;
         const SHOTS: u32 = 64;
-        let fire = |skill, perk, chance: f32| {
-            let (world, player) = fixture(AMMO, skill, perk, SEED);
+        let fire = |skill, perks: &[u32], chance: f32| {
+            let (world, player) = fixture(AMMO, skill, perks, SEED);
             {
                 let mut inventory = world.query_mut::<Inventory>().unwrap();
                 inventory.get_mut(player).unwrap().push(ItemStack::new(AMMO, SHOTS));
@@ -271,7 +281,7 @@ mod tests {
                 assert_eq!(inventory.count_of(AMMO), SHOTS - shot, "shot {shot} must spend a round");
                 assert_eq!(
                     inventory.count_of(CASING), recovered,
-                    "skill {skill}, perk {perk:?}, shot {shot}, roll {roll}"
+                    "skill {skill}, perks {perks:?}, shot {shot}, roll {roll}"
                 );
             }
             casings(&world, player)
@@ -281,9 +291,11 @@ mod tests {
             (GUNS, HAND_LOADER, VIGILANT_RECYCLER),
             (ENERGY_WEAPONS, VIGILANT_RECYCLER, HAND_LOADER),
         ] {
-            let base = fire(skill, None, 25.0);
-            let boosted = fire(skill, Some(matching), 50.0);
-            assert_eq!(fire(skill, Some(other), 25.0), base);
+            let base = fire(skill, &[], 25.0);
+            let boosted = fire(skill, &[matching], 50.0);
+            assert_eq!(fire(skill, &[other], 25.0), base);
+            // The two weapon conditions are mutually exclusive, even when the player owns both perks.
+            assert_eq!(fire(skill, &[HAND_LOADER, VIGILANT_RECYCLER], 50.0), boosted);
             assert!(0 < base && base < boosted && boosted < SHOTS, "skill {skill}, base {base}, boosted {boosted}");
         }
     }
