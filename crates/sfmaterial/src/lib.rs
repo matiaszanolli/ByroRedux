@@ -49,7 +49,7 @@
 //! `apply_cdb_pbr_fallback` is the Starfield arm, both in
 //! `byroredux/src/asset_provider/material/cdb.rs`; the entry point
 //! `merge_external_material` is in
-//! `byroredux/src/asset_provider/material/merge.rs`. That is a separate
+//! `byroredux/src/asset_provider/material/merge/mod.rs`. That is a separate
 //! concern from the format parsing here.
 //!
 //! #3932 — this used to point at the pre-Session-34 `asset_provider` *file*,

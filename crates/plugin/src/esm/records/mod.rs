@@ -21,6 +21,7 @@ pub mod climate;
 pub mod common;
 pub mod condition;
 pub mod container;
+pub mod fixes;
 pub mod global;
 pub mod god_rays;
 pub mod gras;
