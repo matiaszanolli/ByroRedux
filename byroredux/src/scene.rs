@@ -376,6 +376,8 @@ fn load_scene_content(
     // camera pose to use (overridable by the usual `--camera-pos` /
     // `--camera-forward`). `--cornell-sun` selects the exterior /
     // sun-only variant (#1942); see `crate::cornell`.
+    // `--denoiser-scene <seed>` selects a seeded procedural denoiser
+    // measurement scene (NDN-DATA-004).
     let cornell_oracle =
         crate::cornell::cornell_oracle_rung(args).unwrap_or_else(|message| panic!("{message}"));
     let cornell_reference = crate::cornell::cornell_reference_rung(args)
@@ -389,6 +391,7 @@ fn load_scene_content(
     let shaft_card_lab = crate::cornell::shaft_lab_card_mode(args);
     let cornell_glass_dragon = crate::cornell::glass_dragon_mode(args);
     let cornell_sun = cornell_sun_mode(args);
+    let denoiser_scene = crate::cornell::denoiser_scene_mode(args);
     let studio_mode = args.iter().any(|arg| arg == "--studio");
     // #7186 — the one harness predicate, shared with the profile expander.
     let diagnostic_scene = crate::cornell::is_harness_launch(args) || studio_mode;
@@ -475,6 +478,12 @@ fn load_scene_content(
         cam_center = target;
         // Skip the demo-primitive spawn + flag the scene as populated so
         // the player rig defaults sensibly (see FlyCam gate below).
+        has_nif_content = true;
+    } else if let Some(seed) = denoiser_scene {
+        // NDN-DATA-004: seeded procedural denoiser measurement scenes.
+        let scene = crate::cornell::setup_denoiser_scene(world, ctx, seed);
+        harness_cam = Some((scene.camera_pos, scene.camera_target));
+        cam_center = scene.camera_target;
         has_nif_content = true;
     } else if let Some(esm_path) =
         crate::cli_args::parse_string_arg(args, "--esm").filter(|_| !studio_mode)

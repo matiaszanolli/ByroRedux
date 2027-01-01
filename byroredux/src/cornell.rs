@@ -101,6 +101,7 @@ mod shaft_lab;
 mod oracle;
 pub(crate) mod mitsuba_export;
 mod reference;
+mod denoiser_scenes;
 
 pub(crate) use combustion_lab::{
     combustion_lab_mode, combustion_lab_nuclear_mode, combustion_lab_steam_mode,
@@ -118,6 +119,7 @@ pub(crate) use reference::{
     cornell_reference_rung, cornell_reference_view, setup_reference_scene, HarnessCameraFov,
     ReferenceEnvironment, ReferenceSkyOnly,
 };
+pub(crate) use denoiser_scenes::{setup_denoiser_scene, DenoiserScene, HELD_OUT_SEED};
 
 /// Whether `args` launch a renderer test harness: a lab (combustion, godray, recede, shaft, shaft
 /// card) or a Cornell scene (plain or sun, oracle, reference, glass dragon). #7186 — the one
@@ -133,6 +135,16 @@ pub(crate) fn is_harness_launch(args: &[String]) -> bool {
         || glass_dragon_mode(args)
         || crate::scene::cornell_sun_mode(args).is_some()
         || args.iter().any(|arg| arg == "--cornell-oracle" || arg == "--cornell-reference")
+        || denoiser_scene_mode(args).is_some()
+}
+
+/// `--denoiser-scene <seed>`: a seeded procedural scene for the neural
+/// denoiser measurement (NDN-DATA-004). Returns `Some(seed)` when the flag
+/// is present with a valid non-negative integer, `None` when absent.
+pub(crate) fn denoiser_scene_mode(args: &[String]) -> Option<u32> {
+    let index = args.iter().position(|a| a == "--denoiser-scene")?;
+    let seed = args.get(index + 1)?.parse::<u32>().ok()?;
+    Some(seed)
 }
 
 /// Build the SDK Studio's open-front Cornell room around an imported asset.
@@ -685,6 +697,10 @@ mod tests {
         assert_eq!(godray_lab_mode(&args(&["--godray-lab-extra"])), None);
         assert_eq!(godray_lab_mode(&args(&["--godray-lab"])), Some(false));
         assert_eq!(godray_lab_mode(&args(&["--godray-lab-sealed"])), Some(true));
+        // `--denoiser-scene` takes a seed value: `--denoiser-scene 3` is a harness launch;
+        // `--denoiser-scene` alone (no seed) is not.
+        assert!(is_harness_launch(&args(&["--denoiser-scene", "3"])));
+        assert!(!is_harness_launch(&args(&["--denoiser-scene"])));
         // The marked-aperture variant is a sealed room with one marked plane (#6727): same roof, plus the plane.
         assert_eq!(godray_lab_mode(&args(&["--godray-lab-marked"])), Some(true));
         assert!(godray_lab_marked(&args(&["--godray-lab-marked"])));

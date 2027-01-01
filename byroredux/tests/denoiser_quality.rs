@@ -34,7 +34,7 @@ struct FloatCapture {
 
 #[test]
 fn cut_path_capture_freezes_after_the_cut_with_a_255_frame_tail() {
-    let args = base_args("cut", 0);
+    let args = base_args("cut", 0, None);
     let value = |flag: &str| {
         let index = args
             .iter()
@@ -65,8 +65,8 @@ fn denoiser_quality() {
     );
     println!("scene-linear table (the neural stage is not available in this build)");
     println!(
-        "{:<8} {:<8} {:>12} {:>16}",
-        "path", "stage", "relMSE", "seed spread"
+        "{:<8} {:<8} {:>12} {:>16} {:>12}",
+        "path", "stage", "relMSE vs R0", "seed spread", "final-image vs svgoff"
     );
 
     for path in PATHS {
@@ -89,6 +89,24 @@ fn denoiser_quality() {
             RELMSE_EPSILON,
         )
         .unwrap_or_else(|error| panic!("{path}/atrous score: {error}"));
+
+        // NDN-MEAS-013: scene-linear final-image relMSE against the float
+        // average taken with DBG_DISABLE_SVGF (the target never touches the
+        // SVGF history). Both captures are held static at the same pose.
+        let svgoff_path = workdir.join(format!("{path}_prebloom_svgoff.exr"));
+        let denoised_final_path = workdir.join(format!("{path}_prebloom_denoised.exr"));
+        capture_prebloom_svgoff(&svgoff_path, path, 0, &workdir);
+        capture_prebloom_denoised(&denoised_final_path, path, 0, &workdir);
+        let svgoff_target = read_color_capture(&svgoff_path);
+        let denoised_final = read_color_capture(&denoised_final_path);
+        let final_score = relative_mse_f32(
+            &svgoff_target.color,
+            &denoised_final.color,
+            Some(&first.valid),
+            RELMSE_EPSILON,
+        )
+        .unwrap_or_else(|error| panic!("{path}/scene-linear final score: {error}"));
+
         let repeat_spread = relative_mse_f32(
             &first.output,
             &second.output,
@@ -97,7 +115,7 @@ fn denoiser_quality() {
         )
         .unwrap_or_else(|error| panic!("{path}/atrous repeat spread: {error}"));
         println!(
-            "{path:<8} {:<8} {target_score:>12.6} {repeat_spread:>16.6}",
+            "{path:<8} {:<8} {target_score:>12.6} {repeat_spread:>16.6} {final_score:>12.6}",
             "atrous"
         );
 
@@ -146,7 +164,7 @@ fn denoiser_quality() {
 fn capture_r0(path: &Path, camera: &str, seed: u32, workdir: &Path) {
     let frames = R0_FRAMES.to_string();
     let path = path.to_str().expect("capture path is UTF-8");
-    let mut args = base_args(camera, seed);
+    let mut args = base_args(camera, seed, None);
     args.extend([
         "--linear-capture".to_owned(),
         path.to_owned(),
@@ -155,12 +173,12 @@ fn capture_r0(path: &Path, camera: &str, seed: u32, workdir: &Path) {
         "--linear-capture-frames".to_owned(),
         frames,
     ]);
-    run_engine(&args, workdir, false);
+    run_engine(&args, workdir, None);
 }
 
 fn capture_gi_eligible(path: &Path, camera: &str, seed: u32, workdir: &Path) {
     let path = path.to_str().expect("capture path is UTF-8");
-    let mut args = base_args(camera, seed);
+    let mut args = base_args(camera, seed, None);
     args.extend([
         "--render-debug-mode".to_owned(),
         "gi_eligible".to_owned(),
@@ -169,7 +187,7 @@ fn capture_gi_eligible(path: &Path, camera: &str, seed: u32, workdir: &Path) {
         "--linear-capture-tap".to_owned(),
         "pre-bloom".to_owned(),
     ]);
-    run_engine(&args, workdir, false);
+    run_engine(&args, workdir, None);
 }
 
 fn capture_denoiser(
@@ -183,7 +201,7 @@ fn capture_denoiser(
     let path = path.to_str().expect("capture path is UTF-8");
     let target = target.to_str().expect("target path is UTF-8");
     let target_mask = target_mask.to_str().expect("target mask path is UTF-8");
-    let mut args = base_args(camera, seed);
+    let mut args = base_args(camera, seed, None);
     args.extend([
         "--linear-capture".to_owned(),
         path.to_owned(),
@@ -194,7 +212,40 @@ fn capture_denoiser(
         "--linear-capture-target-mask".to_owned(),
         target_mask.to_owned(),
     ]);
-    run_engine(&args, workdir, false);
+    run_engine(&args, workdir, None);
+}
+
+/// NDN-MEAS-013 target: the pre-bloom scene-linear final image averaged over
+/// N frames with `DBG_DISABLE_SVGF` set, so SVGF temporal and the spatial
+/// stage are both bypassed and the average never touches the SVGF history.
+/// Held static at the candidate's pose so it is a clean scene-linear reference.
+fn capture_prebloom_svgoff(path: &Path, camera: &str, seed: u32, workdir: &Path) {
+    let path = path.to_str().expect("capture path is UTF-8");
+    let frames = R0_FRAMES.to_string();
+    let mut args = base_args(camera, seed, None);
+    args.extend([
+        "--linear-capture".to_owned(),
+        path.to_owned(),
+        "--linear-capture-tap".to_owned(),
+        "pre-bloom".to_owned(),
+        "--linear-capture-frames".to_owned(),
+        frames,
+    ]);
+    run_engine(&args, workdir, Some("0x20"));
+}
+
+/// NDN-MEAS-013 candidate: the pre-bloom scene-linear final image with the
+/// spatial (à-trous) stage enabled, a single frame held at the same pose.
+fn capture_prebloom_denoised(path: &Path, camera: &str, seed: u32, workdir: &Path) {
+    let path = path.to_str().expect("capture path is UTF-8");
+    let mut args = base_args(camera, seed, None);
+    args.extend([
+        "--linear-capture".to_owned(),
+        path.to_owned(),
+        "--linear-capture-tap".to_owned(),
+        "pre-bloom".to_owned(),
+    ]);
+    run_engine(&args, workdir, None);
 }
 
 fn capture_presented(
@@ -207,8 +258,15 @@ fn capture_presented(
     workdir: &Path,
 ) {
     let path = path.to_str().expect("screenshot path is UTF-8");
-    let mut args = base_args(camera, seed);
-    args.retain(|arg| arg != "--upscaler" && arg != "taa" && arg != "--rt-test-no-jitter");
+    let mut args = base_args(camera, seed, None);
+    // Pin jitter off (`--rt-test-no-jitter` survives from `base_args`) so the
+    // presented target and candidate use identical, deterministic sampling;
+    // only the upscaler/preset is swapped between them. The engine only allows
+    // `--rt-test-no-jitter` with TAA, so drop it for FSR runs.
+    args.retain(|arg| arg != "--upscaler" && arg != "taa");
+    if upscaler != "taa" {
+        args.retain(|arg| arg != "--rt-test-no-jitter");
+    }
     args.extend([
         "--upscaler".to_owned(),
         upscaler.to_owned(),
@@ -218,16 +276,16 @@ fn capture_presented(
     if let Some(quality) = quality {
         args.extend(["--fsr-quality".to_owned(), quality.to_owned()]);
     }
-    run_engine(&args, workdir, disable_spatial);
+    run_engine(&args, workdir, disable_spatial.then_some("0x4000"));
 }
 
-fn base_args(camera: &str, seed: u32) -> Vec<String> {
+fn base_args(camera: &str, seed: u32, denoiser_scene: Option<u32>) -> Vec<String> {
     let (frames, camera_stop_flag, camera_stop_frame) = if camera == "cut" {
         (CUT_FRAMES, "--bench-camera-freeze-at", CUT_FREEZE_AT)
     } else {
         (FRAMES, "--bench-camera-hold-at", HOLD_AT)
     };
-    vec![
+    let mut args = vec![
         "run".to_owned(),
         "--release".to_owned(),
         "-p".to_owned(),
@@ -235,11 +293,17 @@ fn base_args(camera: &str, seed: u32) -> Vec<String> {
         "--bin".to_owned(),
         "byroredux".to_owned(),
         "--".to_owned(),
-        "--cornell".to_owned(),
+    ];
+    if let Some(scene_seed) = denoiser_scene {
+        args.extend(["--denoiser-scene".to_owned(), scene_seed.to_string()]);
+    } else {
+        args.push("--cornell".to_owned());
+    }
+    args.extend([
         "--bench-frames".to_owned(),
         frames.to_string(),
         "--bench-mode".to_owned(),
-        "renderer-static".to_owned(),
+        "renderer-stepped".to_owned(),
         "--bench-camera".to_owned(),
         camera.to_owned(),
         camera_stop_flag.to_owned(),
@@ -251,17 +315,18 @@ fn base_args(camera: &str, seed: u32) -> Vec<String> {
         "--upscaler".to_owned(),
         "taa".to_owned(),
         "--rt-test-no-jitter".to_owned(),
-    ]
+    ]);
+    args
 }
 
-fn run_engine(args: &[String], workdir: &Path, disable_spatial: bool) {
+fn run_engine(args: &[String], workdir: &Path, render_debug: Option<&str>) {
     let mut command = Command::new(env!("CARGO"));
     command
         .env("RUST_LOG", "warn")
         .env("BYROREDUX_SETTINGS_PATH", workdir.join("settings.json"))
         .env_remove("BYROREDUX_RENDER_DEBUG");
-    if disable_spatial {
-        command.env("BYROREDUX_RENDER_DEBUG", "0x4000");
+    if let Some(flags) = render_debug {
+        command.env("BYROREDUX_RENDER_DEBUG", flags);
     }
     let status = command.args(args).status().expect("spawning cargo run");
     assert!(status.success(), "engine capture failed with {status}");
@@ -288,6 +353,27 @@ fn read_float_capture(path: &Path) -> FloatCapture {
         target,
         valid,
     }
+}
+
+/// A pre-bloom scene-linear capture: the `color` mean layer. Pre-bloom
+/// captures carry only the `color` mean layer; the scoring mask comes from
+/// the paired denoiser/R0 capture (`r0_valid`).
+#[derive(Debug)]
+struct ColorCapture {
+    color: Vec<f32>,
+}
+
+fn read_color_capture(path: &Path) -> ColorCapture {
+    let (_, _, layers, _) = read_linear_exr_layers(path)
+        .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
+    let layer = |name: &str| {
+        layers
+            .iter()
+            .find(|layer| layer.name == name)
+            .unwrap_or_else(|| panic!("{} has no {name} layer", path.display()))
+    };
+    let color = layer("color").rgb.clone();
+    ColorCapture { color }
 }
 
 fn load_png(path: &Path) -> image::RgbImage {
