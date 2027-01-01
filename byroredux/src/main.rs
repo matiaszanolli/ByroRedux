@@ -272,7 +272,7 @@ fn bench_frame_max_over_p95(distribution: [f64; 3]) -> f64 {
 
 /// Bench-line key for each GPU bracket the `bench:` summary reports, in the
 /// order `app_events` copies them out of `SkinCoverageStats`.
-const BENCH_GPU_KEYS: [&str; 30] = [
+const BENCH_GPU_KEYS: [&str; 31] = [
     "skin_disp",
     "blas_refit",
     "taa",
@@ -312,6 +312,8 @@ const BENCH_GPU_KEYS: [&str; 30] = [
     "terrain_patch",
     // #7221 — TSD-4.2's patch BLAS builds + refits; appended, same rule.
     "terrain_patch_blas",
+    // NDN-MEAS-001 — isolated SVGF spatial stage; appended to preserve prior order.
+    "spatial_stage",
 ];
 
 /// One bench-line GPU reading: the bracket's key, its milliseconds and whether it ran this snapshot
@@ -353,6 +355,7 @@ fn bench_gpu_samples(s: &byroredux_core::ecs::SkinCoverageStats) -> [BenchGpuSam
         ("cache_resolve", s.gpu_cache_resolve_ms, s.gpu_cache_resolve_active),
         ("terrain_patch", s.gpu_terrain_patch_ms, s.gpu_terrain_patch_active),
         ("terrain_patch_blas", s.gpu_terrain_patch_blas_ms, s.gpu_terrain_patch_blas_active),
+        ("spatial_stage", s.gpu_spatial_stage_ms, s.gpu_spatial_stage_active),
     ]
 }
 
@@ -563,8 +566,8 @@ mod bench_frame_distribution_tests {
     fn bench_gpu_keys_match_the_reported_bracket_order() {
         assert_eq!(
             BENCH_GPU_KEYS.len(),
-            30,
-            "the bench line reports 30 of gpu_timers.rs's 31 brackets — the \
+            31,
+            "the bench line includes the nested SVGF spatial stage (#8195) — the \
              ground-cover *sampling bench* owns its own report. Note the two \
              ground-cover brackets are different passes: the production \
              interaction+scatter compute IS on the line (#4315); only the \
@@ -590,7 +593,7 @@ mod bench_frame_distribution_tests {
         use byroredux_core::ecs::{MetricsSnapshot, TotalTime, World};
 
         // (bench key, metrics_sample_system key, gpu_breakdown name)
-        const READERS: [(&str, &str, &str); 30] = [
+        const READERS: [(&str, &str, &str); BENCH_GPU_KEYS.len()] = [
             ("skin_disp", "skin", "skin"),
             ("blas_refit", "skin_blas_refit", "blas_refit"),
             ("taa", "taa", "taa"),
@@ -621,6 +624,7 @@ mod bench_frame_distribution_tests {
             ("cache_resolve", "cache_resolve", "cache_resolve"),
             ("terrain_patch", "terrain_patch", "terrain_patch"),
             ("terrain_patch_blas", "terrain_patch_blas", "terrain_patch_blas"),
+            ("spatial_stage", "spatial_stage", "spatial_stage"),
         ];
         assert_eq!(
             READERS.map(|(bench, _, _)| bench),
@@ -667,6 +671,7 @@ mod bench_frame_distribution_tests {
             gpu_cache_resolve_ms gpu_cache_resolve_active,
             gpu_terrain_patch_ms gpu_terrain_patch_active,
             gpu_terrain_patch_blas_ms gpu_terrain_patch_blas_active,
+            gpu_spatial_stage_ms gpu_spatial_stage_active,
         }
         let samples = bench_gpu_samples(&cov);
         let mut times: Vec<f32> = samples.iter().map(|&(_, ms, _)| ms).collect();

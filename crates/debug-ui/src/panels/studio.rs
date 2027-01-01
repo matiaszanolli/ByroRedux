@@ -787,7 +787,7 @@ fn setting_matches(entry: &SettingEntry, filter: &str) -> bool {
 /// *inside* the parent's, so the parent's time already includes theirs
 /// (#4977): `record_volumetrics_pass` wraps `VolumetricsPipeline::dispatch`,
 /// which stamps the inject, integrate and local-grid sim brackets (#6754), the direct-shadow
-/// filter is dispatched inside the SVGF bracket (#5959), and the
+/// filter and spatial stage run inside the SVGF bracket (#5959, #8195), and the
 /// cloud-shadow bake is recorded inside the sky-cube one (#6316). Shown as rows,
 /// summed only on a cycle the parent did not run (the filter still runs
 /// without SVGF).
@@ -796,6 +796,7 @@ const NESTED_GPU_BRACKETS: &[(&str, &str)] = &[
     ("volumetrics_integrate", "volumetrics"),
     ("volumetrics_local_sim", "volumetrics"),
     ("shadow_filter", "svgf"),
+    ("spatial_stage", "svgf"),
     ("cloud_shadow", "sky_cube"),
 ];
 
@@ -925,19 +926,21 @@ mod tests {
         assert_eq!(gpu_pass_upper_bound_ms(&rows), 0.4 + 0.25);
     }
 
-    /// #5959 — the shadow filter is nested in SVGF when SVGF runs; with SVGF
-    /// absent the filter runs on its own and counts.
+    /// #5959, #8195 — both filters are nested in SVGF. Only the shadow
+    /// filter can run on its own when SVGF is absent.
     #[test]
     fn shadow_filter_counts_only_when_svgf_did_not_run() {
         let mut rows: std::collections::BTreeMap<String, Option<f32>> = [
             ("svgf".to_string(), Some(0.9)),
             ("shadow_filter".to_string(), Some(0.35)),
+            ("spatial_stage".to_string(), Some(0.4)),
             ("composite".to_string(), Some(0.25)),
         ]
         .into_iter()
         .collect();
         assert_eq!(gpu_pass_upper_bound_ms(&rows), 0.9 + 0.25);
         rows.insert("svgf".to_string(), None);
+        rows.insert("spatial_stage".to_string(), None);
         assert_eq!(gpu_pass_upper_bound_ms(&rows), 0.35 + 0.25);
     }
 }
