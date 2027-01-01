@@ -1,0 +1,85 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+// Standalone #6537 decoder. The live collector still reads back moments
+// and runs combustion_light_from_moment. One candidate per bin, zeroed
+// when inactive. No compaction, emitter filtering or ranking here.
+#include "include/shader_constants.glsl"
+#include "include/gpu_light.glsl"
+
+layout(local_size_x = 64) in;
+
+// Use the world-space camera recorded with the moments. The grid in
+// accumulateCombustionLightMoment moves with the camera, even between
+// render-origin changes. Read only the camera lane of the existing
+// VolumetricsParams UBO, after its two mat4 transforms.
+layout(std140, set = 0, binding = 1) uniform CombustionCamera {
+    layout(offset = 128) vec4 camera_pos;
+} params;
+
+// Mirrors binding 18 of volumetrics_bindings.glsl.
+struct CombustionLightMoment {
+    uint weight;
+    uint weighted_x;
+    uint weighted_y;
+    uint weighted_z;
+    uint radiant_r;
+    uint radiant_g;
+    uint radiant_b;
+    uint luminous_volume;
+};
+
+layout(std430, set = 0, binding = 18) readonly buffer CombustionLightMomentBuffer {
+    CombustionLightMoment combustionLightMoments[];
+};
+
+layout(std430, set = 0, binding = 24) writeonly buffer CombustionLightCandidateBuffer {
+    GpuLight combustionLightCandidates[];
+};
+
+void main() {
+    uint binIndex = gl_GlobalInvocationID.x;
+    if (binIndex >= COMBUSTION_LIGHT_GRID_COUNT) {
+        return;
+    }
+
+    CombustionLightMoment moment = combustionLightMoments[binIndex];
+    vec3 radiant = vec3(moment.radiant_r, moment.radiant_g, moment.radiant_b)
+        / COMBUSTION_LIGHT_FIXED_SCALE * COMBUSTION_SURFACE_LIGHT_BOOST;
+    float luma = dot(radiant, LUMA_REC709);
+    if (moment.weight == 0u || luma < COMBUSTION_LIGHT_CUTOFF_IRRADIANCE) {
+        combustionLightCandidates[binIndex] = GpuLight(vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
+        return;
+    }
+
+    const uvec3 gridSize = uvec3(COMBUSTION_LIGHT_GRID_X, COMBUSTION_LIGHT_GRID_Y, COMBUSTION_LIGHT_GRID_Z);
+    uvec3 bin = uvec3(
+        binIndex % gridSize.x,
+        (binIndex / gridSize.x) % gridSize.y,
+        binIndex / (gridSize.x * gridSize.y)
+    );
+    vec3 withinBin = vec3(moment.weighted_x, moment.weighted_y, moment.weighted_z)
+        * (1.0 / float(moment.weight));
+    const vec3 halfExtent = vec3(
+        COMBUSTION_LIGHT_HALF_EXTENT_XZ_METERS,
+        COMBUSTION_LIGHT_HALF_EXTENT_Y_METERS,
+        COMBUSTION_LIGHT_HALF_EXTENT_XZ_METERS
+    );
+    vec3 offsetMetres = -halfExtent + (vec3(bin) + clamp(withinBin, 0.0, 1.0))
+        * 2.0 * halfExtent / vec3(gridSize);
+    vec3 position = params.camera_pos.xyz + offsetMetres * WORLD_UNITS_PER_METER;
+
+    // The producer converts to cubic metres before quantizing the volume.
+    float luminousVolume = float(moment.luminous_volume) / COMBUSTION_LIGHT_VOLUME_FIXED_SCALE;
+    float radiusMetres = clamp(pow(3.0 * luminousVolume / (4.0 * 3.141592653589793), 1.0 / 3.0), 0.02, 8.0);
+    float rangeMetres = clamp(sqrt(luma / COMBUSTION_LIGHT_CUTOFF_IRRADIANCE),
+        COMBUSTION_LIGHT_MIN_RANGE_METERS, COMBUSTION_LIGHT_MAX_RANGE_METERS);
+
+    GpuLight light;
+    light.position_radius = vec4(position, rangeMetres * WORLD_UNITS_PER_METER * COMBUSTION_LIGHT_RANGE_EXTENSION);
+    light.color_type = vec4(radiant, 0.0);
+    light.direction_angle = vec4(0.0);
+    light.params = vec4(1.0, radiusMetres * WORLD_UNITS_PER_METER,
+        float(VISIBILITY_MASK_FULL), float(ATTENUATION_MODEL_INVERSE_SQUARE));
+    combustionLightCandidates[binIndex] = light;
+}

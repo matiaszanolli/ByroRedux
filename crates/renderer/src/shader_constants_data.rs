@@ -1434,6 +1434,25 @@ pub const COMBUSTION_LIGHT_FIXED_SCALE: f32 = 4096.0;
 // Luminous volume needs finer resolution: 1/65536 m^3 is a ~2.4 cm sphere.
 pub const COMBUSTION_LIGHT_VOLUME_FIXED_SCALE: f32 = 65536.0;
 
+// Shared by combustion_light_from_moment and the standalone candidate decoder.
+pub const COMBUSTION_LIGHT_CUTOFF_IRRADIANCE: f32 = 1.0e-3;
+
+pub const COMBUSTION_LIGHT_MIN_RANGE_METERS: f32 = 0.25;
+
+pub const COMBUSTION_LIGHT_MAX_RANGE_METERS: f32 = 64.0;
+
+/// `pointSpotAtten` treats half the uploaded cull radius as the physical
+/// inverse-square reach and uses the second half as a smooth cull window.
+pub const COMBUSTION_LIGHT_RANGE_EXTENSION: f32 = 2.0;
+
+/// Art-directed gain for converting the transported fire field into a point
+/// light. The moment is a froxel-integrated, escape-weighted source, while
+/// the surface path evaluates it as one inverse-square emitter. Without this
+/// calibration the flame is visible but contributes almost no room light.
+/// Keep this separate from the volumetric emission so fire visibility and
+/// surface illumination can be tuned independently.
+pub const COMBUSTION_SURFACE_LIGHT_BOOST: f32 = 4.0;
+
 const _: () = {
     assert!(COMBUSTION_LIGHT_GRID_COUNT == 256);
     assert!(COMBUSTION_LIGHT_FIXED_SCALE > 0.0);
@@ -3557,6 +3576,11 @@ pub const SHADER_DEFINES: &[HeaderLine] = &[
     shader_define!(Float COMBUSTION_LIGHT_HALF_EXTENT_Y_METERS),
     shader_define!(Float COMBUSTION_LIGHT_FIXED_SCALE),
     shader_define!(Float COMBUSTION_LIGHT_VOLUME_FIXED_SCALE),
+    shader_define!(Float COMBUSTION_LIGHT_CUTOFF_IRRADIANCE),
+    shader_define!(Float COMBUSTION_LIGHT_MIN_RANGE_METERS),
+    shader_define!(Float COMBUSTION_LIGHT_MAX_RANGE_METERS),
+    shader_define!(Float COMBUSTION_LIGHT_RANGE_EXTENSION),
+    shader_define!(Float COMBUSTION_SURFACE_LIGHT_BOOST),
     HeaderLine::Blank,
     shader_define!(Float SHADOW_FADE_START),
     shader_define!(Float SHADOW_FADE_END),

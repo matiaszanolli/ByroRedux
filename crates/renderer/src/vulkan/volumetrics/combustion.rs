@@ -13,6 +13,11 @@ use crate::shader_constants::{
     COMBUSTION_LIGHT_VOLUME_FIXED_SCALE,
     VISIBILITY_MASK_FULL,
 };
+pub(crate) use crate::shader_constants::{
+    COMBUSTION_LIGHT_CUTOFF_IRRADIANCE, COMBUSTION_LIGHT_MAX_RANGE_METERS,
+    COMBUSTION_LIGHT_MIN_RANGE_METERS, COMBUSTION_LIGHT_RANGE_EXTENSION,
+    COMBUSTION_SURFACE_LIGHT_BOOST,
+};
 use super::WORLD_UNITS_PER_METER;
 use super::fog_clusters::GpuFogVolume;
 
@@ -24,24 +29,6 @@ pub(crate) const COMBUSTION_HISTORY_LINGER_SECONDS: f32 = COMBUSTION_AEROSOL_LIN
 pub(crate) const COMBUSTION_LIGHT_GRID_COUNT: usize = GLSL_COMBUSTION_LIGHT_GRID_COUNT as usize;
 
 pub(crate) const MAX_COMBUSTION_SURFACE_LIGHTS: usize = 64;
-
-pub(crate) const COMBUSTION_LIGHT_CUTOFF_IRRADIANCE: f32 = 1.0e-3;
-
-pub(crate) const COMBUSTION_LIGHT_MIN_RANGE_METERS: f32 = 0.25;
-
-pub(crate) const COMBUSTION_LIGHT_MAX_RANGE_METERS: f32 = 64.0;
-
-/// `pointSpotAtten` treats half the uploaded cull radius as the physical
-/// inverse-square reach and uses the second half as a smooth cull window.
-pub(crate) const COMBUSTION_LIGHT_RANGE_EXTENSION: f32 = 2.0;
-
-/// Art-directed gain for converting the transported fire field into a point
-/// light. The moment is a froxel-integrated, escape-weighted source, while
-/// the surface path evaluates it as one inverse-square emitter; without this
-/// calibration the flame is visible but contributes almost no room light.
-/// Keep this separate from the volumetric emission so fire visibility and
-/// surface illumination can be tuned independently.
-pub(crate) const COMBUSTION_SURFACE_LIGHT_BOOST: f32 = 4.0;
 
 /// W2.13 (light & shadow campaign) — the restored oversized-reach canary.
 /// The deleted `fire_lights.rs` canary gated a CPU-derived light; this one
@@ -237,4 +224,55 @@ pub(crate) fn combustion_light_is_inside_authored_source(
                     )
             })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #8196 — bin (5, 1, 4) at fractional coordinates (1/4, 1/2, 3/4)
+    /// lies (10, -4, 6) metres from the recorded camera. A cubic metre
+    /// of luminous volume has an equivalent sphere radius of 0.62035 m.
+    #[test]
+    fn candidate_decodes_a_displaced_camera_and_one_cubic_metre() {
+        let moment = GpuCombustionLightMoment {
+            weight: 4,
+            weighted_x: 1,
+            weighted_y: 2,
+            weighted_z: 3,
+            radiant_r: 1024,
+            radiant_g: 1024,
+            radiant_b: 1024,
+            luminous_volume: 65536,
+        };
+        let light = combustion_light_from_moment(141, moment, [7000.0, -1400.0, 350.0]).unwrap();
+        assert_eq!(&light.position_radius[..3], &[7700.0, -1680.0, 770.0]);
+        assert!((light.position_radius[3] - 1000.0_f32.sqrt() * 140.0).abs() < 0.001);
+        assert_eq!(light.color_type, [1.0, 1.0, 1.0, 0.0]);
+        assert_eq!(light.direction_angle, [0.0; 4]);
+        assert_eq!(light.params[0], 1.0);
+        assert!((light.params[1] - 43.4245).abs() < 0.001);
+        assert_eq!(&light.params[2..], &[63.0, 1.0]);
+    }
+
+    #[test]
+    fn candidate_shader_uses_the_moment_and_light_contracts() {
+        let shader = include_str!("../../../shaders/combustion_light_candidates.comp");
+        let camera = std::mem::offset_of!(super::super::VolumetricsParams, camera_pos);
+        assert!(shader.contains(&format!("layout(offset = {camera}) vec4 camera_pos;")));
+        let bindings = include_str!("../../../shaders/include/volumetrics_bindings.glsl");
+        let start = bindings.find("struct CombustionLightMoment {").unwrap();
+        let end = start + bindings[start..].find("};").unwrap() + 2;
+        assert!(shader.contains(&bindings[start..end]));
+        for contract in [
+            "GpuLight combustionLightCandidates[];",
+            "layout(std140, set = 0, binding = 1) uniform CombustionCamera {",
+            "params.camera_pos.xyz + offsetMetres * WORLD_UNITS_PER_METER;",
+            "float(moment.luminous_volume) / COMBUSTION_LIGHT_VOLUME_FIXED_SCALE;",
+            "light.params = vec4(1.0, radiusMetres * WORLD_UNITS_PER_METER,",
+            "float(VISIBILITY_MASK_FULL), float(ATTENUATION_MODEL_INVERSE_SQUARE)",
+        ] {
+            assert!(shader.contains(contract), "missing candidate contract {contract}");
+        }
+    }
 }
