@@ -693,20 +693,28 @@ Skyrim+ `PSDT` day-of-week byte uses the same enum as FO3/FNV, 0 Sunday …
 
 - **AIP-SCHED-003.** A zero-duration window (#3352) MUST stay unselectable
   until its meaning is sourced, and each such package MUST produce a decline
-  line with reason `unsourced-semantics`. For three Oblivion types the CS
+  line with reason `unsourced-semantics`. For four Oblivion types the CS
   gives it. A Travel package runs until the location is reached, with Must
   Complete and Must Reach Location deciding what may interrupt it
   ([CS: Travel Package](https://cs.uesp.net/wiki/Travel_Package)). A Follow
   or Accompany package "will not end until a package of higher precedence
   needs to start" ([CS: Follow Package](https://cs.uesp.net/wiki/Follow_Package),
   [CS: Accompany Package](https://cs.uesp.net/wiki/Accompany_Package)). The
-  hold above therefore no longer covers those three; none of them runs yet
-  (`PackSchedule::is_unsatisfiable`, at HEAD on 2026-12-07). The vanilla
+  [CS guide, Appendix 3, Wander](https://cs.uesp.net/wiki/A_beginner%27s_guide_-_Appendix_3)
+  adds a fourth case (#8183). With neither flag, the actor wanders until a
+  higher-priority package takes over. Must Complete has no effect. Must Reach
+  Location defers reevaluation until arrival, then the same priority rule
+  applies. These four Oblivion cases have a source, but the runtime still
+  declines all four (`PackSchedule::is_unsatisfiable`). The vanilla
   masters author the window on other types too, Find and UseItemAt among
   them, and on FO3 and FNV, which those pages do not describe. The GECK says
   only that "the schedule cannot be in less than one hour blocks"
   ([GECK: Packages](https://geck.uesp.net/wiki/Category:Packages)).
-  **Phase 0: verify** those other cases. Shipped in #6658: `pack.ambient`
+  In [the original FO3](../smoke-tests/zero-duration-packages.md), the
+  Rivet City day guard ran Travel package `000B8973` around 06:30 after a
+  06:00 start with zero duration. This rules out an empty window for
+  that package. **Phase 0: verify** the remaining cases.
+  Shipped in #6658: `pack.ambient`
   names each such package as `declines: unsourced-semantics`, and the debug
   log carries the line (test
   `a_zero_duration_window_is_declined_as_unsourced`, `ai_package.rs`).
@@ -989,7 +997,7 @@ kept for the format.
 | 5 | Volley size and pause are random in [min, max] (GECK: Use Weapon Package) | The midpoint (AIP-UW-005) | — | Volleys are identical every time; tests and saves are deterministic |
 | 6 | Eat consumes food ([GECK: Eat Package](https://geck.uesp.net/wiki/Eat_Package)) | Walk and sit only | — | Food stocks never deplete. AIP-NG-008 |
 | 7 | Sleep is in a bed ([GECK: Sleep Package](https://geck.uesp.net/wiki/Sleep_Package)) | The sit pose, parked at the bed's marker (the v0 approximation in the `systems/eat_sleep.rs` module doc). With no bed in range the actor idles at its Sleep location; the #5390 sit fallback is retired | — | Sleepers sit on their beds, and stand where no bed is in range. AIP-SEAT-004, decision Q3 |
-| 8 | The CS gives a zero duration's behaviour for Oblivion's Travel, Follow and Accompany; no source gives it for the rest (AIP-SCHED-003) | Never selected (#3352) | — | Packages that author the window never run, the three sourced types included. AIP-SCHED-003 |
+| 8 | The CS gives a zero duration's behaviour for Oblivion's Travel, Follow, Accompany and Wander (AIP-SCHED-003) | Never selected (#3352) | — | Packages that author the window never run, the four sourced Oblivion types included. AIP-SCHED-003 |
 | 9 | FO3's DLC idle records seat two creature skeletons on chair markers (AIP-SEAT-005) | Never seated (#5495) | — | Those creatures stay standing where the original would seat them. AIP-SEAT-005 |
 | 10 | A navmesh "tells an actor where it can walk" ([GECK: Bethsoft Tutorial Navmesh](https://geck.uesp.net/wiki/Bethsoft_Tutorial_Navmesh)) | Cross-tile joins by exact vertex match; the rest is straight-line ([NAVM Pathfinding §9](../engine/navmesh-pathfinding.md#9-rollout)) | — | Some walks hit walls across unjoined tiles. Owned by the navmesh design |
 | 11 | UseItemAt uses its `PTDT` item: furniture or an activator is sat in or used, an inventory item plays its animation, and *Sit Down* seats the actor in any chair in the radius ([GECK: Use Item At Package](https://geck.uesp.net/wiki/Use_Item_At_Package)) | Eat's walk-and-sit; the `PTDT` item and the *Sit Down* flag are not read | — | An actor sits where the original would use an activator or stand. AIP-SEAT-006 covers only the inventory-item idle; the rest is AIP-NG-008 |
@@ -1135,7 +1143,7 @@ that predate revision 18 and cover later ones by their catch-all item.
 | LE and SE author the same `PACK` records | §7.1 | the AIP-DX-003 census run on the LE `Skyrim.esm` |
 | The Oblivion sit-enter KF | AIP-SIT-001 | closed 2026-11-19: `chair_leftenter.kf`; wired in rev 10 |
 | Skyrim's chair-entry source (HKX clip or graph state) | AIP-SIT-002 | closed 2026-11-19: the `chair_leftenter.hkx` clip; wired in rev 11 |
-| What a zero-duration window does outside Oblivion's Travel, Follow and Accompany | AIP-SCHED-003 | an editor page for the type and game, or such a package observed live. The three Oblivion types closed 2026-12-07 (CS) |
+| What a zero-duration window does outside Oblivion's Travel, Follow, Accompany and Wander | AIP-SCHED-003 | an editor page for the type and game, or such a package observed live. The first three Oblivion types were sourced on 2026-12-07. Wander and an [FO3 Travel observation](../smoke-tests/zero-duration-packages.md) followed on 2027-01-01 (#8183) |
 | The radius of Continue if PC near | AIP-FLG-003 | closed 2026-12-07: the player's cell (`IsContinuingPackagePCNear`) |
 | FO4 / Starfield authored leaf names | §3.2 | walked 2026-12-07; open: check in the census code and verify the AIP-DX-004 runtime report against the inventory |
 | Original Skyrim fresh-start weekday by edition | AIP-SCHED-004, Q2 | Record weekday and master HEDR on LE, SE and AE with no previously loaded save. |
@@ -1396,3 +1404,4 @@ option.
 | 20 | 2026-12-14 | AIP-UW-006 built, so Phase 1's last unshipped requirement lands: `npc_spawn::load_sneak_reload_clips` resolves one crouched reload clip per FO3/FNV weapon animation class at cell load into `SneakReloadClips`, and `use_weapon_system` holds it through each `PKW3` pause; the per-class pick the sources never gave is a recorded engine choice (§6 row 18), the Phase 0 verify row is closed by that decision, and §7.2 gains its fixture gate; Phase 1 then closed on code, its live exit gates carried by #8053 | claude: revise |
 | 21 | 2026-12-28 | Phase 1 exit gates run (#8053): §7.2 gains the result and why Crouch To Reload has no live leg; no requirement changed | — |
 | 22 | 2027-01-01 | Verified FO3 `GetInCellParam` and Crimson's package choice in the original game (#8185). Clarified the scope of fail-open evaluation in §6 row 3. | — |
+| 23 | 2027-01-01 | AIP-SCHED-003 (#8183) records the CS rule for Oblivion Wander and a live FO3 Travel check. Other cases remain open. | — |

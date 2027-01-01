@@ -183,6 +183,7 @@ docs/smoke-tests/oblivion-actor-values.sh        # Oblivion: patron Sneak, detec
 docs/smoke-tests/oblivion-live-load-plugin-set.sh   # Oblivion: a save loaded live across two plugin sets, both directions: the session keeps its own plugins and engine slot (2 or 3) and the saved actor values move onto it; a save made in Knights.esp's priory (NDPrioryoftheNineHouse) loads under Oblivion.esm alone into the safe cell, the Tiber Septim Hotel lobby (SSaveGameSafeCellID), with its values (#7039, #6676; owner-run)
 docs/smoke-tests/oblivion-autocalc-timing.md        # Oblivion: the ORIGINAL game's NPC auto-calc timing over the four flag combinations, with a generated test plugin (#7022; owner-run, in Oblivion.exe, not the engine)
 docs/smoke-tests/fo3-package-condition.md           # Original Fallout 3, Crimson's GetInCellParam condition and Accompany package with Eulogy inside and outside his pad (M42 Phase 0, #8185)
+docs/smoke-tests/zero-duration-packages.md          # Vanilla schedule counts and original Fallout 3 Rivet City guard package selection across the 06:00 start (M42 Phase 0, #8183)
 docs/smoke-tests/m65-robotics-expert.sh          # FNV: Robotics Expert deactivates a Lucky 38 securitron from the stance under Chameleon (M65, PRD scenario 7)
 docs/smoke-tests/tsd1-height-census.sh           # Skyrim/FNV/Oblivion/FO4 exteriors: every resident terrain layer has a height map (census `terrain.height all`, screenshots per area) (#6195)
 ```
