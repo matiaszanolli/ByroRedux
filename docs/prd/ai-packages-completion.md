@@ -1,6 +1,6 @@
 # AI Packages Completion — Product Requirements
 
-**Status**: ACTIVE (2026-12-28). Revision 21 records the Phase 1 gate run. See §12 for the revision history.
+**Status**: ACTIVE (2027-01-01). Revision 22 records the Fallout 3 condition check. See §12 for the revision history.
 
 It covers the remainder of milestone M42: the
 procedures, package fields and per-game prerequisites that do not run yet.
@@ -984,7 +984,7 @@ kept for the format.
 |---|---|---|---|---|
 | 1 | Sandbox scores every nearby object (eat, sleep, furniture, idle markers, dialogue), with type weights that drop to zero after use and recover ([GECK: Sandbox Package](https://geck.uesp.net/wiki/Sandbox_Package)) | The nearest free sit marker (`pick_nearest_seat`) | — | Cells look less varied. Decision Q6, AIP-NG-007 |
 | 2 | The GECK estimates a ten-second reevaluation interval ([GECK: How Are Packages Evaluated](https://geck.uesp.net/wiki/How_Are_Packages_Evaluated)) | Once per in-game minute, and on `EvaluatePackage` (`ambient_ai_package_system`) | — | At the default Timescale of 30 a game minute is two real seconds. Faster reevaluation is an accepted deviation under AIP-NG-003. [GECK: List of Global Variables](https://geck.uesp.net/wiki/List_of_Global_Variables) |
-| 3 | Legacy evaluation of a condition outside ByroRedux's catalog is **Phase 0: verify** when required for parity. Observe the specific function in an original-game fixture with both true and false inputs. | Lists with an uncatalogued function pass (fail-open), except for procedures that take control of the actor (#5376 rule) | — | An unevaluated condition can let a package win. AIP-DX-001 exposes the modelled status. |
+| 3 | [Fallout 3 observation](../smoke-tests/fo3-package-condition.md) (#8185). Crimson's Accompany package tests `GetInCellParam(PFallsEulogysPad, EulogyJonesRef) == 0`. It ran with Eulogy outside the pad (0) and stopped inside (1). | Unmodelled terms pass during selection. A readable group can still rule out a package (`evaluate_unless_refuted`). Procedures that take control of the actor require a fully modelled pass (#5376). | — | An unevaluated condition can let a package win. AIP-DX-001 exposes the modelled status. |
 | 4 | Accompany paths to the target's destination ([GECK: Accompany Package](https://geck.uesp.net/wiki/Accompany_Package)) | Follow's trailing runtime | — | The looser formation is not reproduced. §3.1 class A |
 | 5 | Volley size and pause are random in [min, max] (GECK: Use Weapon Package) | The midpoint (AIP-UW-005) | — | Volleys are identical every time; tests and saves are deterministic |
 | 6 | Eat consumes food ([GECK: Eat Package](https://geck.uesp.net/wiki/Eat_Package)) | Walk and sit only | — | Food stocks never deplete. AIP-NG-008 |
@@ -1139,7 +1139,7 @@ that predate revision 18 and cover later ones by their catch-all item.
 | The radius of Continue if PC near | AIP-FLG-003 | closed 2026-12-07: the player's cell (`IsContinuingPackagePCNear`) |
 | FO4 / Starfield authored leaf names | §3.2 | walked 2026-12-07; open: check in the census code and verify the AIP-DX-004 runtime report against the inventory |
 | Original Skyrim fresh-start weekday by edition | AIP-SCHED-004, Q2 | Record weekday and master HEDR on LE, SE and AE with no previously loaded save. |
-| Original evaluation of a condition outside ByroRedux's catalog, when parity depends on it | §6 row 3 | Exercise the specific condition in the original game with true and false inputs. |
+| Original evaluation of a condition outside ByroRedux's catalog, when parity depends on it | §6 row 3 | Closed for [FO3 function 230](../smoke-tests/fo3-package-condition.md) on 2027-01-01 (#8185). For other parity questions, exercise the specific function with true and false inputs in the original game. |
 | Starfield `MT` subgraph entries and their graphs | AIP-WALK-001 | closed 2026-11-09 (§9, "Measured, found in Phase 5") |
 | Every census count in §3 and §5 | AIP-DX-003 | checked-in code where it exists; otherwise the count stays a **Phase 0: confirm** figure |
 
@@ -1395,3 +1395,4 @@ option.
 | 19 | 2026-12-07 | Phase 0 verify items answered from the editor wikis and plugin data: legacy marker refs by their `IDLE` clips (AIP-SEAT-002 now bars 19, 20 and 22 from Sit, and the importer does so; `idle-marker-census.py` checked in), creature seating (§6 row 9), Continue if PC near is the player's cell (AIP-FLG-003, §6 row 16 withdrawn), a zero duration on Oblivion's Travel, Follow and Accompany (AIP-SCHED-003), the in-cell door key rule (AIP-DOOR-003, -005), and the FO4 / Starfield leaf names (§3.2) | claude: revise |
 | 20 | 2026-12-14 | AIP-UW-006 built, so Phase 1's last unshipped requirement lands: `npc_spawn::load_sneak_reload_clips` resolves one crouched reload clip per FO3/FNV weapon animation class at cell load into `SneakReloadClips`, and `use_weapon_system` holds it through each `PKW3` pause; the per-class pick the sources never gave is a recorded engine choice (§6 row 18), the Phase 0 verify row is closed by that decision, and §7.2 gains its fixture gate; Phase 1 then closed on code, its live exit gates carried by #8053 | claude: revise |
 | 21 | 2026-12-28 | Phase 1 exit gates run (#8053): §7.2 gains the result and why Crouch To Reload has no live leg; no requirement changed | — |
+| 22 | 2027-01-01 | Verified FO3 `GetInCellParam` and Crimson's package choice in the original game (#8185). Clarified the scope of fail-open evaluation in §6 row 3. | — |
