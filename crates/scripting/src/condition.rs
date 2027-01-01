@@ -22,7 +22,7 @@
 //! ## Function catalog status
 //!
 //! Bethesda ships ~300 condition functions across the four-game
-//! lineage. This catalog ships **125 functions** at their canonical CTDA
+//! lineage. This catalog ships **126 functions** at their canonical CTDA
 //! function indices, verified against TES5Edit `wbDefinitions*.pas`
 //! (the same value `parse_ctda` reads from CTDA bytes 8–11; FO3 == FNV
 //! for every shared function):
@@ -32,6 +32,7 @@
 //! | 1     | GetDistance            | `GlobalTransform`           |
 //! | 14    | GetActorValue          | `ActorValues[param_1]`      |
 //! | 46    | GetDead                | `Dead` marker               |
+//! | 53    | GetScriptVariable      | Reference's object-script local by slot (FO3 / FNV / Oblivion) |
 //! | 56    | GetQuestRunning        | `QuestStageState[param_1]`  |
 //! | 58    | GetStage               | `QuestStageState[param_1]`  |
 //! | 79    | GetQuestVariable       | `ObScriptQuestLocals[param_1][param_2]` (FO3 / FNV / Oblivion) |

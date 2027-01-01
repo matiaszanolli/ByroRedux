@@ -46,9 +46,10 @@ fn evaluate_condition_with_skill_increases(
 
     // Run the function — returns the f32 the comparator works against.
     let function = function_of(world, condition.function_index);
-    if function == ConditionFunction::GetQuestVariable && !uses_obscript_quest_variables(world) {
-        // Index 79 is another function (or a string-named variable) outside the
-        // pre-Papyrus games: pass it, as every uncatalogued function does.
+    if matches!(function, ConditionFunction::GetScriptVariable | ConditionFunction::GetQuestVariable)
+        && !uses_obscript_quest_variables(world)
+    {
+        // Only the pre-Papyrus games use these numeric ObScript slots.
         return true;
     }
     if index_is_foreign_in_loaded_game(world, condition.function_index) {
@@ -63,6 +64,10 @@ fn evaluate_condition_with_skill_increases(
         .filter(|_| function == ConditionFunction::GetDistance && condition.param_1 == 0);
     let function_result = if let Some(distance) = camera_distance {
         distance
+    } else if function == ConditionFunction::GetScriptVariable {
+        // An absent reference or slot cannot satisfy a comparison, even == 0.
+        let Some(value) = get_script_variable(condition, world) else { return false };
+        value
     } else if function.reads_context() {
         let subject = match (condition.run_on, ctx.location_subject) {
             (RunOn::Subject, Some(location)) => LocationSubject::Location(location),
@@ -118,9 +123,14 @@ pub fn uses_obscript_quest_variables(world: &World) -> bool {
         .is_some_and(|game| matches!(game.0, GameKind::Oblivion | GameKind::Fallout3NV))
 }
 
+fn get_script_variable(condition: &Condition, world: &World) -> Option<f32> {
+    let slot = u16::try_from(condition.param_2).ok()?;
+    crate::obscript_objects::ObjectLocal::resolve(world, condition.param_1, slot)?.read(world)
+}
+
 /// Whether the evaluator can really evaluate `condition` in this world: its
 /// function is catalogued, an index that is a different function in another
-/// game (79, and the [`index_is_foreign_in`] set) is catalogued for the loaded
+/// game (53, 79, and the [`index_is_foreign_in`] set) is catalogued for the loaded
 /// one, and an authored `GetActorValue` index translates to a loaded AVIF (#5989). The fail-closed gates (dialogue
 /// quest gates, Story Manager nodes, perk entries, intrusive packages) decline a
 /// condition for which this is `false`.
@@ -130,6 +140,7 @@ pub fn is_modeled(world: &World, condition: &Condition) -> bool {
     }
     match function_of(world, condition.function_index) {
         ConditionFunction::Unknown(_) => false,
+        ConditionFunction::GetScriptVariable => uses_obscript_quest_variables(world) && get_script_variable(condition, world).is_some(),
         ConditionFunction::GetQuestVariable => uses_obscript_quest_variables(world),
         // Fallout 4, Skyrim and Oblivion read the actor's active effects themselves; FO3 / FNV answer through the getter below.
         ConditionFunction::HasMagicEffect if native_has_magic_effect(world) => true,
@@ -634,6 +645,7 @@ pub fn evaluate_function(
         }
         ConditionFunction::GetPlayerTeammate => actor::get_player_teammate(entity, world),
         ConditionFunction::GetDead => actor::get_dead(entity, world),
+        ConditionFunction::GetScriptVariable => get_script_variable(condition, world).unwrap_or(0.0),
         ConditionFunction::GetQuestVariable => global::get_quest_variable(condition, world),
         ConditionFunction::GetStage => global::get_stage(condition, world),
         ConditionFunction::GetStageDone => global::get_stage_done(condition, world),

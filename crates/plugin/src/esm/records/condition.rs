@@ -544,6 +544,7 @@ pub fn param1_is_form_id(function_index: u32) -> bool {
         function_index,
         1   // GetDistance    — target FormID
         | 14  // GetActorValue — AVIF FormID
+        | 53  // GetScriptVariable — reference FormID, literal local slot
         | 56  // GetQuestRunning — quest FormID
         | 58  // GetStage      — quest FormID
         | 79  // GetQuestVariable — quest FormID (param_2 = variable slot, a literal; FO3/FNV/Oblivion)
@@ -1220,6 +1221,19 @@ mod tests {
 
         assert_eq!(cond.param_1, 0x0200_0001, "SCEN FormID remapped");
         assert_eq!(cond.param_2, 21, "action index remains a literal");
+    }
+
+    #[test]
+    fn remap_script_variable_reference_but_keep_the_local_slot() {
+        let mut cond = Condition {
+            function_index: 53,
+            param_1: 0x010E_2FB8,
+            param_2: 3,
+            ..Default::default()
+        };
+        remap_condition_form_ids(&mut cond, &Some(FormIdRemap::regular(2, vec![1])));
+        assert_eq!(cond.param_1, 0x020E_2FB8);
+        assert_eq!(cond.param_2, 3);
     }
 
     #[test]

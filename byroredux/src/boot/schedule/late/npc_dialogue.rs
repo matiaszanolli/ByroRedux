@@ -226,6 +226,9 @@ pub(super) fn register_npc_dialogue_systems(scheduler: &mut Scheduler) {
             // M47.2 — a spoken line's SetLinkedRef / GetLinkedRef.
             .reads_resource::<byroredux_scripting::LinkedRefOverrides>()
             .writes_resource::<byroredux_scripting::LinkedRefOverrides>()
+            // M47.3 — GetScriptVariable resolves the local's name before reading ScriptVariables.
+            .reads::<byroredux_scripting::obscript_objects::ObScriptInstance>()
+            .reads_resource::<byroredux_scripting::obscript_objects::ObScriptObjectTable>()
             // M47.3 — a package or topic condition's GetQuestVariable.
             .reads_resource::<byroredux_scripting::obscript_quests::ObScriptQuestLocals>()
             // M47.2 — a spoken line's SetCrimeFaction / GetCrimeFaction (#6701:

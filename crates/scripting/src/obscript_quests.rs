@@ -1060,28 +1060,17 @@ impl ObScriptCommandHost<'_> {
                 None => locals.get(form, ordinal),
             });
         }
-        let entity = resolve_entity_by_global_form_id(self.world, form)?;
-        let script_id = self.world.get::<crate::obscript_objects::ObScriptInstance>(entity)?.script;
-        if form == self.owner && script_id == self.script.form_id {
+        let local = crate::obscript_objects::ObjectLocal::resolve(self.world, form, ordinal)?;
+        if form == self.owner && local.script == self.script.form_id {
             return None;
         }
-        let name = {
-            let table = self.world.try_resource::<crate::obscript_objects::ObScriptObjectTable>()?;
-            let record = &table.scripts.get(&script_id)?.record;
-            record.locals.iter().find(|local| local.index == u32::from(ordinal))?.name.clone()
-        };
         match write {
             Some(value) => {
                 let mut variables = self.world.query_mut::<crate::vm_state::ScriptVariables>()?;
-                variables.get_mut(entity)?.set_by_name(&name, value);
+                variables.get_mut(local.entity)?.set(local.key, value);
                 Some(value)
             }
-            None => Some(
-                self.world
-                    .get::<crate::vm_state::ScriptVariables>(entity)?
-                    .get(byroredux_plugin::esm::records::condition::ConditionStringId::from_text(&name))
-                    .unwrap_or(0.0),
-            ),
+            None => local.read(self.world),
         }
     }
 

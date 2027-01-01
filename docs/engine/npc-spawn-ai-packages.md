@@ -150,22 +150,20 @@ The package scan (`scan_with_flags` in `npc_spawn/package_flags.rs`, the
 one selector since #7699 removed `PackRecord::active_package`) picks the
 **first** package in priority order whose `PSDT` schedule covers a given
 hour (no `PSDT` = always eligible) **and whose `CTDA` conditions pass** —
-that's the selection logic as of M42.2, plus the three `PKDT` flags. Package conditions *are* now evaluated
-(they were not before 2026-07-15): `parse_pack` captures the flat CTDA
-list onto `PackRecord.conditions`, and the selector takes a
-caller-supplied `condition_met` predicate that the spawn site fills
-with the M47.1 evaluator (`byroredux_scripting::condition::evaluate`).
-The predicate lives at the caller because `scripting` depends on
-`plugin`, not the reverse — the plugin crate carries the conditions but
-can't reach the evaluator. **Fail-open on unimplemented functions:**
-the M47.1 catalog covers 125 of Bethesda's ~300 condition functions, so
-if any condition in a package's list references an out-of-catalog
-function, `package_conditions_pass` (`npc_spawn/ai_package.rs`) treats the whole
-list as passing rather than let an unevaluable `Func == 1` silently
-resolve to `0.0 == 1` (false) and drop a package the engine can't
-reason about. Only lists whose every function is implemented gate for
-real — honoring the common `GetIsID` / `GetActorValue` /
-`GetFactionRank` / `GetStage` cases without regressing the rest.
+that's the selection logic as of M42.2, plus the three `PKDT` flags. `parse_pack` stores the flat CTDA list in
+`PackRecord.conditions`. The spawn site supplies the selector's
+`condition_met` predicate because the scripting crate depends on the
+plugin crate and the plugin crate cannot call the evaluator.
+
+Coverage is partial even though the M47.1 catalog covers 126 of Bethesda's
+~300 condition functions. `package_conditions_pass` uses `evaluate_unless_refuted`
+so a readable condition group can still rule out a package when another
+group is unknown. Weapon use also requires every condition to be modelled.
+
+For example, `HVInitiateTargetPractice` checks `GetScriptVariable(000E2FB8, 3) == 0`
+in Fallout New Vegas. Slot 3 is `BeingUsed` on the placed trigger's object
+script. A declared local starts at zero. If the reference, script or slot
+is unavailable, the check stays unmodelled and cannot authorize weapon use.
 
 Fallout 4's Encounter Manager sleep package (`EMSystemLinkToSleepPackage`, `00066513`) shows the cost of the
 fail-open. Its conditions are `HasLinkedRef(0x66510) == 1`, `HasLinkedRef(0x2C967) == 0` and

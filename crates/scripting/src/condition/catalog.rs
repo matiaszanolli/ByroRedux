@@ -51,6 +51,10 @@ pub enum ConditionFunction {
     /// sparse `Dead` lifecycle marker, otherwise 0.0. FO3 / FNV / Skyrim
     /// function index **46**.
     GetDead,
+    /// `GetScriptVariable(reference, variable)` (Oblivion / FO3 / FNV index **53**).
+    /// The placed reference's object script maps the 1-based SLSD slot to a
+    /// name in its saved ScriptVariables. An unwritten local starts at zero.
+    GetScriptVariable,
     /// `GetStage(quest_form_id) → f32`. Looks up the current stage
     /// for `param_1` quest in the `QuestStageState` resource.
     /// FO3 / FNV / Skyrim index 58.
@@ -605,6 +609,7 @@ struct Row {
 /// is unique.
 const ROWS: &[Row] = &[
     Row { func: ConditionFunction::GetDistance, indices: &[1], name: "GetDistance", first_param_form_id: true, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
+    Row { func: ConditionFunction::GetScriptVariable, indices: &[53], name: "GetScriptVariable", first_param_form_id: true, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetQuestVariable, indices: &[79], name: "GetQuestVariable", first_param_form_id: true, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetActorValue, indices: &[14], name: "GetActorValue", first_param_form_id: true, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetDead, indices: &[46], name: "GetDead", first_param_form_id: false, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
@@ -816,8 +821,8 @@ const OBLIVION_DIALECT: &[(u32, ConditionFunction)] = &[
 /// | 427 | `GetIsVoiceType` (FO3/FNV) | Skyrim, FO4: a different function (theirs is 426) |
 /// | 431 | `GetHealthPercentage` (FO3/FNV) | Starfield: `GetActiveBoostDuration` |
 ///
-/// Index 79 (`GetQuestVariable`) is the opposite shape — valid only on the
-/// pre-Papyrus games — and keeps its own check in the evaluator. A game not
+/// The numeric variable slots (53 and 79) are valid only on the
+/// pre-Papyrus games and have their own check in the evaluator. A game not
 /// named in a row is left as it was: for every row but 131 and 431 no
 /// FO76 or Starfield definition has been read, so nothing claims the index is
 /// foreign there.
@@ -955,8 +960,9 @@ impl ConditionFunction {
     /// declined count: re-run the `--ignored` legs of
     /// `crates/scripting/tests/condition_catalog_real_data.rs` with the change and
     /// re-pin them (the FO3 leg drifted silently three times, #7879).
-    pub const CATALOG: [ConditionFunction; 125] = [
+    pub const CATALOG: [ConditionFunction; 126] = [
         Self::GetDistance,
+        Self::GetScriptVariable,
         Self::GetQuestVariable,
         Self::GetActorValue,
         Self::GetDead,
@@ -1278,6 +1284,7 @@ mod tests {
                 ConditionFunction::GetDistance |
                 ConditionFunction::GetDead |
                 ConditionFunction::GetStage |
+                ConditionFunction::GetScriptVariable |
                 ConditionFunction::GetQuestVariable |
                 ConditionFunction::GetStageDone |
                 ConditionFunction::GetInCell |

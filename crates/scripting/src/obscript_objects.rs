@@ -117,6 +117,32 @@ pub struct ObScriptInstance {
     pub script: u32,
 }
 
+/// A remote ObScript operand names a slot, while the saved component is keyed
+/// by name. Both CTDA 53 and the VM must use the referenced instance's SCPT.
+pub(crate) struct ObjectLocal {
+    pub entity: EntityId,
+    pub script: u32,
+    pub key: ConditionStringId,
+}
+
+impl ObjectLocal {
+    pub fn resolve(world: &World, form: u32, slot: u16) -> Option<Self> {
+        if form == 0 || slot == 0 {
+            return None;
+        }
+        let entity = crate::condition::resolve_entity_by_global_form_id(world, form)?;
+        let script = world.get::<ObScriptInstance>(entity)?.script;
+        let table = world.try_resource::<ObScriptObjectTable>()?;
+        let record = &table.scripts.get(&script)?.record;
+        let local = record.locals.iter().find(|local| local.index == u32::from(slot))?;
+        Some(Self { entity, script, key: ConditionStringId::from_text(&local.name) })
+    }
+
+    pub fn read(&self, world: &World) -> Option<f32> {
+        Some(world.get::<ScriptVariables>(self.entity)?.get(self.key).unwrap_or(0.0))
+    }
+}
+
 /// Whether the object script `entity` runs has a trigger block (`OnTrigger`, `OnTriggerEnter` or
 /// `OnTriggerLeave`): the references that need a [`crate::TriggerVolume`] to fire. `false` for an
 /// entity with no object script.
@@ -1645,6 +1671,52 @@ mod tests {
         let mut own = ObScriptCommandHost::new(&world, REF, Some(target), 0.0, &running);
         own.call(CMD_GET_REMOTE_VARIABLE, &[target_ref, counter_slot], None);
         assert_eq!(own.declined.get(), 1);
+    }
+
+    #[test]
+    fn get_script_variable_uses_the_named_references_local_even_for_a_different_subject() {
+        use crate::condition::{evaluate_condition, evaluate_script_getter, is_modeled, ConditionContext};
+        use byroredux_plugin::esm::reader::GameKind;
+        use byroredux_plugin::esm::records::condition::{Condition, ConditionValue};
+
+        let mut record = script(&[BLOCK_GAME_MODE]);
+        record.locals.push(ScriptLocalVar { index: 3, var_type: 2, name: "BeingUsed".into() });
+        let (mut world, trigger, subject) = world_with_activator(record);
+        let ctx = ConditionContext::for_subject(subject);
+        let mut gate = Condition { function_index: 53, param_1: REF, param_2: 3, ..Default::default() };
+        world.insert_resource(crate::ScriptGame(GameKind::Fallout3NV));
+        assert!(evaluate_condition(&gate, &world, &ctx), "declared but unwritten local starts at zero");
+        world.query_mut::<ScriptVariables>().unwrap().get_mut(trigger).unwrap().set_by_name("BeingUsed", 12.5);
+        assert!(!evaluate_condition(&gate, &world, &ctx));
+        gate.comparand = ConditionValue::Literal(12.5);
+        for game in [GameKind::Fallout3NV, GameKind::Oblivion] {
+            world.insert_resource(crate::ScriptGame(game));
+            assert_eq!(evaluate_script_getter(&world, 53, REF, 3, None), Some(12.5));
+            assert!(evaluate_condition(&gate, &world, &ctx));
+        }
+        for game in [GameKind::Skyrim, GameKind::Fallout4] {
+            world.insert_resource(crate::ScriptGame(game));
+            assert!(!is_modeled(&world, &gate));
+            assert_eq!(evaluate_script_getter(&world, 53, REF, 3, None), None);
+        }
+    }
+
+    #[test]
+    fn get_script_variable_cannot_match_zero_on_a_missing_reference_or_slot() {
+        use crate::condition::{evaluate_condition, evaluate_modeled, evaluate_script_getter, is_modeled, ConditionContext};
+        use byroredux_plugin::esm::reader::GameKind;
+        use byroredux_plugin::esm::records::condition::Condition;
+
+        let (mut world, _, subject) = world_with_activator(script(&[BLOCK_GAME_MODE]));
+        world.insert_resource(crate::ScriptGame(GameKind::Fallout3NV));
+        let ctx = ConditionContext::for_subject(subject);
+        for (form, slot) in [(0, 1), (0xdead, 1), (ACTIVATOR, 1), (REF, 0), (REF, 3), (REF, 0x10001)] {
+            let gate = Condition { function_index: 53, param_1: form, param_2: slot, ..Default::default() };
+            assert!(!is_modeled(&world, &gate));
+            assert_eq!(evaluate_script_getter(&world, 53, form, slot, Some(subject)), None);
+            assert!(!evaluate_condition(&gate, &world, &ctx));
+            assert!(!evaluate_modeled(&vec![gate], &world, &ctx));
+        }
     }
 
     /// `Say` makes the actor speak one line of the topic and answers how long it takes; when

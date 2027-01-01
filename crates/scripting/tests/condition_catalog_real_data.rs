@@ -77,6 +77,7 @@ fn fnv_dialogue_declined_by_unmodeled_conditions() {
     // declined: all their authored conditions carry a zero target the bodies cannot read.
     // b73899734 (Refs #6657) bridged three more (GetSleeping 49, GetUnconscious 242,
     // GetIsCreatureType 438): 613 -> 609 (#7357). #8139 catalogued IsWeaponInList (399): 609 -> 605.
+    // #8130 needs a loaded reference for GetScriptVariable. This census spawns none.
     assert_eq!(declined_infos, 605, "declined FNV INFOs moved");
     // Four quests were declined whole by IsChild (GenericAdultCombat, GenericKids),
     // IsInList (Followers) and GetTalkedToPC (DialogueCrimeKarma) until #6460.
@@ -88,6 +89,42 @@ fn fnv_dialogue_declined_by_unmodeled_conditions() {
     // b73899734's three: 69 -> 68, #7357).
     assert_eq!(targets.len(), 772, "conditioned FNV objective targets moved");
     assert_eq!(declined_targets, 68, "declined FNV objective targets moved");
+}
+
+#[test]
+#[ignore = "needs FalloutNV.esm on disk"]
+fn fnv_target_practice_checks_the_triggers_being_used_local() {
+    use byroredux_core::ecs::components::FormIdComponent;
+    use byroredux_core::form_id::{FormIdPair, FormIdPool, LocalFormId, PluginId};
+    use byroredux_scripting::condition::{evaluate_condition, ConditionContext};
+    use byroredux_scripting::obscript_objects::{attach_object_script, install_object_scripts};
+    use byroredux_scripting::ScriptVariables;
+
+    let Some(index) = fnv_index() else {
+        common::require_or_skip("FalloutNV.esm", &"fnv_index()");
+        return;
+    };
+    let conditions = &index.packages[&0x000D_76E3].conditions; // HVInitiateTargetPractice
+    let gate = conditions.iter().find(|c| c.function_index == 53).unwrap();
+    assert_eq!((gate.param_1, gate.param_2), (0x000E_2FB8, 3));
+    let (_, placed) = index.cells.locate_refr(gate.param_1).unwrap();
+    let script_id = index.activators[&placed.base_form_id].script_form_id;
+    let mut world = World::new();
+    byroredux_scripting::register(&mut world);
+    world.insert_resource(byroredux_scripting::ScriptGame(GameKind::Fallout3NV));
+    install_object_scripts(&mut world, &index.scripts);
+    let mut pool = FormIdPool::new();
+    let id = pool.intern(FormIdPair { plugin: PluginId::from_filename("FalloutNV.esm"), local: LocalFormId(gate.param_1) });
+    world.insert_resource(pool);
+    let trigger = world.spawn();
+    world.insert(trigger, FormIdComponent(id));
+    assert!(attach_object_script(&mut world, trigger, script_id));
+    assert!(conditions.iter().all(|c| is_modeled(&world, c)));
+    // The other condition rolls GetRandomPercent. Check the variable gate independently.
+    let ctx = ConditionContext::for_subject(world.spawn());
+    assert!(evaluate_condition(gate, &world, &ctx));
+    world.query_mut::<ScriptVariables>().unwrap().get_mut(trigger).unwrap().set_by_name("BeingUsed", 1.0);
+    assert!(!evaluate_condition(gate, &world, &ctx));
 }
 
 fn fo3_index() -> Option<EsmIndex> {
