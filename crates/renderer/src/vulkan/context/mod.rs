@@ -1718,7 +1718,7 @@ mod depth_capture;
 mod linear_capture;
 pub use linear_capture::{
     read_linear_exr_layers, write_linear_exr, write_linear_exr_layers, LinearCaptureReport,
-    LinearCaptureTap, LinearCaptureTarget,
+    LinearCaptureTap, LinearCaptureTarget, LinearExrLayer,
 };
 mod dispatch_skin_and_cluster;
 mod geometry_pass;

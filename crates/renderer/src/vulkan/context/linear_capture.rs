@@ -87,7 +87,7 @@ pub(super) struct LinearCaptureJob {
     sum: Vec<f64>,
     denoiser_layers: Option<Vec<LinearExrLayer>>,
     target: Option<LinearCaptureTarget>,
-    r0_valid: Vec<u8>,
+    r0_background: Vec<u8>,
     metadata: Vec<(String, String)>,
     nonfinite: u64,
 }
@@ -193,7 +193,7 @@ impl VulkanContext {
             sum: Vec::new(),
             denoiser_layers: None,
             target,
-            r0_valid: Vec::new(),
+            r0_background: Vec::new(),
             metadata,
             nonfinite: 0,
         });
@@ -260,15 +260,17 @@ impl VulkanContext {
                 }
                 Some(slice) if job.tap == LinearCaptureTap::R0Target => {
                     match decode_r0_target_capture(&slice[..expected], extent) {
-                        Ok((rgb, mask, nonfinite)) => {
+                        Ok((rgb, background, nonfinite)) => {
                             if job.sum.is_empty() {
                                 job.sum = vec![0.0; rgb.len()];
-                                job.r0_valid = mask;
+                                job.r0_background = background;
                             } else {
                                 debug_assert_eq!(job.sum.len(), rgb.len());
-                                debug_assert_eq!(job.r0_valid.len(), mask.len());
-                                for (valid, frame_valid) in job.r0_valid.iter_mut().zip(mask) {
-                                    *valid &= frame_valid;
+                                debug_assert_eq!(job.r0_background.len(), background.len());
+                                for (background, frame_background) in
+                                    job.r0_background.iter_mut().zip(background)
+                                {
+                                    *background &= frame_background;
                                 }
                             }
                             for (sum, value) in job.sum.iter_mut().zip(rgb) {
@@ -1015,7 +1017,7 @@ fn decode_denoiser_capture(
     const OUTPUT: usize = 44;
     let mut nonfinite = 0u64;
     let mut history_age_sum = 0.0f64;
-    let mut layers = Vec::with_capacity(9);
+    let mut layers = Vec::with_capacity(10);
 
     let mut color = Vec::with_capacity(pixels * 3);
     let mut variance = Vec::with_capacity(pixels * 3);
@@ -1025,6 +1027,7 @@ fn decode_denoiser_capture(
     let mut albedo = Vec::with_capacity(pixels * 3);
     let mut motion = Vec::with_capacity(pixels * 3);
     let mut meshid = Vec::with_capacity(pixels * 3);
+    let mut alpha_blend = Vec::with_capacity(pixels * 3);
     let mut output = Vec::with_capacity(pixels * 3);
 
     for pixel in 0..pixels {
@@ -1072,6 +1075,8 @@ fn decode_denoiser_capture(
                 .unwrap(),
         );
         meshid.extend([id as f32; 3]);
+        let alpha_blend_value = if id & 0x8000_0000 != 0 { 1.0 } else { 0.0 };
+        alpha_blend.extend([alpha_blend_value; 3]);
         for channel in 0..3 {
             output.push(sample(read_f16(bytes, base + OUTPUT + channel * 2)));
         }
@@ -1086,6 +1091,7 @@ fn decode_denoiser_capture(
         ("albedo", albedo),
         ("motion", motion),
         ("meshid", meshid),
+        ("alpha_blend", alpha_blend),
         ("output", output),
     ] {
         layers.push(LinearExrLayer::new(name, rgb));
@@ -1127,9 +1133,9 @@ fn decode_ufloat(bits: u32, mantissa_bits: u32) -> f32 {
     }
 }
 
-/// Decode one raw-indirect/depth/mesh-ID R0 frame. R0 includes zero-clear
-/// background and opaque lit pixels, while high-bit alpha surfaces and
-/// no-hit early returns are excluded by the mask.
+/// Decode one raw-indirect/depth/mesh-ID R0 frame. The background layer is
+/// kept separately so the paired material-eligibility capture can add only
+/// primary surfaces that satisfy the RCG-VAL-002 predicate.
 fn decode_r0_target_capture(
     bytes: &[u8],
     extent: vk::Extent2D,
@@ -1143,7 +1149,7 @@ fn decode_r0_target_capture(
         ));
     }
     let mut rgb = Vec::with_capacity(pixels * 3);
-    let mut mask = Vec::with_capacity(pixels);
+    let mut background = Vec::with_capacity(pixels);
     let mut nonfinite = 0u64;
     for pixel in 0..pixels {
         let base = pixel * R0_CAPTURE_BYTES_PER_PIXEL;
@@ -1164,10 +1170,26 @@ fn decode_r0_target_capture(
         let depth = f32::from_le_bytes(bytes[base + 4..base + 8].try_into().unwrap());
         let mesh_id = u32::from_le_bytes(bytes[base + 8..base + 12].try_into().unwrap());
         let clear_background = mesh_id == 0 && depth.is_finite() && depth.abs() <= f32::EPSILON;
-        let opaque_lit_surface = mesh_id != 0 && mesh_id & 0x8000_0000 == 0;
-        mask.push(u8::from(clear_background || opaque_lit_surface));
+        background.push(u8::from(clear_background));
     }
-    Ok((rgb, mask, nonfinite))
+    Ok((rgb, background, nonfinite))
+}
+
+fn exclude_alpha_blended_surfaces(r0_valid: &mut [u8], alpha_blend: &[f32]) -> Result<(), String> {
+    if alpha_blend.len() != r0_valid.len() * 3 {
+        return Err(format!(
+            "alpha-blend feature has {} floats for {} R0 mask pixels",
+            alpha_blend.len(),
+            r0_valid.len()
+        ));
+    }
+    for (valid, alpha_blend) in r0_valid.iter_mut().zip(alpha_blend.chunks_exact(3)) {
+        let value = alpha_blend[0];
+        if !value.is_finite() || value >= 0.5 || value < 0.0 {
+            *valid = 0;
+        }
+    }
+    Ok(())
 }
 
 fn finish_linear_capture(
@@ -1184,21 +1206,21 @@ fn finish_linear_capture(
         let rgb: Vec<f32> = job.sum.iter().map(|value| (value * scale) as f32).collect();
         metadata.push(("target_tier".to_owned(), "R0".to_owned()));
         metadata.push(("target_frames".to_owned(), job.frames_read.to_string()));
-        let mask = job
-            .r0_valid
+        let background = job
+            .r0_background
             .iter()
-            .flat_map(|&valid| {
-                let value = if valid != 0 { 1.0 } else { 0.0 };
+            .flat_map(|&background| {
+                let value = if background != 0 { 1.0 } else { 0.0 };
                 [value, value, value]
             })
             .collect();
         let layers = [
             LinearExrLayer::new("target", rgb),
-            LinearExrLayer::new("r0_valid", mask),
+            LinearExrLayer::new("r0_background", background),
         ];
         write_linear_exr_layers(&job.path, extent.width, extent.height, &layers, &metadata)?;
     } else if let Some(mut layers) = job.denoiser_layers {
-        let target = job
+        let mut target = job
             .target
             .ok_or_else(|| "denoiser capture is missing its R0 target".to_owned())?;
         validate_paired_capture_metadata(&metadata, &target.metadata)?;
@@ -1215,6 +1237,11 @@ fn finish_linear_capture(
         if target.target_tier != "R0" || target.target_frames == 0 {
             return Err("denoiser quality target must be a positive-frame R0 average".to_owned());
         }
+        let alpha_blend = layers
+            .iter()
+            .find(|layer| layer.name == "alpha_blend")
+            .ok_or_else(|| "denoiser capture has no 'alpha_blend' feature layer".to_owned())?;
+        exclude_alpha_blended_surfaces(&mut target.r0_valid, &alpha_blend.rgb)?;
         metadata.push(("target_tier".to_owned(), target.target_tier));
         metadata.push(("target_frames".to_owned(), target.target_frames.to_string()));
         let mask = target
@@ -1602,9 +1629,29 @@ mod tests {
         assert_eq!(layer("depth").rgb, [4.0; 3]);
         assert_eq!(layer("motion").rgb, [0.125, -0.25, 0.0]);
         assert_eq!(layer("meshid").rgb, [17.0; 3]);
+        assert_eq!(layer("alpha_blend").rgb, [0.0; 3]);
         assert_eq!(layer("output").rgb, [8.0, 9.0, 10.0]);
         assert_eq!(nonfinite, 0);
         assert_eq!(age_mean, 255.0);
+    }
+
+    #[test]
+    fn denoiser_decoder_exports_alpha_blend_bit_without_float_id_rounding() {
+        let mut bytes = vec![0u8; DENOISER_CAPTURE_BYTES_PER_PIXEL];
+        bytes[40..44].copy_from_slice(&0x8000_0001u32.to_le_bytes());
+        let (layers, _, _) = decode_denoiser_capture(
+            &bytes,
+            vk::Extent2D {
+                width: 1,
+                height: 1,
+            },
+        )
+        .unwrap();
+        let alpha_blend = layers
+            .iter()
+            .find(|layer| layer.name == "alpha_blend")
+            .unwrap();
+        assert_eq!(alpha_blend.rgb, [1.0; 3]);
     }
 
     #[test]
@@ -1625,7 +1672,16 @@ mod tests {
         )
         .unwrap();
         assert_eq!(&rgb[..3], &[1.0, 1.0, 1.0]);
-        assert_eq!(valid, [1, 0, 1]);
+        assert_eq!(valid, [0, 0, 1]);
         assert_eq!(nonfinite, 0);
+    }
+
+    #[test]
+    fn r0_mask_excludes_alpha_blended_no_history_surfaces() {
+        let mut valid = [1, 1, 1];
+        let alpha_blend = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0, f32::NAN, 0.0, 0.0];
+        exclude_alpha_blended_surfaces(&mut valid, &alpha_blend).unwrap();
+        assert_eq!(valid, [1, 0, 0]);
+        assert!(exclude_alpha_blended_surfaces(&mut valid, &[0.0; 2]).is_err());
     }
 }

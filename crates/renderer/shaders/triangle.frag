@@ -1385,6 +1385,12 @@ void shade_fragment() {
         if (finalAlpha < (1.0 / 255.0)) {
             discard;
         }
+        if (viewGiEligible) {
+            outColor = vec4(0.0, 0.0, 0.0, 1.0);
+            outRawIndirect = vec4(0.0);
+            outAlbedo = vec4(1.0);
+            return;
+        }
         outColor = vec4(emit, finalAlpha);
         outRawIndirect = vec4(0.0);
         // Effects contribute through HDR only. Alpha zero preserves the
@@ -1420,6 +1426,12 @@ void shade_fragment() {
     // like `MATERIAL_KIND_EFFECT_SHADER` — REN-D2-01, #2224 — so it cannot
     // cast a shadow.
     if (mat.materialKind == MATERIAL_KIND_FIRE_REFRACTION) {
+        if (viewGiEligible) {
+            outColor = vec4(0.0, 0.0, 0.0, 1.0);
+            outRawIndirect = vec4(0.0);
+            outAlbedo = vec4(1.0);
+            return;
+        }
         // Without ray queries there is no faithful source image to distort.
         // Discard preserves the already-rendered scene instead of reverting
         // to the broken normal-as-diffuse slab.
@@ -1491,6 +1503,12 @@ void shade_fragment() {
     // branch, whose kind these surfaces have; same outputs as that branch.
     if ((mat.materialFlags & MAT_FLAG_DAYLIGHT_BACKDROP) != 0u && !viewRestirRaw) {
         vec3 outdoors = exteriorSkyRadianceOr(-V, exteriorSkyTint.rgb);
+        if (viewGiEligible) {
+            outColor = vec4(0.0, 0.0, 0.0, 1.0);
+            outRawIndirect = vec4(0.0);
+            outAlbedo = vec4(1.0);
+            return;
+        }
         outColor = vec4(outdoors, 1.0);
         outRawIndirect = vec4(0.0);
         outAlbedo = vec4(outdoors, 0.0);
@@ -1524,6 +1542,12 @@ void shade_fragment() {
     // (skipped under the SOURCE_EMISSIVE vertex mode, which means the
     // per-vertex value is itself the emit and shouldn't double-multiply).
     if (mat.materialKind == MATERIAL_KIND_NO_LIGHTING) {
+        if (viewGiEligible) {
+            outColor = vec4(0.0, 0.0, 0.0, 1.0);
+            outRawIndirect = vec4(0.0);
+            outAlbedo = vec4(1.0);
+            return;
+        }
         bool vcEmissive = (mat.materialFlags & MAT_FLAG_VERTEX_COLOR_EMISSIVE) != 0u;
         vec3 emit = vcEmissive ? texColor.rgb : texColor.rgb * fragColor.rgb;
         outColor = vec4(emit, texColor.a);
@@ -4972,11 +4996,15 @@ void shade_fragment() {
     if ((mat.materialFlags & MAT_FLAG_LAMBERTIAN_REFERENCE) != 0u) {
         primaryDiffuseWeight = vec3(1.0 - metalness);
     }
-    // RCG PRD §2 — the material conditions of eligibility, with no ray-budget, fade or footprint term:
-    // `render.debug gi_eligible` draws exactly this, and coverage is measured over it (RCG-VAL-002).
+    // RCG PRD §2 — the material conditions of eligibility, with no ray-budget, fade or footprint term.
     bool giMaterialEligible = giRayEnabled
         && !isWindow && !isGlass && giEmissiveLum < 0.01
         && pathLuminance(primaryDiffuseWeight) > 1e-5;
+    // RCG-VAL-002 scores the eligible opaque surface. Alpha-blended draw
+    // coverage mixes the receiver's raw indirect and has no history, so it is
+    // excluded from this pixel mask while remaining governed by the transport
+    // predicate above.
+    bool giMaskEligible = giMaterialEligible && !alphaBlendFrag;
     bool giTransportEligible = giMaterialEligible
         && rayBudget.maxPathSegments > 0u
         && rayBudget.maxShadedHits > 0u;
@@ -5396,7 +5424,7 @@ void shade_fragment() {
         outAlbedo = vec4(1.0);
     } else if (viewGiEligible) {
         // RCG-VAL-002 — the eligible-pixel mask: white where the primary surface is GI-eligible.
-        outColor = vec4(vec3(giMaterialEligible ? 1.0 : 0.0), 1.0);
+        outColor = vec4(vec3(giMaskEligible ? 1.0 : 0.0), 1.0);
         outRawIndirect = vec4(0.0);
         outAlbedo = vec4(1.0);
     } else if (viewTracedShare) {

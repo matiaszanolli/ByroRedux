@@ -25,6 +25,9 @@
 //! composite's (post-bloom, post-reconstruction; `final` view only), the
 //! image the temporal gates measure. The default, `pre-bloom`, is the
 //! unreconstructed scene-linear image every reference gate compares.
+//! Denoiser comparisons pair the R0 target with a `gi_eligible` mask capture
+//! and clear-background pixels so scoring follows the renderer's material
+//! predicate rather than a depth or mesh-ID approximation.
 //!
 //! Like `--bench-capture-every`, this is a capture mode: the copy stalls
 //! nothing on the GPU, but the per-frame host readback is not free, so take
@@ -65,8 +68,6 @@ pub(crate) struct LinearCaptureCli {
     /// Frame on which capture mode explicitly forces a temporal history reset.
     forced_discontinuity_at: Option<u32>,
     forced_discontinuity_signaled: bool,
-    /// How many frames after the forced reset the requested capture lands.
-    frames_after_discontinuity: Option<u32>,
     /// The files this run still owes: PATH, or one per listed frame. Only a
     /// successful write removes one; what is left at exit fails the run.
     owed: Vec<PathBuf>,
@@ -91,6 +92,7 @@ impl LinearCaptureCli {
         let at = parse_string_arg(args, "--linear-capture-at");
         let tap = parse_string_arg(args, "--linear-capture-tap");
         let target_path = parse_string_arg(args, "--linear-capture-target");
+        let target_mask_path = parse_string_arg(args, "--linear-capture-target-mask");
         let target_frames = parse_string_arg(args, "--linear-capture-target-frames");
         let target_tier = parse_string_arg(args, "--linear-capture-target-tier");
         let discontinuity_at = parse_string_arg(args, "--linear-capture-discontinuity-at");
@@ -100,6 +102,7 @@ impl LinearCaptureCli {
                 || at.is_some()
                 || tap.is_some()
                 || target_path.is_some()
+                || target_mask_path.is_some()
                 || target_frames.is_some()
                 || target_tier.is_some()
                 || discontinuity_at.is_some()
@@ -196,16 +199,25 @@ impl LinearCaptureCli {
             }
             let target_path = target_path
                 .ok_or_else(|| "denoiser capture needs --linear-capture-target PATH".to_owned())?;
+            let target_mask_path = target_mask_path.ok_or_else(|| {
+                "denoiser capture needs --linear-capture-target-mask PATH from gi_eligible"
+                    .to_owned()
+            })?;
             if target_tier.as_deref().is_some_and(|tier| tier != "R0") {
                 return Err("denoiser Phase 1 captures require an R0 target".to_owned());
             }
             Some(load_r0_target(
                 &target_path,
+                &target_mask_path,
                 target_tier,
                 target_frames.as_deref(),
             )?)
         } else {
-            if target_path.is_some() || target_frames.is_some() || target_tier.is_some() {
+            if target_path.is_some()
+                || target_mask_path.is_some()
+                || target_frames.is_some()
+                || target_tier.is_some()
+            {
                 return Err(
                     "--linear-capture-target options require --linear-capture-tap denoiser"
                         .to_owned(),
@@ -247,7 +259,6 @@ impl LinearCaptureCli {
             exit_frame: bench_frames.unwrap_or(1).saturating_sub(1),
             forced_discontinuity_at,
             forced_discontinuity_signaled: false,
-            frames_after_discontinuity,
             owed: Vec::new(),
         };
         capture.owed = if capture.at.is_empty() {
@@ -435,18 +446,6 @@ impl LinearCaptureCli {
                 format!("{:.9},{:.9},{:.9}", forward[0], forward[1], forward[2]),
             ));
         }
-        if let Some(discontinuity_frame) = self.forced_discontinuity_at {
-            metadata.push((
-                "forced_discontinuity_frame".to_owned(),
-                discontinuity_frame.to_string(),
-            ));
-            metadata.push((
-                "frames_after_discontinuity".to_owned(),
-                self.frames_after_discontinuity
-                    .unwrap_or_default()
-                    .to_string(),
-            ));
-        }
         if self.tap == byroredux_renderer::vulkan::context::LinearCaptureTap::Denoiser {
             let target = self.target.clone().expect("validated denoiser target");
             ctx.request_denoiser_capture_at(path, target, metadata);
@@ -572,6 +571,7 @@ fn parse_positive_count(value: Option<&str>, flag: &str) -> Result<u32, String> 
 
 fn load_r0_target(
     target_path: &str,
+    target_mask_path: &str,
     target_tier: Option<String>,
     target_frames: Option<&str>,
 ) -> Result<LinearCaptureTarget, String> {
@@ -589,15 +589,24 @@ fn load_r0_target(
         .iter()
         .find(|layer| layer.name == "target")
         .ok_or_else(|| format!("R0 EXR {target_path} has no 'target' layer"))?;
-    let mask = layers
+    let background = layers
         .iter()
-        .find(|layer| layer.name == "r0_valid")
-        .ok_or_else(|| format!("R0 EXR {target_path} has no 'r0_valid' layer"))?;
-    let r0_valid = mask
-        .rgb
-        .chunks_exact(3)
-        .map(|pixel| u8::from(pixel[0].is_finite() && pixel[0] >= 0.5))
-        .collect();
+        .find(|layer| layer.name == "r0_background")
+        .ok_or_else(|| format!("R0 EXR {target_path} has no 'r0_background' layer"))?;
+    let (mask_width, mask_height, mask_layers, mask_metadata) =
+        byroredux_renderer::vulkan::context::read_linear_exr_layers(Path::new(target_mask_path))?;
+    if mask_width != width || mask_height != height {
+        return Err(format!(
+            "R0 eligibility mask {}x{} does not match target {}x{}",
+            mask_width, mask_height, width, height
+        ));
+    }
+    validate_paired_capture_metadata(&metadata, &mask_metadata)?;
+    let eligibility = mask_layers
+        .iter()
+        .find(|layer| layer.name == "color")
+        .ok_or_else(|| format!("R0 eligibility EXR {target_mask_path} has no 'color' layer"))?;
+    let r0_valid = compose_r0_valid(&background.rgb, &eligibility.rgb)?;
     let metadata_value = |key: &str| {
         metadata
             .iter()
@@ -620,6 +629,60 @@ fn load_r0_target(
         r0_valid,
         metadata,
     })
+}
+
+fn compose_r0_valid(background: &[f32], eligibility: &[f32]) -> Result<Vec<u8>, String> {
+    if background.len() != eligibility.len() || background.len() % 3 != 0 {
+        return Err(format!(
+            "R0 background and eligibility masks have different sample counts ({} vs {})",
+            background.len(),
+            eligibility.len()
+        ));
+    }
+    Ok(background
+        .chunks_exact(3)
+        .zip(eligibility.chunks_exact(3))
+        .map(|(background, eligibility)| {
+            let is_background = background[0].is_finite() && background[0] >= 0.5;
+            let is_eligible = eligibility[0].is_finite() && eligibility[0] >= 0.5;
+            u8::from(is_background || is_eligible)
+        })
+        .collect())
+}
+
+fn validate_paired_capture_metadata(
+    target: &[(String, String)],
+    mask: &[(String, String)],
+) -> Result<(), String> {
+    for key in [
+        "scene_identity",
+        "camera_path",
+        "camera_hold_at",
+        "camera_position",
+        "camera_forward",
+        "frame_index",
+        "forced_discontinuity_frame",
+        "frames_after_discontinuity",
+        "ray_quality_tier",
+        "upscaler",
+        "jitter_setting",
+        "render_extent",
+    ] {
+        let target_value = target
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value);
+        let mask_value = mask
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value);
+        if target_value.is_none() || target_value != mask_value {
+            return Err(format!(
+                "R0 eligibility metadata mismatch for {key}: target={target_value:?}, mask={mask_value:?}"
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn capture_metadata(args: &[String]) -> Vec<(String, String)> {
@@ -661,7 +724,19 @@ fn capture_metadata(args: &[String]) -> Vec<(String, String)> {
         ),
         (
             "camera_hold_at",
-            parse_string_arg(args, "--bench-camera-hold-at").unwrap_or_else(|| "none".to_owned()),
+            parse_string_arg(args, "--bench-camera-hold-at")
+                .or_else(|| parse_string_arg(args, "--bench-camera-freeze-at"))
+                .unwrap_or_else(|| "none".to_owned()),
+        ),
+        (
+            "forced_discontinuity_frame",
+            parse_string_arg(args, "--linear-capture-discontinuity-at")
+                .unwrap_or_else(|| "none".to_owned()),
+        ),
+        (
+            "frames_after_discontinuity",
+            parse_string_arg(args, "--linear-capture-after-discontinuity")
+                .unwrap_or_else(|| "none".to_owned()),
         ),
         (
             "ray_quality_tier",
@@ -787,6 +862,13 @@ mod tests {
             LinearCaptureCli::from_args(&args(&["--linear-capture-frames", "4"]), Some(8)).is_err()
         );
         assert!(
+            LinearCaptureCli::from_args(
+                &args(&["--linear-capture-target-mask", "mask.exr"]),
+                Some(8)
+            )
+            .is_err()
+        );
+        assert!(
             LinearCaptureCli::from_args(&args(&[]), Some(8))
                 .unwrap()
                 .is_none()
@@ -846,7 +928,6 @@ mod tests {
         .unwrap();
         assert_eq!(parsed.at, vec![11]);
         assert_eq!(parsed.forced_discontinuity_at, Some(8));
-        assert_eq!(parsed.frames_after_discontinuity, Some(3));
         assert!(
             LinearCaptureCli::from_args(
                 &args(&[
@@ -1021,6 +1102,118 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn denoiser_capture_requires_an_explicit_gi_eligibility_mask() {
+        let error = LinearCaptureCli::from_args(
+            &args(&[
+                "--linear-capture",
+                "out.exr",
+                "--linear-capture-tap",
+                "denoiser",
+                "--linear-capture-target",
+                "r0.exr",
+            ]),
+            Some(8),
+        )
+        .unwrap_err();
+        assert!(error.contains("--linear-capture-target-mask PATH from gi_eligible"));
+    }
+
+    #[test]
+    fn r0_mask_includes_clear_background_and_only_shader_marked_surfaces() {
+        let background = [1.0, 1.0, 1.0, 0.0, 0.0, 0.0, f32::NAN, 0.0, 0.0];
+        let eligibility = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0, f32::NAN, 1.0, 1.0];
+        assert_eq!(
+            compose_r0_valid(&background, &eligibility).unwrap(),
+            [1, 1, 0]
+        );
+        assert!(compose_r0_valid(&background, &eligibility[..6]).is_err());
+    }
+
+    #[test]
+    fn r0_target_loader_pairs_background_with_the_gi_eligibility_exr() {
+        let directory =
+            std::env::temp_dir().join(format!("byro-linear-target-mask-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let target_path = directory.join("target.exr");
+        let mask_path = directory.join("mask.exr");
+        let mut target_metadata = vec![
+            ("scene_identity".to_owned(), "cornell".to_owned()),
+            ("camera_path".to_owned(), "pan".to_owned()),
+            ("camera_hold_at".to_owned(), "30".to_owned()),
+            ("camera_position".to_owned(), "0,0,0".to_owned()),
+            ("camera_forward".to_owned(), "0,0,-1".to_owned()),
+            ("frame_index".to_owned(), "259".to_owned()),
+            ("forced_discontinuity_frame".to_owned(), "none".to_owned()),
+            ("frames_after_discontinuity".to_owned(), "none".to_owned()),
+            ("ray_quality_tier".to_owned(), "3".to_owned()),
+            ("upscaler".to_owned(), "taa".to_owned()),
+            ("jitter_setting".to_owned(), "zero".to_owned()),
+            ("render_extent".to_owned(), "2x1".to_owned()),
+        ];
+        target_metadata.push(("target_tier".to_owned(), "R0".to_owned()));
+        target_metadata.push(("target_frames".to_owned(), "4".to_owned()));
+        byroredux_renderer::vulkan::context::write_linear_exr_layers(
+            &target_path,
+            2,
+            1,
+            &[
+                byroredux_renderer::vulkan::context::LinearExrLayer::new("target", vec![2.0; 6]),
+                byroredux_renderer::vulkan::context::LinearExrLayer::new(
+                    "r0_background",
+                    vec![1.0, 1.0, 1.0, 0.0, 0.0, 0.0],
+                ),
+            ],
+            &target_metadata,
+        )
+        .unwrap();
+        byroredux_renderer::vulkan::context::write_linear_exr_layers(
+            &mask_path,
+            2,
+            1,
+            &[byroredux_renderer::vulkan::context::LinearExrLayer::new(
+                "color",
+                vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            )],
+            &target_metadata[..12],
+        )
+        .unwrap();
+
+        let target = load_r0_target(
+            target_path.to_str().unwrap(),
+            mask_path.to_str().unwrap(),
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(target.rgb, [2.0; 6]);
+        assert_eq!(target.r0_valid, [1, 1]);
+        assert_eq!(target.target_frames, 4);
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn paired_capture_metadata_records_stop_and_discontinuity_defaults() {
+        let metadata = capture_metadata(&args(&[
+            "--bench-camera",
+            "cut",
+            "--bench-camera-freeze-at",
+            "1024",
+            "--bench-mode",
+            "renderer-static",
+        ]));
+        let value = |name: &str| {
+            metadata
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.as_str())
+        };
+        assert_eq!(value("camera_hold_at"), Some("1024"));
+        assert_eq!(value("forced_discontinuity_frame"), Some("none"));
+        assert_eq!(value("frames_after_discontinuity"), Some("none"));
     }
 
     #[test]

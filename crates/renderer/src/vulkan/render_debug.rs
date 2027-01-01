@@ -515,7 +515,7 @@ mod tests {
     }
 
     /// RCG-VAL-002 — the eligible-pixel mask view is named, parseable, user-selectable and drawn by the
-    /// main pass from the same predicate that gates GI transport, so the mask and the gate cannot drift.
+    /// main pass from the GI material predicate, with alpha-blended coverage removed for scoring.
     #[test]
     fn the_gi_eligible_view_shares_the_gate_predicate() {
         assert_eq!("gi_eligible".parse(), Ok(RenderDebugMode::GiEligible));
@@ -526,9 +526,10 @@ mod tests {
         assert!(frag.contains("} else if (viewGiEligible) {"), "the main pass must draw the view");
         assert!(
             frag.contains("bool giMaterialEligible = giRayEnabled")
+                && frag.contains("bool giMaskEligible = giMaterialEligible && !alphaBlendFrag;")
                 && frag.contains("bool giTransportEligible = giMaterialEligible")
-                && frag.contains("outColor = vec4(vec3(giMaterialEligible ? 1.0 : 0.0), 1.0);"),
-            "the view and the gate must read one predicate"
+                && frag.contains("outColor = vec4(vec3(giMaskEligible ? 1.0 : 0.0), 1.0);"),
+            "the mask must use material eligibility and exclude blended coverage"
         );
         // The mask is the material conditions only: no budget, fade or footprint term.
         let predicate = frag.split("bool giMaterialEligible").nth(1).unwrap().split(';').next().unwrap();

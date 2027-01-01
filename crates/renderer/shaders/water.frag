@@ -760,6 +760,14 @@ void main() {
     // undefined; the alpha lane (water's blend coverage) is filled in once
     // `alpha` is resolved, next to the `outColor` write. See #3977.
     outRawIndirect = vec4(0.0);
+    if (renderDebug.x == RENDER_DEBUG_GI_ELIGIBLE) {
+        // RCG-VAL-002 scores the primary GI-eligible surface under clear
+        // background. Water's own coverage-composited signal is outside that
+        // set, so make this transparent pass an opaque black mask overlay.
+        outColor = vec4(0.0, 0.0, 0.0, 1.0);
+        outRawIndirect.a = 1.0;
+        return;
+    }
 
     // ── Setup ──
     float time = push.timing.x;

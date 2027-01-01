@@ -421,7 +421,10 @@ void main() {
     // #4979 — procedural blades implement no structured view; under any raw
     // one they recede like every other non-participant. Motion and the FSR
     // masks below stay live so temporal state is unaffected.
-    if (renderDebugSurfaceRecedes(renderDebug.x)) {
+    if (renderDebug.x == RENDER_DEBUG_GI_ELIGIBLE) {
+        outColor = vec4(0.0, 0.0, 0.0, 1.0);
+        outAlbedo = vec4(1.0);
+    } else if (renderDebugSurfaceRecedes(renderDebug.x)) {
         outColor = vec4(RENDER_DEBUG_NON_PARTICIPANT_GREY, 1.0);
         outAlbedo = vec4(1.0);
     }

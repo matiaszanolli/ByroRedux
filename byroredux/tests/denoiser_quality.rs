@@ -71,11 +71,13 @@ fn denoiser_quality() {
 
     for path in PATHS {
         let target_path = workdir.join(format!("{path}_r0.exr"));
+        let mask_path = workdir.join(format!("{path}_gi_eligible.exr"));
         capture_r0(&target_path, path, 0, &workdir);
+        capture_gi_eligible(&mask_path, path, 0, &workdir);
         let mut captures = Vec::new();
         for seed in [0, 1] {
             let output_path = workdir.join(format!("{path}_atrous_seed{seed}.exr"));
-            capture_denoiser(&output_path, &target_path, path, seed, &workdir);
+            capture_denoiser(&output_path, &target_path, &mask_path, path, seed, &workdir);
             captures.push(read_float_capture(&output_path));
         }
         let first = &captures[0];
@@ -100,7 +102,7 @@ fn denoiser_quality() {
         );
 
         let exact_repeat = workdir.join(format!("{path}_atrous_seed0_repeat.exr"));
-        capture_denoiser(&exact_repeat, &target_path, path, 0, &workdir);
+        capture_denoiser(&exact_repeat, &target_path, &mask_path, path, 0, &workdir);
         let exact_repeat_capture = read_float_capture(&exact_repeat);
         let repeat_tolerance = relative_mse_f32(
             &first.output,
@@ -156,9 +158,31 @@ fn capture_r0(path: &Path, camera: &str, seed: u32, workdir: &Path) {
     run_engine(&args, workdir, false);
 }
 
-fn capture_denoiser(path: &Path, target: &Path, camera: &str, seed: u32, workdir: &Path) {
+fn capture_gi_eligible(path: &Path, camera: &str, seed: u32, workdir: &Path) {
+    let path = path.to_str().expect("capture path is UTF-8");
+    let mut args = base_args(camera, seed);
+    args.extend([
+        "--render-debug-mode".to_owned(),
+        "gi_eligible".to_owned(),
+        "--linear-capture".to_owned(),
+        path.to_owned(),
+        "--linear-capture-tap".to_owned(),
+        "pre-bloom".to_owned(),
+    ]);
+    run_engine(&args, workdir, false);
+}
+
+fn capture_denoiser(
+    path: &Path,
+    target: &Path,
+    target_mask: &Path,
+    camera: &str,
+    seed: u32,
+    workdir: &Path,
+) {
     let path = path.to_str().expect("capture path is UTF-8");
     let target = target.to_str().expect("target path is UTF-8");
+    let target_mask = target_mask.to_str().expect("target mask path is UTF-8");
     let mut args = base_args(camera, seed);
     args.extend([
         "--linear-capture".to_owned(),
@@ -167,6 +191,8 @@ fn capture_denoiser(path: &Path, target: &Path, camera: &str, seed: u32, workdir
         "denoiser".to_owned(),
         "--linear-capture-target".to_owned(),
         target.to_owned(),
+        "--linear-capture-target-mask".to_owned(),
+        target_mask.to_owned(),
     ]);
     run_engine(&args, workdir, false);
 }

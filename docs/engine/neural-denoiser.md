@@ -741,9 +741,15 @@ are in one OpenEXR file per frame:
 | `color` | Spatial-stage input (SVGF temporal output) |
 | `variance`, `age` | From the moments image (μ₂ − μ₁², history age) |
 | `normal`, `depth`, `albedo`, `motion`, `meshid` | The feature buffers the stage reads |
+| `alpha_blend` | Mesh-ID bit 31 preserved as an exact scoring mask |
 | `output` | The spatial stage's output |
 | `target` | The target image, with `target_tier` and `target_frames` |
 | `r0_valid` | 1 where the pixel is in R0's valid set ([§15](#15-r0-coverage-ndn-data-014)), 0 elsewhere; written with `target=R0` |
+
+The R0 target file carries the `target` and `r0_background` layers. The
+`r0_background` layer identifies zero-clear background from depth and mesh ID.
+The material half of `r0_valid` comes from a same-pose `gi_eligible` debug
+capture, which uses the shader's RCG-VAL-002 predicate.
 
 Metadata rides in the file header (string attributes) and in the
 `run-metadata.txt` / `manifest.tsv` pair of
@@ -763,8 +769,13 @@ cargo run --release -- --cornell --bench-frames 260 --bench-mode renderer-static
   --linear-capture-tap r0-target --linear-capture-frames 16
 cargo run --release -- --cornell --bench-frames 260 --bench-mode renderer-static \
   --bench-camera pan --bench-camera-hold-at 30 --rt-test-ray-quality-tier 3 \
+  --upscaler taa --rt-test-no-jitter --render-debug-mode gi_eligible \
+  --linear-capture /tmp/denoiser/pan_gi_eligible.exr --linear-capture-tap pre-bloom
+cargo run --release -- --cornell --bench-frames 260 --bench-mode renderer-static \
+  --bench-camera pan --bench-camera-hold-at 30 --rt-test-ray-quality-tier 3 \
   --upscaler taa --rt-test-no-jitter --linear-capture /tmp/denoiser/pan_atrous.exr \
-  --linear-capture-tap denoiser --linear-capture-target /tmp/denoiser/pan_r0.exr
+  --linear-capture-tap denoiser --linear-capture-target /tmp/denoiser/pan_r0.exr \
+  --linear-capture-target-mask /tmp/denoiser/pan_gi_eligible.exr
 ```
 
 The capture command also writes `run-metadata.txt` and `manifest.tsv` beside
@@ -1147,21 +1158,24 @@ R0 target (written as zero) and from training and scoring.
 
 | Pixel class | R0 (`outColor`, attachment 0) | SVGF temporal input (`raw_indirect`, attachment 4) | `r0_valid` |
 |---|---|---|---|
-| Opaque lit surface that reaches `triangle.frag`'s lit tail (including alpha-tested cut-outs that survive the discard) | `viewIndirectOnly` writes `outColor = (indirectLight, 1)` (`triangle.frag` lines 5402-5410); composite returns it unmodified in `rawDebug` (`composite.frag` lines 1037-1052); capture is `RGBA16F` | the normal tail writes `outRawIndirect = (indirectLight, 1)` (`triangle.frag` lines 5432-5435); attachment is `B10G11R11_UFLOAT` | **1** — same estimator up to the RGBA16F vs B10G11R11 precision; both drop non-finite current samples to zero (`svgf_temporal.comp` lines 75-82; `linear_capture.rs::accumulate_rgba16f`) |
+| Opaque eligible surface that reaches `triangle.frag`'s lit tail (including alpha-tested cut-outs that survive discard) | `viewIndirectOnly` writes `outColor = (indirectLight, 1)`; composite returns it unmodified in `rawDebug` | the normal tail writes `outRawIndirect = (indirectLight, 1)` | **1** when `giMaterialEligible` is true; the separate debug capture writes the same predicate |
 | Alpha-blended lit draw reaching the tail | `viewIndirectOnly` sets alpha 1.0, so the HDR blend writes the draw's `indirectLight` unweighted; an additive blend adds it to the receiver instead of covering it | the auxiliary blend (`pipeline.rs` lines 642-654) uses `SRC_ALPHA` / `ONE_MINUS_SRC_ALPHA` with `finalAlpha`, so SVGF sees `a · I_draw + (1 - a) · I_behind`; mesh-id bit 31 also sends the pixel through SVGF's no-history path | **0** |
 | Refractive glass (`BlendGBuffer::PreserveOpaque`) and portal windows | the glass early return (`triangle.frag` lines 3002-3019) writes `glassSurface` with `resolvedAlpha` to `outColor`; the portal-window return (lines 2332-2335) writes the transmitted sky/glass | `PreserveOpaque` masks `raw_indirect` and `albedo` `no_write` (`pipeline.rs` lines 733-763), so SVGF keeps the opaque receiver's `raw_indirect`; a portal window's `outRawIndirect` carries its own coverage | **0** |
-| Other early returns: `MATERIAL_KIND_EFFECT_SHADER` (effect meshes and particle billboards), `FIRE_REFRACTION`, `DAYLIGHT_BACKDROP`, `MATERIAL_KIND_NO_LIGHTING` | these return before `viewIndirectOnly` (`triangle.frag` lines 1370-1383, 1452-1466, 1476-1481, 1511-1523) and write emit, distorted scene, outdoor sky or unlit surface to `outColor` | their `outRawIndirect` is zero; a blended zero-alpha write preserves the receiver's `raw_indirect`, an opaque write overwrites it with zero, and none writes the R0 colour | **0** |
-| Water | `water.frag` takes `renderDebugSurfaceRecedes` for every raw view except its own water views (lines 1477-1480) and writes flat `RENDER_DEBUG_NON_PARTICIPANT_GREY` (0.08) with alpha 1 | the normal water path writes `outRawIndirect.a = alpha` with RGB zero (line 1486); the coverage blend yields `(1 - alpha) · receiver_indirect` | **0** |
+| Other early returns: `MATERIAL_KIND_EFFECT_SHADER` (effect meshes and particle billboards), `FIRE_REFRACTION`, `DAYLIGHT_BACKDROP`, `MATERIAL_KIND_NO_LIGHTING` | these return before the ordinary eligibility branch and produce emit, distorted scene, outdoor sky or unlit output | their raw-indirect output is zero or preserves the receiver under coverage blending | **0** — each writes black in `gi_eligible` |
+| Water | normal rendering coverage-composites water over the receiver | normal water writes `outRawIndirect.a = alpha` with RGB zero | **0** — the dedicated debug path writes an opaque black mask overlay |
+| Procedural groundcover blades | the blade shader adds its own colour while leaving receiver raw indirect underneath | it does not write its own raw-indirect estimator | **0** — the non-participant debug path writes black for this view |
 | Particles (billboards vs converted volumes) | a billboard particle is an alpha-blended `MATERIAL_KIND_EFFECT_SHADER` quad (`render/particles.rs`) and takes the effect-shader return, so R0 carries its emit. A smoke/fog/thermal emitter converted at the NIF→ECS boundary to a `FogVolume` draws no triangle and writes nothing to either main-pass attachment | a billboard writes `outRawIndirect = 0` with alpha 0, preserving the receiver's `raw_indirect`; a converted volume also leaves `raw_indirect` to the receiver (volumetrics run after SVGF and raw debug returns before them) | billboard **0**; a pixel covered only by a converted volume takes the mask of the underlying surface/background below |
-| Background | `rawDebug` returns the HDR clear colour. The host clears to transparent black for exterior, Show Sky and portal-sky scenes and to `clear_color` otherwise (black in interiors; `begin_frame_recording.rs` lines 130-155). RGB is zero whenever the clear RGB is zero | `raw_indirect` clears to zero (same file); `svgf_temporal.comp` passes `(0, 0, 0)` through when `mesh_id == 0` | **1** where the HDR clear RGB is zero and `mesh_id == 0`; **0** where a non-interior scene keeps a non-black `clear_color` RGB |
+| Background | `rawDebug` returns the HDR clear colour | `raw_indirect` clears to zero and SVGF passes it through when `mesh_id == 0` | **1** where depth and mesh ID identify zero-clear background, stored in `r0_background`; **0** for non-black clear RGB |
 | Edge pixels | with zero jitter both halves rasterize pixel centres, so an edge pixel has the same surface owner in both halves; N-frame R0 then averages only the stochastic GI estimator, not geometric coverage. With projection jitter, the N-frame average mixes surfaces across the edge while one frame's feature buffers have one owner | same | **1** under the zero-jitter setting below with a frozen scene clock (`--bench-mode renderer-static`) at the parked pose; **0** if the paired input half is jittered or geometry moves between frames |
 
-The classification of the ordinary rows is the code contract in
-`triangle.frag`, `water.frag`, `pipeline.rs` and `begin_frame_recording.rs`;
-the capture's validity mask has to be produced by the Phase 1 capture mode
-(NDN-DATA-001) in the same pass as the feature buffers, from the material /
-coverage state that wrote each pixel, not inferred from the noisy target.
-The existing `--linear-capture` CLI does not write `r0_valid` yet.
+The classification is produced by `gi_eligible` from the same material
+eligibility predicate used by GI transport, with alpha-blended fragments
+excluded from the diagnostic output and filtered again from the captured
+mesh-ID history bit. Custom effect, refraction, daylight,
+unlit, water and groundcover paths explicitly paint ineligible pixels black.
+The R0 target capture contributes only the zero-clear background layer. The
+loader unions that layer with the shader eligibility capture and checks their
+extent and pose metadata before attaching `r0_valid` to the denoiser EXR.
 
 ### Which jitter setting R0 uses
 
@@ -1226,7 +1240,7 @@ aperture jitter (pinhole)**.
   why the paired input must stay zero-jitter.
 
 **Decision.** R0 uses zero projection jitter and a pinhole camera, is
-restricted to `r0_valid == 1` (the opaque lit tail and zero-clear background
-rows), and excludes every alpha-blended draw, early-return material, water
-surface and particle billboard. Edge pixels are valid because both halves are
-zero-jitter and the scene clock is frozen.
+restricted to `r0_valid == 1` (shader-eligible opaque surfaces and zero-clear
+background), and excludes alpha-blended draws, early-return materials, water
+surfaces, groundcover blades and particle billboards. Edge pixels are valid
+because both halves are zero-jitter and the scene clock is frozen.
