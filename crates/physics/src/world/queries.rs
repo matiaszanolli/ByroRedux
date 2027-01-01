@@ -623,6 +623,50 @@ impl PhysicsWorld {
         queries.intersect_shape(pos, &shape).next().is_some()
     }
 
+    /// Prepare a sweep out of solids intersecting the capsule's narrow central
+    /// column. Returns `None` if the column is clear. Otherwise the probe takes
+    /// a destination center and tests the full capsule against all other solids.
+    /// The caller still has to check that the destination clears the originals.
+    pub fn capsule_escape_probe(
+        &self,
+        center: byroredux_core::math::Vec3,
+        half_height: f32,
+        radius: f32,
+        column_radius: f32,
+    ) -> Option<impl Fn(byroredux_core::math::Vec3) -> bool + '_> {
+        use rapier3d::parry::query::ShapeCastOptions;
+
+        let pos = Pose::from_translation(center);
+        let column = character_capsule(half_height + radius - column_radius, column_radius);
+        let embedded: Vec<_> = self
+            .queries(solid_probe_filter())
+            .intersect_shape(pos, &column)
+            .map(|(handle, _)| handle)
+            .collect();
+        if embedded.is_empty() {
+            return None;
+        }
+
+        let shape = character_capsule(half_height, radius);
+        Some(move |destination| {
+            let other = |handle: ColliderHandle, _: &Collider| !embedded.contains(&handle);
+            self.queries(solid_probe_filter().predicate(&other))
+                .cast_shape(
+                    &pos,
+                    destination - center,
+                    &shape,
+                    ShapeCastOptions {
+                        max_time_of_impact: 1.0,
+                        // An obstacle touching only the shell still blocks motion
+                        // into it, but the capsule can move away from it.
+                        stop_at_penetration: false,
+                        ..Default::default()
+                    },
+                )
+                .is_none()
+        })
+    }
+
     /// The bodies whose solid colliders overlap any collider of `body` and pass
     /// `include` (sensors and `body` itself excluded), each once. The predicate
     /// runs before shape intersection, so callers can avoid narrow-phase work for

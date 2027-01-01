@@ -423,7 +423,8 @@ fn npc_body() -> byroredux_physics::CharacterController {
 /// Every candidate goes through the spawn ladder's floor probe ([`crate::scene::probe_walkable_floor_in`]:
 /// walkable support below, room for the capsule on it), so the stand-up never sets an actor inside
 /// something else. Support above a step's height from the feet is refused, so a bed's headboard rail
-/// or a table top is not somewhere to stand.
+/// or a table top is not somewhere to stand. The route must also clear every solid except
+/// the furniture the walker is already inside (#8202).
 pub(crate) fn stand_up_point(
     pw: &byroredux_physics::PhysicsWorld,
     feet: Vec3,
@@ -438,10 +439,9 @@ pub(crate) fn stand_up_point(
     // Tested where the walk holds the capsule, `kcc_offset` above its support, over the body's own height: an
     // actor placed with its feet on the floor's surface (authored spawns, a seat's root) touches the floor,
     // and that is not being inside anything.
-    let centre = Vec3::new(feet.x, feet.y + kcc_offset + body.half_height + body.radius, feet.z);
-    if !pw.capsule_overlaps_solid(centre, body.half_height + body.radius - kcc_offset, kcc_offset, None) {
-        return None;
-    }
+    let lift = Vec3::Y * (body.half_height + body.radius);
+    let centre = feet + Vec3::Y * kcc_offset + lift;
+    let path_clear = pw.capsule_escape_probe(centre, body.half_height, body.radius, kcc_offset)?;
     let step = std::f32::consts::TAU / LOCOMOTION_STAND_UP_DIRECTIONS as f32;
     for radius in LOCOMOTION_STAND_UP_RADII {
         for k in 0..LOCOMOTION_STAND_UP_DIRECTIONS {
@@ -452,8 +452,9 @@ pub(crate) fn stand_up_point(
             let Some(surface_y) = crate::scene::probe_walkable_floor_in(pw, x, z, feet.y, body, kcc_offset, None) else {
                 continue;
             };
-            if surface_y <= feet.y + body.step_height {
-                return Some(Vec3::new(x, surface_y + kcc_offset, z));
+            let stood = Vec3::new(x, surface_y + kcc_offset, z);
+            if surface_y <= feet.y + body.step_height && path_clear(stood + lift) {
+                return Some(stood);
             }
         }
     }
@@ -1091,6 +1092,33 @@ mod stuck_tests {
             assert!(
                 (pos - start).dot(heading) > 150.0,
                 "heading {heading}: after the stand-up it walked to {pos:?} and no further"
+            );
+        }
+    }
+
+    #[test]
+    fn standing_up_from_a_bed_finds_an_exit_on_the_near_side_of_a_thin_wall() {
+        use super::{npc_body, step_toward_detailed, LOCOMOTION_NPC_KCC_OFFSET_BU as OFFSET};
+        use byroredux_core::math::{Quat, Vec3};
+        use byroredux_physics::world::PHYSICS_DT;
+
+        // #8202: x=72 is clear beyond the partition. Also try a wall that
+        // already overlaps the outer shell, but misses the walker's axis.
+        for wall_x in [45.0, 15.0] {
+            let mut pw = byroredux_physics::PhysicsWorld::new();
+            let _floor = pw.spawn_fixed_cuboid(Vec3::new(2000.0, 20.0, 2000.0), Vec3::new(0.0, -20.0, 0.0));
+            let _bed = pw.spawn_fixed_trimesh_box(Vec3::new(40.0, 30.0, 40.0), Vec3::new(0.0, 30.0, 0.0));
+            let _wall = pw.spawn_fixed_cuboid(Vec3::new(1.5, 200.0, 500.0), Vec3::new(wall_x + 1.5, 200.0, 0.0));
+            let start = Vec3::new(0.0, OFFSET, 0.0);
+            let goal = start + Vec3::X * 1500.0;
+            let (stood, _, blocked) = step_toward_detailed(start, Quat::IDENTITY, goal, PHYSICS_DT, 100.0, Some(&pw));
+            let body = npc_body();
+            assert!(!blocked, "a clear exit remains on this side of the wall at x={wall_x}");
+            assert!(stood.x + body.radius < wall_x, "crossed the wall at x={wall_x} to {stood:?}");
+            let centre = stood + Vec3::Y * (body.half_height + body.radius);
+            assert!(
+                !pw.capsule_overlaps_solid(centre, body.half_height, body.radius, None),
+                "still embedded at {stood:?}"
             );
         }
     }
