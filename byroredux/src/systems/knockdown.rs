@@ -275,6 +275,54 @@ mod tests {
         assert_untouched(&world, actor, target);
     }
 
+    /// #8205 — an intervening provocation pass must preserve who started the fight.
+    #[test]
+    fn getting_up_keeps_assault_attribution_only_for_a_player_started_fight() {
+        use crate::crime::{AssaultedByPlayer, player_started_fight, player_strike_is_crime};
+        use byroredux_scripting::AmbientEngagement;
+
+        for assaulted in [true, false] {
+            let (mut world, _, actor, player) = placed_pair();
+            world.insert_resource(crate::systems::PlayerEntity(Some(player)));
+            world.insert(actor, AmbientEngagement { target: player, out_of_contact_secs: 0.0 });
+            if assaulted {
+                world.insert(actor, AssaultedByPlayer);
+            }
+            let (fighting, ambient) = fight_to_resume(&world, actor);
+            release_actor_for_ragdoll(&world, actor, actor);
+            let down = KnockedDown { rested: 0.0, fighting, ambient };
+            world.insert(actor, down);
+            world.insert(actor, byroredux_scripting::AiSuspended);
+            crate::systems::faction_hostility::provocation_system(&world, 0.016);
+            resume_fight(&world, actor, down);
+            release(&world, actor);
+
+            assert!(!player_strike_is_crime(&world, player, actor));
+            assert_eq!(player_started_fight(&world, player, actor), assaulted);
+        }
+    }
+
+    #[test]
+    fn a_cancelled_or_retargeted_fight_drops_the_assault_mark() {
+        use crate::crime::{AssaultedByPlayer, settle_assault_marks};
+        use byroredux_scripting::AiCombatState;
+
+        for retargeted in [true, false] {
+            let (mut world, other, actor, player) = placed_pair();
+            world.insert_resource(crate::systems::PlayerEntity(Some(player)));
+            world.insert(actor, AssaultedByPlayer);
+            release_actor_for_ragdoll(&world, actor, actor);
+            world.insert(actor, KnockedDown { rested: 0.0, fighting: Some(player), ambient: true });
+            if retargeted {
+                world.insert(actor, AiCombatState { target: other, attack_cooldown_remaining: 0.0 });
+            } else {
+                release(&world, actor);
+            }
+            settle_assault_marks(&world);
+            assert!(!world.has::<AssaultedByPlayer>(actor));
+        }
+    }
+
     /// #7706 — a knockdown keeps the fight and whether it was ambient: the get-up gives the actor its
     /// combat state back with the marker the ambient pass would have given it, and a fight against a target
     /// that died meanwhile is not resumed.

@@ -252,9 +252,12 @@ impl Component for AssaultedByPlayer {
     type Storage = SparseSetStorage<Self>;
 }
 
-/// Whether `victim` is in a fight with `player`: fighting them, or fleeing them.
+/// A push temporarily removes combat while the ragdoll owns the actor (#8205).
+/// As in `fight_to_resume`, a live target takes precedence over the parked one.
 fn in_fight_with(world: &World, victim: EntityId, player: EntityId) -> bool {
-    world.get::<byroredux_scripting::AiCombatState>(victim).is_some_and(|state| state.target == player)
+    let live = world.get::<byroredux_scripting::AiCombatState>(victim).map(|state| state.target);
+    let target = live.or_else(|| world.get::<crate::systems::knockdown::KnockedDown>(victim).and_then(|down| down.fighting));
+    target == Some(player)
         || world
             .get::<crate::systems::flee::FleeState>(victim)
             .is_some_and(|flee| flee.flight == crate::systems::flee::Flight::From(player))
