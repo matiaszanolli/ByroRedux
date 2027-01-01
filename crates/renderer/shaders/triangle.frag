@@ -187,6 +187,24 @@ uint remapReservoirLight(uint packed) {
     return oldIndex < MAX_LIGHTS ? previousLightToCurrent[oldIndex] : 0xFFFFFFFFu;
 }
 
+// #8193 — use the same target at the current receiver for all three
+// streams. Bias toward large emitters by their projected disk fraction
+// (solid angle / pi in the small-angle limit). Keeping the luminance
+// term avoids starving distant or zero-radius points under the W clamp.
+float restirTarget(uint index, vec3 fullRadiance, vec3 receiver) {
+    const float RESTIR_LUMA_X = LUMA_REC709.x;
+    const float RESTIR_LUMA_Y = LUMA_REC709.y;
+    const float RESTIR_LUMA_Z = LUMA_REC709.z;
+    float score = dot(fullRadiance, vec3(RESTIR_LUMA_X, RESTIR_LUMA_Y, RESTIR_LUMA_Z));
+    if (lights[index].color_type.w < 0.5) {
+        float sourceRadius = lights[index].params.y;
+        vec3 delta = lights[index].position_radius.xyz - receiver;
+        float diskFraction = sourceRadius * sourceRadius / max(dot(delta, delta), 0.001);
+        score *= 1.0 + min(diskFraction, 1.0);
+    }
+    return max(score, 1e-6);
+}
+
 // #7958 — globals that carry the ReSTIR claim data out of shade_fragment()
 // and into main()'s interlocked section. The claim and the reservoir/U
 // stores are not atomic as plain code: overlapping fragments can both win
@@ -3657,7 +3675,7 @@ void shade_fragment() {
         // crawling IGN "moiré lines"). One visibility ray on the final
         // selected sample (re-validated every frame ⇒ no light leaks).
         // Energy: additive single-sample RIS estimator, W = wSum/(M·pHat),
-        // pHat = luminance(shadowableRadiance), with the enumerated fresh
+        // pHat = restirTarget for the full unshadowed radiance. Fresh
         // candidates weighted N·pHat (#4940) — expectation equals the legacy
         // subtractive Σ radiance_i·V_i. The legacy WRS path is kept
         // verbatim below (gated) for live A/B via `0x8000`, when
@@ -3672,9 +3690,6 @@ void shade_fragment() {
         // paying the legacy array footprint.
         bool useRestir = directShadowRayEnabled;
 #endif
-        const float RESTIR_LUMA_X = LUMA_REC709.x;
-        const float RESTIR_LUMA_Y = LUMA_REC709.y;
-        const float RESTIR_LUMA_Z = LUMA_REC709.z;
         const float RESTIR_M_CAP = 20.0; // bound temporal history → limit ghosting
         uint  restirY = 0xFFFFFFFFu;     // selected light index
         // RESTIR_HISTORY view colour, set by the finalize (black = no ReSTIR).
@@ -3873,14 +3888,7 @@ void shade_fragment() {
             // `SHADOW_FADE_END` rather than contributing unshadowed light.
             // The fade now applies only to the visibility term at finalize.
             if (directShadowRayEnabled && needsVisibility) {
-                // Target pdf: luminance of the to-be-subtracted radiance
-                // (`fullRadiance` computed above). Sampling
-                // proportional to this approximates the optimal
-                // "importance sample by potential contribution". #1369 —
-                // only the light index + selection weight are stored; the
-                // radiance itself is recomputed in pass 2.
-                float w_i = max(dot(fullRadiance,
-                    vec3(RESTIR_LUMA_X, RESTIR_LUMA_Y, RESTIR_LUMA_Z)), 1e-6);
+                float w_i = restirTarget(i, fullRadiance, fragWorldPos);
                 if (useRestir) {
                     // Stream the cluster into ONE reservoir (RIS). A fresh
                     // per-frame seed keeps each frame's initial candidate
@@ -4119,8 +4127,7 @@ void shade_fragment() {
                     // the halves ride along for the finalize's per-lobe
                     // visibility.
                     vec3 rpFull = rpRad + rpTransmission;
-                    float rpPHat = max(dot(rpFull,
-                        vec3(RESTIR_LUMA_X, RESTIR_LUMA_Y, RESTIR_LUMA_Z)), 1e-6);
+                    float rpPHat = restirTarget(rpLightIndex, rpFull, fragWorldPos);
                     float mPrev = min(rp.M, RESTIR_M_CAP);
                     // Combine (1/M form, Bitterli Alg. 4): the incoming
                     // reservoir contributes weight W·pHat·M.
@@ -4302,8 +4309,7 @@ void shade_fragment() {
                             fragWorldPos, dbgFlags, rnTransmission);
                         // #5192 — pHat scores the FULL unshadowed radiance.
                         vec3 rnFull = rnRad + rnTransmission;
-                        float rnPHat = max(dot(rnFull,
-                            vec3(RESTIR_LUMA_X, RESTIR_LUMA_Y, RESTIR_LUMA_Z)), 1e-6);
+                        float rnPHat = restirTarget(rnLightIndex, rnFull, fragWorldPos);
                         float mN = min(rn.M, SPATIAL_M_CAP);
                         float wN = rn.W * rnPHat * mN;
                         restirWSum += wN;
@@ -4322,7 +4328,7 @@ void shade_fragment() {
 
             // Finalize W = wSum / (M · pHat).
             float restirW = 0.0;
-            if (restirY != 0xFFFFFFFFu && restirM > 0.0 && restirPHat > 1e-6) {
+            if (restirY != 0xFFFFFFFFu && restirM > 0.0 && restirPHat > 0.0) {
                 restirW = min(restirWSum / (restirM * restirPHat), reservoirWClamp);
             }
             selectedLightDebug = restirY;

@@ -688,6 +688,68 @@ mod tests {
         assert!(stream < scale && scale < temporal && temporal < finalize);
     }
 
+    #[test]
+    fn fresh_and_reused_lights_share_the_receiver_target() {
+        let src = include_str!("../../shaders/triangle.frag");
+        for required in [
+            "float sourceRadius = lights[index].params.y;",
+            "score *= 1.0 + min(diskFraction, 1.0);",
+            "return max(score, 1e-6);",
+            "float w_i = restirTarget(i, fullRadiance, fragWorldPos);",
+            "float rpPHat = restirTarget(rpLightIndex, rpFull, fragWorldPos);",
+            "float rnPHat = restirTarget(rnLightIndex, rnFull, fragWorldPos);",
+            "restirM > 0.0 && restirPHat > 0.0",
+            "const float RESERVOIR_W_CLAMP = 64.0;",
+        ] {
+            assert!(src.contains(required), "missing ReSTIR contract: {required}");
+        }
+    }
+
+    // #8193 — enumerate every possible winner for an unoccluded grey
+    // receiver. History represents a previous enumeration of the same
+    // cluster, with its own selection probabilities and clamped W.
+    #[test]
+    fn point_light_energy_survives_distance_and_reuse() {
+        let target = |radiance: f32, radius: f32, distance: f32| {
+            let fraction = radius * radius / (distance * distance).max(0.001);
+            (radiance * (1.0 + fraction.min(1.0))).max(1e-6)
+        };
+        let check = |lights: &[(f32, f32, f32)]| {
+            let m = lights.len() as f32;
+            let truth: f32 = lights.iter().map(|l| l.0).sum();
+            let sum: f32 = lights.iter().map(|&(r, a, d)| target(r, a, d)).sum();
+            let mut fresh = 0.0;
+            let mut reused = 0.0;
+            for &(radiance, radius, distance) in lights {
+                let p = target(radiance, radius, distance);
+                let w = (sum / p).min(64.0);
+                fresh += p / sum * w * radiance;
+
+                // Conditional on this history winner, combine it with the
+                // fresh stream and average over all final selections.
+                let incoming = w * p * m;
+                let total = sum * m + incoming;
+                let contribution = |weight: f32, score: f32, r: f32| {
+                    weight / total * (total / (2.0 * m * score)).min(64.0) * r
+                };
+                let mut conditional = contribution(incoming, p, radiance);
+                for &(r, a, d) in lights {
+                    let score = target(r, a, d);
+                    conditional += contribution(score * m, score, r);
+                }
+                reused += p / sum * conditional;
+            }
+            for estimate in [fresh, reused] {
+                assert!((estimate - truth).abs() <= truth * 1e-5, "{estimate} vs {truth}");
+            }
+        };
+        for distance in [1.0, 200.0, 2000.0, 20_000.0] {
+            check(&[(0.01, 10.0, distance)]);
+        }
+        check(&[(1e-7, 0.0, 200.0)]);
+        check(&[(0.01, 10.0, 2000.0), (0.02, 30.0, 12.0), (0.01, 0.0, 200.0)]);
+    }
+
     /// CPU mirror of the fresh stream + finalize: streaming WRS over the
     /// enumerated lights (selection ∝ pHat), then `W = wSum·M / (M·pHat_y)`.
     /// Returns the exact expectation of `rad_y · W` over the selection.
