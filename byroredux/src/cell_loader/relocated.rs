@@ -993,6 +993,7 @@ pub(crate) fn door_fade_system(world: &World, dt: f32) {
         Some(q) if !q.is_empty() => q.iter().map(|(e, f)| (e, *f)).collect(),
         _ => return,
     };
+    let speaker = crate::systems::npc_dialogue::open_conversation_partner(world);
     let mut finished = Vec::new();
     for (entity, mut fade) in fading {
         // A fade-out whose hop was dropped (the package changed at the door)
@@ -1000,7 +1001,11 @@ pub(crate) fn door_fade_system(world: &World, dt: f32) {
         if fade.fading_out && !world.has::<CrossSpaceHop>(entity) {
             fade = DoorFade { fading_out: false, remaining: 0.0, total: fade.total };
         }
-        fade.remaining = (fade.remaining - dt.max(0.0)).max(0.0);
+        // #8203 — hold the speaker's departure like travel_system, but keep
+        // applying the current alpha after actor_alpha_system.
+        if !fade.fading_out || speaker != Some(entity) {
+            fade.remaining = (fade.remaining - dt.max(0.0)).max(0.0);
+        }
         let progress = if fade.total > 0.0 { fade.remaining / fade.total } else { 0.0 };
         let alpha = if fade.fading_out { progress } else { 1.0 - progress };
         let meshes = crate::npc_spawn::loot_appearance::mesh_entities_under(world, entity);
@@ -1614,6 +1619,7 @@ mod tests {
         use byroredux_core::ecs::components::{AnimatedAlpha, Children, MeshHandle};
         use byroredux_core::form_id::{FormIdPair, LocalFormId, PluginId};
         use byroredux_plugin::esm::records::{GameSetting, SettingValue};
+        use byroredux_scripting::DialogueSurfaceState;
         let mut index = town();
         index.game_settings.insert(
             0x10,
@@ -1639,6 +1645,7 @@ mod tests {
         world.insert(actor, Children(vec![mesh]));
         let alpha = |world: &World| world.get::<AnimatedAlpha>(mesh).map(|a| a.0);
         let passed = |world: &World| world.resource::<PendingRelocations>().0.len();
+        let traveled = |world: &World| world.has::<byroredux_core::ecs::components::Traveled>(actor);
 
         let far_side = CreatedPlacement {
             cell: CreatedCell::Exterior { worldspace: "wastelandnv".into(), grid: (0, 0) },
@@ -1652,11 +1659,23 @@ mod tests {
 
         door_fade_system(&world, 0.25);
         assert_eq!(alpha(&world), Some(0.75));
+
+        // #8203 — talking longer than the remaining fade must not pass the door.
+        world.insert_resource(DialogueSurfaceState { npc: Some(actor), ..Default::default() });
+        door_fade_system(&world, 0.8);
+        assert_eq!(alpha(&world), Some(0.75));
+        assert!(is_fading_at_door(&world, actor));
+        assert!(world.has::<CrossSpaceHop>(actor));
+        assert!(!traveled(&world));
+        assert_eq!(passed(&world), 0);
+
+        world.resource_mut::<DialogueSurfaceState>().npc = None;
         door_fade_system(&world, 0.5);
         assert_eq!(alpha(&world), Some(0.25));
         assert_eq!(passed(&world), 0, "still fading out");
-        let traveled = |world: &World| world.has::<byroredux_core::ecs::components::Traveled>(actor);
         assert!(!traveled(&world), "#6925: not arrived while it fades: a save now restores a traveler");
+        let other = world.spawn();
+        world.resource_mut::<DialogueSurfaceState>().npc = Some(other);
         door_fade_system(&world, 0.5);
         assert_eq!(alpha(&world), Some(0.0), "faded out completely, never below zero");
         assert!(!is_fading_at_door(&world, actor));
@@ -1665,7 +1684,8 @@ mod tests {
         assert_eq!(moves.len(), 1, "the actor passes when the fade-out ends");
         assert_eq!((moves[0].actor, moves[0].placement.clone()), (SUNNY, far_side));
 
-        // The arrival on the far side fades in and ends opaque.
+        // An arrival still fades in while speaking.
+        world.resource_mut::<DialogueSurfaceState>().npc = Some(actor);
         world.remove::<CrossSpaceHop>(actor);
         fade_in(&world, &[SUNNY]);
         door_fade_system(&world, 0.25);
@@ -1675,10 +1695,12 @@ mod tests {
         assert!(world.get::<DoorFade>(actor).is_none());
 
         // A fade-out whose hop is dropped at the door is called off.
+        world.resource_mut::<DialogueSurfaceState>().npc = None;
         world.insert(actor, CrossSpaceHop { door: 9, placement: saloon_placement(), target: MARKER });
         reach_door(&world, actor);
         door_fade_system(&world, 0.25);
         assert_eq!(alpha(&world), Some(0.75));
+        world.resource_mut::<DialogueSurfaceState>().npc = Some(actor);
         world.remove::<CrossSpaceHop>(actor);
         door_fade_system(&world, 0.25);
         assert_eq!(alpha(&world), None, "called off: opaque again");
