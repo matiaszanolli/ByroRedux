@@ -1,6 +1,6 @@
 # Ammunition Case Recovery — Product Requirements
 
-**Status**: ACTIVE (2026-12-30). Revision 6 updates §3 with the implementation evidence from #8148 and §7.2 with deterministic firing tests for #8158. Revision 4 records the owner's approval and the Phase 0 verification against the GECK and `FalloutNV.esm`.
+**Status**: ACTIVE (2027-01-01). Revision 7 completes the Phase 0 survey in §3 and links the evidence for the owner's §10 decisions.
 
 **Tracking**: #8158 (parent), #8163 (Phase 0), #8165 (Phase 1), #8164 (Phase 2), #8148 (perk hook 57).
 
@@ -18,7 +18,7 @@ Normative terms **MUST**, **SHOULD** and **MAY** have their RFC 2119 meanings, a
 
 ## 1. Product thesis
 
-Fallout: New Vegas `AMMO` records author a recoverable casing form and a *Consumed Percentage* (GECK *Ammo*: "the object type, and the percentage odds, that will be randomly created in the user's inventory every time the weapon is fired"; `FalloutNV.esm` gives `Ammo9mm` casing `0x00140ADD` at 25% and `Ammo308` casing `0x00140AA5` at 40%). Hand Loader and Vigilant Recycler each author a Multiply-2.0 entry on entry point 57 *Modify Chance for Ammo Item*, conditioned on the weapon's skill type (Guns 41 and Energy Weapons 34), so the chance is per-ammo and perk-composed (GECK *Entry Point*; `FalloutNV.esm` `HandLoader`, `VigilantRecycler`). Players running ammo-scarce builds and mod authors adding recovery-tuned perks should see the casing-recovery mechanic behave as the original game exposes it through the entry-point hook.
+In Fallout: New Vegas, the ammo a player fires determines which casing or drained item they can recover and how often it returns. Hand Loader and Vigilant Recycler double that chance for their respective weapon skills. Players and mod authors should see the odds set by the loaded ammo and perk records (§3, §10).
 
 One recovery path serves vanilla, DLC and supported mod content: firing consumes one ammo, a recovery roll decides whether a casing returns as an ammo item, and entry-point 57 composes over the recovery chance. The perk catalog row for hook 57 moves from Blocked (#8148) to Consumed.
 
@@ -35,14 +35,15 @@ The engine will **not** model separate case types, reloading benches, or ammo ma
 
 ## 3. Core model
 
-The Today column records the state at HEAD on 2026-12-30, verified against #8148 and the [GECK and FalloutNV.esm survey](../engine/charal-fnv-fo3-ruleset.md#ammunition-case-recovery--built-8148).
+The Today column records the Phase 0 survey (#8163) at HEAD on 2027-01-01 (`cd3e610d1`). The [ruleset](../engine/charal-fnv-fo3-ruleset.md#ammunition-case-recovery--built-8148) describes the implementation. §10 links the GECK sources for both decisions.
 
 | # | Item | Class | Today |
 |---|---|---|---|
-| 1 | Ammo consumption on fire | mechanic | [`fire_player_gun`](../../byroredux/src/combat/input.rs) spends one round and calls `recover_spent_casing` only after `player_shot` succeeds. |
-| 2 | Case-recovery roll | mechanic | [`recover_spent_casing`](../../byroredux/src/ammo_recovery.rs) rolls the composed percentage with [`StoryManagerRng::unit_inclusive`](../../crates/scripting/src/story_manager.rs). A win adds one casing through `fragment::add_items`. |
+| 1 | Ammo consumption on fire | mechanic | After `player_shot` succeeds, [`fire_player_gun`](../../byroredux/src/combat/input.rs) removes one round of the selected ammo via `fragment::remove_items` and calls `recover_spent_casing` once. A rejected shot does neither. |
+| 2 | Case-recovery roll | mechanic | [`recover_spent_casing`](../../byroredux/src/ammo_recovery.rs) draws once from the session's [`StoryManagerRng`](../../crates/scripting/src/story_manager.rs) for a positive composed chance. It awards a casing if `unit_inclusive() * 100 < chance` or the chance is 100%. The same seed and draw order reproduce the sequence (§7.2). |
 | 3 | Entry-point 57 *Modify Chance for Ammo Item* | perk hook | [Catalog row 57](../../crates/scripting/src/perk_entry_points/catalog.rs) reports Consumed at `byroredux/src/ammo_recovery.rs::recover_spent_casing`. [HandLoader and VigilantRecycler](../../crates/scripting/tests/perk_entry_points_real_data.rs) multiply the chance by 2 for Guns (41) and Energy Weapons (34) respectively, using weapon tab 1. |
-| 4 | Ammo item records / stacks | authored data | [`parse_ammo`](../../crates/plugin/src/esm/records/items.rs) reads the casing form and percentage from `AMMO.DAT2` (GECK *Ammo*, `FalloutNV.esm` Ammo9mm → `0x00140ADD` at 25%, Ammo308 → `0x00140AA5` at 40%). [`Inventory::count_of`](../../crates/core/src/ecs/components/inventory.rs) counts rounds and casings separately. |
+| 4 | Ammo records | authored data | [`parse_ammo`](../../crates/plugin/src/esm/records/items.rs) remaps the `AMMO.DAT2` casing FormID and reads its trailing percentage. In `FalloutNV.esm`, `Ammo9mm` returns `0x00140ADD` at 25% and `Ammo308` returns `0x00140AA5` at 40%. |
+| 5 | Item stacks | inventory | On success [`fragment::add_items`](../../crates/scripting/src/fragment/effects/inventory.rs) adds one casing. [`Inventory::add`](../../crates/core/src/ecs/components/inventory.rs) merges plain stacks by base FormID or creates a new stack. `count_of` sums counts for that form, keeping spent casings separate from live rounds. |
 
 ## 4. Goals and non-goals
 
@@ -73,7 +74,7 @@ The Today column records the state at HEAD on 2026-12-30, verified against #8148
 
 | # | Original behaviour | Redux behaviour | Becomes redundant | Risk and its requirement |
 |---|---|---|---|---|
-| 1 | Case recovery is a per-shot probability with perk-modified chance (UESP / GECK, cited) | Per-ammo authored chance + entry-point 57 composition | None (new mechanic) | The base chance or perk modifiers could differ from the original, making ammo too scarce or too abundant — mitigated by the verified `DAT2` consumed percentage and clamping the composed chance to [0, 100]. |
+| 1 | Case recovery is a per-shot probability with perk-modified chance (GECK sources in §10) | Per-ammo authored chance + entry-point 57 composition | None (new mechanic) | The base chance or perk modifiers could differ from the original, making ammo too scarce or too abundant — mitigated by the verified `DAT2` consumed percentage and clamping the composed chance to [0, 100]. |
 
 ## 7. Per-game scope and acceptance
 
@@ -99,6 +100,13 @@ A scenario passes when:
 
 **Automated evidence (#8158).** Run `cargo test -p byroredux --bin byroredux amr_`. In [`amr_fired_shots_recover_only_on_winning_rolls_with_matching_weapon_perks`](../../byroredux/src/ammo_recovery.rs), both weapon skills use the same synthetic 25% ammo and seed `0x5EED`. Each 64-shot run checks rounds spent and casings returned after every shot against a separate seeded RNG. The matching perk raises the threshold to 50%. The opposite perk preserves the base sequence.
 
+**Shipped perk records (#8163).** With `FalloutNV.esm` installed, run the following check to verify that each perk doubles the chance only for a matching weapon. The environment flag makes missing game data a test failure.
+
+```bash
+BYROREDUX_REQUIRE_GAME_DATA=1 cargo test -p byroredux-scripting --test perk_entry_points_real_data \
+  vanilla_hand_loader_and_vigilant_recycler_double_case_chance -- --ignored --exact
+```
+
 ## 8. Metrics
 
 | Metric | Definition | Granularity |
@@ -120,10 +128,10 @@ Phase 1 depends on no milestone; Phase 2 depends on Phase 1 and on Perk Entry Po
 
 ## 10. Decisions required
 
-1. **Q1 — Base case-recovery chance.** Recommended: a small per-game base chance (e.g. 25%) applied to all ammo-consuming weapons; alternative: per-weapon/per-ammo authored chances where the record supports them, else a default, consequence: more authorial fidelity but more data to source. Verified: `FalloutNV.esm` `AMMO.DAT2` authors each ammo's consumed percentage (e.g. 25% for `Ammo9mm`, 40% for `Ammo308`), and GECK *Ammo* defines it as the casing odds every time the weapon is fired.
-**Decided** (2026-12-30): alternative — per-weapon/per-ammo authored chances where the record supports them, else a default. More authorial fidelity, more data to source; the verify item is closed by the `DAT2` decode.
-2. **Q2 — Perk modifier stacking.** Recommended: Hook 57 composes additively over the base chance (percentage points); alternative: multiplicative, consequence: different high-skill recovery curves. The vanilla entries use multiplication.
-**Decided** (2026-12-30): recommended — Hook 57 composes through the standard perk-entry function math over the base percentage chance, stacking in composition order (an Add entry contributes percentage points; the vanilla Hand Loader and Vigilant Recycler entries are Multiply 2.0).
+1. **Q1 — Base case-recovery chance.** The original recommendation of one chance per game would make every round equally recoverable. The alternative reads the selected ammo record so that each ammo type can set its own odds.
+   **Decided** (2026-12-30): use the authored chance. [GECK Ammo](https://geckwiki.com/index.php/Ammo) defines *Ammo Consumed (Percentage)* as the item and its per-shot odds. The two `FalloutNV.esm` records in §3 confirm that the percentages differ. A missing percentage defaults to 0%. A missing casing, non-finite percentage or nonpositive percentage skips recovery before the RNG draw.
+2. **Q2 — Perk modifier stacking.** The original recommendation used additive percentage points. The multiplicative alternative scales with the ammo's base chance.
+   **Decided** (2026-12-30): apply each matching [entry-point function](../../crates/scripting/src/perk_entry_points.rs) in composition order. Add contributes percentage points and Multiply scales the running value. Clamp the final percentage to 0–100. [GECK Entry Point](https://geckwiki.com/index.php/Entry_Point) defines *Modify Chance for Ammo Item* for casings and drained ammo. In `FalloutNV.esm`, both perks in §3 use Multiply 2.0. Their mutually exclusive weapon conditions mean that even a player holding both gets at most one doubling per shot.
 
 ## 11. Document map
 
@@ -143,3 +151,4 @@ Phase 1 depends on no milestone; Phase 2 depends on Phase 1 and on Perk Entry Po
 | 4 | 2026-12-30 | Owner approved the PRD; Phase 0 verified the authored casing chance (`AMMO.DAT2` consumed percentage) and the vanilla Multiply-2.0 perk entries against the GECK and `FalloutNV.esm`; added tracking #8148 and moved PROPOSED → ACTIVE | owner: approved |
 | 5 | 2026-12-30 | Tracking line lists the parent and phase issues (#8158 parent, #8163/#8165/#8164 phases) | codex: revise |
 | 6 | 2026-12-30 | #8158 refreshed §3 against #8148 and added seeded firing evidence for both weapon skills in §7.2 | codex: revise |
+| 7 | 2027-01-01 | #8163 verified firing, stack merging and RNG draws in §3 and tied both decisions to GECK and the shipped records in §10 | codex: revise |
