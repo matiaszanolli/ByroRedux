@@ -375,9 +375,7 @@ const DOOR_HOP_REACH: f32 = 64.0;
 /// `wander_system`/`sandbox_seat_system` — NPC placement roots are
 /// propagation roots (no `Parent`), so `Transform` == world position for
 /// them.
-fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
-    // #7852 — read before any component guard is taken.
-    let speaker = crate::systems::npc_dialogue::open_conversation_partner(world);
+fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch, speaker: Option<EntityId>) {
     let Some(behavior_q) = world.query::<TravelBehavior>() else {
         scratch.anchor_retry.clear();
         scratch.unroutable.clear();
@@ -773,15 +771,16 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
 }
 
 /// Travel system factory — returns a closure with a persistent
-/// [`TravelScratch`] (#2033 / PERF-D1-2026-07-16-01). Behavior is
-/// identical to calling [`travel_system_inner`] fresh every frame; use
-/// this when wiring the system into the scheduler.
+/// [`TravelScratch`] (#2033 / PERF-D1-2026-07-16-01) and a seating pass
+/// for travelers who have already arrived.
 pub(crate) fn make_travel_system() -> impl FnMut(&World, f32) + Send + Sync {
     let mut scratch = TravelScratch::default();
     let mut seats = super::eat_sleep::FrameSeats::default();
     move |world: &World, dt: f32| {
-        travel_system_inner(world, dt, &mut scratch);
-        seat_arrived_travelers(world, dt, &mut seats);
+        // #7852, #8204 — hold the speaker through both passes. Read before any component guard.
+        let speaker = crate::systems::npc_dialogue::open_conversation_partner(world);
+        travel_system_inner(world, dt, &mut scratch, speaker);
+        seat_arrived_travelers(world, dt, &mut seats, speaker);
     }
 }
 
@@ -797,7 +796,7 @@ const TRAVEL_SEAT_RADIUS: f32 = super::locomotion::AI_PACKAGE_DEFAULT_RADIUS;
 /// the last steps to the marker first. New Vegas's opening needs it: the psych test starts once
 /// `DocMitchellREF.IsCurrentFurnitureRef DocMitchellChairREF`, and the package that takes Doc there
 /// is a Travel to `DocMitchellChairREF`.
-fn seat_arrived_travelers(world: &World, dt: f32, seats: &mut super::eat_sleep::FrameSeats) {
+fn seat_arrived_travelers(world: &World, dt: f32, seats: &mut super::eat_sleep::FrameSeats, speaker: Option<EntityId>) {
     let arrived: Vec<(EntityId, u32)> = {
         let (Some(behaviors), Some(traveled)) = (world.query::<TravelBehavior>(), world.query::<Traveled>()) else {
             return;
@@ -805,6 +804,7 @@ fn seat_arrived_travelers(world: &World, dt: f32, seats: &mut super::eat_sleep::
         let seated = world.query::<byroredux_core::ecs::components::Seated>();
         behaviors
             .iter()
+            .filter(|(entity, _)| speaker != Some(*entity))
             .filter(|(entity, _)| traveled.contains(*entity) && !seated.as_ref().is_some_and(|q| q.contains(*entity)))
             .filter_map(|(entity, behavior)| Some((entity, behavior.target_form_id?)))
             .collect()
@@ -840,7 +840,7 @@ fn seat_arrived_travelers(world: &World, dt: f32, seats: &mut super::eat_sleep::
 /// persistent scratch. Production code uses [`make_travel_system`].
 #[cfg(test)]
 pub(crate) fn travel_system(world: &World, dt: f32) {
-    travel_system_inner(world, dt, &mut TravelScratch::default());
+    make_travel_system()(world, dt);
 }
 
 #[cfg(test)]
@@ -1089,7 +1089,7 @@ mod tests {
             },
         );
         let mut scratch = TravelScratch::default();
-        travel_system_inner(&world, 0.0, &mut scratch);
+        travel_system_inner(&world, 0.0, &mut scratch, None);
         assert!(
             world.get::<TravelState>(actor).is_none(),
             "a missing target must not freeze the first fallback into TravelState"
@@ -1111,7 +1111,7 @@ mod tests {
         world.insert(target, FormIdComponent(fid));
         world.insert(target, GlobalTransform::new(destination, Quat::IDENTITY, 1.0));
 
-        travel_system_inner(&world, 0.1, &mut scratch);
+        travel_system_inner(&world, 0.1, &mut scratch, None);
         assert_eq!(
             world.get::<TravelState>(actor).expect("state").destination,
             destination,
@@ -1657,7 +1657,9 @@ mod tests {
         check_furniture_arrival(true, true);
     }
 
-    fn check_furniture_arrival(linked: bool, delayed: bool) {
+    const SIT_MARKER: Vec3 = Vec3::new(210.0, 0.0, 0.0);
+
+    fn furniture_traveler(linked: bool, start: Vec3) -> (World, EntityId, EntityId) {
         use byroredux_core::ecs::components::{
             Furniture, FurnitureMarker, FurnitureMarkerKind, Seated,
         };
@@ -1698,9 +1700,7 @@ mod tests {
             },
         );
 
-        let marker = Vec3::new(210.0, 0.0, 0.0);
         let actor = world.spawn();
-        let start = if delayed { Vec3::ZERO } else { marker };
         world.insert(actor, Transform::from_translation(start));
         world.insert(actor, GlobalTransform::new(start, Quat::IDENTITY, 1.0));
         if linked {
@@ -1726,6 +1726,44 @@ mod tests {
             },
         );
 
+        (world, actor, furniture)
+    }
+
+    #[test]
+    fn dialogue_holds_an_arrived_traveler_before_approaching_or_taking_a_seat() {
+        use byroredux_core::ecs::components::Seated;
+        use byroredux_scripting::DialogueSurfaceState;
+
+        // The free marker can be a walk away or already within snapping distance.
+        for start in [Vec3::ZERO, Vec3::new(200.0, 0.0, 0.0)] {
+            let (mut world, actor, furniture) = furniture_traveler(false, start);
+            world.insert(actor, Traveled);
+            world.insert_resource(DialogueSurfaceState { npc: Some(actor), ..Default::default() });
+            let mut tick = make_travel_system();
+            tick(&world, 0.1);
+            assert_eq!(world.get::<Transform>(actor).unwrap().translation, start);
+            assert!(!world.has::<Seated>(actor));
+            assert!(world.resource::<crate::components::SeatReservations>().0.is_empty());
+
+            world.resource_mut::<DialogueSurfaceState>().npc = None;
+            let mut propagate = byroredux_core::ecs::systems::make_transform_propagation_system();
+            for _ in 0..32 {
+                tick(&world, 0.1);
+                propagate(&world, 0.1);
+                if world.has::<Seated>(actor) {
+                    break;
+                }
+            }
+            assert_eq!(world.get::<Seated>(actor).expect("sits after dialogue closes").furniture, furniture);
+            assert_eq!(world.get::<Transform>(actor).unwrap().translation, SIT_MARKER);
+        }
+    }
+
+    fn check_furniture_arrival(linked: bool, delayed: bool) {
+        use byroredux_core::ecs::components::Seated;
+        let marker = SIT_MARKER;
+        let start = if delayed { Vec3::ZERO } else { marker };
+        let (mut world, actor, furniture) = furniture_traveler(linked, start);
         let mut tick = make_travel_system();
         if delayed {
             tick(&world, 0.1);
