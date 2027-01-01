@@ -150,9 +150,17 @@ struct Classified {
 }
 
 #[derive(Default)]
+struct FindWalk {
+    stuck: f32,
+    /// Once the actor reaches a piece, keep walking to its free marker even
+    /// outside the pivot's reach. The marker itself can be taken mid-walk.
+    seat_piece: Option<EntityId>,
+}
+
+#[derive(Default)]
 struct FindScratch {
     search_clock: FxHashMap<EntityId, f32>,
-    stuck: FxHashMap<EntityId, f32>,
+    walks: FxHashMap<EntityId, FindWalk>,
     /// `(actor, target)` pairs the actor could not reach, with the seconds
     /// left before it tries again.
     unreachable: FxHashMap<(EntityId, EntityId), f32>,
@@ -284,8 +292,8 @@ fn find_package_system_inner(world: &World, dt: f32, scratch: &mut FindScratch) 
             if scratch.search_clock.len() > live {
                 scratch.search_clock.retain(|actor, _| q.contains(*actor));
             }
-            if scratch.stuck.len() > live {
-                scratch.stuck.retain(|actor, _| q.contains(*actor));
+            if scratch.walks.len() > live {
+                scratch.walks.retain(|actor, _| q.contains(*actor));
             }
             if scratch.arrival.len() > live {
                 scratch.arrival.retain(|actor, _| q.contains(*actor));
@@ -293,7 +301,7 @@ fn find_package_system_inner(world: &World, dt: f32, scratch: &mut FindScratch) 
         }
         _ => {
             scratch.search_clock.clear();
-            scratch.stuck.clear();
+            scratch.walks.clear();
             scratch.arrival.clear();
             scratch.kinds = KindMemo::default();
             scratch.behaviors = behaviors;
@@ -344,6 +352,7 @@ fn drive_find_packages(
             progress.target = None;
         }
         if progress.target.is_none() {
+            scratch.walks.remove(&actor);
             let clock = scratch.search_clock.entry(actor).or_insert_with(|| first_search_delay(actor));
             *clock -= dt;
             if *clock > 0.0 {
@@ -380,12 +389,16 @@ fn drive_find_packages(
             }
         };
 
-        if distance > stop_at {
+        // #8201: the pivot and marker arrival radii can be disjoint. Recheck
+        // the seat on this piece each tick without sending the actor back.
+        let approaching_seat = matches!(on_arrival, Arrival::Seat)
+            && scratch.walks.get(&actor).is_some_and(|walk| walk.seat_piece == Some(target));
+        if distance > stop_at && !approaching_seat {
             let speed = crate::limbs::actor_walk_speed(world, actor);
             let step = cached_walk_step(world, actor, current, rotation, target_at, 0.0, dt, speed);
             apply_walk_step(world, [(actor, step.position, step.rotation)]);
-            let stuck = scratch.stuck.entry(actor).or_insert(0.0);
-            if advance_stuck_repick(stuck, step.blocked, dt) {
+            let walk = scratch.walks.entry(actor).or_default();
+            if advance_stuck_repick(&mut walk.stuck, step.blocked, dt) {
                 log::info!("Find package: actor {actor} cannot reach {target} and drops it");
                 scratch.unreachable.insert((actor, target), UNREACHABLE_SECS);
                 progress.target = None;
@@ -394,8 +407,8 @@ fn drive_find_packages(
             continue;
         }
         // The seat step may have a walk of its own, which keeps its stuck time.
-        if !matches!(on_arrival, Arrival::Seat) {
-            scratch.stuck.remove(&actor);
+        if !approaching_seat {
+            scratch.walks.remove(&actor);
         }
         match on_arrival {
             Arrival::Take => {
@@ -452,6 +465,7 @@ fn drive_find_packages(
             ) {
                 super::eat_sleep::SeatAttempt::Seated => {
                     log::info!("Find package: actor {actor} sat down on {target}");
+                    scratch.walks.remove(&actor);
                     progress.done = true;
                 }
                 // The marker is across the last few steps: walk to it; the next pass seats the actor.
@@ -459,8 +473,9 @@ fn drive_find_packages(
                     let speed = crate::limbs::actor_walk_speed(world, actor);
                     let step = cached_walk_step(world, actor, current, rotation, marker, 0.0, dt, speed);
                     apply_walk_step(world, [(actor, step.position, step.rotation)]);
-                    let stuck = scratch.stuck.entry(actor).or_insert(0.0);
-                    if advance_stuck_repick(stuck, step.blocked, dt) {
+                    let walk = scratch.walks.entry(actor).or_default();
+                    walk.seat_piece = Some(target);
+                    if advance_stuck_repick(&mut walk.stuck, step.blocked, dt) {
                         log::info!("Find package: actor {actor} cannot reach a seat of {target} and drops it");
                         scratch.unreachable.insert((actor, target), UNREACHABLE_SECS);
                         progress.target = None;
@@ -1035,10 +1050,7 @@ mod tests {
         }
     }
 
-    /// #7851 -- the last steps to a seat are a walk too: a piece whose marker the
-    /// actor cannot get to is dropped, not walked at forever.
-    #[test]
-    fn a_seat_marker_behind_a_wall_is_given_up() {
+    fn furniture_find(start_x: f32, pivot_x: f32, offset_x: f32) -> (World, EntityId, EntityId) {
         use crate::components::{SandboxSitClip, SeatReservations};
         use byroredux_core::ecs::components::{Furniture, FurnitureMarker, FurnitureMarkerKind, Seated};
         use byroredux_plugin::RecordType;
@@ -1049,10 +1061,8 @@ mod tests {
         world.register::<byroredux_core::animation::AnimationPlayer>();
         world.insert_resource(SeatReservations::default());
         world.insert_resource(SandboxSitClip(Some((3, 1.0))));
-        world.insert_resource(crate::systems::navmesh_path::test_tiles::walled_physics());
-        // The piece is in reach on the actor's side of the wall; its marker is past it.
-        let chair = place(&mut world, 0x8002, 0x601, Vec3::new(-40.0, 0.0, 0.0));
-        let marker = FurnitureMarker { local_offset: [140.0, 0.0, 0.0], heading_z_radians: None, animation_type: 1, kind: FurnitureMarkerKind::Sit };
+        let chair = place(&mut world, 0x8002, 0x601, Vec3::new(pivot_x, 0.0, 0.0));
+        let marker = FurnitureMarker { local_offset: [offset_x, 0.0, 0.0], heading_z_radians: None, animation_type: 1, kind: FurnitureMarkerKind::Sit };
         world.insert(chair, Furniture { markers: vec![marker] });
         let actor = finder(
             &mut world,
@@ -1063,13 +1073,64 @@ mod tests {
                 area_radius: 1000.0,
             },
         );
-        let start = Vec3::new(-60.0, 0.0, 0.0);
+        let start = Vec3::new(start_x, 0.0, 0.0);
         world.insert(actor, Transform::from_translation(start));
         world.insert(actor, GlobalTransform::new(start, Quat::IDENTITY, 1.0));
+        (world, actor, chair)
+    }
 
-        run(&world, 30);
+    #[test]
+    fn a_furniture_find_finishes_the_walk_to_a_marker_beyond_pivot_reach() {
+        use crate::components::SeatReservations;
+        use byroredux_core::ecs::components::Seated;
+
+        // #8201: at 50 units a step the actor used to alternate between x=50 and x=100.
+        let (world, actor, chair) = furniture_find(0.0, 0.0, 200.0);
+        let mut scratch = FindScratch::default();
+        step(&world, &mut scratch, 3);
+        assert!(world.get::<Transform>(actor).unwrap().translation.x > REACH);
         assert!(!world.has::<Seated>(actor));
-        assert_eq!(world.get::<FindProgress>(actor).and_then(|p| p.target), None, "the piece is dropped");
+        assert!(world.resource::<SeatReservations>().0.is_empty());
+
+        step(&world, &mut scratch, 3);
+        assert_eq!(world.get::<Seated>(actor).unwrap().furniture, chair);
+        assert_eq!(world.resource::<SeatReservations>().0.get(&(chair, 0)), Some(&actor));
+        assert!(world.get::<FindProgress>(actor).is_some_and(|p| p.done && p.target == Some(chair)));
+    }
+
+    #[test]
+    fn a_furniture_find_rechecks_a_seat_taken_during_the_marker_walk() {
+        use crate::components::SeatReservations;
+        use byroredux_core::ecs::components::Seated;
+
+        let (mut world, actor, chair) = furniture_find(0.0, 0.0, 200.0);
+        let sitter = world.spawn();
+        let mut scratch = FindScratch::default();
+        step(&world, &mut scratch, 3);
+        world.resource_mut::<SeatReservations>().0.insert((chair, 0), sitter);
+        step(&world, &mut scratch, 3);
+        assert!(!world.has::<Seated>(actor));
+        assert_eq!(world.resource::<SeatReservations>().0.get(&(chair, 0)), Some(&sitter));
+        assert!(world.get::<FindProgress>(actor).is_some_and(|p| !p.done && p.target.is_none()));
+    }
+
+    /// #7851, #8201 -- the wall at x=0 blocks either the piece itself, a short
+    /// marker approach, or an approach that has already left the pivot's reach.
+    #[test]
+    fn a_seat_marker_behind_a_wall_is_given_up() {
+        use crate::components::SeatReservations;
+        use byroredux_core::ecs::components::Seated;
+
+        for (start, pivot, offset) in [(-200.0, 100.0, 0.0), (-60.0, -40.0, 140.0), (-200.0, -200.0, 300.0)] {
+            let (mut world, actor, chair) = furniture_find(start, pivot, offset);
+            world.insert_resource(crate::systems::navmesh_path::test_tiles::walled_physics());
+            let mut scratch = FindScratch::default();
+            step(&world, &mut scratch, 30);
+            assert!(!world.has::<Seated>(actor));
+            assert!(world.resource::<SeatReservations>().0.is_empty());
+            assert!(scratch.unreachable.contains_key(&(actor, chair)), "blocked offset {offset}");
+            assert!(world.get::<FindProgress>(actor).is_some_and(|p| !p.done && p.target.is_none()));
+        }
     }
 
     /// A target the actor cannot reach is dropped, and tried again once the
@@ -1172,7 +1233,7 @@ mod tests {
         step(&world, &mut scratch, 4);
         assert!(scratch.search_clock.contains_key(&keep) && scratch.search_clock.contains_key(&leave));
         assert!(scratch.behaviors.capacity() >= 2 && scratch.behaviors.is_empty(), "buffer kept, emptied");
-        scratch.stuck.insert(leave, 1.0);
+        scratch.walks.insert(leave, FindWalk { stuck: 1.0, seat_piece: Some(keep) });
         scratch.arrival.insert(
             leave,
             Classified { target: keep, stop_at: REACH, arrival: Arrival::Take, ttl: 1.0 },
@@ -1182,7 +1243,7 @@ mod tests {
         step(&world, &mut scratch, 1);
         assert!(scratch.search_clock.contains_key(&keep));
         assert!(!scratch.search_clock.contains_key(&leave), "its search clock is pruned");
-        assert!(!scratch.stuck.contains_key(&leave), "its stuck timer is pruned");
+        assert!(!scratch.walks.contains_key(&leave), "its walk is pruned");
         assert!(!scratch.arrival.contains_key(&leave), "its arrival class is pruned");
 
         world.query_mut::<FindPackageBehavior>().unwrap().remove(keep);
