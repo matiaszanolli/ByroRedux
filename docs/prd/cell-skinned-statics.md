@@ -1,7 +1,8 @@
 # Cell-Placed Skinned Statics — Product Requirements
 
-**Status**: SHIPPED (2026-12-15). Revision 8 records the owner closing #7738 with its
-gap declared. Revision 7 corrects what §3, CSS-NG-002 and §6
+**Status**: SHIPPED (2026-12-31). Revision 9 records #7737 answered by a translated
+executable source. Revision 8 records #7738 closed with its gap declared.
+Revision 7 corrects what §3, CSS-NG-002 and §6
 say an undriven skin draws. Revision 6 records that every phase exit is met.
 Revision 5 files the open verify items and the phase
 issues. Revision 4 folds in the Phase 0 census:
@@ -13,7 +14,7 @@ cite external sources; a claim that could not be verified is marked
 **Phase 0: verify** instead of being stated as fact.
 
 **Tracking**: #7536 (parent). Phases: #7741 (1), #7742 (2). Phase 0 ran under
-#7536; its open verify items are #7737 and #7739 (#7740 is answered; #7738 is closed with
+#7536; its open verify item is #7739 (#7737 and #7740 are answered; #7738 is closed with
 its gap declared).
 
 **Scope**: cell-placed references whose model carries skinned geometry. The
@@ -116,8 +117,9 @@ each class has, is measured in the
 engine moves each class's bones is answered there where a source says
 ([§5](../engine/cell-skinned-census.md#5-how-the-source-engine-moves-the-bones));
 the solver the source engine runs on `BSClothExtraData`, whose payload nif.xml
-leaves an opaque byte array, and how Havok bodies drive a skinned mesh's bones
-stay open items. nif.xml lists `BSClothExtraData` for FO4 and FO76, but the
+leaves an opaque byte array, stays unsourced, while Havok bodies' drive into
+bone nodes is documented ([§5.2](../engine/cell-skinned-census.md#52-what-the-sources-do-say-7737-7738)).
+nif.xml lists `BSClothExtraData` for FO4 and FO76, but the
 census finds it in Starfield too.
 
 A bound mesh at rest draws each vertex through its bones' node pose times
@@ -260,7 +262,7 @@ engine runs, renders as it does at HEAD and is reported, not half-bound.
 | # | Original behaviour | Redux behaviour | Becomes redundant | Risk and its requirement |
 |---|---|---|---|---|
 | 1 | **Phase 0: verify** whether the source engine skins an undriven placement at all (#7739) | Rigid (CSS-BIND-004, Q1) | — | None at rest where the node pose matches the bind pose. Where it does not, a source engine that skins these draws the node pose; the census lists the models ([§5.4](../engine/cell-skinned-census.md#54-undriven-skins-7739)) |
-| 2 | **Phase 0: verify** how the source engine moves the bones of a model carrying `BSClothExtraData` (FO4 / FO76 cloth data per nif.xml) or Havok bodies on bone nodes (#7738, #7737) | Rigid (CSS-NG-001, Q4) | — | Cloth hangs still. Counted by the census, so the gap is visible (CSS-CEN-004) |
+| 2 | **Phase 0: verify** how the source engine moves the bones of a model carrying `BSClothExtraData` (FO4 / FO76 cloth data per nif.xml) or Havok bodies on bone nodes (#7738, #7737). #7737 is answered: a non-keyframed body's transform is copied into its node by the collision object's world-data update; #7738 stays a declared gap | Rigid (CSS-NG-001, Q4) | — | Cloth hangs still and bodies stay inert. Counted by the census, so the gap is visible (CSS-CEN-004) |
 | 3 | — | The whole placement falls back when any bone fails to resolve (CSS-FALL-001, Q3) | — | A placement with one bad bone stays rigid; reported (CSS-FALL-002) |
 | 4 | Draws the node pose where it differs from the bind pose: inferred from game files, not seen in the original game ([census §5.1](../engine/cell-skinned-census.md#51-rest-pose-against-bind-pose-7740), #7740) | Q6's answer (CSS-REST-001) | — | Where the two differ, binding changes the pose at rest; the census counts those models |
 | 5 | — | Bound placements take skin slots from the shared pool | — | Dense cells could spill skinned actors into bind pose; the pool and its spill counter are BPP's ([Bone-Palette Packing](bone-palette-packing.md)); §8 measures the slots this feature adds |
@@ -488,4 +490,5 @@ graph-driven reference placement, and the added skin slots are published per
 | 5 | 2026-12-05 | APPROVED → ACTIVE: phase issues and the four open verify items filed; §1 and §7.1 premises answered by the census | — |
 | 6 | 2026-12-07 | ACTIVE → SHIPPED: Phases 1 and 2 closed (#7741, #7742). Run again on this date: §7.2 items 1 and 8 by the census (figures unchanged); 2, 3, 4, 7 and 9 by the tests; 5, 6, 9 and 10 by `docs/smoke-tests/cell-skinned-statics.sh all` (five games). Tests were added for item 2's morph-slot, static-BLAS and proxy-bounds clauses, item 4's spawn side and item 9's unload; item 9's morph-slot release is the unload's per-victim filter and has no test of its own. Item 6 is applied to bone channels, as CSS-ANIM-001 words it: channels on nodes no skin depends on do not play ([census §2.2](../engine/cell-skinned-census.md#22-phase-2-channel-and-motion-results-7742)). Added skin slots are the Phase 1 figures, not re-measured. Nothing was judged visually. §6 row 4 records #7740's answer; #7737–#7739 stay open. No requirement changed | — |
 | 7 | 2026-12-14 | #7739 not answered. Looking into it showed that the census counted Fallout 4 and Starfield Havok bodies as undriven ([census §1](../engine/cell-skinned-census.md#1-result)). §3's undriven row, CSS-NG-002 and §6 row 1 no longer say an undriven skin draws the same pose either way: that holds only where the node pose matches the bind pose. No requirement changed | — |
-| 8 | 2026-12-15 | The owner closed #7738 with its gap declared. The payload is identified as a Havok Cloth packfile ([census §5.2](../engine/cell-skinned-census.md#52-what-the-local-sources-do-say-7737-7738)) and public documentation gives the data flow ([§5.3](../engine/cell-skinned-census.md#53-public-documentation-on-havok-cloth-7738)); how the solver steps it and the payload's member layout stay unsourced. #7737 and #7739 stay open. §6 row 2 and CSS-NG-001 are unchanged: these models stay rigid. No requirement changed | — |
+| 8 | 2026-12-15 | The owner closed #7738 with its gap declared. The payload is identified as a Havok Cloth packfile ([census §5.2](../engine/cell-skinned-census.md#52-what-the-sources-do-say-7737-7738)) and public documentation gives the data flow ([§5.3](../engine/cell-skinned-census.md#53-public-documentation-on-havok-cloth-7738)); how the solver steps it and the payload's member layout stay unsourced. #7737 and #7739 stay open. §6 row 2 and CSS-NG-001 are unchanged: these models stay rigid. No requirement changed | — |
+| 9 | 2026-12-31 | #7737 answered by [nv-rs](https://github.com/slaterain/nv-rs), a typed translation of `FalloutNV.exe` 1.4.0.525: the collision object's world-data update copies a non-keyframed body's transform into its node (`hktoNiTransform` → `SetTransform`) and a keyframed body's node transform into its body (`NitohkTransform`), and constraints act through the simulated bodies ([census §5.2](../engine/cell-skinned-census.md#52-what-the-sources-do-say-7737-7738)). Only #7739 stays open. §6 row 2 records the answer; CSS-NG-001 is unchanged: these models stay rigid. No requirement changed | — |

@@ -148,8 +148,8 @@ The duffel bag stays the reference that the tests and the smoke gate use.
 |---|---|
 | Sequence-driven | NIF sequences are played by name on the reference: `PlayGroup` (TES4 CS / GECK wiki, *PlayGroup*) and `PlayGamebryoAnimation`, "a legacy nif file based animation" (CK wiki, *PlayGamebryoAnimation - ObjectReference*). Some movable statics play one continuous animation (GECK wiki, *Movable Static*) |
 | Graph-driven | `PlayAnimation` sends a named event to the object's animation graph (CK wiki, *PlayAnimation - ObjectReference*) |
-| Physics-driven, Havok bodies | Movable statics are subject to Havok physics (GECK wiki, *Movable Static*). **Open** (#7737): no source here says how a placed model's bodies and constraints drive its bones; see [§5.2](#52-what-the-local-sources-do-say-7737-7738) for what the sources do say. An original-game capture of a hanging reference would settle it |
-| Physics-driven, `BSClothExtraData` | The payload is a Havok Cloth packfile ([§5.2](#52-what-the-local-sources-do-say-7737-7738), #7738). A community tool's documentation describes a particle simulation whose result poses the cloth bones ([§5.3](#53-public-documentation-on-havok-cloth-7738)). **Gap declared** (#7738 closed): how the solver steps it, and the payload's member layout |
+| Physics-driven, Havok bodies | Movable statics are subject to Havok physics (GECK wiki, *Movable Static*). A placed model's dynamic bodies drive its bone nodes through the collision objects' world-data update: `bhkCollisionObject::UpdateWorldData` copies a non-keyframed body's transform into its node, and a keyframed body's node transform into its body ([§5.2](#52-what-the-sources-do-say-7737-7738), #7737) |
+| Physics-driven, `BSClothExtraData` | The payload is a Havok Cloth packfile ([§5.2](#52-what-the-sources-do-say-7737-7738), #7738). A community tool's documentation describes a particle simulation whose result poses the cloth bones ([§5.3](#53-public-documentation-on-havok-cloth-7738)). **Gap declared** (#7738 closed): how the solver steps it, and the payload's member layout |
 | Undriven skin (§6 row 1) | **Open** (#7739): no source read here says whether the source engine skins it. On the few models whose rest differs from bind, the two answers draw differently: [§5.4](#54-undriven-skins-7739) |
 | Rest differs from bind (§6 row 4) | The node pose (#7740), inferred from the files, not observed in the original game: see below |
 
@@ -170,7 +170,7 @@ For a model whose sequence waits for `PlayGroup` (or a graph event), the same an
 it assumes a skinned mesh is drawn from its node transforms before anything has animated them too. No
 original-game capture of such a model has been taken.
 
-### 5.2 What the local sources do say (#7737, #7738)
+### 5.2 What the sources do say (#7737, #7738)
 
 **`BSClothExtraData` (#7738).** nif.xml leaves the payload one byte array. Two things say what is in it:
 
@@ -191,18 +191,37 @@ dumps have no page on it. The class names say a simulate operator moves particle
 every payload, which is a reading of the names, not a description of what it writes. [§5.3](#53-public-documentation-on-havok-cloth-7738)
 has what public documentation adds.
 
-**Havok bodies on bone nodes (#7737).** What the sources say, none of it about a placed model:
+**Havok bodies on bone nodes (#7737).** [nv-rs](https://github.com/slaterain/nv-rs) (GPL-3.0; read 2026-12-31 on
+`main` at `f03e427`) is a typed translation of `FalloutNV.exe` 1.4.0.525 that keeps the Xbox PDB function names and
+addresses. Its collision-object and scene-update units document the body-to-bone drive:
 
-- nif.xml's `bhkCOFlags` names `SYNC_ON_UPDATE`, `SET_LOCAL`, `USE_VEL`, `BLEND_POS`, `ALWAYS_BLEND`,
-  `ANIM_TARGETED` and `DISMEMBERED_LIMB`, with no description of any of them; `bhkBlendCollisionObject` is "used in
-  skeletons" and `bhkBlendController` "only used in skeleton.nif files".
-- Gamebryo's `NiCollisionObject` declares `UpdateWorldData()` and a scene-graph object, and no more; the `bhk`
-  binding is Bethesda's, not in `reference/gamebryo-v32`.
-- Havok Animation's `hkaRagdollInstance` pairs each bone with a rigid body and has `getPoseWorldSpace` /
-  `setPoseWorldSpace` (`havok-2013/Animation/Physics2012Bridge/Instance/hkaRagdollInstance.h`). That is Havok's ragdoll
-  mechanism, and no source ties it to a model placed as a movable static.
+- `NiAVObject::UpdateWorldData` (`00a68c60`, `crates/engine-typed/src/culling/update.rs`) hands each node's
+  world-data update to the node's collision object (slot +0x90).
+- `bhkCollisionObject::UpdateWorldData` (`00c65890`) continues in `bhkNiCollisionObject::UpdateWorldData`
+  (`00c6b670`, `crates/engine-typed/src/havok/objects.rs`). For an active collision object (flags bit 0) the base
+  asks `bhkCollisionObject::QKeyframe` (`00c659a0`): true when the body has no Havok object or its motion type is 4
+  (keyframed) or 5 (fixed).
+- Keyframed body: `NitohkTransform` (`00c65b00`, `crates/engine-havok/src/units/bshavok/bhkcollisionobject.rs`)
+  moves the Havok body to the node's world transform (fixed bodies are left in place when the world holds them).
+- Any other motion type: `hktoNiTransform` (`00c65a80`, same file) reads the Havok body's rotation (`00560c20`) and
+  translation (`00560bc0`), builds an `NiTransform`, and passes it to `SetTransform` (virtual +0xb8 =
+  `bhkNiCollisionObject::SetTransform`, `00c6bbb0`). That writes the node's world rotation (+0x68) and translation
+  (+0x8c), and its local rotation (+0x34) and translation (+0x58) when the collision-object flags carry `SET_LOCAL`
+  (bit 3, 0x8). The node tree's update reads the result, and the skin deforms from those node transforms.
+- Actor ragdoll bones use `bhkBlendCollisionObject` (`00c817d0`, `crates/engine-typed/src/collision/blend.rs`),
+  which blends node and body by the amounts at +0x18 / +0x1c and motion mode +0x20; `bhkBlendController`
+  (`crates/engine-havok/src/units/bshavok/bhkblendcontroller.rs`) blends its hierarchy and velocity gains over time.
 
-Nothing settles #7737, so it stays open.
+The constraints do not write nodes directly: they hold the bodies in the Havok simulation, whose solved body
+transforms the `hktoNiTransform` readback copies to the bone nodes. The shipped NIFs carry exactly these blocks on
+bone nodes: Skyrim SE's skinned `clutter\books\basicbook05.nif` has `bhkCollisionObject` (flags 0x81,
+ACTIVE | SYNC_ON_UPDATE) with `bhkRigidBody` and a `bhkLimitedHingeConstraint` on `Bone01` and `Bone03`; Fallout New
+Vegas's `clutter\skeleton\westfathercorpse.nif` has dynamic bodies with `bhkRagdollConstraint` on `Bip01` and its
+children. The engine's import already extracts these as `ImportedRagdoll`
+(`crates/nif/src/import/collision/ragdoll.rs`). This agrees with nif.xml's flag names (`SYNC_ON_UPDATE`, `SET_LOCAL`)
+and Gamebryo's `NiCollisionObject::UpdateWorldData` hook. The translation is of Fallout New Vegas only; Skyrim's
+`bhkNPCollisionObject` and Fallout 4's shared `bhkPhysicsSystem` fill the same role by structure, but those
+executables were not read here. No original-game capture was taken; this closes #7737 on the source, not on a capture.
 
 ### 5.3 Public documentation on Havok Cloth (#7738)
 
