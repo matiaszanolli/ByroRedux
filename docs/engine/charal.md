@@ -426,6 +426,15 @@ supplies the base, and the entry's permanent/temporary/damage layers compose on
 top of it. A constant spell, `modav` or the SDK modifying a derived stat the
 actor does not carry therefore reads `formula + modifier`, not the bare modifier.
 
+**Targeted Health on the New Vegas HUD (#8167, #8168).** The
+[reticle bar](../prd/enemy-health-hud.md#3-core-model) needs a Health entry
+identified by the target's `ActorVitals.health`. [`target_health`](../../byroredux/src/hud.rs)
+passes that key, the target's `ActorValues` and its own `CharacterLevel` (zero
+if absent) to `CharacterRuleset::actor_value`. Without a ruleset it reads
+`ActorValue::current` directly. Adding the entry's damage back to that same
+reading gives the undamaged maximum. This keeps a derived base in both halves
+of the ratio even when the entry carries only modifiers and damage.
+
 **Deliberate exception — the player's `PlayerOnly` pools (#4674, #5039).** FO3/FNV/FO4
 player Health and AP *are* materialised into the base layer, because combat,
 drowning, restoration, death and the HUD read `ActorValues::current` directly

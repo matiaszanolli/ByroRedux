@@ -1,6 +1,6 @@
 # Enemy Health on the HUD — Product Requirements
 
-**Status**: ACTIVE (2026-12-30). Revision 6 records the New Vegas implementation and verification for #8156. Revision 4 records the owner's approval. Fallout 3 remains wave 2.
+**Status**: ACTIVE (2027-01-01). Revision 7 records the Phase 0 survey for #8168. Revision 4 records the owner's approval. Fallout 3 remains wave 2.
 
 **Tracking**: #8156 (parent), #8168 (Phase 0), #8167 (Phase 1), #8166 (Phase 2), #8149 (perk hook 47).
 
@@ -10,7 +10,7 @@
 
 | Mechanism | Owning design |
 |---|---|
-| Targeted-actor health feed to the HUD | [`charal.md`](../engine/charal.md) — Health value source; see §3 for the HUD feed |
+| Targeted-actor health feed to the HUD | [CHARAL §6](../engine/charal.md#6-derived-statistics--computed-not-stored) and [§3 below](#3-core-model) |
 | Hook composition for entry point 47 | [Perk Entry Points](perk-entry-points.md) |
 | HUD meters and target selection | [Game UI Integration](game-ui-integration.md), [Sneak and Detection](sneak-and-detection.md) |
 | Actor values (Health) | [CHARAL](../engine/charal.md) |
@@ -19,7 +19,7 @@ Normative terms **MUST**, **SHOULD** and **MAY** have their RFC 2119 meanings, a
 
 ## 1. Product thesis
 
-In `FalloutNV.esm`, LivingAnatomy (00146099) sets *See Enemy Health* to 1.0. The GECK *GetNthPerkEntryFunction* table identifies the hook as 47. The entry provides a flag. The owner chose the presentation and selection rule in §10.
+In `FalloutNV.esm`, LivingAnatomy (00146099) sets *See Enemy Health* to 1.0. The GECK [entry function table](https://geckwiki.com/index.php/GetNthPerkEntryFunction) identifies the hook as 47. The entry provides a flag. The owner chose the presentation and selection rule in §10.
 
 One feed path serves vanilla, DLC and supported mod content: targeting an actor resolves its Health actor value, the HUD displays it while the actor remains targeted, and entry-point 47 composes over whether/how the health is shown. The perk catalog row for hook 47 moves from Blocked (#8149) to Consumed.
 
@@ -36,14 +36,15 @@ The engine will **not** add health bars for all actors, persistent enemy-health 
 
 ## 3. Core model
 
-The bar updates on each gameplay HUD snapshot, following the native crosshair cadence. Layout and refresh cadence are engine decisions (#8168).
+The Phase 0 survey (#8168) checked the New Vegas paths at HEAD on 2027-01-01 (`a8891f9ce`). §6 compares the approved choices in §10 with the original HUD.
 
-| # | Item | Class | Today (2026-12-30) |
+| # | Item | Class | Today (2027-01-01) |
 |---|---|---|---|
-| 1 | Targeted-actor health HUD feed | mechanic | [The HUD-only snapshot](../../byroredux/src/app_frame/ui_overlay.rs) and the [full panel](../../byroredux/src/main.rs) supply current and undamaged Health to the [native reticle layer](../../crates/native-ui/src/hud.rs). |
+| 1 | Player meters | HUD | When the original MenuXml HUD is visible, [`vitals_snapshot`](../../byroredux/src/inventory/catalog.rs) suppresses duplicate native player meters ([GUI-HUD-004](game-ui-integration.md#54-hud-gui-hud)). The target bar has a separate field. |
 | 2 | Entry-point 47 *See Enemy Health* | perk hook | [Consumed](../../crates/scripting/src/perk_entry_points/catalog.rs) in [target_health](../../byroredux/src/hud.rs). The player flag starts at zero. LivingAnatomy sets it to one with no additional condition tabs. |
-| 3 | Health actor value | CHARAL state | The target's ActorVitals identifies its Health entry. [ActorValue](../../crates/core/src/ecs/components/actor_values.rs) supplies current and undamaged values including modifiers. A dead actor or missing pool clears the bar. |
-| 4 | Target selection | runtime state | [camera_ray](../../byroredux/src/interaction.rs) supplies origin and direction. [actor_in_reach](../../byroredux/src/combat/input.rs) uses a zero-width ray up to the VATS engagement distance. The first obstruction blocks actors behind it. |
+| 3 | Target selection | runtime state | After the perk check, [`camera_ray`](../../byroredux/src/interaction.rs) supplies the active camera's forward direction and an origin adjusted for the camera boom. [`actor_in_reach`](../../byroredux/src/combat/input.rs) excludes the player's body and resolves the first hit to a living actor. An obstruction, dead actor or miss clears the bar. |
+| 4 | Health actor value | CHARAL state | [`CharacterRuleset::actor_value`](../../crates/core/src/character/ruleset.rs) composes the target's authored or eligible level-derived base with its modifiers and damage. The maximum is that reading plus damage ([CHARAL §6](../engine/charal.md#6-derived-statistics--computed-not-stored)). Missing Health or a nonpositive or nonfinite reading clears the bar. |
+| 5 | Target meter and refresh | HUD | [`hud_only_snapshot`](../../byroredux/src/app_frame/ui_overlay.rs) and [`build_debug_ui_snapshot`](../../byroredux/src/main.rs) each sample `target_health` when building the snapshot. [`draw_hud`](../../crates/native-ui/src/hud.rs) draws the current fraction of undamaged Health near the reticle. The next snapshot replaces or clears it without a timer. |
 
 ## 4. Goals and non-goals
 
@@ -74,7 +75,9 @@ The bar updates on each gameplay HUD snapshot, following the native crosshair ca
 
 | # | Original behaviour | Redux behaviour | Becomes redundant | Risk and its requirement |
 |---|---|---|---|---|
-| 1 | LivingAnatomy sets the *See Enemy Health* flag (FalloutNV.esm 00146099) | A compact bar follows the living actor under aim | Original HUD art and exact timing | The owner selected the bar and targeting rule in §10. The feed samples each frame to avoid stale readings. |
+| 1 | GECK [Entry Point](https://geckwiki.com/index.php?title=Entry_Point) describes LivingAnatomy showing Health and Damage Threshold values alongside the bar. | Hook 47 gates the compact bar itself (§10 Q1). | Numeric readouts and original art | Players lose exact values. The bar preserves the fraction remaining (`EHH-PERK-001`, `EHH-HUD-002`). |
+| 2 | GECK [OnEnemyHealthTargetChange](https://geckwiki.com/index.php?title=OnEnemyHealthTargetChange) documents a shared real-time and VATS display target that damage and VATS can change. | Current crosshair aim selects the actor (§10 Q2). | Stored combat or interaction history | A hit outside the reticle cannot keep the bar visible (`EHH-HUD-001`). |
+| 3 | GECK [SetEnemyHealthTarget](https://geckwiki.com/index.php?title=SetEnemyHealthTarget) describes a display timer that refreshes when a target is set. It gives no frequency for rereading Health while the same actor remains targeted. [#8208](https://github.com/matiaszanolli/ByroRedux/issues/8208) tracks that measurement. | ByroRedux samples each gameplay HUD snapshot (§3). | Exact vanilla timing | Looking away clears the bar on the next snapshot, so a brief aim change can hide it (`EHH-HUD-001`). |
 
 ## 7. Per-game scope and acceptance
 
@@ -94,7 +97,7 @@ The bar updates on each gameplay HUD snapshot, following the native crosshair ca
 
 A scenario passes when:
 
-1. Run `cargo test -p byroredux --bin byroredux ehh_` for the synthetic actor and HUD checks. Run `cargo test -p byroredux-scripting --test perk_entry_points_real_data -- --ignored vanilla_living_anatomy` for the vanilla perk gate.
+1. Run `cargo test -p byroredux --bin byroredux ehh_` for targeting and composed Health, and `cargo test -p byroredux-native-ui ehh_` for the proportional bar. With `FalloutNV.esm` installed, run `BYROREDUX_REQUIRE_GAME_DATA=1 cargo test -p byroredux-scripting --test perk_entry_points_real_data vanilla_living_anatomy_gates_target_health -- --ignored --exact` to verify the gate with and without the perk.
 2. Run `docs/smoke-tests/perk-entry-points.sh fnv` with vanilla New Vegas data. Its live `perk.hooks consumed` check requires hook 47 to name the HUD site.
 3. Each scenario names its data: an actor with a Health actor value and (for the perk gate) the LivingAnatomy perk record; no mod or game files are checked in.
 
@@ -109,7 +112,7 @@ Numbers live in ROADMAP.md's gameplay metrics table (one home).
 
 ## 9. Delivery sequence
 
-**Phase 0 — HUD targeting survey and decisions (no engine code).** Survey the player aim/target path, the existing HUD meter surfaces (Game UI Integration), and CHARAL's Health actor value; decide §10 Q1–Q2; close the **Phase 0: verify** items (HUD form, what "targeted" means, update rate). Exit: the §3 inventory table's "Today" column is dated and each verify item cites a source or a filed issue.
+**Phase 0 — HUD targeting survey and decisions (#8168).** The inventory in §3 covers aim, meters and CHARAL. §10 records the two owner decisions. Exit: §3 dates the inventory and §6 links each question about HUD form, targeting and refresh timing to a source or a follow-up issue.
 
 **Phase 1 — Targeted-actor Health feed.** Implement resolving the targeted actor's composed Health and displaying it on the HUD while targeted (`EHH-HUD-001`, `EHH-HUD-002`). Exit: an HUD test targets an actor and asserts the displayed Health equals the CHARAL-composed value, clearing when the target changes.
 
@@ -122,13 +125,13 @@ Phase 1 depends on no milestone; Phase 2 depends on Phase 1 and on Perk Entry Po
 1. **Q1 — HUD form of enemy health.** Recommended: a numeric health value (and optionally a percentage bar) near the crosshair/target reticle; alternative: a compact bar only, consequence: less information density but simpler layout. The record grants visibility. The display format is a project choice.
 **Decided** (2026-12-30): alternative — a compact bar only near the crosshair/target reticle.
 2. **Q2 — What counts as targeted?** The alternatives were current crosshair aim and the last interaction. The latter would keep the feed visible after looking away.
-**Decided** (2026-12-30): recommended — the actor under the player's crosshair aim (the same raycast used for VATS targeting and melee reach).
+**Decided** (2026-12-30): recommended — the actor under the player's crosshair aim. ByroRedux uses the VATS engagement distance and the melee reach helper with a zero-width ray. The first collision blocks actors behind it, following the ray model described by GECK [ObjectUnderReticle](https://geckwiki.com/index.php/ObjectUnderReticle).
 
 ## 11. Document map
 
 | Need | Go to |
 |---|---|
-| Enemy-health HUD design | [`charal.md`](../engine/charal.md) — see §3 for the HUD feed |
+| Enemy-health HUD design | [§3 HUD feed](#3-core-model) and [CHARAL §6](../engine/charal.md#6-derived-statistics--computed-not-stored) |
 | Hook composition and catalog states | [Perk Entry Points](perk-entry-points.md) |
 | HUD meters and target selection | [Game UI Integration](game-ui-integration.md) |
 | Health actor value | [CHARAL](../engine/charal.md) |
@@ -144,3 +147,4 @@ Phase 1 depends on no milestone; Phase 2 depends on Phase 1 and on Perk Entry Po
 | 4 | 2026-12-30 | Owner flipped PROPOSED → ACTIVE; tracking issue #8149 added; Phase 0 verify items remain open | owner: approved |
 | 5 | 2026-12-30 | Tracking line lists the parent and phase issues (#8156 parent, #8168/#8167/#8166 phases) | codex: revise |
 | 6 | 2026-12-30 | #8156 recorded the LivingAnatomy flag, per-frame target selection, compact bar and acceptance checks for New Vegas | codex: revise |
+| 7 | 2027-01-01 | #8168 surveyed the HUD and aim paths, recorded how #8167 handles derived Health and compared the two owner decisions and update timing with GECK evidence. | codex: revise |
