@@ -726,8 +726,11 @@ Skyrim+ `PSDT` day-of-week byte uses the same enum as FO3/FNV, 0 Sunday …
   `weekday_origin` (`crates/plugin/src/esm/records/calendar.rs`). Skyrim's origin depends on the edition
   (decision Q2): the loader uses the master HEDR to select ByroRedux's
   origin. Positive versions below 1.0 give Morndas, versions at or above
-  1.6 give Sundas, and other versions leave the origin unset. The actual
-  fresh-start weekday by original edition is **Phase 0: verify** (Q2).
+  1.6 give Sundas, and other versions leave the origin unset. The
+  [fresh-start check](../smoke-tests/skyrim-fresh-weekday.md) (#8184)
+  records HEDR 0.94 for classic Skyrim and 1.71 for SE. These headers
+  identify which rule ByroRedux applies. The original weekday by edition
+  remains **Phase 0: verify** (Q2).
 
 ### 5.7 Package flags (`AIP-FLG`)
 
@@ -1146,7 +1149,7 @@ that predate revision 18 and cover later ones by their catch-all item.
 | What a zero-duration window does outside Oblivion's Travel, Follow, Accompany and Wander | AIP-SCHED-003 | an editor page for the type and game, or such a package observed live. The first three Oblivion types were sourced on 2026-12-07. Wander and an [FO3 Travel observation](../smoke-tests/zero-duration-packages.md) followed on 2027-01-01 (#8183) |
 | The radius of Continue if PC near | AIP-FLG-003 | closed 2026-12-07: the player's cell (`IsContinuingPackagePCNear`) |
 | FO4 / Starfield authored leaf names | §3.2 | walked 2026-12-07; open: check in the census code and verify the AIP-DX-004 runtime report against the inventory |
-| Original Skyrim fresh-start weekday by edition | AIP-SCHED-004, Q2 | Record weekday and master HEDR on LE, SE and AE with no previously loaded save. |
+| Original Skyrim fresh-start weekday by edition | AIP-SCHED-004, Q2 | [Record the weekday and matching master HEDR](../smoke-tests/skyrim-fresh-weekday.md) on LE, SE and AE with no previously loaded save. |
 | Original evaluation of a condition outside ByroRedux's catalog, when parity depends on it | §6 row 3 | Closed for [FO3 function 230](../smoke-tests/fo3-package-condition.md) on 2027-01-01 (#8185). For other parity questions, exercise the specific function with true and false inputs in the original game. |
 | Starfield `MT` subgraph entries and their graphs | AIP-WALK-001 | closed 2026-11-09 (§9, "Measured, found in Phase 5") |
 | Every census count in §3 and §5 | AIP-DX-003 | checked-in code where it exists; otherwise the count stays a **Phase 0: confirm** figure |
@@ -1405,3 +1408,4 @@ option.
 | 21 | 2026-12-28 | Phase 1 exit gates run (#8053): §7.2 gains the result and why Crouch To Reload has no live leg; no requirement changed | — |
 | 22 | 2027-01-01 | Verified FO3 `GetInCellParam` and Crimson's package choice in the original game (#8185). Clarified the scope of fail-open evaluation in §6 row 3. | — |
 | 23 | 2027-01-01 | AIP-SCHED-003 (#8183) records the CS rule for Oblivion Wander and a live FO3 Travel check. Other cases remain open. | — |
+| 24 | 2027-01-01 | AIP-SCHED-004 (#8184) records the classic and SE master headers and how to verify Q2 in the original games. | — |
