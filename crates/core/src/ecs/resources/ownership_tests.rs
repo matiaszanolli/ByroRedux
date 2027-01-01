@@ -196,6 +196,46 @@ fn bounded_class_above_baseline_is_not_a_leak() {
 }
 
 #[test]
+fn overlapping_playback_can_end_above_baseline_but_the_dispatch_queue_must_drain() {
+    // #7800: the Oblivion soak failed on this non-growing series.
+    let mut tracker = OwnershipTracker::new();
+    let mut sample = OwnershipSnapshot {
+        audio_active_sounds: 14,
+        ..Default::default()
+    };
+    tracker.set_baseline(sample);
+    for count in [15, 16, 15, 16, 16] {
+        sample.audio_active_sounds = count;
+        tracker.record_cycle(sample);
+    }
+    assert!(tracker.evaluate().is_empty());
+    assert_eq!(tracker.high_water().audio_active_sounds, 16);
+
+    sample.audio_pending_oneshots = 1;
+    tracker.record_cycle(sample);
+    let findings = tracker.evaluate();
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0].class, "audio_pending_oneshots");
+    assert_eq!(findings[0].kind, FindingKind::NotReclaimed);
+}
+
+#[test]
+fn one_more_active_sound_each_cycle_still_flags_a_pruning_regression() {
+    let mut tracker = OwnershipTracker::new();
+    tracker.set_baseline(OwnershipSnapshot::default());
+    for count in 1..=MIN_CYCLES_FOR_GROWTH as u64 {
+        tracker.record_cycle(OwnershipSnapshot {
+            audio_active_sounds: count,
+            ..Default::default()
+        });
+    }
+    let findings = tracker.evaluate();
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0].class, "audio_active_sounds");
+    assert_eq!(findings[0].kind, FindingKind::MonotonicGrowth);
+}
+
+#[test]
 fn only_the_final_cycle_decides_reclamation() {
     // A mid-run sample can sit high because unload hysteresis has not yet
     // evicted the trailing cells. Only the settled end state is evidence.

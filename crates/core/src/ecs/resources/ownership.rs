@@ -39,8 +39,8 @@ pub enum ReclaimPolicy {
     /// Must come back to the baseline value. Any steady-state surplus is a
     /// leaked owner.
     Exact,
-    /// May retain across cycles (a documented cache), but must not climb
-    /// without bound. Only the monotonic-growth check applies.
+    /// May retain across cycles (a documented cache or in-flight playback),
+    /// but must not climb without bound. Only the monotonic-growth check applies.
     Bounded,
     /// An allocator watermark that rises by design and can never fall.
     /// Reported for context; never failed on.
@@ -361,11 +361,15 @@ impl OwnershipSnapshot {
             OwnerClass {
                 name: "audio_active_sounds",
                 value: self.audio_active_sounds,
-                policy: Exact,
+                // #7800: overlapping one-shots finish on the mixer clock,
+                // independently of a settled grid traversal. Keep the growth
+                // check without a jitter allowance to catch missed pruning.
+                policy: Bounded,
             },
             OwnerClass {
                 name: "audio_pending_oneshots",
                 value: self.audio_pending_oneshots,
+                // Unlike playback, dispatch drains this queue in Stage::Late.
                 policy: Exact,
             },
             OwnerClass {
