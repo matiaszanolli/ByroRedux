@@ -1507,7 +1507,7 @@ pub(crate) fn ambient_ai_package_system(world: &World, dt: f32) {
     // guard dropped) so the runtime scan below can build `due` directly —
     // no per-frame O(NPCs) intermediate Vec. The two query scopes never
     // overlap, preserving the TypeId-sorted lock-order invariant.
-    let requested: Vec<EntityId> = world
+    let mut requested: Vec<EntityId> = world
         .query::<EvaluatePackageRequest>()
         .map(|query| query.iter().map(|(actor, _)| actor).collect())
         .unwrap_or_default();
@@ -1516,18 +1516,22 @@ pub(crate) fn ambient_ai_package_system(world: &World, dt: f32) {
     if let Some(mut seen) = world.try_resource_mut::<byroredux_scripting::package::AmbientPackageRequestsSeen>() {
         seen.0 = Some(requested.iter().copied().collect());
     }
-    // #7243 — an explicit `EvaluatePackage` also ends the running package's Must Complete hold. Its marker is
-    // this system's alone (Pattern B), so it is taken here, before any early return; it is as rare as the
-    // request, so the mutable lock is only taken when one is present.
+    // #7243 — an explicit `EvaluatePackage` also ends the running package's Must Complete hold.
+    // #8198 — the scene pass can drain the shared request while dialogue defers selection.
+    // Keep the ambient-only release due until selection actually runs. An actor with no running
+    // package has no hold to release, so discard its marker before any early return.
     let release_hold: Vec<EntityId> = world
         .query::<ReleasePackageHold>()
         .map(|query| query.iter().map(|(actor, _)| actor).collect())
         .unwrap_or_default();
-    if !release_hold.is_empty()
-        && let Some(mut releases) = world.query_mut::<ReleasePackageHold>()
-    {
-        for actor in &release_hold {
-            releases.remove(*actor);
+    for &actor in &release_hold {
+        let running = world.get::<AmbientPackageRuntime>(actor).is_some_and(|r| r.active_package_form_id.is_some());
+        if !running || world.has::<Dead>(actor) {
+            if let Some(mut releases) = world.query_mut::<ReleasePackageHold>() {
+                releases.remove(actor);
+            }
+        } else if !requested.contains(&actor) {
+            requested.push(actor);
         }
     }
 
@@ -1628,6 +1632,8 @@ pub(crate) fn ambient_ai_package_system(world: &World, dt: f32) {
         if packages.is_empty() && !package_candidates.is_empty() {
             continue;
         }
+        let release = release_hold.contains(&actor)
+            && world.query_mut::<ReleasePackageHold>().is_some_and(|mut releases| releases.remove(actor).is_some());
         // A script package "takes precedence over all other packages until it
         // is done" (GECK *AddScriptPackage*), so it skips the schedule and
         // condition scan. One the registry no longer holds falls back to the
@@ -1646,7 +1652,7 @@ pub(crate) fn ambient_ai_package_system(world: &World, dt: f32) {
                     game_hour,
                     runtime.active_package_form_id,
                     runtime.suspended_package,
-                    release_hold.contains(&actor),
+                    release,
                     packages.iter().copied(),
                 )
             });
@@ -3354,6 +3360,54 @@ mod tests {
         assert_eq!(running(&world), Some(0x200), "EVP drops the held package");
         assert!(world.has::<WanderBehavior>(actor));
         assert!(!world.has::<ReleasePackageHold>(actor), "the release marker is taken by the pass that read it");
+    }
+
+    /// #8198 — scene cleanup and the speaker's next ambient selection can be several frames apart.
+    #[test]
+    fn evaluate_package_releases_the_speakers_hold_when_dialogue_ends() {
+        use crate::npc_spawn::package_flags::PKDT_MUST_COMPLETE;
+        use crate::systems::random_conversation::{ConversationHold, HoldPhase};
+        use byroredux_scripting::package::{request_package_evaluation, AmbientPackageRequestsSeen};
+        use byroredux_scripting::DialogueSurfaceState;
+
+        let morning = PackSchedule { start_hour: Some(8), duration_minutes: 4 * 60, ..Default::default() };
+        let guard = PackRecord { package_flags: PKDT_MUST_COMPLETE, ..pack(0x100, PROCEDURE_GUARD, Some(morning)) };
+        let (mut world, actor) = setup_actor(9.0, vec![guard, pack(0x200, PROCEDURE_WANDER, None)]);
+        world.init_resource::<AmbientPackageRequestsSeen>();
+        world.resource_mut::<GameTimeRes>().hour = 14.0;
+        ambient_ai_package_system(&world, 0.0);
+        assert_eq!(active_package(&world, actor), Some(0x100), "held past its window");
+
+        world.insert_resource(DialogueSurfaceState { npc: Some(actor), ..Default::default() });
+        assert!(request_package_evaluation(&world, actor));
+        for _ in 0..2 {
+            ambient_ai_package_system(&world, 0.0);
+            byroredux_scripting::scene_package_system(&world, 0.0);
+            assert_eq!(active_package(&world, actor), Some(0x100), "no mid-dialogue handover");
+            assert!(!world.has::<EvaluatePackageRequest>(actor), "the scene consumed its request");
+            assert!(world.has::<ReleasePackageHold>(actor), "the speaker still needs the release");
+        }
+
+        world.resource_mut::<DialogueSurfaceState>().npc = None;
+        // A second hold after dialogue can still delay that first selection.
+        let partner = world.spawn();
+        world.insert(actor, ConversationHold { partner, initiator: false, phase: HoldPhase::Waiting(0.0) });
+        ambient_ai_package_system(&world, 0.0);
+        assert!(world.has::<ReleasePackageHold>(actor));
+        assert_eq!(active_package(&world, actor), Some(0x100));
+        world.remove::<ConversationHold>(actor);
+        ambient_ai_package_system(&world, 0.0);
+        assert_eq!(active_package(&world, actor), Some(0x200), "released in the same game minute");
+        assert!(!world.has::<ReleasePackageHold>(actor), "the release is one-shot");
+    }
+
+    #[test]
+    fn evaluate_package_does_not_leave_a_release_for_an_actor_without_a_runtime() {
+        let (mut world, _) = setup_actor(9.0, vec![pack(0x100, PROCEDURE_WANDER, None)]);
+        let actor = world.spawn();
+        assert!(byroredux_scripting::package::request_package_evaluation(&world, actor));
+        ambient_ai_package_system(&world, 0.0);
+        assert!(!world.has::<ReleasePackageHold>(actor));
     }
 
     /// #7291 — an `EvaluatePackage` raised after the ambient pass in a frame (by a PF_/PRKF_/TERM_
