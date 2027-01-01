@@ -72,7 +72,8 @@ pub(crate) fn load_slot_zero(
     let translator = session_translator(live);
     translated(translator.clone(), || byroredux_save::restore_resources(live, &registry, &snapshot)).0.unwrap();
     let remap = byroredux_save::build_form_id_remap(live, &registry, &snapshot);
-    translated(translator, || byroredux_save::apply_deltas(live, &registry, &snapshot, &remap, MUTABLE_DELTA_COLUMNS))
+    let bodies = live_load::package_body_remap(live, &remap);
+    translated(translator, || live_load::apply_live_deltas(live, &registry, &snapshot, &remap, &bodies))
         .0
         .unwrap();
     remap
@@ -637,7 +638,7 @@ fn post_reload_drain_steps_keep_their_order() {
         "ai_package::reseat_ambient_packages_after_restore(world)",
         // #7350 — after the re-seat, which decides which package each actor runs.
         "package_flags::drop_day_blocks_of_packages_not_running(world)",
-        "&remap, MUTABLE_DELTA_COLUMNS)",
+        "apply_live_deltas(world, &registry, &snapshot, &remap, &bodies)",
         // #5460 — the worn-gear reconcile lives in the apply_deltas
         // reconciler arm and must run exactly once (a merge slip had left
         // it doubled; `matches().count() == 1` below pins that).
@@ -1298,7 +1299,7 @@ fn a_corrupt_saved_pose_is_refused_and_leaves_the_player_where_the_cell_spawned_
 #[test]
 fn a_live_load_rebaselines_the_players_perk_bodies() {
     let src = include_str!("live_load.rs");
-    let overlay = src.find("apply_deltas(world, &registry, &snapshot, &remap, MUTABLE_DELTA_COLUMNS)").expect("the delta overlay");
+    let overlay = src.find("apply_live_deltas(world, &registry, &snapshot, &remap, &bodies)").expect("the delta overlay");
     let removal = src
         .find("world.remove::<byroredux_scripting::perk_entry_points::PerkBodyState>(player);")
         .expect("the live load must drop the player's PerkBodyState (SAVE-2)");
@@ -1433,3 +1434,66 @@ fn a_load_reports_against_the_profile_captured_before_the_reload() {
     assert!(captured < reload && reload < reported, "capture, then reload, then report (#7349)");
 }
 
+/// #8207 — a ring actor can have a script identity without a resident body.
+#[test]
+fn a_remote_alias_keeps_its_identity_but_parks_package_progress() {
+    use crate::cell_loader::stream_snapshot::{park_unresolved_actor_progress, StreamStateSnapshots};
+    use byroredux_core::ecs::components::{Escorted, FormIdComponent, Traveled};
+    use byroredux_core::ecs::Transform;
+    use byroredux_core::form_id::{FormIdPair, LocalFormId, PluginId};
+    use byroredux_scripting::{ActorRelocations, CreatedCell, CreatedPlacement, Journey, RemoteSceneActorStub};
+
+    let mut src = World::new();
+    let mut dst = World::new();
+    let mut ledger = ActorRelocations::default();
+    for world in [&mut src, &mut dst] {
+        world.insert_resource(FormIdPool::new());
+        world.register::<Traveled>();
+        world.register::<Escorted>();
+    }
+    let mut actors = Vec::new();
+    for form in [1, 2, 3] {
+        let pair = FormIdPair { plugin: PluginId::from_filename("Skyrim.esm"), local: LocalFormId(form) };
+        let old = src.spawn();
+        let saved = src.resource_mut::<FormIdPool>().intern(pair);
+        src.insert(old, FormIdComponent(saved));
+        src.insert(old, Transform::from_translation(Vec3::X));
+        src.insert(old, Traveled);
+        src.insert(old, Escorted);
+
+        let actor = dst.spawn();
+        let live = dst.resource_mut::<FormIdPool>().intern(pair);
+        dst.insert(actor, FormIdComponent(live));
+        dst.insert(actor, Transform::from_translation(Vec3::ZERO));
+        if form != 1 {
+            dst.insert(actor, RemoteSceneActorStub);
+        }
+        actors.push(actor);
+    }
+    let place = CreatedPlacement {
+        cell: CreatedCell::Interior { editor_id: "Inn".into() },
+        position_zup: [0.0; 3],
+        rotation_zup: [0.0; 3],
+    };
+    ledger.start_journey(3, Journey {
+        destination: 4, origin: place.clone(), arrival: place.clone(), last_door: None, arrives_at_hours: 1.0,
+    });
+    dst.insert_resource(ledger);
+    dst.insert_resource(StreamStateSnapshots::default());
+    let registry = build_save_registry();
+    let snapshot = save_world(&src, &registry).unwrap();
+    let remap = byroredux_save::build_form_id_remap(&dst, &registry, &snapshot);
+    let bodies = live_load::package_body_remap(&dst, &remap);
+    let unresolved = byroredux_save::unresolved_form_id_pairs(&registry, &snapshot, &bodies);
+    assert_eq!(unresolved.len(), 2);
+    assert_eq!(park_unresolved_actor_progress(&mut dst, &snapshot, &unresolved), 1);
+    live_load::apply_live_deltas(&mut dst, &registry, &snapshot, &remap, &bodies).unwrap();
+    assert!(dst.has::<Traveled>(actors[0]) && dst.has::<Escorted>(actors[0]));
+    assert!(!dst.has::<Traveled>(actors[1]) && !dst.has::<Escorted>(actors[1]));
+    assert_eq!(dst.get::<Transform>(actors[1]).unwrap().translation, Vec3::X);
+    let parked = *dst.resource::<StreamStateSnapshots>().get(2).unwrap();
+    assert!(parked.traveled && parked.escorted);
+    assert!(dst.resource::<StreamStateSnapshots>().get(3).is_none(), "the ledger journey wins");
+    crate::cell_loader::relocated::record_relocation(&dst, 2, place);
+    assert!(dst.resource::<StreamStateSnapshots>().is_empty(), "a later relocation discards the parked row");
+}

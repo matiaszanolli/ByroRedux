@@ -468,6 +468,11 @@ pub(crate) fn restore_actor_snapshot(
     authored_position: Vec3,
     authored_rotation: Quat,
 ) -> bool {
+    // #8207 — logical actors resolve by FormID and can even have restored inventory.
+    // Promotion replaces their entity, so only the body may consume this row.
+    if byroredux_scripting::is_logical_stub(world, entity) {
+        return false;
+    }
     let Some(snapshot) = world
         .try_resource_mut::<StreamStateSnapshots>()
         .and_then(|mut store| store.take(form_id))
@@ -731,9 +736,14 @@ pub(crate) fn park_unresolved_actor_progress(
         snapshot,
         "ForceGreetDirective",
     );
+    // As on eviction, a journey supersedes progress in the space the actor left.
+    let ledger = world.try_resource::<byroredux_scripting::ActorRelocations>();
     let rows: Vec<(u32, ActorStreamSnapshot)> = unresolved
         .iter()
         .filter_map(|&(old, pair)| {
+            if ledger.as_ref().is_some_and(|ledger| ledger.journey(pair.local.0).is_some()) {
+                return None;
+            }
             let transform = transforms.remove(&old)?;
             let row = ActorStreamSnapshot {
                 position: transform.translation,
@@ -753,10 +763,16 @@ pub(crate) fn park_unresolved_actor_progress(
             row.has_package_state().then_some((pair.local.0, row))
         })
         .collect();
-    let parked = rows.len();
+    drop(ledger);
+    let mut parked = 0;
     let mut store = world.resource_mut::<StreamStateSnapshots>();
     for (form_id, row) in rows {
-        store.insert(form_id, row);
+        // A saved stub and the body's eviction row can coexist. Only the
+        // latter knows the active package, seat and Find progress (#8207).
+        if let std::collections::hash_map::Entry::Vacant(slot) = store.by_form_id.entry(form_id) {
+            slot.insert(row);
+            parked += 1;
+        }
     }
     parked
 }

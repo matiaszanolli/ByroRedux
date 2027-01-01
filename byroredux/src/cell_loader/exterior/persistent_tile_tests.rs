@@ -132,3 +132,56 @@ fn a_persistent_actor_is_promoted_from_its_stub_and_demoted_back() {
     ensure_persistent_actor_stubs(&mut world, &wctx, &[(20, -3)], None);
     assert_eq!(carriers(&world), 1, "no persistent root, no owner: nothing spawned");
 }
+
+/// #8207 — a saved eviction row survives the identity-only part of the reload.
+#[test]
+fn a_saved_journey_completion_waits_for_the_body_to_replace_its_stub() {
+    use crate::cell_loader::stream_snapshot::{
+        capture_actor_snapshots, restore_actor_snapshot, restore_resident_actor_snapshots, StreamStateSnapshots,
+    };
+    use byroredux_core::ecs::components::{FormIdComponent, Traveled};
+    use byroredux_core::ecs::Transform;
+    use byroredux_core::form_id::{FormIdPair, FormIdPool, LocalFormId, PluginId};
+    use byroredux_core::math::Quat;
+
+    let mut src = World::new();
+    src.insert_resource(StreamStateSnapshots::default());
+    let mut pool = FormIdPool::new();
+    let id = pool.intern(FormIdPair { plugin: PluginId::from_filename("FalloutNV.esm"), local: LocalFormId(ACTOR) });
+    src.insert_resource(pool);
+    let actor = src.spawn();
+    src.insert(actor, FormIdComponent(id));
+    src.insert(actor, Transform::from_translation(Vec3::ZERO));
+    src.insert(actor, Traveled);
+    capture_actor_snapshots(&mut src, &[actor]);
+    src.despawn_batch(vec![actor]);
+    let registry = crate::save_io::build_save_registry();
+    let snapshot = byroredux_save::save_world(&src, &registry).unwrap();
+    let bytes = byroredux_save::encode(&snapshot, registry.schema_fingerprint()).unwrap();
+    let decoded = byroredux_save::decode(&bytes, registry.schema_fingerprint()).unwrap();
+
+    let wctx = wctx();
+    let mut world = World::new();
+    world.register::<Traveled>();
+    world.insert_resource(FormIdPool::new());
+    world.insert_resource(crate::cell_loader::reference_state::PersistentReferenceStates::default());
+    window(&mut world, PERSISTENT_CELL);
+    let root = world.spawn();
+    ensure_persistent_actor_stubs(&mut world, &wctx, &[(20, -3)], Some(root));
+    let stub = byroredux_scripting::condition::resolve_entity_by_global_form_id(&world, ACTOR).unwrap();
+    let fid = *world.get::<FormIdComponent>(stub).unwrap();
+    byroredux_save::restore_resources(&mut world, &registry, &decoded).unwrap();
+    assert_eq!(restore_resident_actor_snapshots(&mut world), 0);
+    assert!(!world.has::<Traveled>(stub));
+    assert_eq!(world.resource::<StreamStateSnapshots>().len(), 1);
+
+    let refs: Vec<_> = persistent_refs_for_tile(&wctx, &world, 20, -3).into_iter().cloned().collect();
+    promote_persistent_actor_stubs(&mut world, &wctx, &refs);
+    let body = world.spawn();
+    world.insert(body, fid);
+    world.insert(body, Transform::from_translation(Vec3::ZERO));
+    assert!(restore_actor_snapshot(&mut world, body, ACTOR, Vec3::ZERO, Quat::IDENTITY));
+    crate::cell_loader::reference_state::restore(&mut world, body);
+    assert!(world.has::<Traveled>(body));
+    assert!(world.resource::<StreamStateSnapshots>().is_empty());
+}

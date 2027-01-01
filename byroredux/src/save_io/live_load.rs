@@ -678,6 +678,36 @@ fn reset_resource<R: byroredux_core::ecs::resource::Resource + Default>(world: &
     }
 }
 
+// #8207 — a logical stub remains a valid identity for scripts and aliases, but its
+// replacement body needs the saved package state. Use one body-only map for both
+// parking and applying those columns. Transform still belongs on the stub too.
+type EntityRemap = std::collections::HashMap<u32, u32>;
+
+pub(super) fn package_body_remap(world: &World, remap: &EntityRemap) -> EntityRemap {
+    remap.iter()
+        .filter(|&(_, &entity)| !byroredux_scripting::is_logical_stub(world, entity))
+        .map(|(&old, &entity)| (old, entity))
+        .collect()
+}
+
+pub(super) fn apply_live_deltas(
+    world: &mut World,
+    registry: &SaveRegistry,
+    snapshot: &Snapshot,
+    remap: &EntityRemap,
+    bodies: &EntityRemap,
+) -> Result<usize, byroredux_save::SaveError> {
+    let mut applied = 0;
+    for column in MUTABLE_DELTA_COLUMNS {
+        let targets = match *column {
+            "TravelState" | "Traveled" | "Escorted" | "ForceGreetDirective" => bodies,
+            _ => remap,
+        };
+        applied += byroredux_save::apply_deltas(world, registry, snapshot, targets, std::slice::from_ref(column))?;
+    }
+    Ok(applied)
+}
+
 /// Drain a queued live-load: reload the saved cell or exterior worldspace
 /// via the existing loaders (full GPU/physics/camera setup), restore saved
 /// resources, then overlay the form-id-keyed mutable component deltas.
@@ -935,7 +965,8 @@ pub fn execute_pending_save_loads(
     // ring (`radius_load + 1`) while the reload streams only `radius_load`,
     // so the ring's rows cannot overlay. Park them as eviction would have,
     // so those placements return with their saved state when streamed in.
-    let unresolved = byroredux_save::unresolved_form_id_pairs(&registry, &snapshot, &remap);
+    let bodies = package_body_remap(world, &remap);
+    let unresolved = byroredux_save::unresolved_form_id_pairs(&registry, &snapshot, &bodies);
     // LMC-SAV-002 — a saved reference of a plugin the save had and this load order lacks will never stream in: its
     // rows are dropped and reported, not parked for a respawn that cannot come.
     let removed_plugins = removed_plugins(world, &snapshot);
@@ -947,7 +978,9 @@ pub fn execute_pending_save_loads(
     }
     // The parked rows decode the same columns the overlay does, so through the same load order.
     let (parked_rows, report) = translated(translator.clone(), || {
-        crate::cell_loader::reference_state::park_unresolved_snapshot_rows(world, &snapshot, &unresolved)
+        // Only a missing identity also needs its ordinary reference state parked.
+        let missing: Vec<_> = unresolved.iter().copied().filter(|(old, _)| !remap.contains_key(old)).collect();
+        crate::cell_loader::reference_state::park_unresolved_snapshot_rows(world, &snapshot, &missing)
             // #7857 — the ring's package progress (travel, escort, a scripted greeting) for the respawn.
             + crate::cell_loader::stream_snapshot::park_unresolved_actor_progress(world, &snapshot, &unresolved)
     });
@@ -959,7 +992,7 @@ pub fn execute_pending_save_loads(
         );
     }
     let (overlaid, report) = translated(translator.clone(), || {
-        byroredux_save::apply_deltas(world, &registry, &snapshot, &remap, MUTABLE_DELTA_COLUMNS)
+        apply_live_deltas(world, &registry, &snapshot, &remap, &bodies)
     });
     tally(report);
     log::debug!("save load: {} saved FormID(s) read through the load order", translation.translated);

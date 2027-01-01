@@ -605,7 +605,7 @@ pub(crate) fn ensure_persistent_actor_stubs(
     let first = world.next_entity_id();
     let mut spawned = 0;
     for placed in actors.iter().filter(|placed| !carried.contains(&placed.form_id)) {
-        super::super::references::spawn_logical_quest_reference_with_scripts(
+        let (stub, _) = super::super::references::spawn_logical_quest_reference_with_scripts(
             world,
             placed,
             &wctx.load_order,
@@ -614,6 +614,8 @@ pub(crate) fn ensure_persistent_actor_stubs(
             crate::zup_yup::rotation_zup_to_yup_quat(placed.rotation),
             placed.scale,
         );
+        // A demoted actor has the same identity-only contract as the initial remote stub (#8207).
+        world.insert(stub, byroredux_scripting::obscript_objects::UnloadedReferenceStub);
         spawned += 1;
     }
     stamp_cell_root_range(world, persistent_root, first, world.next_entity_id());
