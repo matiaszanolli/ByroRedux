@@ -350,6 +350,12 @@ enum AmbientBehavior {
         location: EatSleepLocation,
         actor_form_id: u32,
     },
+    /// #8199 — Sit and UseIdleMarker share the Eat mover but require their target piece.
+    Sit {
+        radius: Option<f32>,
+        location: EatSleepLocation,
+        actor_form_id: u32,
+    },
     /// M42 — Sleep (procedure 4): walk to the PLDT bedroom location,
     /// then occupy the nearest sleep marker (sit-pose v0).
     Sleep {
@@ -669,6 +675,8 @@ impl AmbientBehavior {
     fn install(self, sink: &mut impl ComponentSink, actor: EntityId) {
         use crate::systems::PackageAnchorOverride;
         let anchor_override = match self {
+            // The Eat mover uses this override to distinguish a target from a search area.
+            Self::Sit { location, .. } => Some(location),
             Self::Sandbox { location, allow_sitting: true, .. } | Self::Wander { location, .. }
             | Self::Travel { location, .. } | Self::Guard { location, .. } | Self::Ambush { location, .. }
                 if matches!(location, EatSleepLocation::NearLinkedReference(_)) => Some(location),
@@ -804,11 +812,8 @@ impl AmbientBehavior {
                     },
                 );
             }
-            Self::Eat {
-                radius,
-                location,
-                actor_form_id,
-            } => {
+            Self::Eat { radius, location, actor_form_id }
+            | Self::Sit { radius, location, actor_form_id } => {
                 sink.put(actor,
                     EatBehavior {
                         radius,

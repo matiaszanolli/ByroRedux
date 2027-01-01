@@ -390,26 +390,14 @@ fn leaf_behavior(
         // location (the link may not be resident at install); an alias, an object type or the actor itself has no
         // reference to walk to, so the leaf is declined for that. Vanilla Sit targets author a distance of 0 on
         // every game; an authored one bounds the seat search.
-        "Sit" => {
+        "Sit" | "UseIdleMarker" => {
             let target = target_input(&inputs).ok_or(LeafDecline::UnresolvedInput)?;
             let location = match target.target {
                 PackDataTargetKind::SpecificReference(form_id) => EatSleepLocation::NearReference(form_id),
                 PackDataTargetKind::LinkedReference(keyword) => EatSleepLocation::NearLinkedReference(keyword),
                 _ => return Err(LeafDecline::UnresolvedInput),
             };
-            Ok(AmbientBehavior::Eat { radius: target_distance(target), location, actor_form_id })
-        }
-        // AIP-TREE-004 / AIP-SIT-003: UseIdleMarker waits on the furniture state of the behaviour graph.
-        // It installs the same seat runtime as Sit, but for FO4/Starfield the behaviour graph drives
-        // the furniture state (SRAF role 2) through the graph_locomotion_system path.
-        "UseIdleMarker" => {
-            let target = target_input(&inputs).ok_or(LeafDecline::UnresolvedInput)?;
-            let location = match target.target {
-                PackDataTargetKind::SpecificReference(form_id) => EatSleepLocation::NearReference(form_id),
-                PackDataTargetKind::LinkedReference(keyword) => EatSleepLocation::NearLinkedReference(keyword),
-                _ => return Err(LeafDecline::UnresolvedInput),
-            };
-            Ok(AmbientBehavior::Eat { radius: target_distance(target), location, actor_form_id })
+            Ok(AmbientBehavior::Sit { radius: target_distance(target), location, actor_form_id })
         }
         // #8197 — UseMagic also falls through here until a runtime can resolve the
         // spell independently of the recipient and execute the cast (AIP-CAST-003).
@@ -778,18 +766,18 @@ mod tests {
         let (package, template) = tree(sit_wait(), vec![target(0, PackDataTargetKind::SpecificReference(0x4321), 0)]);
         assert_eq!(
             decide(&package, &template, None, &world),
-            Ok(AmbientBehavior::Eat { radius: None, location: EatSleepLocation::NearReference(0x4321), actor_form_id: 0xAA })
+            Ok(AmbientBehavior::Sit { radius: None, location: EatSleepLocation::NearReference(0x4321), actor_form_id: 0xAA })
         );
         let (package, template) = tree(sit_wait(), vec![target(0, PackDataTargetKind::SpecificReference(0x4321), 96)]);
         assert_eq!(
             decide(&package, &template, None, &world),
-            Ok(AmbientBehavior::Eat { radius: Some(96.0), location: EatSleepLocation::NearReference(0x4321), actor_form_id: 0xAA }),
+            Ok(AmbientBehavior::Sit { radius: Some(96.0), location: EatSleepLocation::NearReference(0x4321), actor_form_id: 0xAA }),
             "an authored distance bounds the seat search"
         );
         let (package, template) = tree(sit_wait(), vec![target(0, PackDataTargetKind::LinkedReference(0x66510), 0)]);
         assert_eq!(
             decide(&package, &template, None, &world),
-            Ok(AmbientBehavior::Eat { radius: None, location: EatSleepLocation::NearLinkedReference(0x66510), actor_form_id: 0xAA }),
+            Ok(AmbientBehavior::Sit { radius: None, location: EatSleepLocation::NearLinkedReference(0x66510), actor_form_id: 0xAA }),
             "the Encounter Manager's sleep link: resolved against the actor's own XLKR edge each tick"
         );
         for kind in [
@@ -806,6 +794,74 @@ mod tests {
         }
         let (package, template) = tree(sit_wait(), vec![]);
         assert_eq!(decide(&package, &template, None, &world).unwrap_err()[0], ("Sit".to_owned(), LeafDecline::UnresolvedInput), "no Target input");
+    }
+
+    /// #8199 — the target can load late, then be occupied. Neither case
+    /// lets the actor sit on a closer chair until a general Eat takes over.
+    #[test]
+    fn directed_seats_wait_for_their_piece_while_an_eat_location_allows_other_chairs() {
+        use crate::components::SandboxSitClip;
+        use byroredux_core::ecs::components::{
+            FormIdComponent, Furniture, FurnitureMarker, FurnitureMarkerKind, GlobalTransform, Transform,
+        };
+        use byroredux_core::form_id::{FormIdPair, FormIdPool, LocalFormId, PluginId};
+        use byroredux_core::math::Vec3;
+
+        for (name, kind) in [
+            ("Sit", PackDataTargetKind::SpecificReference(0xABC)),
+            ("Sit", PackDataTargetKind::LinkedReference(7)),
+            ("UseIdleMarker", PackDataTargetKind::SpecificReference(0xABC)),
+        ] {
+            let mut world = world();
+            world.register::<EatSleepState>();
+            world.register::<Seated>();
+            world.register::<AnimationPlayer>();
+            world.insert_resource(SandboxSitClip(Some((7, 0.5))));
+            world.insert_resource(SeatReservations::default());
+            let mut pool = FormIdPool::default();
+            let actor = world.spawn();
+            let chair = world.spawn();
+            let other = world.spawn();
+            for (entity, form, x) in [(actor, 0xAA, 0.0), (chair, 0xABC, 20.0), (other, 0xDEF, 10.0)] {
+                let fid = pool.intern(FormIdPair { plugin: PluginId::from_filename("Skyrim.esm"), local: LocalFormId(form) });
+                world.insert(entity, FormIdComponent(fid));
+                world.insert(entity, GlobalTransform { translation: Vec3::X * x, ..Default::default() });
+            }
+            world.insert_resource(pool);
+            world.insert(actor, Transform::default());
+            world.insert(actor, byroredux_scripting::SceneAliasCandidate {
+                reference_form_id: 0xAA, linked_refs: vec![(0, 0xDEF), (7, 0xABC)], ..Default::default()
+            });
+            let seat = || Furniture {
+                markers: vec![FurnitureMarker {
+                    local_offset: [0.0; 3], heading_z_radians: None, animation_type: 1, kind: FurnitureMarkerKind::Sit,
+                }],
+            };
+            world.insert(other, seat());
+            let (package, template) = tree(vec![leaf(name, &[0], vec![])], vec![target(0, kind, 0)]);
+            let behavior = decide(&package, &template, None, &world).unwrap();
+            behavior.insert_at_spawn(&mut world, actor);
+            let mut tick = crate::systems::make_eat_sleep_system();
+            tick(&world, 0.1);
+            assert!(!world.has::<Seated>(actor), "target has no markers yet");
+
+            world.insert(chair, seat());
+            let occupant = world.spawn();
+            world.resource_mut::<SeatReservations>().0.insert((chair, 0), occupant);
+            tick(&world, 2.1);
+            assert!(!world.has::<Seated>(actor), "target occupied");
+            world.resource_mut::<SeatReservations>().0.remove(&(chair, 0));
+            tick(&world, 2.1);
+            assert_eq!(world.get::<Seated>(actor).unwrap().furniture, chair);
+            assert_eq!(world.resource::<SeatReservations>().0.get(&(chair, 0)), Some(&actor));
+
+            clear_ambient_behavior(&world, actor);
+            let (eat, template) = tree(vec![leaf("Eat", &[0], vec![])], vec![location(0, 0, near_ref(0xABC), 0)]);
+            decide(&eat, &template, None, &world).unwrap().insert_at_runtime(&world, actor);
+            world.insert(actor, GlobalTransform::default());
+            tick(&world, 0.1);
+            assert_eq!(world.get::<Seated>(actor).unwrap().furniture, other);
+        }
     }
 
     /// AIP-TREE-005 -- a ForceGreet leaf installs the Dialogue behaviour only when every condition is modelled
@@ -840,14 +896,14 @@ mod tests {
     }
 
     #[test]
-    fn use_idle_marker_installs_an_eat_behavior_at_the_named_reference() {
+    fn use_idle_marker_targets_the_named_reference() {
         let (package, template) = tree(
             vec![leaf("UseIdleMarker", &[0], vec![])],
             vec![target(0, PackDataTargetKind::SpecificReference(0x1234), 0)],
         );
         assert!(matches!(
             decide(&package, &template, None, &world()),
-            Ok(AmbientBehavior::Eat { location: EatSleepLocation::NearReference(0x1234), .. })
+            Ok(AmbientBehavior::Sit { location: EatSleepLocation::NearReference(0x1234), .. })
         ));
     }
 

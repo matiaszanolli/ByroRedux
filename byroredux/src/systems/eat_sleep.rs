@@ -405,8 +405,16 @@ fn eat_sleep_system_inner(world: &World, dt: f32, scratch: &mut EatSleepScratch)
                 continue;
             }
         }
-        let named = named_furniture(world, npc, location);
-        match seat_at_marker(world, npc, kind, Some(search_radius), None, named, &mut scratch.seats) {
+        // #8199 — a Sit or UseIdleMarker target limits the search to one piece.
+        // Even a cached destination can outlive the furniture or its link.
+        let target = world.get::<super::PackageAnchorOverride>(npc).map(|anchor| anchor.0);
+        let named = named_furniture(world, npc, target.unwrap_or(location));
+        let attempt = match (target, named) {
+            (Some(_), None) => SeatAttempt::Retry,
+            (Some(_), Some(piece)) => seat_at_marker(world, npc, kind, Some(search_radius), Some(piece), None, &mut scratch.seats),
+            (None, _) => seat_at_marker(world, npc, kind, Some(search_radius), None, named, &mut scratch.seats),
+        };
+        match attempt {
             SeatAttempt::Seated => {
                 scratch.seat_retry.remove(&npc);
                 super::navmesh_path::clear_cached_path(world, npc);
