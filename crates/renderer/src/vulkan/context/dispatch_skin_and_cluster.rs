@@ -1156,3 +1156,36 @@ mod stale_tlas_compute_gate_tests {
         );
     }
 }
+
+/// Regression for #7849 (RCG-PERF-001) — the radiance cache update and
+/// resolve dispatches are skipped until `--rt-test-lod-telemetry` enables
+/// them, the same flag that feeds `renderDebug.z` bit 0 for the fragment
+/// lookup and its two counters (#8194). A source-shape pin because the
+/// property is the set of commands recorded into a command buffer.
+#[cfg(test)]
+mod radiance_cache_gate_tests {
+    #[test]
+    fn record_radiance_cache_returns_before_the_dispatch_unless_telemetry_is_on() {
+        let src = crate::source_scan::production_text(include_str!("dispatch_skin_and_cluster.rs"));
+        let body =
+            crate::source_scan::function_text(src, "pub(super) fn record_radiance_cache(");
+        let gate = body
+            .find("if !self.renderer_config.rt_test_lod_telemetry {")
+            .expect("record_radiance_cache must gate on rt_test_lod_telemetry (#7849)");
+        let ret = body[gate..]
+            .find("return;")
+            .expect("the telemetry gate must return before recording");
+        let dispatch = body
+            .find("self.radiance_cache.dispatch(")
+            .expect("the radiance cache dispatch must still exist");
+        assert!(
+            gate + ret < dispatch,
+            "the telemetry gate must wrap the update/resolve dispatch, not follow it (#7849)"
+        );
+        let camera = include_str!("assemble_camera_and_lights.rs");
+        assert!(
+            camera.contains("u32::from(self.renderer_config.rt_test_lod_telemetry)"),
+            "the same flag must feed renderDebug.z bit 0 for the fragment lookup (#7849)"
+        );
+    }
+}
