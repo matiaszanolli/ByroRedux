@@ -1,6 +1,6 @@
 # Door Runtime — Product Requirements
 
-**Status**: ACTIVE (2026-12-31). Revision 12 records the single-observable requirement split and the corrected sequence-class state wording. See §12 for the revision history.
+**Status**: ACTIVE (2027-01-01). Revision 13 clarifies when the character controller can pass the locked door in the Oblivion scenario. See §12 for the revision history.
 
 **Tracking**: #7057 (parent). Phases: #7058 (0), #7059 (1), #7060 (2), #7061 (3). Phase 0 residuals: #7062.
 
@@ -179,7 +179,11 @@ The Phase 0 census ([design §1](../engine/door-runtime.md#1-census-how-in-cell-
 A scenario passes when:
 
 1. **Fixtures:** the `cargo test -p byroredux --bin byroredux` cases named in §5 pass, with no game data.
-2. **Oblivion live:** `docs/smoke-tests/door-runtime.sh oblivion` (written in Phase 1; data: Oblivion) boots `TempleMothCatacombs02`, with the key `0009DAC6` in the player's inventory activates reference `00094D23` (the in-cell door where the Moth priest's route ends, level 10, base `0000C519`) and finds it `open`, and finds it shut without the key with the controller passing, and a door of a base that authors no motion (`ICDoorInt01`, `CastleDoor02` or `FarmHouseDoor01`) snaps open and shut (DRT-MOVE-002). The [AI Packages Completion PRD acceptance scenarios](ai-packages-completion.md#72-acceptance) cover the actor's passage and refusal cases.
+2. **Oblivion live:** `docs/smoke-tests/door-runtime.sh oblivion` (written in Phase 1; data: Oblivion) boots `TempleMothCatacombs02` and checks reference `00094D23` (the in-cell door where the Moth priest's route ends, level 10, base `0000C519`).
+   Without key `0009DAC6` in the player's inventory, activation leaves the door shut and the character controller blocked.
+   With the key in the player's inventory, activation opens the door and the controller can pass (DRT-MOVE-004).
+   A door whose base authors no motion (`ICDoorInt01`, `CastleDoor02` or `FarmHouseDoor01`) snaps open and shut (DRT-MOVE-002).
+   The [AI Packages Completion PRD acceptance scenarios](ai-packages-completion.md#72-acceptance) cover the actor's passage and refusal cases.
 3. **FNV live:** the same script with `fnv` opens one authored-sequence door and leaves a locked one shut.
 4. **Skyrim live:** the same script with `skyrim_se` opens one sequence door and leaves a locked one shut (Phase 2).
 5. **Saves:** the round-trip test of DRT-SAVE-001 passes, and `Locked` doors stay shut in each live run.
@@ -260,3 +264,4 @@ Each decision needs the project owner. The recommendation is the first option.
 | 10 | 2026-11-24 | Link to the AI Packages Completion PRD for the actor's passage and refusal scenarios | — |
 | 11 | 2026-12-01 | Record the Skyrim SE and Fallout 4 live sequence gates (#7060, #7061), clarify the Starfield census, and cite the GECK's in-cell `Automatic Door` result (#7062) | — |
 | 12 | 2026-12-31 | Correct the sequence-class state inventory (#8186); split compound state, activation, motion and save requirements into single-observable IDs (#8187) | codex: revise |
+| 13 | 2027-01-01 | Clarify the controller outcomes with and without the key in the Oblivion acceptance scenario (§7.2, DRT-MOVE-004, #8188) | — |
