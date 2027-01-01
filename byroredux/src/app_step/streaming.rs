@@ -3,7 +3,7 @@
 use crate::cell_loader;
 use crate::streaming::{self, WorldStreamingState};
 use crate::streaming_helpers::{
-    lod_settle_verdict, LodReconcileProgress, LodSettleVerdict, SVGF_TAA_STREAMING_RECOVERY_FRAMES,
+    LodReconcileProgress, LodSettleVerdict, SVGF_TAA_STREAMING_RECOVERY_FRAMES, lod_settle_verdict,
 };
 use byroredux_core::{ecs::world::World, math::Vec3};
 use byroredux_renderer::VulkanContext;
@@ -49,7 +49,10 @@ pub(super) fn service_pool_admission(
         retry_pool,
         |coord| state.loaded.contains_key(&coord),
         |coord| {
-            (coord.0 - retry_center.0).abs().max((coord.1 - retry_center.1).abs()) <= retry_radius
+            (coord.0 - retry_center.0)
+                .abs()
+                .max((coord.1 - retry_center.1).abs())
+                <= retry_radius
         },
     );
     match retry {
@@ -127,9 +130,7 @@ pub(super) fn dispatch_boundary_crossing(
     // only stamps it at session start, so without this a save
     // taken mid-walk would reload back at the *arrival* grid
     // cell instead of wherever the player actually is now.
-    if let Some(mut ectx) = world
-        .try_resource_mut::<cell_loader::CurrentExteriorContext>()
-    {
+    if let Some(mut ectx) = world.try_resource_mut::<cell_loader::CurrentExteriorContext>() {
         ectx.grid = player_grid;
     }
     state.lod_reconcile_pending = true;
@@ -208,9 +209,7 @@ pub(super) fn dispatch_boundary_crossing(
     // coord has left the unload radius so the payload classifies as
     // `PayloadDecision::StaleNoPending` and is discarded on arrival
     // instead of paying a full spawn one boundary crossing too late.
-    for coord in
-        streaming::stale_pending_coords(&state.pending, player_grid, state.radius_unload)
-    {
+    for coord in streaming::stale_pending_coords(&state.pending, player_grid, state.radius_unload) {
         state.pending.remove(&coord);
     }
     // Cell unload despawns instances and forces a TLAS rebuild on
