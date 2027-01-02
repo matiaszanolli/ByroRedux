@@ -73,7 +73,7 @@ pub(in crate::vulkan) fn volumetrics_inject_layout_bindings(
         // `(world-space velocity xyz, specific overpressure)`.
         compute_binding(16, vk::DescriptorType::STORAGE_IMAGE),
         compute_binding(17, vk::DescriptorType::COMBINED_IMAGE_SAMPLER),
-        // 18: fixed-point transported-field radiant moments. Consumed by the candidate pass on slot reuse.
+        // 18: fixed-point transported-field radiant moments. Consumed before this frame's cluster cull.
         compute_binding(18, vk::DescriptorType::STORAGE_BUFFER),
         // 19/20/21: current GpuInstance table plus canonical global
         // vertex/index SSBOs. A TLAS committed hit's custom index lands
@@ -196,7 +196,6 @@ impl VolumetricsPipeline {
             fog_cluster_index_buffers: Vec::new(),
             combustion_light_moment_buffers: Vec::new(),
             combustion_light_grid_centers: [[0.0; 3]; MAX_FRAMES_IN_FLIGHT],
-            combustion_light_grid_valid: [false; MAX_FRAMES_IN_FLIGHT],
             candidates: CandidatePass::default(),
             fire_lights_published: false,
             fog_volume_upload: Box::new(GpuFogVolumeUpload::default()),
@@ -492,7 +491,7 @@ impl VolumetricsPipeline {
                 GpuBuffer::create_device_local_uninit(
                     device,
                     allocator,
-                    std::mem::size_of::<[GpuCombustionLightMoment; COMBUSTION_LIGHT_GRID_COUNT]>()
+                    std::mem::size_of::<[GpuCombustionLightMoment; COMBUSTION_LIGHT_GRID_COUNT * 8]>()
                         as vk::DeviceSize,
                     vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_DST,
                 )
@@ -576,9 +575,8 @@ impl VolumetricsPipeline {
                     // set 0 = this pipeline's own; set 1 = the TextureRegistry's bindless
                     // texture array, for the alpha-aware sun trace (VLM-SH-009).
                     &vk::PipelineLayoutCreateInfo::default()
-                        .set_layouts(&[partial.descriptor_set_layout, bindless_layout]),
-                    None,
-                )
+                        .set_layouts(&[partial.descriptor_set_layout, bindless_layout])
+                        .push_constant_ranges(&[vk::PushConstantRange::default().stage_flags(vk::ShaderStageFlags::COMPUTE).size(4)]), None)
                 .context("Volumetrics pipeline layout")
         });
 
@@ -660,7 +658,7 @@ impl VolumetricsPipeline {
             let combustion_light_moment_info = [vk::DescriptorBufferInfo {
                 buffer: partial.combustion_light_moment_buffers[f].buffer,
                 offset: 0,
-                range: std::mem::size_of::<[GpuCombustionLightMoment; COMBUSTION_LIGHT_GRID_COUNT]>(
+                range: std::mem::size_of::<[GpuCombustionLightMoment; COMBUSTION_LIGHT_GRID_COUNT * 8]>(
                 ) as vk::DeviceSize,
             }];
             let occupancy_range =

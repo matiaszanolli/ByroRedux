@@ -182,6 +182,62 @@ float weatherGroundNoise(vec2 worldXZ, float cellSize) {
 // See #1162, #2045.
 
 // Reservoir indices refer to the previous frame's priority-sorted light list.
+#include "include/froxel_slices.glsl"
+#include "include/combustion_medium.glsl"
+
+// The current transport pass precedes geometry on the same queue. Query
+// the exact camera grid it wrote, without tracing another geometry ray.
+layout(set = 1, binding = 28) uniform sampler3D fireChemistry;
+float smokeVisibility(vec3 receiver, vec3 toEmitter) {
+    float segment = length(toEmitter);
+    float farPlane = uintBitsToFloat(_pad1);
+    if (segment < 0.05 || farPlane <= 0.0) return 1.0;
+    vec3 grid = vec3(farPlane, unpackHalf2x16(_pad2));
+    // Bound texture traffic to four trilinear samples per selected light,
+    // independent of the shadow ray budget. Off-camera intervals are clear.
+    float opticalDepth = 0.0;
+    for (int tap = 0; tap < 4; ++tap) {
+        vec3 p = receiver + toEmitter * ((float(tap) + 0.5) * 0.25);
+        vec4 clip = viewProj * vec4(p - renderOrigin.xyz, 1.0);
+        float d = distance(p, cameraPos.xyz);
+        if (clip.w <= 1.0e-6 || d >= farPlane) continue;
+        vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+        if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) continue;
+        vec3 uvw = vec3(uv, froxelSliceCoordinate(d, grid));
+        vec4 state = textureLod(fireChemistry, uvw, 0.0);
+        float sigma = state.z + state.x * COMBUSTION_FUEL_VAPOUR_SIGMA_T;
+        opticalDepth += max(sigma, 0.0) * segment * 0.25;
+    }
+    return exp(-min(opticalDepth, 20.0));
+}
+
+// Only authored lights have a stable temporal identity. A reservoir
+// drawn from a mixture containing a transient fire proposal cannot safely
+// export its M to next frame: the remapper drops only the selected index.
+// Reuse that otherwise dead lane for a receiver-local change detector.
+// Positive M remains the unmodified authored-only contract. Negative finite
+// values encode 7 bits of log energy and a signed xyz centroid (8 bits/axis).
+// Exponent 255 is reserved so no NaNs cross the SSBO.
+float fireHistoryTag(vec4 field, float count) {
+    if (field.w <= 0.0) return count;
+    const float reach = COMBUSTION_LIGHT_MAX_RANGE_METERS * COMBUSTION_LIGHT_RANGE_EXTENSION;
+    vec3 relative = field.xyz / (field.w * WORLD_UNITS_PER_METER * reach);
+    uint center = packSnorm4x8(vec4(relative, 0.0)) & 0x00ffffffu;
+    uint power = uint(clamp(round(log2(field.w) * 4.0) + 80.0, 1.0, 126.0));
+    return uintBitsToFloat(0x80000000u | (power << 24) | center);
+}
+
+float fireChange(float previous, float current) {
+    if (previous >= 0.0 && current >= 0.0) return 0.0;
+    if (previous >= 0.0 || current >= 0.0) return 1.0;
+    uint a = floatBitsToUint(previous);
+    uint b = floatBitsToUint(current);
+    float stops = abs(float((a >> 24) & 127u) - float((b >> 24) & 127u)) * 0.25;
+    vec3 shift = unpackSnorm4x8(a).xyz - unpackSnorm4x8(b).xyz;
+    float metres = length(shift) * COMBUSTION_LIGHT_MAX_RANGE_METERS * COMBUSTION_LIGHT_RANGE_EXTENSION;
+    return max(smoothstep(0.25, 1.0, stops), smoothstep(0.18, 0.75, metres));
+}
+
 uint remapReservoirLight(uint packed) {
     uint oldIndex = reservoirLightIndex(packed);
     return oldIndex < MAX_LIGHTS ? previousLightToCurrent[oldIndex] : 0xFFFFFFFFu;
@@ -3746,6 +3802,7 @@ void shade_fragment() {
         // ~1.2 s at 300; mode 3 keeps the deep tail through an intensity
         // change). Per-light history would not fit the 36-byte reservoir.
         vec3  restirUnshadowedSum = vec3(0.0);
+        vec4 fireField = vec4(0.0); // sum(receiver-relative position * power, power)
         ClusterEntry cluster = clusters[clusterIdx];
         for (uint ci = 0; ci < cluster.count; ci++) {
             uint i = clusterLightIndices[cluster.offset + ci];
@@ -3919,6 +3976,10 @@ void shade_fragment() {
                     // decorrelated so temporal reuse accumulates diversity.
                     restirWSum += w_i;
                     restirM += 1.0;
+                    if (i >= lightCount - _pad0) {
+                        float power = max(dot(fullRadiance, LUMA_REC709), 0.0);
+                        fireField += vec4(lights[i].position_radius.xyz - fragWorldPos, 1.0) * power;
+                    }
                     restirUnshadowedSum += fullRadiance;
                     float u = hash2_pixel_frame(uvec2(gl_FragCoord.xy),
                         uint(resFrameSeed) * 64u + ci).x;
@@ -3993,6 +4054,12 @@ void shade_fragment() {
             // the mixed-visibility lag documented at `restirUnshadowedSum`
             // (#5020): flicker passes through exactly only when the
             // cluster's lights share one visibility.
+            // Ignore sources contributing less than 1% of the unoccluded
+            // direct term. Reprojection also checks the OLD footprint, so
+            // extinguished and vacated receivers lose stale visibility.
+            bool fireReceiver = fireField.w > max(1e-6, 0.01 * dot(restirUnshadowedSum, LUMA_REC709));
+            float fireTag = fireHistoryTag(fireReceiver ? fireField : vec4(0.0), restirM);
+            float fireReactive = 0.0;
             vec3 prevAccum = vec3(0.0);
             float histPrev = 0.0;
             // The stored history length is NEGATIVE while the pixel is
@@ -4136,7 +4203,7 @@ void shade_fragment() {
                 // contents (surface identity + geometric normal + light index
                 // in range + finite-positive weight). The final visibility ray
                 // re-validates the selected light at the current surface.
-                if (sameSurface && rpLightIndex < lightCount
+                if (sameSurface && !fireReceiver && rpLightIndex < lightCount
                     && visibilityMaskNeedsTrace(lights[rpLightIndex].params.z)
                     && rp.M > 0.0
                     && rp.W > 0.0 && !isnan(rp.W) && !isinf(rp.W)) {
@@ -4170,7 +4237,8 @@ void shade_fragment() {
                 // Radiance is stricter than selection reuse: it is only valid
                 // on the exact reprojected surface. An in-bounds coordinate by
                 // itself says nothing about disocclusion.
-                if (sameSurface && rpHistLen != 0.0
+                if (sameSurface) fireReactive = fireChange(rp.M, fireTag);
+                if (sameSurface && fireReactive < 1.0 && rpHistLen != 0.0
                     && !isnan(rpHistLen) && !isinf(rpHistLen)
                     && !isnan(rp.accumR) && !isinf(rp.accumR)) {
                     reprojValid = true;
@@ -4268,7 +4336,7 @@ void shade_fragment() {
             // Combine uses the same biased 1/M streaming-RIS form as the
             // temporal path. Gated by DBG_DISABLE_SPATIAL for live A/B against
             // temporal-only ReSTIR.
-            bool useSpatial = !disableRestirReuse
+            bool useSpatial = !disableRestirReuse && !fireReceiver
                 && (dbgFlags & DBG_DISABLE_SPATIAL) == 0u;
             // #2554 — see the streaming/temporal gates above; spatial reuse
             // is likewise distance-independent now.
@@ -4573,6 +4641,19 @@ void shade_fragment() {
                             fragInstanceIndex),
                         shadowFade);
                 }
+                // A shared medium segment for both BRDF lobes. Stop at
+                // the luminous shell: its interior escape was paid when
+                // accumulating the emission moments. Avoid a second march
+                // per disk sample and skip fully blocked paths.
+                if (i >= lightCount - _pad0 &&
+                    (any(greaterThan(visibility, vec3(0.0))) ||
+                     any(greaterThan(restirSelectedTransmission, vec3(0.0))))) {
+                    vec3 delta = lights[i].position_radius.xyz - fragWorldPos;
+                    vec3 segment = delta * max(0.0, 1.0 - lights[i].params.y / max(length(delta), 0.01));
+                    float transmittance = smokeVisibility(fragWorldPos, segment);
+                    visibility *= transmittance;
+                    transmissionVisibility *= transmittance;
+                }
                 frameContribution = rad * restirW * visibility
                     + restirSelectedTransmission * restirW * transmissionVisibility;
                 selectedVisibilityDebug = visibility;
@@ -4683,6 +4764,8 @@ void shade_fragment() {
                     ? max(1.0 / histLen, RESTIR_ALPHA_FLOOR_PARKED)
                     : max(1.0 / min(histLen, RESTIR_HISTORY_CAP_MOVING),
                           movingAlphaFloor);
+                alpha = mix(alpha, 1.0, fireReactive);
+                histLen = mix(histLen, 1.0, fireReactive);
                 accum = mix(prevAccum, ratioFrame, alpha);
             } else if (substrateValid) {
                 histLen = 1.0;
@@ -4712,7 +4795,7 @@ void shade_fragment() {
             Reservoir rc;
             rc.lightAndSurface = packReservoirLightAndSurface(restirY, surfaceId);
             rc.W = restirW;
-            rc.M = restirM;
+            rc.M = fireReceiver ? fireTag : restirM;
             // #6250 — this frame's selected-ray BLOCKER by stable surface ID
             // (0 = no blocker), for the next frame's first-moving-frame /
             // teleport taint above. Masked to the reservoir's 22-bit surface

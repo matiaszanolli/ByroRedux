@@ -6,7 +6,7 @@ use super::super::sync::MAX_FRAMES_IN_FLIGHT;
 use super::assemble_camera_and_lights::CameraAssemblyOutput;
 use super::begin_frame_recording::BeginFrameOutput;
 use super::build_and_upload_instances::BuildInstancesOutput;
-use super::frame_params::{FrameDerived, FrameInputs, FrameSlot, has_radiating_local_emitter};
+use super::frame_params::{FrameDerived, FrameInputs, FrameSlot};
 use super::post_passes::PostPassFrame;
 use super::{FrameTimings, VulkanContext};
 use anyhow::{Context, Result};
@@ -134,7 +134,6 @@ impl VulkanContext {
         }
 
         let mut armed_selected_ray_probe_generation = None;
-        let volumetric_time_seconds = self.volumetric_time_seconds;
         // Use a local to avoid borrow complexity; copy out at end.
         let mut t = FrameTimings::default();
 
@@ -147,6 +146,12 @@ impl VulkanContext {
         let Some((frame, img, suboptimal)) = self.sync_and_acquire_frame(&mut t)? else {
             return Ok(true);
         };
+
+        if let Some(volumes) = &self.post.volumetrics {
+            volumes.bind_surface_extinction(
+                &self.device, frame, self.scene_buffers.descriptor_set(frame),
+            );
+        }
 
         let BeginFrameOutput {
             cmd,
@@ -167,24 +172,15 @@ impl VulkanContext {
             })
             .clear_values(&clear_values);
 
-        let CameraAssemblyOutput {
-            frame_lights,
-            camera_cut,
-            camera_static,
-            effective_vp,
-            pvp,
-            inv_vp_arr,
-            render_origin,
-            previous_camera_position,
-            fsr_frame,
-        } = self.assemble_camera_and_lights(frame, inputs)?;
-        let vp = &effective_vp;
+        let camera = self.assemble_camera_and_lights(frame, inputs)?;
+        let vp = &camera.effective_vp;
         // #4007 — the `reset` flag this frame actually hands FSR, captured
         // before `fsr_frame` is consumed by `record_post_passes`. It is
         // already final here: `assemble_camera_and_lights` applies the
         // camera-cut override before returning. Only a reset FSR was told
         // about may be cleared at the tail of this function; one raised
         // later in the frame must survive to the next one.
+        let fsr_frame = camera.fsr_frame;
         let fsr_reset_delivered = fsr_frame.is_some_and(|params| params.reset);
 
         // #7221 — the terrain patches go ahead of the TLAS build inside
@@ -194,24 +190,30 @@ impl VulkanContext {
         self.upload_terrain_tiles_if_dirty(cmd, frame);
         self.record_terrain_patches(cmd, frame);
 
-        self.dispatch_skin_and_cluster(
+        // Transport and its CPU cluster build moved ahead of geometry.
+        // Account this interval separately from the late render-pass span.
+        let prepare_t0 = Instant::now();
+        let pending_fire = self.dispatch_skin_and_cluster(
             FrameSlot { cmd, frame },
             inputs,
             &instance_map,
             tlas_t0,
+            &camera,
             &mut t,
         );
+        let preparation_ns = prepare_t0.elapsed().as_nanos() as u64;
+        let CameraAssemblyOutput {
+            frame_lights,
+            camera_cut,
+            camera_static,
+            inv_vp_arr,
+            render_origin,
+            ..
+        } = camera;
 
         // CPU history decisions include the dynamic field even though its
         // compacted size and contents live exclusively on the GPU.
         let merged_lights = frame_lights.as_slice();
-        // Capture this before returning the scratch Vec below: post passes
-        // run after geometry recording, when `frame_lights` has deliberately
-        // been handed back to its persistent allocation.
-        let field_active = self.post.volumetrics.as_ref().is_some_and(|volumes| {
-            volumes.fire_lights_published
-        });
-        let local_emitters_present = field_active || has_radiating_local_emitter(merged_lights);
         let BuildInstancesOutput {
             gpu_instances,
             previous_models,
@@ -352,15 +354,11 @@ impl VulkanContext {
                     caustic_history_valid,
                     render_origin,
                     vp,
-                    prev_view_proj: &pvp,
                     inv_vp_arr,
-                    previous_camera_pos: previous_camera_position,
-                    volumetric_time_seconds,
-                    local_emitters_present,
+                    pending_fire,
                     fsr_frame,
                     ui_instance_idx,
                 },
-                &mut t.fog_cluster_ns,
             );
 
             // Debug-UI overlay (Phase 4 of the debug-UI plan).
@@ -454,7 +452,7 @@ impl VulkanContext {
             return Err(e);
         }
         t.cmd_record_ns = (cmd_t0.elapsed().as_nanos() as u64)
-            .saturating_sub(t.fog_cluster_ns);
+            .saturating_add(preparation_ns.saturating_sub(t.fog_cluster_ns));
 
         // Submit.
         let submit_t0 = Instant::now();
@@ -1484,10 +1482,12 @@ mod draw_frame_size_budget_tests {
         ordered(
             super::draw_frame_body(),
             &[
+                "let prepare_t0 = Instant::now();",
+                "let pending_fire = self.dispatch_skin_and_cluster(",
+                "let preparation_ns = prepare_t0.elapsed()",
                 "let cmd_t0 = Instant::now();",
-                "&mut t.fog_cluster_ns,",
                 "t.cmd_record_ns =",
-                ".saturating_sub(t.fog_cluster_ns)",
+                "preparation_ns.saturating_sub(t.fog_cluster_ns)",
                 "t.submit_present_ns =",
                 "let post_present_t0 = Instant::now();",
                 "self.shrink_frame_scratch()",

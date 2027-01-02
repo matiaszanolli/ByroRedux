@@ -2573,10 +2573,8 @@ fn name_diverging_glsl_rust_mirrors_stay_in_lockstep() {
             volumetrics_comp,
             "struct CombustionLightMoment"
         )),
-        32,
-        "CombustionLightMoment's std430 stride left 32 B — \
-         `combustion_light_moment_abi_is_eight_std430_words` pins the Rust \
-         side at 32 and only the Rust side (#3982)"
+        44,
+        "CombustionLightMoment must match the 11-word host ABI including the three diagonal second moments"
     );
     assert_eq!(
         std430_struct_size(&parse_glsl_struct_fields_typed(
@@ -2886,6 +2884,7 @@ fn every_shader_struct_is_classified() {
         // #7152 — `terrain_patch.comp`'s interpolated base-vertex bundle and
         // the displaced vertex it builds from it; neither is stored as such.
         ("BaseSample", ShaderLocal),
+        ("InjectionPhase", Guarded("combustion_publication_uses_the_current_transport_pass")),
         ("CandidateParams", Guarded("candidate_shader_uses_the_moment_and_light_contracts")),
         ("PatchVertex", ShaderLocal),
         (

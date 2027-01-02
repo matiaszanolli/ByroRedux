@@ -1247,7 +1247,7 @@ resolution:
 | `integration_param_buffers` (#5953) — `IntegrationParams` UBO (1 × vec4) | 16 B | 32 B | CpuToGpu |
 | **Total** (`volumetrics_host_buffer_bytes`) | **3,277,168 B** | **6,554,336 B** (~6.25 MiB) | |
 
-The GPU also owns 8,192 B per slot for combustion moments (#6537).
+The GPU also owns 90,112 B per slot for combustion moments (2,048 bins × 44 B, #6537).
 All six host buffers are BAR-eligible CpuToGpu, and the index lists
 alone are the bulk — the exact pressure class #4889 had to degrade around.
 

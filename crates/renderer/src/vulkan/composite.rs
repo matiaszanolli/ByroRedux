@@ -2736,8 +2736,8 @@ mod composite_frag_doc_tests {
             "context/post_passes.rs"
         ));
         assert!(
-            post.contains("let local_fire = self.record_volumetrics_pass(")
-                && post.contains("return vol.local_fire_mode();")
+            post.contains("return Some(vol.local_fire_mode());")
+                && post.contains("let local_fire = self.record_volume_lighting_pass(cmd, frame, pending_fire);")
                 && post.contains("composite.dispatch_local_fire(&self.device, cmd, frame, bindless_set, local_fire)"),
             "composite must use the mode of this frame's recorded volumetric pass (#6838)"
         );

@@ -171,11 +171,11 @@ layout(set = 0, binding = 13) uniform sampler3D previousEmissionHistory;
 // Current and previous slots are distinct frame-in-flight images, so this
 // shader can semi-Lagrangian backtrace the old field while writing the new
 // one without an intra-dispatch data hazard.
-layout(rgba16f, set = 0, binding = 14) uniform writeonly image3D combustionState;
+layout(rgba16f, set = 0, binding = 14) uniform image3D combustionState;
 layout(set = 0, binding = 15) uniform sampler3D previousCombustionState;
-layout(rgba16f, set = 0, binding = 16) uniform writeonly image3D combustionDynamics;
+layout(rgba16f, set = 0, binding = 16) uniform image3D combustionDynamics;
 layout(set = 0, binding = 17) uniform sampler3D previousCombustionDynamics;
-layout(rgba16f, set = 0, binding = 22) uniform writeonly image3D combustionOptical;
+layout(rgba16f, set = 0, binding = 22) uniform image3D combustionOptical;
 layout(set = 0, binding = 23) uniform sampler3D previousCombustionOptical;
 
 // #4784 — coarse transport occupancy on the 16^3 fog-cluster grid, one bit
@@ -196,12 +196,9 @@ layout(std430, set = 0, binding = 25) readonly buffer CombustionOccupancyIn {
     uint combustionOccupancyIn[];
 };
 
-// Coarse radiant moments of the *transported* field, consumed by GPU candidate generation on
-// the next safe reuse of this frame-in-flight slot. This is the canonical
-// bridge from participating-medium emission to surface lighting: no source
-// primitive or source-game identity is visible here. Each 32-byte bin stores
-// fixed-point total luma, luma-weighted bin-local centroid, RGB radiant
-// intensity, and luminous volume. Rust owns the matching repr(C) layout.
+// Transport publishes these fixed-point moments before this frame's
+// candidate and cluster dispatches. Each record stores power, position
+// within a source cell, radiant intensity and luminous volume.
 struct CombustionLightMoment {
     uint weight;
     uint weighted_x;
@@ -211,6 +208,9 @@ struct CombustionLightMoment {
     uint radiant_g;
     uint radiant_b;
     uint luminous_volume;
+    uint weighted_xx;
+    uint weighted_yy;
+    uint weighted_zz;
 };
 
 layout(std430, set = 0, binding = 18) buffer CombustionLightMomentBuffer {

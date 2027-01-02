@@ -439,6 +439,8 @@ const DEBUG_ONLY_EXPLOSIONS: u32 = 1 << 8;
 const DEBUG_NO_DERIVED_LIGHTS: u32 = 1 << 9;
 /// Opt in to exact cell counts and the state hash in the local sim (#6840).
 const DEBUG_STATS: u32 = 1 << 10;
+/// Deterministic emission steps for the combustion lab's temporal gate.
+const DEBUG_FIRE_RESPONSE: u32 = 1 << 4;
 
 /// Whether `BYRO_LOCAL_GRID_DEBUG=no_derived_lights` is set.
 pub(crate) fn derived_lights_disabled() -> bool {
@@ -473,9 +475,10 @@ fn local_grid_debug_bits() -> u32 {
             "dense_march" => bits | LOCAL_GRID_DEBUG_DENSE_MARCH,
             "no_species" => bits | LOCAL_GRID_DEBUG_NO_SPECIES,
             "stats" => bits | DEBUG_STATS,
+            "fire_response" => bits | DEBUG_FIRE_RESPONSE,
             "" => bits,
             other => {
-                log::warn!("BYRO_LOCAL_GRID_DEBUG: unknown word `{other}` (use no_march, no_handoff, only_explosions, dense_march, no_species, no_derived_lights, stats)");
+                log::warn!("BYRO_LOCAL_GRID_DEBUG: unknown word `{other}` (use no_march, no_handoff, only_explosions, dense_march, no_species, no_derived_lights, fire_response, stats)");
                 bits
             }
         })
@@ -533,7 +536,8 @@ impl GpuLocalGridParams {
                     & (LOCAL_GRID_DEBUG_NO_MARCH
                         | LOCAL_GRID_DEBUG_NO_HANDOFF
                         | LOCAL_GRID_DEBUG_DENSE_MARCH
-                        | LOCAL_GRID_DEBUG_NO_SPECIES),
+                        | LOCAL_GRID_DEBUG_NO_SPECIES
+                        | DEBUG_FIRE_RESPONSE),
             ];
         }
         params.sun_dir = [

@@ -540,6 +540,12 @@ pub(crate) fn build_scene_descriptor_bindings() -> Vec<vk::DescriptorSetLayoutBi
         vk::DescriptorType::STORAGE_BUFFER,
         vk::ShaderStageFlags::FRAGMENT,
     ));
+    // Current frame's transported extinction for selected fire shadow segments.
+    bindings.push(layout_binding(
+        28,
+        vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
+        vk::ShaderStageFlags::FRAGMENT,
+    ));
     // The radiance cache's update pass (radiance_cache_update.comp) walks the same GI path as
     // triangle.frag from compute, so every binding that walk reaches is visible there too.
     const PATH_WALK_BINDINGS: [u32; 13] = [0, 1, 2, 3, 4, 8, 9, 11, 13, 14, 20, 24, 27];

@@ -705,11 +705,9 @@ pub struct VolumetricsPipeline {
     fog_volume_buffers: Vec<GpuBuffer>,
     fog_cluster_buffers: Vec<GpuBuffer>,
     fog_cluster_index_buffers: Vec<GpuBuffer>,
-    /// Injection accumulates into a device-local grid. Before cluster culling
-    /// the next use of this fenced slot consumes it with its original camera.
+    /// Current frame’s emission grid, consumed before cluster construction.
     combustion_light_moment_buffers: Vec<GpuBuffer>,
     combustion_light_grid_centers: [[f32; 3]; MAX_FRAMES_IN_FLIGHT],
-    combustion_light_grid_valid: [bool; MAX_FRAMES_IN_FLIGHT],
     candidates: combustion::CandidatePass,
     pub(crate) fire_lights_published: bool,
     /// Reused CPU staging state for cluster construction.
@@ -782,7 +780,8 @@ pub struct VolumetricsPipeline {
 }
 
 impl VolumetricsPipeline {
-    /// Dispatch both volumetric compute passes for this frame:
+    /// Prepare the transport field and emission grid. See also `light_and_integrate`.
+    /// After culling, the remaining stages are:
     ///   1. **Injection** writes per-froxel `(rgb=inscatter, a=extinction)`
     ///      from sun lighting + Henyey-Greenstein phase function into
     ///      the lighting volume.
@@ -790,11 +789,7 @@ impl VolumetricsPipeline {
     ///      and writes `(rgb=∫inscatter, a=T_cum)` into the integrated
     ///      volume — the result composite samples once per fragment.
     ///
-    /// Must be called AFTER the main render pass ends (so caustic /
-    /// SVGF have already scheduled their reads against the G-buffer)
-    /// and BEFORE composite (so the integrated volume is ready to
-    /// sample). Recorded by `record_volumetrics_pass` in
-    /// `context/post_passes.rs`: caustic → volumetrics → SSAO → composite.
+    /// Recorded between TLAS preparation and light clustering.
     ///
     /// # Safety
     ///
@@ -1050,8 +1045,6 @@ impl VolumetricsPipeline {
                     | vk::AccessFlags::SHADER_WRITE,
             );
 
-            let subresource = super::descriptors::color_subresource_single_mip();
-
             // ── Stage B: pre-injection history barriers ─────────────────
             // The raw lighting volumes, scalar emission-provenance sidecars, and
             // transported chemistry/velocity/optical fields
@@ -1064,18 +1057,9 @@ impl VolumetricsPipeline {
             // One pair per history field: this frame's slot READ → WRITE, the
             // previous slot WRITE → READ.
             //
-            // #5215 — the previous slot's combustion-occupancy mask has the same
-            // WRITE→READ edge (frame N-1's inject `atomicOr` marks on binding 24
-            // → this frame's inject read of the previous slot on binding 25), but
-            // deliberately carries NO buffer barrier here: it is ordered by the
-            // global COMPUTE `SHADER_WRITE` → `SHADER_READ` `memory_barrier` in
-            // `record_volumetrics_pass` (the cluster_cull buffers' barrier — its
-            // source scope reaches back across the submission boundary to the
-            // previous frame's inject). If that barrier is ever narrowed to a
-            // buffer barrier, add the mask to ITS destination scope (or a
-            // dedicated buffer barrier here); any barrier edit is a
-            // needs-syncval change. The mask's host-write half rests on the
-            // all-slots fence wait instead — rider 15 in `sync.rs`.
+            // #5215 — the global COMPUTE write → read memory barrier
+            // above also publishes the last submission's occupancy marks.
+            // The all-slot fence wait protects the host overwrite.
             let history_barriers = [
                 &self.lighting_volumes,
                 &self.emission_history_volumes,
@@ -1114,21 +1098,39 @@ impl VolumetricsPipeline {
                 );
             }
 
-            // Clear even on the first injection and after a reset or debug
-            // bypass. The candidate reader ran earlier on this same queue.
-            memory_barrier(device, cmd, vk::PipelineStageFlags::COMPUTE_SHADER,
-                vk::AccessFlags::SHADER_READ | vk::AccessFlags::SHADER_WRITE,
-                vk::PipelineStageFlags::TRANSFER, vk::AccessFlags::TRANSFER_WRITE);
-            device.cmd_fill_buffer(cmd, self.combustion_light_moment_buffers[frame].buffer,
-                0, vk::WHOLE_SIZE, 0);
-            memory_barrier(device, cmd, vk::PipelineStageFlags::TRANSFER,
-                vk::AccessFlags::TRANSFER_WRITE, vk::PipelineStageFlags::COMPUTE_SHADER,
-                vk::AccessFlags::SHADER_READ | vk::AccessFlags::SHADER_WRITE);
-
-            if let Some(timers) = timers.as_deref_mut() {
-                timers.cmd_start(TimerPass::VolumetricsInject, device, cmd, frame);
+            self.fire_lights_published = combustion_active && !derived_lights_disabled();
+            if self.fire_lights_published {
+                if let Some(timers) = timers {
+                    timers.cmd_start(TimerPass::FireCandidates, device, cmd, frame);
+                }
+                // The transfer clear precedes transport's fixed-point atomic
+                // additions even after a reset or a skipped frame.
+                device.cmd_fill_buffer(cmd, self.combustion_light_moment_buffers[frame].buffer,
+                    0, vk::WHOLE_SIZE, 0);
+                memory_barrier(device, cmd, vk::PipelineStageFlags::TRANSFER,
+                    vk::AccessFlags::TRANSFER_WRITE, vk::PipelineStageFlags::COMPUTE_SHADER,
+                    vk::AccessFlags::SHADER_READ | vk::AccessFlags::SHADER_WRITE);
+                self.inject_stage(device, cmd, frame, bindless_set, 1);
             }
-            // ── Stage C: dispatch injection ──────────────────────────────
+            Ok(())
+        }
+    }
+
+    /// Record one injection stage with the same frame-local resources.
+    /// # Safety
+    /// The caller owns a recording command buffer outside a render pass and
+    /// has initialized both descriptor sets for this fenced slot.
+    unsafe fn inject_stage(
+        &self,
+        device: &ash::Device,
+        cmd: vk::CommandBuffer,
+        frame: usize,
+        bindless_set: vk::DescriptorSet,
+        stage: u32,
+    ) {
+        // SAFETY: The pipeline, sets and four-byte compute constant share
+        // the layout built at initialization. Command arguments are copied.
+        unsafe {
             device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, self.pipeline);
             device.cmd_bind_descriptor_sets(
                 cmd,
@@ -1142,7 +1144,32 @@ impl VolumetricsPipeline {
             let inj_groups_x = self.extent.width.div_ceil(WORKGROUP_X);
             let inj_groups_y = self.extent.height.div_ceil(WORKGROUP_Y);
             let inj_groups_z = self.extent.depth.div_ceil(WORKGROUP_Z);
+            device.cmd_push_constants(cmd, self.pipeline_layout,
+                vk::ShaderStageFlags::COMPUTE, 0, &stage.to_ne_bytes());
             device.cmd_dispatch(cmd, inj_groups_x, inj_groups_y, inj_groups_z);
+        }
+    }
+
+    /// Finish illumination after the current candidate and cluster writes.
+    /// # Safety
+    /// Same as dispatch. The same frame must have prepared the volume and
+    /// published its cluster buffers to the compute stage.
+    pub(crate) unsafe fn light_and_integrate(
+        &mut self,
+        device: &ash::Device,
+        cmd: vk::CommandBuffer,
+        frame: usize,
+        mut timers: Option<&mut super::gpu_timers::GpuPerFrameTimers>,
+        bindless_set: vk::DescriptorSet,
+    ) {
+        // SAFETY: The caller guarantees slot ownership and a successful preparation.
+        unsafe {
+            let subresource = super::descriptors::color_subresource_single_mip();
+            if let Some(timers) = timers.as_deref_mut() {
+                timers.cmd_start(TimerPass::VolumetricsInject, device, cmd, frame);
+            }
+            let stage = if self.fire_lights_published { 2 } else { 0 };
+            self.inject_stage(device, cmd, frame, bindless_set, stage);
             if let Some(timers) = timers.as_deref_mut() {
                 timers.cmd_end(TimerPass::VolumetricsInject, device, cmd, frame);
             }
@@ -1231,9 +1258,7 @@ impl VolumetricsPipeline {
                 &[],
                 &published[..published_len],
             );
-            self.combustion_light_grid_valid[frame] = combustion_active;
             self.dispatched_this_frame = true;
-            Ok(())
         }
     }
 
@@ -1243,8 +1268,8 @@ impl VolumetricsPipeline {
         self.transport_fields = TransportFieldState::default();
         self.last_simulation_time_seconds = None;
         self.pending_simulation_time_seconds = None;
+        self.fire_lights_published = false;
         self.combustion_active_until_seconds = f32::NEG_INFINITY;
-        self.combustion_light_grid_valid.fill(false);
         if let Some(grid) = self.local_grid.as_mut() {
             grid.reset();
         }
@@ -1376,14 +1401,14 @@ impl VolumetricsPipeline {
     /// smoke resurrected through `transportCombustion`, ghosted atmospheric
     /// fog at the 0.92 steady-state history weight. Resetting costs nothing
     /// on the GPU, so #3685's performance win is untouched.
-    pub fn record_skipped_frame(&mut self, frame: usize) {
+    pub fn record_skipped_frame(&mut self, _frame: usize) {
         self.history_valid = false;
         self.dispatched_this_frame = false;
         self.transport_fields = TransportFieldState::default();
         self.last_simulation_time_seconds = None;
         self.pending_simulation_time_seconds = None;
+        self.fire_lights_published = false;
         self.combustion_active_until_seconds = f32::NEG_INFINITY;
-        self.combustion_light_grid_valid[frame] = false;
         if let Some(grid) = self.local_grid.as_mut() {
             grid.invalidate_history();
         }
@@ -2026,11 +2051,11 @@ mod unit_tests {
         for contract in [
             "bool isLocalProfile(float actual, float expected)",
             "FOG_VOLUME_PROFILE_EXPLOSION",
-            "layout(rgba16f, set = 0, binding = 14) uniform writeonly image3D combustionState;",
+            "layout(rgba16f, set = 0, binding = 14) uniform image3D combustionState;",
             "layout(set = 0, binding = 15) uniform sampler3D previousCombustionState;",
-            "layout(rgba16f, set = 0, binding = 16) uniform writeonly image3D combustionDynamics;",
+            "layout(rgba16f, set = 0, binding = 16) uniform image3D combustionDynamics;",
             "layout(set = 0, binding = 17) uniform sampler3D previousCombustionDynamics;",
-            "layout(rgba16f, set = 0, binding = 22) uniform writeonly image3D combustionOptical;",
+            "layout(rgba16f, set = 0, binding = 22) uniform image3D combustionOptical;",
             "layout(set = 0, binding = 23) uniform sampler3D previousCombustionOptical;",
             "vec4 wind_params;",
             "vec4 wind_gust;",
@@ -2260,8 +2285,8 @@ mod unit_tests {
     }
 
     #[test]
-    fn combustion_light_moment_abi_is_eight_std430_words() {
-        assert_eq!(std::mem::size_of::<GpuCombustionLightMoment>(), 32);
+    fn combustion_light_moment_abi_has_eleven_std430_words() {
+        assert_eq!(std::mem::size_of::<GpuCombustionLightMoment>(), 44);
         assert_eq!(std::mem::align_of::<GpuCombustionLightMoment>(), 4);
         assert_eq!(COMBUSTION_LIGHT_GRID_COUNT, 256);
     }
@@ -2278,6 +2303,9 @@ mod unit_tests {
             radiant_g: fixed_scale / 2,
             radiant_b: fixed_scale / 4,
             luminous_volume: COMBUSTION_LIGHT_VOLUME_FIXED_SCALE as u32,
+            weighted_xx: 4,
+            weighted_yy: 4,
+            weighted_zz: 4,
         };
         let light = combustion_light_from_moment(0, moment, [0.0; 3])
             .expect("nonzero radiant moment must produce a light");
@@ -2302,11 +2330,17 @@ mod unit_tests {
     }
 
     #[test]
-    fn candidate_pass_consumes_only_a_live_slot_and_injection_always_resets_it() {
+    fn combustion_publication_uses_the_current_transport_pass() {
         let source = crate::source_scan::production_text(include_str!("volumetrics.rs"));
-        assert!(source.contains("self.combustion_light_grid_valid[frame] = combustion_active;"));
+        assert!(source.contains("self.fire_lights_published = combustion_active && !derived_lights_disabled();"));
         let clear = source.find("device.cmd_fill_buffer(").unwrap();
-        assert!(clear < source.find("timers.cmd_start(TimerPass::VolumetricsInject").unwrap());
+        let transport = source.find("self.inject_stage(device, cmd, frame, bindless_set, 1);").unwrap();
+        let context = crate::source_scan::production_text(include_str!("context/dispatch_skin_and_cluster.rs"));
+        let prepare = context.find("self.prepare_volumetrics(").unwrap();
+        let publish = context.find("volumes.publish_fire_lights(").unwrap();
+        let cull = context.find("cc.dispatch(").unwrap();
+        assert!(clear < transport);
+        assert!(prepare < publish && publish < cull);
         assert!(!source.contains("invalidate_if_needed(device)"));
     }
 
@@ -2475,7 +2509,7 @@ mod unit_tests {
             "self.last_simulation_time_seconds = None;",
             "self.pending_simulation_time_seconds = None;",
             "self.combustion_active_until_seconds = f32::NEG_INFINITY;",
-            "self.combustion_light_grid_valid[frame] = false;",
+            "self.fire_lights_published = false;",
         ] {
             assert!(
                 reset.contains(lane),
@@ -3867,7 +3901,10 @@ mod unit_tests {
         }
         let active_only = main.split_once("if (!transportExpired) {").unwrap().1
             .split_once("local_medium.extinction +=").unwrap().0;
-        assert!(active_only.contains("accumulateCombustionLightMoment("));
+        // Stage one can also drive an analytic test signal. Chemistry
+        // remains empty when the transport latches say both slots are clear.
+        let handoff = shader.split("if (injection.phase == 1u)").nth(1).unwrap();
+        assert!(handoff.split("return;").next().unwrap().contains("accumulateCombustionLightMoment("));
         assert!(active_only.contains("flameSourceSampleRatio("));
     }
 

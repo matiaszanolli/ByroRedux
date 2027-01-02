@@ -649,6 +649,19 @@ uint quantizeCombustionMoment(float value, float scale) {
     return uint(min(floor(value * scale + 0.5), 65535.0));
 }
 
+// BYRO_LOCAL_GRID_DEBUG=fire_response. Drive the moment producer with a
+// known emissivity field so fluid afterglow cannot mask stale direct light.
+// Only the light extraction input changes. The camera still sees the lab.
+LocalMedium responseFixture(vec3 position) {
+    uint frame = uint(params.volume_params.w);
+    bool right = frame >= 24u && frame < 36u;
+    float power = frame >= 12u && frame < 36u ? 1.0 : 0.0;
+    if (frame >= 48u) power = (frame % 8u < 4u) ? 1.0 : 0.25;
+    vec3 delta = position / WORLD_UNITS_PER_METER - vec3(right ? 1.55 : -1.55, 0.55, 0.0);
+    float density = exp(-dot(delta, delta) / 0.09);
+    return LocalMedium(vec3(0.0), 0.001, vec3(1.0, 0.46, 0.12) * (0.015 * power * density));
+}
+
 void accumulateCombustionLightMoment(
     ivec3 coord,
     ivec3 froxelSize,
@@ -675,7 +688,9 @@ void accumulateCombustionLightMoment(
         return;
     }
 
-    const uvec3 gridSize = uvec3(
+    // Two leaves per source-cell axis retain the spatial support needed
+    // to partition a spread-out block without inventing emission in gaps.
+    const uvec3 gridSize = 2u * uvec3(
         COMBUSTION_LIGHT_GRID_X,
         COMBUSTION_LIGHT_GRID_Y,
         COMBUSTION_LIGHT_GRID_Z
@@ -732,6 +747,10 @@ void accumulateCombustionLightMoment(
         combustionLightMoments[binIndex].weighted_z,
         uint(floor(withinBin.z * float(qWeight) + 0.5))
     );
+    uvec3 square = uvec3(floor(withinBin * withinBin * float(qWeight) + 0.5));
+    atomicAdd(combustionLightMoments[binIndex].weighted_xx, square.x);
+    atomicAdd(combustionLightMoments[binIndex].weighted_yy, square.y);
+    atomicAdd(combustionLightMoments[binIndex].weighted_zz, square.z);
     atomicAdd(
         combustionLightMoments[binIndex].radiant_r,
         quantizeCombustionMoment(radiantIntensity.r, COMBUSTION_LIGHT_FIXED_SCALE)
@@ -835,6 +854,12 @@ void localGridCoarseState(
     chemistry = sanitizedChemistry(chemistry);
 }
 
+// A clear scene uses one combined pass. Active combustion splits the
+// dispatch at the dependency on cluster lighting. Transport runs only once.
+layout(push_constant) uniform InjectionPhase {
+    uint phase; // 0 combined, 1 transport and moments, 2 lighting
+} injection;
+
 void main() {
     ivec3 coord = ivec3(gl_GlobalInvocationID.xyz);
     ivec3 size = imageSize(froxel);
@@ -890,7 +915,11 @@ void main() {
     bool localOwned = !transportExpired && localGrid.info.z != 0u
         && (localGrid.info.w & LOCAL_GRID_DEBUG_NO_HANDOFF) == 0u
         && localBoxOwner(field_world_pos, localOwner);
-    if (!transportKnownEmpty) {
+    if (injection.phase == 2u) {
+        chemistry = imageLoad(combustionState, coord);
+        combustion_dynamics = imageLoad(combustionDynamics, coord);
+        combustion_optical = imageLoad(combustionOptical, coord);
+    } else if (!transportKnownEmpty) {
         // #4784 — pay the 27-cell occupancy probe only on frames that would
         // transport at all (live dt); the mark below still fires on paused
         // frames so the mask tracks where combustion sits.
@@ -942,6 +971,18 @@ void main() {
         }
     }
 
+    if (injection.phase == 1u) {
+        accumulateCombustionLightMoment(
+            coord,
+            size,
+            field_world_pos,
+            fieldFrontT,
+            fieldBackT,
+            (localGrid.info.w & 16u) != 0u ? responseFixture(field_world_pos) : combustionMedium(chemistry, combustion_optical)
+        );
+        return;
+    }
+
     // View direction points FROM the sample point TOWARD the camera.
     // #4776 — exactly `normalize(camera_pos - world_pos)` for every t > 0,
     // without the 0/0 a zero-jitter slice-0 sample (t == 0, world_pos at
@@ -984,14 +1025,6 @@ void main() {
             combustion_optical
         );
         transportedMediumActive = transported_combustion.extinction > 1.0e-7;
-        accumulateCombustionLightMoment(
-            coord,
-            size,
-            field_world_pos,
-            fieldFrontT,
-            fieldBackT,
-            transported_combustion
-        );
         // The ratio only scales the transported medium. With no medium
         // (`combustionMedium` returned the all-zero LocalMedium) the product
         // is zero whatever the ratio is, and the function loops every

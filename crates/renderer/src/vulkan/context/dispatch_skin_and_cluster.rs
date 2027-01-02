@@ -29,8 +29,9 @@ impl VulkanContext {
         inputs: &FrameInputs,
         instance_map: &[Option<u32>],
         tlas_t0: Instant,
+        camera: &super::assemble_camera_and_lights::CameraAssemblyOutput,
         t: &mut FrameTimings,
-    ) {
+    ) -> Option<super::super::composite::LocalFireMode> {
         let FrameSlot { cmd, frame } = slot;
         let FrameInputs {
             draw_commands,
@@ -506,6 +507,7 @@ impl VulkanContext {
         }
         t.tlas_build_ns = tlas_t0.elapsed().as_nanos() as u64;
 
+        let pending_fire = self.prepare_volumetrics(slot, inputs, camera, &mut t.fog_cluster_ns);
         // ── Cluster light culling (compute dispatch) ─────────────────
         //
         // Runs after light + camera uploads, before the render pass.
@@ -534,11 +536,8 @@ impl VulkanContext {
                 );
 
                 if let Some(volumes) = self.post.volumetrics.as_mut()
-                    && volumes.take_fire_grid(frame)
+                    && volumes.fire_lights_published
                 {
-                    if let Some(timers) = self.gpu_timers.as_mut() {
-                        timers.cmd_start(TimerPass::FireCandidates, &self.device, cmd, frame);
-                    }
                     // SAFETY: The slot fence has retired the descriptor
                     // set. The upload above populated the authored prefix,
                     // and cluster construction has yet to read the suffix.
@@ -565,7 +564,7 @@ impl VulkanContext {
                     cmd,
                     vk::PipelineStageFlags::COMPUTE_SHADER,
                     vk::AccessFlags::SHADER_WRITE,
-                    vk::PipelineStageFlags::FRAGMENT_SHADER,
+                    vk::PipelineStageFlags::FRAGMENT_SHADER | vk::PipelineStageFlags::COMPUTE_SHADER,
                     vk::AccessFlags::SHADER_READ,
                 );
             }
@@ -585,6 +584,7 @@ impl VulkanContext {
         }
 
         self.record_groundcover_bench(cmd, frame);
+        pending_fire
     }
 
     /// #4413 — record the ground-cover model tier's placement once the frame's

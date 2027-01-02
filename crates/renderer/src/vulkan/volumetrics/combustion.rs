@@ -39,7 +39,7 @@ pub(crate) const COMBUSTION_REACH_CANARY_CULL_RADIUS_BU: f32 = 1024.0;
 pub(crate) const NUCLEAR_COMBUSTION_SURFACE_LIGHT_SCALE: f32 = 0.22;
 
 /// Fixed-point ABI mirrored by `CombustionLightMoment` in
-/// `volumetrics_inject.comp` (std430: eight tightly packed uints).
+/// `volumetrics_inject.comp` (std430: eleven tightly packed uints).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct GpuCombustionLightMoment {
@@ -51,6 +51,11 @@ pub(crate) struct GpuCombustionLightMoment {
     pub(crate) radiant_g: u32,
     pub(crate) radiant_b: u32,
     pub(crate) luminous_volume: u32,
+    /// Diagonal raw second moment of normalized cell coordinates, weighted
+    /// by the same quantized luma as the centroid (each lane is <= weight).
+    pub(crate) weighted_xx: u32,
+    pub(crate) weighted_yy: u32,
+    pub(crate) weighted_zz: u32,
 }
 
 #[cfg(test)]
@@ -206,7 +211,7 @@ impl CandidatePass {
         .context("combustion candidate ABI")?;
         let range = vk::PushConstantRange::default()
             .stage_flags(vk::ShaderStageFlags::COMPUTE)
-            .size(16);
+            .size(28);
         // SAFETY: Live device, layout inputs outlive both calls.
         unsafe {
             self.set_layout = device.create_descriptor_set_layout(
@@ -262,11 +267,21 @@ impl CandidatePass {
 }
 
 impl VolumetricsPipeline {
-    /// Consume the prior slot once, even when the debug bypass is active.
-    pub(crate) fn take_fire_grid(&mut self, frame: usize) -> bool {
-        self.fire_lights_published = std::mem::take(&mut self.combustion_light_grid_valid[frame])
-            && !derived_lights_disabled();
-        self.fire_lights_published
+    /// Bind this slot's current transport image after its fence and before
+    /// any use of its scene set. Both the simulation and sampler use GENERAL.
+    pub(crate) fn bind_surface_extinction(
+        &self,
+        device: &ash::Device,
+        frame: usize,
+        scene: vk::DescriptorSet,
+    ) {
+        let image = [descriptors::general_sampled_image_info(
+            self.transport_sampler,
+            self.combustion_state_volumes[frame].view,
+        )];
+        let write = descriptors::write_combined_image_sampler(scene, 28, &image);
+        // SAFETY: Both views and scene set belong to the retired frame slot.
+        unsafe { device.update_descriptor_sets(&[write], &[]) };
     }
 
     /// # Safety
@@ -286,7 +301,10 @@ impl VolumetricsPipeline {
         } else {
             1.0
         };
-        let push = [camera[0], camera[1], camera[2], scale].map(f32::to_ne_bytes);
+        let push = [
+            camera[0], camera[1], camera[2], scale,
+            self.far_distance_world(), LINEAR_DEPTH, LINEAR_SLICE_FRACTION,
+        ].map(f32::to_ne_bytes);
         let pass = &self.candidates;
         let set = pass.sets[frame];
         let info = |buffer| {
@@ -312,7 +330,7 @@ impl VolumetricsPipeline {
                 vk::PipelineStageFlags::COMPUTE_SHADER,
                 vk::AccessFlags::SHADER_WRITE,
                 vk::PipelineStageFlags::COMPUTE_SHADER,
-                vk::AccessFlags::SHADER_READ,
+                vk::AccessFlags::SHADER_READ | vk::AccessFlags::SHADER_WRITE,
             );
             device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, pass.pipeline);
             device.cmd_bind_descriptor_sets(
@@ -361,6 +379,9 @@ mod tests {
             radiant_g: 1024,
             radiant_b: 1024,
             luminous_volume: 65536,
+            weighted_xx: 0,
+            weighted_yy: 0,
+            weighted_zz: 0,
         };
         let light = combustion_light_from_moment(141, moment, [7000.0, -1400.0, 350.0]).unwrap();
         assert_eq!(&light.position_radius[..3], &[7700.0, -1680.0, 770.0]);
@@ -384,9 +405,13 @@ mod tests {
             "fireLightCount = lightCount - base;",
             "lights[base + rank] = light;",
             "hasAuthoredCompanion(position, authoredCount)",
-            "lightCount = min(base + occupied, MAX_LIGHTS);",
-            "weightedPosition += clamp(withinCandidate, 0.0, 1.0)",
-            "float(luminousVolumeWord) / COMBUSTION_LIGHT_VOLUME_FIXED_SCALE;",
+            "uint capacity = min(64u, MAX_LIGHTS - min(base, MAX_LIGHTS));",
+            "lightCount = base + min(capacity, occupied + requested);",
+            "vec3 variance = max(",
+            "float separation",
+            "splitBenefit[index]",
+            "if (canSplit && splitRank < spare)",
+            "float luminousVolume = luminousVolumeWord / COMBUSTION_LIGHT_VOLUME_FIXED_SCALE;",
             "light.params = vec4(1.0, radiusMetres * WORLD_UNITS_PER_METER,",
             "float(VISIBILITY_MASK_FULL), float(ATTENUATION_MODEL_INVERSE_SQUARE)",
         ] {

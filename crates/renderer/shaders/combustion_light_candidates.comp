@@ -1,18 +1,17 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 
-// #6537 — aggregate the 8x4x8 fixed-point emission moments into a 4x4x4
-// candidate grid. Each output is one spatial block, with its centroid and
-// radiance aggregated from the four source bins that cover that block.
+// #6537 — one 64-lane group reduces this frame's moments into adaptive
+// emitters, then appends a bounded suffix before light clustering.
 #include "include/shader_constants.glsl"
 #include "include/gpu_light.glsl"
 
 layout(local_size_x = 64) in;
 
-// Camera and nuclear profile scale belong to the completed moment slot.
-// Its injection UBO will be overwritten before submission.
+// Origin and nuclear profile scale match this frame's moment dispatch.
 layout(push_constant) uniform CandidateParams {
     vec4 cameraScale;
+    float smokeFar, smokeLinearDepth, smokeLinearFraction;
 } candidateParams;
 
 // Mirrors binding 18 of volumetrics_bindings.glsl.
@@ -25,6 +24,9 @@ struct CombustionLightMoment {
     uint radiant_g;
     uint radiant_b;
     uint luminous_volume;
+    uint weighted_xx;
+    uint weighted_yy;
+    uint weighted_zz;
 };
 
 layout(std430, set = 0, binding = 18) readonly buffer CombustionLightMomentBuffer {
@@ -51,7 +53,9 @@ layout(std430, set = 0, binding = 7) readonly buffer FogVolumeBuffer {
 // owns the authored prefix and remap. Field lights have no persistent ID.
 layout(std430, set = 0, binding = 3) buffer LightBuffer {
     uint lightCount;
-    uint fireLightCount, _pad1, _pad2;
+    uint fireLightCount;
+    float smokeFar;
+    uint smokeDepthSplit;
     uint previousLightToCurrent[MAX_LIGHTS + 1u];
     GpuLight lights[];
 };
@@ -79,72 +83,68 @@ GpuLight zeroLight() {
     return GpuLight(vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
 }
 
-GpuLight aggregateBlock(uint candidateIndex, uint authoredCount) {
-    const uvec3 sourceGrid = uvec3(
-        COMBUSTION_LIGHT_GRID_X, COMBUSTION_LIGHT_GRID_Y, COMBUSTION_LIGHT_GRID_Z
-    );
-    const uvec3 candidateGrid = uvec3(4u, 4u, 4u);
-    uvec3 candidateBin = uvec3(
-        candidateIndex % candidateGrid.x,
-        (candidateIndex / candidateGrid.x) % candidateGrid.y,
-        candidateIndex / (candidateGrid.x * candidateGrid.y)
+const vec3 halfExtent = vec3(
+        COMBUSTION_LIGHT_HALF_EXTENT_XZ_METERS,
+        COMBUSTION_LIGHT_HALF_EXTENT_Y_METERS,
+        COMBUSTION_LIGHT_HALF_EXTENT_XZ_METERS
     );
 
-    uint totalWeight = 0u;
-    vec3 weightedPosition = vec3(0.0);
-    uvec3 radiantWords = uvec3(0u);
-    uint luminousVolumeWord = 0u;
-    for (uint subZ = 0u; subZ < 2u; ++subZ) {
-        for (uint subX = 0u; subX < 2u; ++subX) {
-            uvec3 sourceBin = uvec3(
-                candidateBin.x * 2u + subX,
-                candidateBin.y,
-                candidateBin.z * 2u + subZ
-            );
-            uint sourceIndex = sourceBin.x
-                + sourceBin.y * sourceGrid.x
-                + sourceBin.z * sourceGrid.x * sourceGrid.y;
-            CombustionLightMoment moment = combustionLightMoments[sourceIndex];
-            if (moment.weight == 0u) {
-                continue;
-            }
-            vec3 withinSource = vec3(
-                moment.weighted_x, moment.weighted_y, moment.weighted_z
-            ) / float(moment.weight);
-            vec3 withinCandidate = vec3(
-                (float(subX) + withinSource.x) * 0.5,
-                withinSource.y,
-                (float(subZ) + withinSource.z) * 0.5
-            );
-            totalWeight += moment.weight;
-            weightedPosition += clamp(withinCandidate, 0.0, 1.0) * float(moment.weight);
-            radiantWords += uvec3(moment.radiant_r, moment.radiant_g, moment.radiant_b);
-            luminousVolumeWord += moment.luminous_volume;
-        }
+const uvec3 leafGrid = 2u * uvec3(
+    COMBUSTION_LIGHT_GRID_X, COMBUSTION_LIGHT_GRID_Y, COMBUSTION_LIGHT_GRID_Z
+);
+const uvec3 blockGrid = uvec3(4u);
+const uvec3 leafCount = leafGrid / blockGrid;
+const vec3 cellSize = 2.0 * halfExtent / vec3(leafGrid);
+const vec3 blockSize = 2.0 * halfExtent / vec3(blockGrid);
+
+// Sum raw moments in block-relative metres. Translating x -> x+a
+// requires the cross term 2*a*E[x] even for a diagonal covariance.
+void gatherBlock(uint index, uint axis, float cut,
+                 out vec4 total, out vec3 second, out vec4 energy) {
+    uvec3 block = uvec3(index % 4u, (index / 4u) % 4u, index / 16u);
+    total = vec4(0.0);
+    second = vec3(0.0);
+    energy = vec4(0.0);
+    for (uint z = 0u; z < leafCount.z; ++z)
+    for (uint y = 0u; y < leafCount.y; ++y)
+    for (uint x = 0u; x < leafCount.x; ++x) {
+        uvec3 cell = uvec3(x, y, z);
+        uvec3 bin = block * leafCount + cell;
+        uint slot = bin.x + leafGrid.x * (bin.y + leafGrid.y * bin.z);
+        CombustionLightMoment m = combustionLightMoments[slot];
+        if (m.weight == 0u) continue;
+        float w = float(m.weight);
+        vec3 first = vec3(m.weighted_x, m.weighted_y, m.weighted_z) * cellSize;
+        vec3 offset = vec3(cell) * cellSize;
+        if (cut >= 0.0 && first[axis] + offset[axis] * w >= cut * w) continue;
+        total += vec4(first + offset * w, w);
+        second += vec3(m.weighted_xx, m.weighted_yy, m.weighted_zz) * cellSize * cellSize
+            + offset * (2.0 * first + offset * w);
+        energy += vec4(m.radiant_r, m.radiant_g, m.radiant_b, m.luminous_volume);
     }
-    if (totalWeight == 0u) {
+}
+
+GpuLight decodeBlock(uint index, uint authoredCount, vec4 total, vec4 energy) {
+    uvec3 candidateBin = uvec3(index % 4u, (index / 4u) % 4u, index / 16u);
+    vec3 radiantWords = energy.rgb;
+    float luminousVolumeWord = energy.a;
+    if (total.w == 0u) {
         return zeroLight();
     }
 
-    vec3 radiant = vec3(radiantWords)
+    vec3 radiant = radiantWords
         / COMBUSTION_LIGHT_FIXED_SCALE * candidateParams.cameraScale.w;
     float luma = dot(radiant, LUMA_REC709);
     if (luma < COMBUSTION_LIGHT_CUTOFF_IRRADIANCE) {
         return zeroLight();
     }
 
-    vec3 withinBin = weightedPosition * (1.0 / float(totalWeight));
-    const vec3 halfExtent = vec3(
-        COMBUSTION_LIGHT_HALF_EXTENT_XZ_METERS,
-        COMBUSTION_LIGHT_HALF_EXTENT_Y_METERS,
-        COMBUSTION_LIGHT_HALF_EXTENT_XZ_METERS
-    );
-    vec3 offsetMetres = -halfExtent + (vec3(candidateBin) + clamp(withinBin, 0.0, 1.0))
-        * 2.0 * halfExtent / vec3(candidateGrid);
+    vec3 offsetMetres = -halfExtent + vec3(candidateBin) * blockSize
+        + clamp(total.xyz / total.w, vec3(0.0), blockSize);
     vec3 position = candidateParams.cameraScale.xyz + offsetMetres * WORLD_UNITS_PER_METER;
 
     // The producer converts to cubic metres before quantizing the volume.
-    float luminousVolume = float(luminousVolumeWord) / COMBUSTION_LIGHT_VOLUME_FIXED_SCALE;
+    float luminousVolume = luminousVolumeWord / COMBUSTION_LIGHT_VOLUME_FIXED_SCALE;
     float radiusMetres = clamp(pow(3.0 * luminousVolume / (4.0 * 3.141592653589793), 1.0 / 3.0), 0.02, 8.0);
     float rangeMetres = clamp(sqrt(luma / COMBUSTION_LIGHT_CUTOFF_IRRADIANCE),
         COMBUSTION_LIGHT_MIN_RANGE_METERS, COMBUSTION_LIGHT_MAX_RANGE_METERS);
@@ -158,27 +158,76 @@ GpuLight aggregateBlock(uint candidateIndex, uint authoredCount) {
     return hasAuthoredCompanion(position, authoredCount) ? zeroLight() : light;
 }
 
-// One workgroup compacts nonempty blocks in descending emitted power.
-// Break ties by grid index so scheduling cannot shuffle the proposal order.
+// Every viable parent gets priority over every optional child. Split
+// decisions depend on physical dispersion, never on the compacted index.
 shared float power[64];
+shared float splitBenefit[64];
 shared uint base;
 void main() {
     uint index = gl_LocalInvocationIndex;
     if (index == 0u) base = lightCount;
     barrier();
-    GpuLight light = aggregateBlock(index, base);
+
+    vec4 total, energy;
+    vec3 second;
+    gatherBlock(index, 0u, -1.0, total, second, energy);
+    GpuLight light = decodeBlock(index, base, total, energy);
     float strength = dot(light.color_type.rgb, LUMA_REC709);
     power[index] = strength;
+    vec3 mean = total.xyz / max(total.w, 1.0);
+    vec3 variance = max(second / max(total.w, 1.0) - mean * mean, vec3(0.0));
+    uint axis = variance.x >= variance.y ? 0u : 1u;
+    if (variance.z > variance[axis]) axis = 2u;
+
+    // A wide single plume can have high variance too. Require two
+    // resolved, nontrivial groups with a real reduction in squared error.
+    GpuLight left = zeroLight(), right = zeroLight();
+    float benefit = 0.0;
+    if (strength > 0.0 && variance[axis] > 0.36) {
+        vec4 lo, loEnergy;
+        vec3 unused;
+        gatherBlock(index, axis, mean[axis], lo, unused, loEnergy);
+        vec4 hi = total - lo;
+        float fraction = lo.w / total.w;
+        if (fraction >= 0.12 && fraction <= 0.88) {
+            vec3 distanceMetres = lo.xyz / lo.w - hi.xyz / hi.w;
+            float separation = dot(distanceMetres, distanceMetres);
+            float reduction = fraction * (1.0 - fraction) * separation;
+            if (separation >= 1.44 && reduction > 0.45 * dot(variance, vec3(1.0))) {
+                left = decodeBlock(index, base, lo, loEnergy);
+                right = decodeBlock(index, base, hi, max(energy - loEnergy, vec4(0.0)));
+                // If either half is culled, too dim or authored, retain the
+                // unsplit parent. Never add the parent AND its children.
+                if (dot(left.color_type.rgb, LUMA_REC709) > 0.0 &&
+                    dot(right.color_type.rgb, LUMA_REC709) > 0.0) {
+                    benefit = strength * reduction;
+                }
+            }
+        }
+    }
+    splitBenefit[index] = benefit;
     barrier();
-    uint rank = 0u;
-    uint occupied = 0u;
+
+    uint rank = 0u, occupied = 0u, splitRank = 0u, requested = 0u;
     for (uint j = 0u; j < 64u; ++j) {
         if (power[j] > strength || (power[j] == strength && j < index)) ++rank;
         if (power[j] > 0.0) ++occupied;
+        if (splitBenefit[j] > benefit || (splitBenefit[j] == benefit && j < index)) ++splitRank;
+        if (splitBenefit[j] > 0.0) ++requested;
     }
-    if (strength > 0.0 && base + rank < MAX_LIGHTS) lights[base + rank] = light;
+    uint capacity = min(64u, MAX_LIGHTS - min(base, MAX_LIGHTS));
+    uint spare = capacity - min(capacity, occupied);
+    bool canSplit = benefit > 0.0;
+    if (canSplit && splitRank < spare) {
+        lights[base + occupied + splitRank] = right;
+        light = left;
+    }
+    if (strength > 0.0 && rank < capacity) lights[base + rank] = light;
     if (index == 0u) {
-        lightCount = min(base + occupied, MAX_LIGHTS);
+        lightCount = base + min(capacity, occupied + requested);
         fireLightCount = lightCount - base;
+        smokeFar = candidateParams.smokeFar;
+        smokeDepthSplit = packHalf2x16(vec2(
+            candidateParams.smokeLinearDepth, candidateParams.smokeLinearFraction));
     }
 }

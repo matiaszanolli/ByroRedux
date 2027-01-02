@@ -143,17 +143,80 @@ pub(super) struct PostPassFrame<'a> {
     pub render_origin: byroredux_core::math::Vec3,
     /// The jittered / DOF view-projection actually uploaded this frame.
     pub vp: &'a [f32; 16],
-    /// Origin-corrected previous-frame view-projection.
-    pub prev_view_proj: &'a [f32; 16],
     pub inv_vp_arr: [[f32; 4]; 4],
-    pub previous_camera_pos: [f32; 3],
-    pub volumetric_time_seconds: f32,
-    pub local_emitters_present: bool,
+    pub pending_fire: Option<LocalFireMode>,
     pub fsr_frame: Option<FsrFrameParameters>,
     pub ui_instance_idx: Option<super::build_and_upload_instances::UiInstanceRange>,
 }
 
 impl VulkanContext {
+    /// Transport writes this frame's moments before cluster construction.
+    /// The lighting half runs after cluster culling and geometry.
+    pub(super) fn prepare_volumetrics(
+        &mut self,
+        FrameSlot { cmd, frame }: FrameSlot,
+        inputs: &FrameInputs,
+        camera: &super::assemble_camera_and_lights::CameraAssemblyOutput,
+        fog_cluster_ns: &mut u64,
+    ) -> Option<LocalFireMode> {
+        let FrameInputs {
+            camera_pos,
+            sky_params,
+            fog_color,
+            fog_far,
+            fog_extinction_per_meter,
+            fog_single_scatter_albedo,
+            fog_scale_height_meters,
+            fog_coverage,
+            fog_height_reference,
+            wind_params,
+            wind_gust,
+            fog_volumes,
+            ..
+        } = *inputs;
+        let render_origin = camera.render_origin;
+        let prev_view_proj = &camera.pvp;
+        let inv_vp_arr = camera.inv_vp_arr;
+        let previous_camera_pos = camera.previous_camera_position;
+        let volumetric_time_seconds = self.volumetric_time_seconds;
+        let local_emitters_present =
+            super::frame_params::has_radiating_local_emitter(&camera.frame_lights);
+        if let Some(volumes) = self.post.volumetrics.as_mut() {
+            volumes.fire_lights_published = false;
+        }
+        let frame_counter = self.frame_counter;
+        self.record_volumetrics_pass(
+            cmd,
+            frame,
+            VolumetricsPassInputs {
+                camera_pos,
+                render_origin,
+                prev_view_proj,
+                inv_vp_arr,
+                previous_camera_pos,
+                // RLT-REF-013 — the volumetric samplers take the seeded index.
+                frame_counter: super::frame_params::rt_sampling_frame_index(
+                    frame_counter,
+                    self.renderer_config.rt_test_seed_offset,
+                ),
+                volumetric_time_seconds,
+                sky_params,
+                fog_color,
+                fog_far,
+                fog_extinction_per_meter,
+                local_emitters_present,
+                fog_single_scatter_albedo,
+                fog_scale_height_meters,
+                fog_coverage,
+                fog_height_reference,
+                wind_params,
+                wind_gust,
+                fog_volumes,
+            },
+            fog_cluster_ns,
+        )
+    }
+
     /// #5956 — drop the skip-clear latch values staged by the previous frame's
     /// recording. Called at the top of `draw_frame`, so a frame that bails (or
     /// whose submit failed) never promotes a decision for a clear that did not
@@ -369,22 +432,11 @@ impl VulkanContext {
         img: usize,
         inputs: &FrameInputs,
         post: PostPassFrame,
-        fog_cluster_ns: &mut u64,
     ) {
         let FrameSlot { cmd, frame } = slot;
         let FrameInputs {
             camera_pos,
             sky_params,
-            fog_color,
-            fog_far,
-            fog_extinction_per_meter,
-            fog_single_scatter_albedo,
-            fog_scale_height_meters,
-            fog_coverage,
-            fog_height_reference,
-            wind_params,
-            wind_gust,
-            fog_volumes,
             underwater,
             image_space_modifier,
             ..
@@ -394,47 +446,14 @@ impl VulkanContext {
             caustic_history_valid,
             render_origin,
             vp,
-            prev_view_proj,
             inv_vp_arr,
-            previous_camera_pos,
-            volumetric_time_seconds,
-            local_emitters_present,
+            pending_fire,
             fsr_frame,
             ui_instance_idx,
         } = post;
-        let frame_counter = self.frame_counter;
         self.record_svgf_pass(cmd, frame);
         self.record_caustic_splat_pass(cmd, frame, caustic_history_valid, sky_params.is_exterior);
-        let local_fire = self.record_volumetrics_pass(
-            cmd,
-            frame,
-            VolumetricsPassInputs {
-                camera_pos,
-                render_origin,
-                prev_view_proj,
-                inv_vp_arr,
-                previous_camera_pos,
-                // RLT-REF-013 — the volumetric samplers take the seeded index.
-                frame_counter: super::frame_params::rt_sampling_frame_index(
-                    frame_counter,
-                    self.renderer_config.rt_test_seed_offset,
-                ),
-                volumetric_time_seconds,
-                sky_params,
-                fog_color,
-                fog_far,
-                fog_extinction_per_meter,
-                local_emitters_present,
-                fog_single_scatter_albedo,
-                fog_scale_height_meters,
-                fog_coverage,
-                fog_height_reference,
-                wind_params,
-                wind_gust,
-                fog_volumes,
-            },
-            fog_cluster_ns,
-        );
+        let local_fire = self.record_volume_lighting_pass(cmd, frame, pending_fire);
         self.record_ssao_pass(cmd, frame, vp, inv_vp_arr, camera_pos, render_origin);
         let far_sun = (sky_params.is_exterior && sky_params.sun_intensity > 0.0).then(|| {
             use byroredux_core::math::{Mat4, Vec3};
@@ -706,6 +725,37 @@ impl VulkanContext {
         }
     }
 
+    /// Complete the same frame's lighting and integration with the freshly
+    /// culled clusters. A skip consumes the neutral image staged in preparation.
+    fn record_volume_lighting_pass(
+        &mut self,
+        cmd: vk::CommandBuffer,
+        frame: usize,
+        pending_fire: Option<LocalFireMode>,
+    ) -> LocalFireMode {
+        if let (Some(mode), Some(volumes)) =
+            (pending_fire, self.post.volumetrics.as_mut())
+        {
+            // SAFETY: The transport pass succeeded, and the cluster lists
+            // are now complete. The same frame owns every descriptor.
+            unsafe {
+                if let Some(timers) = &mut self.gpu_timers {
+                    timers.cmd_start(TimerPass::Volumetrics, &self.device, cmd, frame);
+                }
+                volumes.light_and_integrate(
+                    &self.device, cmd, frame, self.gpu_timers.as_mut(),
+                    self.texture_registry.descriptor_set(frame),
+                );
+                if let Some(timers) = &mut self.gpu_timers {
+                    timers.cmd_end(TimerPass::Volumetrics, &self.device, cmd, frame);
+                }
+            }
+            mode
+        } else {
+            LocalFireMode::Disabled
+        }
+    }
+
     /// Volumetric lighting (M55 Phase 2c — sun-only injection with HG
     /// phase + RT shadow visibility) (#2258 / TD1-080, extracted from
     /// `record_post_passes`). Runs before TAA / SSAO / composite so the
@@ -743,18 +793,15 @@ impl VulkanContext {
     /// escaping upward would register as "lit" everywhere, not just
     /// through real windows.
     ///
-    /// # Safety
-    /// `cmd` is in the recording state — opened by `begin_command_buffer`
-    /// in `draw_frame` and not yet closed — and this runs once per frame
-    /// between the main render pass end and `end_command_buffer`, at the
-    /// fixed position `record_post_passes` calls it from.
+    /// Record after TLAS construction and before light clustering. The
+    /// return value schedules the lighting half only on successful setup.
     fn record_volumetrics_pass(
         &mut self,
         cmd: vk::CommandBuffer,
         frame: usize,
         inputs: VolumetricsPassInputs<'_>,
         fog_cluster_ns: &mut u64,
-    ) -> LocalFireMode {
+    ) -> Option<LocalFireMode> {
         let VolumetricsPassInputs {
             camera_pos,
             render_origin,
@@ -837,6 +884,7 @@ impl VulkanContext {
                     // every *subsequent* skip in the same streak would
                     // otherwise re-clear an already-zero volume for as long
                     // as the gate stays off.
+
                     let ran = if !vol.requires_dispatch(
                         volumetric_time_seconds,
                         scatter_coef > 0.0,
@@ -1053,18 +1101,12 @@ impl VulkanContext {
                                     super::super::volumetrics::open_sky_sun_dust_per_meter(),
                                 ],
                             };
-                            if let Some(ref mut timers) = self.gpu_timers {
-                                timers.cmd_start(TimerPass::Volumetrics, &self.device, cmd, frame);
-                            }
                             let vol_result =
                                 vol.dispatch(&self.device, cmd, frame, &vol_params, fog_volumes,
                                     self.gpu_timers.as_mut(), self.scene_buffers.current_ray_budget(
                                         self.renderer_config.rt_test_ray_quality_tier,
                                     ).quality_tier, fog_cluster_ns,
                                     self.texture_registry.descriptor_set(frame));
-                            if let Some(ref mut timers) = self.gpu_timers {
-                                timers.cmd_end(TimerPass::Volumetrics, &self.device, cmd, frame);
-                            }
                             match vol_result {
                                 Ok(()) => true,
                                 Err(e) => {
@@ -1113,11 +1155,11 @@ impl VulkanContext {
                             log::warn!("local grid table not cleared on a skipped frame: {e:#}");
                         }
                     } else {
-                        return vol.local_fire_mode();
+                        return Some(vol.local_fire_mode());
                     }
                 }
         }
-        LocalFireMode::Disabled
+        None
     }
 
     /// TAA resolve (#2258 / TD1-080, extracted from `record_post_passes`):
@@ -1775,7 +1817,7 @@ mod tests {
                 name.starts_with("record_").then_some(name)
             })
             .collect();
-        assert_eq!(helpers.len(), 11, "update the documented pass inventory");
+        assert_eq!(helpers.len(), 12, "update the documented pass inventory");
         for helper in helpers {
             assert!(
                 docs.contains(helper),

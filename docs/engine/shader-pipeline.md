@@ -401,7 +401,12 @@ is not named here.
 13 volumetrics_inject   ─┐ froxel grid (output consumed by composite,
                            VOLUMETRIC_OUTPUT_CONSUMED = true); reads
                            cluster_cull's cluster grid + light-index list
-                           from step 5 (`record_volumetrics_pass`). When the
+                           from step 5 (`record_volume_lighting_pass`). Transport
+                           (`record_volumetrics_pass`) runs before that cull. Compute
+                           publishes chemistry and emission moments to candidate
+                           generation, then the light suffix to cluster and surface
+                           reads. The cull publishes clusters to fragment and compute.
+                           When the
                            RT or cluster inputs are missing, the first
                            skipped frame instead clears the slot to the
                            neutral composite value (`record_neutral_frame`,
@@ -985,6 +990,7 @@ stage (`PATH_WALK_BINDINGS` in `scene_buffer/buffers.rs`).
 | 1 | 25 | `STORAGE_BUFFER` | `MovedSurfaceSet` — this build's moved stable surface IDs (`[0]` = count, `[1..]` = IDs capped at `RESTIR_MAX_MOVED_SURFACES`), rewritten every frame by `upload_moved_surface_ids` (#6250). The ReSTIR mover taint's prev-occluder arm matches last frame's recorded blocker (the low bits of `Reservoir::occluderAndShadowSequence`) against it, so a mover's first moving frame (and a teleport) taints the pixels it un-occludes instead of leaving them on the parked ~346-frame tail | triangle |
 | 1 | 26 | `STORAGE_BUFFER` (read-only) | `EnvBrdfLutBuffer` — the split-sum environment BRDF, (A, B) at a `ENV_BRDF_LUT_SIZE`² grid over (NdotV, roughness), integrated exactly by `scripts/gen_env_brdf_lut.py` and written once at scene-buffer creation (M-LIGHT RLT-IBL-003). Read through `envBRDFLut` (`include/env_brdf_lut.glsl`) by the environment specular term | triangle |
 | 1 | 27 | `STORAGE_BUFFER` (read-only) | `SkyAperturePlanes` — `uvec4` header (`x` = count) and up to `MAX_COMPOSITE_SKY_APERTURES` aperture source planes (`GpuSkyAperturePlane`: centre relative to the render origin, half extents, world-to-aperture rotation), the openings a GI path must cross to read the portal sky in a bounded-aperture interior (M-LIGHT RLT-IBL-006, `pathCrossesSkyAperture`). Written every frame by `upload_sky_apertures`; zero count elsewhere | triangle |
+| 1 | 28 | `COMBINED_IMAGE_SAMPLER` | `fireChemistry` — current transported extinction, sampled along a selected fire emitter's shadow segment | triangle |
 | 2 | 0 | `STORAGE_BUFFER` | `RadianceCacheBuffer` — the RCG hash-grid cache SSBO (header + 2^20 entries, see [Memory Budget](memory-budget.md#radiance-cache-rcg-mem-001)), one per frame in flight pointing at the same buffer (`RadianceCachePipeline::triangle_cache_set`) | triangle.frag, radiance_cache_update.comp (`radiance_cache.glsl`) |
 | 2 | 0 | `STORAGE_IMAGE` (`R32_UINT`) | Water caustic accumulator, unused since #8129 (removal: #8154) | water.frag (declared, never written) |
 | 2 | 1 | `STORAGE_BUFFER` (std430, growable) | Unsized `GpuWaterParams[]` table, 400 B per active water draw | water.vert, water.frag |

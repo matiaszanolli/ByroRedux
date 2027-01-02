@@ -9,7 +9,7 @@
 struct Reservoir {
     uint  lightAndSurface; // low 10b light index, high 22b surface ID
     float W;           // unbiased contribution weight (w_sum / (M * pHat))
-    float M;           // effective sample count (capped)
+    float M;           // positive sample count or negative fire change tag (never reusable)
     float histLenAndDepth; // bitcast packHalf2x16(history length, camera distance)
     float accumR;      // accumulated direct-shadow ratio (shaded / unshadowed,
     float accumG;      //   #4942) — R, G, B; triangle.frag rescales it by
